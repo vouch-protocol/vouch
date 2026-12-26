@@ -1,0 +1,2273 @@
+{
+ "description": "A policy file's text, and the whole policy with every default filled in, from the Python loader. replayStoreEnv is what VOUCH_REPLAY_STORE holds, or null. The order of members does not count; the order of lists does.",
+ "version": "1.0",
+ "cases": [
+  {
+   "name": "only a version",
+   "policy": "{\"version\":1}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a target and a rule",
+   "policy": "{\"version\":1,\"target\":\"files\",\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "target": "files",
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "id": "*#0",
+        "action": "read",
+        "target": "files",
+        "resource": "reports/**"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "everything is written",
+   "policy": "{\"$schema\":\"https://vouch-protocol.com/schemas/vouch-policy.json\",\"version\":1,\"description\":\"Everything written\",\"target\":\"files\",\"trust\":{\"issuers\":[\"did:web:agent.example\"],\"keys\":{\"did:web:pinned.example\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"},\"roots\":[\"did:web:company.example\"],\"acceptDelegates\":false,\"allowAnyIssuer\":true},\"credential\":{\"maxLifetime\":\"10m\",\"maxPresentationLifetime\":\"7d\",\"clockSkew\":\"0s\",\"requirePostQuantum\":true,\"requireSuites\":[\"mldsa44-jcs-2024\",\"eddsa-jcs-2022\"],\"maxBytes\":4096},\"checks\":{\"revocation\":false,\"chain\":\"required\",\"requireResource\":false,\"revokedList\":\"lists/revoked.json\"},\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\",\"id\":\"one\",\"target\":\"mail\",\"tier\":\"critical\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"authorityEpochMaxStep\":3,\"tiers\":{\"routine\":{\"statusMaxAge\":\"2h\",\"requireSession\":true,\"trustThreshold\":0.25,\"authority\":{\"enforceEpoch\":true,\"requireLiveCosign\":true},\"intentSealMaxAge\":\"90s\"}}},\"network\":{\"replayStore\":\"memory\",\"didResolution\":false,\"fetchHosts\":[\"Agent.Example\",\"status.example:8443\"],\"fetchBudget\":\"5s\",\"allowedHosts\":[\"api.example:8000\"],\"allowedOrigins\":[\"https://App.example\"],\"workers\":3,\"maxPending\":10,\"maxPendingPerHost\":2},\"heartbeat\":{\"trustedValidators\":[\"did:web:one.example\",\"did:web:two.example\"],\"quorum\":2,\"client\":{\"validator\":\"https://one.example/beat\",\"interval\":\"30s\"},\"validator\":{\"agents\":[\"did:web:agent.example\"],\"acceptAnyDidKey\":true,\"interval\":\"20s\",\"maxMissed\":5,\"voucherValidity\":\"40s\",\"requireAudience\":false,\"quorumMembers\":[\"did:web:one.example\",\"did:web:two.example\"],\"initialTrust\":0.5,\"decayLambda\":0.5,\"maxTtl\":\"2h\",\"scope\":[\"read\",\"write\"],\"maxRequestAge\":\"10s\",\"requireActionLeafHashes\":false}},\"signing\":{\"defaultValidity\":\"1m\",\"maxValidity\":\"2m\",\"hybrid\":true,\"consent\":\"always\",\"allowAnyAction\":true,\"allowGrants\":true},\"robotics\":{\"maxInputBytes\":1048576,\"maxItems\":10000}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "target": "files",
+    "trust": {
+     "issuers": [
+      "did:web:agent.example"
+     ],
+     "keys": {
+      "did:web:pinned.example": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+     },
+     "roots": [
+      "did:web:company.example"
+     ],
+     "acceptDelegates": false,
+     "allowAnyIssuer": true
+    },
+    "credential": {
+     "maxLifetime": "10m",
+     "maxPresentationLifetime": "7d",
+     "clockSkew": "0s",
+     "requirePostQuantum": true,
+     "requireSuites": [
+      "mldsa44-jcs-2024",
+      "eddsa-jcs-2022"
+     ],
+     "maxBytes": 4096
+    },
+    "checks": {
+     "revocation": false,
+     "chain": "required",
+     "requireResource": false,
+     "revokedList": "lists/revoked.json"
+    },
+    "rules": [
+     {
+      "did": "did:web:agent.example",
+      "allow": [
+       {
+        "id": "one",
+        "action": "read",
+        "target": "mail",
+        "resource": "reports/**",
+        "tier": "critical"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "sensitive",
+     "authorityEpochMaxStep": 3,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "2h",
+       "requireSession": true,
+       "trustThreshold": 0.25,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": "90s"
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": false,
+     "fetchHosts": [
+      "agent.example",
+      "status.example:8443"
+     ],
+     "fetchBudget": "5s",
+     "allowedHosts": [
+      "api.example:8000"
+     ],
+     "allowedOrigins": [
+      "https://app.example"
+     ],
+     "workers": 3,
+     "maxPending": 10,
+     "maxPendingPerHost": 2
+    },
+    "heartbeat": {
+     "trustedValidators": [
+      "did:web:one.example",
+      "did:web:two.example"
+     ],
+     "quorum": 2,
+     "client": {
+      "validator": "https://one.example/beat",
+      "interval": "30s"
+     },
+     "validator": {
+      "agents": [
+       "did:web:agent.example"
+      ],
+      "acceptAnyDidKey": true,
+      "interval": "20s",
+      "maxMissed": 5,
+      "voucherValidity": "40s",
+      "requireAudience": false,
+      "quorumMembers": [
+       "did:web:one.example",
+       "did:web:two.example"
+      ],
+      "initialTrust": 0.5,
+      "decayLambda": 0.5,
+      "maxTtl": "2h",
+      "scope": [
+       "read",
+       "write"
+      ],
+      "maxRequestAge": "10s",
+      "requireActionLeafHashes": false
+     }
+    },
+    "signing": {
+     "defaultValidity": "1m",
+     "maxValidity": "2m",
+     "hybrid": true,
+     "consent": "always",
+     "allowAnyAction": true,
+     "allowGrants": true
+    },
+    "robotics": {
+     "maxInputBytes": 1048576,
+     "maxItems": 10000
+    }
+   }
+  },
+  {
+   "name": "an empty list of rules stays",
+   "policy": "{\"version\":1,\"rules\":[]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a DID with an empty allow list",
+   "policy": "{\"version\":1,\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[]}]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [
+     {
+      "did": "did:web:agent.example",
+      "allow": []
+     }
+    ],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a rule takes the policy's target, and a name by its place",
+   "policy": "{\"version\":1,\"target\":\"files\",\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\"},{\"action\":\"read\",\"resource\":\"plans/*\",\"target\":\"*\",\"id\":\"\"}]},{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"open\",\"tier\":\"routine\"}]}]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "target": "files",
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [
+     {
+      "did": "did:web:agent.example",
+      "allow": [
+       {
+        "id": "did:web:agent.example#0",
+        "action": "read",
+        "target": "files",
+        "resource": "reports/**"
+       },
+       {
+        "id": "did:web:agent.example#1",
+        "action": "read",
+        "target": "*",
+        "resource": "plans/*"
+       }
+      ]
+     },
+     {
+      "did": "*",
+      "allow": [
+       {
+        "id": "*#0",
+        "action": "read",
+        "target": "files",
+        "resource": "open",
+        "tier": "routine"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "two blocks for one DID become one",
+   "policy": "{\"version\":1,\"target\":\"files\",\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"a\"},{\"action\":\"read\",\"resource\":\"b\"}]},{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"c\"}]},{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"d\"}]}]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "target": "files",
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [
+     {
+      "did": "did:web:agent.example",
+      "allow": [
+       {
+        "id": "did:web:agent.example#0",
+        "action": "read",
+        "target": "files",
+        "resource": "a"
+       },
+       {
+        "id": "did:web:agent.example#1",
+        "action": "read",
+        "target": "files",
+        "resource": "b"
+       },
+       {
+        "id": "did:web:agent.example#0",
+        "action": "read",
+        "target": "files",
+        "resource": "d"
+       }
+      ]
+     },
+     {
+      "did": "*",
+      "allow": [
+       {
+        "id": "*#0",
+        "action": "read",
+        "target": "files",
+        "resource": "c"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "places in rules are written in one way",
+   "policy": "{\"version\":1,\"target\":\"files\",\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"/a//b/c/\"},{\"action\":\"read\",\"resource\":\"//a/**\"},{\"action\":\"read\",\"resource\":\"public.*\"}]}]}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "target": "files",
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "id": "*#0",
+        "action": "read",
+        "target": "files",
+        "resource": "a/b/c"
+       },
+       {
+        "id": "*#1",
+        "action": "read",
+        "target": "files",
+        "resource": "a/**"
+       },
+       {
+        "id": "*#2",
+        "action": "read",
+        "target": "files",
+        "resource": "public.*"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a root, so delegates are accepted",
+   "policy": "{\"version\":1,\"trust\":{\"roots\":[\"did:web:company.example\"]}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [
+      "did:web:company.example"
+     ],
+     "acceptDelegates": true,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a root, and delegates are not accepted",
+   "policy": "{\"version\":1,\"trust\":{\"roots\":[\"did:web:company.example\"],\"acceptDelegates\":false}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [
+      "did:web:company.example"
+     ],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a root given by its domain",
+   "policy": "{\"version\":1,\"trust\":{\"roots\":[\"Company.example\",\"did:web:Other.example:Team\"]}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [
+      "did:web:company.example",
+      "did:web:Other.example:Team"
+     ],
+     "acceptDelegates": true,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "pinned keys, one of each kind",
+   "policy": "{\"version\":1,\"trust\":{\"keys\":{\"did:web:a.example\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"did:web:b.example\":{\"ed25519\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"},\"did:web:c.example\":{\"ed25519\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"mldsa44\":\"z4sdctNQyqar1dDKJxGScbDBTAwHMAmHgHveUPwaiw6CXPVr3KfogwEjNhgp2kUJNNhjCX7AzQg2eKzhynqzftkgvMswv6DYNUDG2z3dThceo6uVJxW3oTgZ1eTEMgqZ1t6pTMzHbEjPJKD7Sdu8uBmsKKZC8UqtKj9V5qTaukaDJVG8odEFqVcL8yquHg72w3A2XQAXXKuKcGWYv4KSdKUCDt7GZwkRBXsfufgdTXQ4SWMhqtTzLf8D6z8HnxP7XTajJsabEWTZSDUSLjfAddxfxe7BZZYHq97CQarykxJ727DBbfNPQWYMZEapkTnxKcx64StyokSci1tjUYQ4DnaEGbPdJ9gCKWhr3grstEKoQCyMFJ5Vefq4sF5pa8Z5Ts41pa7QvJFPzvbgeg6WPM2JQmSsJ72VMR49GLZ1KNehpdRFArZgCgP6NR8PgfKLd89YRPxZ6gLpaazZi2MSEv7dQ9QaatW8B4CYGfTTgeaM5CQTyLBtstEyDMJFR1zZfiyxbGG76XZw1Q3iNgkzJ4y5YyH6v4JB9z7V6MBhRdGmZZVf6rtbzbE7pTQNyQ3ib8mi3NbcwW3pXgGehX4UtRMivdcswCtcbiHxUfRrm51w4AWaCVn8xTRCUF1ydPViiDL56bVaSJS5CFHUEoEd7SySt6ocPb9oJ6nNKA9JStwvez1sFRcGgRwTTxPTa7Jz6PUAf51WYLXZEVY1N2AHEYJ9ceRekFmz1FwSh7Xju7a7u8d5GD1sLpVKbULBaGkiz5Tdqa2x841S5NrdFdsL8HdyiJ9Qj7rmt76vGxuBB361jtegkmC4X5hjkLubFDdeJKc5AyDAiRyFsUXtaBh9Efa2qi8iRZ1R8ySh6Snxkkopmh9tyKrPyYJvu8Du8gdnHLWBp5TmkZyyEyz8Uy8ey3j24yDP2r2S84X8keNLNb1hxJ31GDKHKtjeHHuzaYcMvyiJuUgMkW8CiibtpxbtiE2RfxJ8UP99TJQM4ymoQoTEuBusv8WtGLQDLLc5EdkyBYPhrZC4T43tGd7ukbVrwHV82BKNDBKeSt7TZ1WqY7cNdDAmUhnCosL8HLq7h1M78wStKGxdBVpmqYfsdYRy9Y3Xgeo8TakekENnFUtMUmFJQV253usb3PeCervkicNDsZKpDPEUJ5a56kjy7Ns2TWt8ci5sX3BTwrPy2gU8VBo6vNKWsYrxy4rkzJV2f4GsCjgUS9i2vukwaawiY6GXgZWFVJH669YtSMCeNGpfLdibkKBLFToprnxWyxhq1ZTa5twN4FENabQ3nuTdpufqGLbxLwCag3UuSG5Q1p9UJuLUZGkd5xztdUYLHwHu1y2GLakLrEaq3k8hXLpcpzfTa4p3qNv7n8tDsAondpbf5qM9Mh3uxCqAjCUwm5wN4qADd5bfgKWxhcK7NECgf6QwvmCcuB3o2t4vCJwPuhv3y6CP4CmSeDCHtUbneCT3cTJLXjP3NhvyXpZVxnDPPVrR5egZUS2aqPP8S99P7dF14hNao87pyHqbNF8LfnW8KW4vfWEXazQrqBPjyw7WB66581Rxk1oq5ovvi55pH8DyCe3pDur2FUzZ55k636hnhjT4VPfUMWSBpXyLKtd72QCPjZdNDf9TKXE1hxjsjLuCz8GSodDNiEqDSqudnxhr4VsQjHmYEdpDCjir93ortTCdSBRJ2nUW9KGneWgyNPQn9pXyGEzDGpRooYRHFEmB7kq1VRdLEK3jo2YRoCJYwp5ZMMeY7tVHbfAZwYfVerhdNi6ZnwBghod6TfohXyufaECTxDAZ\"},\"did:web:d.example\":{\"ed25519\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"slhdsa128\":\"uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA\"},\"did:web:e.example\":{\"ed25519\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"mldsa44\":\"z4sdctNQyqar1dDKJxGScbDBTAwHMAmHgHveUPwaiw6CXPVr3KfogwEjNhgp2kUJNNhjCX7AzQg2eKzhynqzftkgvMswv6DYNUDG2z3dThceo6uVJxW3oTgZ1eTEMgqZ1t6pTMzHbEjPJKD7Sdu8uBmsKKZC8UqtKj9V5qTaukaDJVG8odEFqVcL8yquHg72w3A2XQAXXKuKcGWYv4KSdKUCDt7GZwkRBXsfufgdTXQ4SWMhqtTzLf8D6z8HnxP7XTajJsabEWTZSDUSLjfAddxfxe7BZZYHq97CQarykxJ727DBbfNPQWYMZEapkTnxKcx64StyokSci1tjUYQ4DnaEGbPdJ9gCKWhr3grstEKoQCyMFJ5Vefq4sF5pa8Z5Ts41pa7QvJFPzvbgeg6WPM2JQmSsJ72VMR49GLZ1KNehpdRFArZgCgP6NR8PgfKLd89YRPxZ6gLpaazZi2MSEv7dQ9QaatW8B4CYGfTTgeaM5CQTyLBtstEyDMJFR1zZfiyxbGG76XZw1Q3iNgkzJ4y5YyH6v4JB9z7V6MBhRdGmZZVf6rtbzbE7pTQNyQ3ib8mi3NbcwW3pXgGehX4UtRMivdcswCtcbiHxUfRrm51w4AWaCVn8xTRCUF1ydPViiDL56bVaSJS5CFHUEoEd7SySt6ocPb9oJ6nNKA9JStwvez1sFRcGgRwTTxPTa7Jz6PUAf51WYLXZEVY1N2AHEYJ9ceRekFmz1FwSh7Xju7a7u8d5GD1sLpVKbULBaGkiz5Tdqa2x841S5NrdFdsL8HdyiJ9Qj7rmt76vGxuBB361jtegkmC4X5hjkLubFDdeJKc5AyDAiRyFsUXtaBh9Efa2qi8iRZ1R8ySh6Snxkkopmh9tyKrPyYJvu8Du8gdnHLWBp5TmkZyyEyz8Uy8ey3j24yDP2r2S84X8keNLNb1hxJ31GDKHKtjeHHuzaYcMvyiJuUgMkW8CiibtpxbtiE2RfxJ8UP99TJQM4ymoQoTEuBusv8WtGLQDLLc5EdkyBYPhrZC4T43tGd7ukbVrwHV82BKNDBKeSt7TZ1WqY7cNdDAmUhnCosL8HLq7h1M78wStKGxdBVpmqYfsdYRy9Y3Xgeo8TakekENnFUtMUmFJQV253usb3PeCervkicNDsZKpDPEUJ5a56kjy7Ns2TWt8ci5sX3BTwrPy2gU8VBo6vNKWsYrxy4rkzJV2f4GsCjgUS9i2vukwaawiY6GXgZWFVJH669YtSMCeNGpfLdibkKBLFToprnxWyxhq1ZTa5twN4FENabQ3nuTdpufqGLbxLwCag3UuSG5Q1p9UJuLUZGkd5xztdUYLHwHu1y2GLakLrEaq3k8hXLpcpzfTa4p3qNv7n8tDsAondpbf5qM9Mh3uxCqAjCUwm5wN4qADd5bfgKWxhcK7NECgf6QwvmCcuB3o2t4vCJwPuhv3y6CP4CmSeDCHtUbneCT3cTJLXjP3NhvyXpZVxnDPPVrR5egZUS2aqPP8S99P7dF14hNao87pyHqbNF8LfnW8KW4vfWEXazQrqBPjyw7WB66581Rxk1oq5ovvi55pH8DyCe3pDur2FUzZ55k636hnhjT4VPfUMWSBpXyLKtd72QCPjZdNDf9TKXE1hxjsjLuCz8GSodDNiEqDSqudnxhr4VsQjHmYEdpDCjir93ortTCdSBRJ2nUW9KGneWgyNPQn9pXyGEzDGpRooYRHFEmB7kq1VRdLEK3jo2YRoCJYwp5ZMMeY7tVHbfAZwYfVerhdNi6ZnwBghod6TfohXyufaECTxDAZ\",\"slhdsa128\":\"uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA\"}}}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {
+      "did:web:a.example": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+      "did:web:b.example": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+      "did:web:c.example": {
+       "ed25519": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+       "mldsa44": "z4sdctNQyqar1dDKJxGScbDBTAwHMAmHgHveUPwaiw6CXPVr3KfogwEjNhgp2kUJNNhjCX7AzQg2eKzhynqzftkgvMswv6DYNUDG2z3dThceo6uVJxW3oTgZ1eTEMgqZ1t6pTMzHbEjPJKD7Sdu8uBmsKKZC8UqtKj9V5qTaukaDJVG8odEFqVcL8yquHg72w3A2XQAXXKuKcGWYv4KSdKUCDt7GZwkRBXsfufgdTXQ4SWMhqtTzLf8D6z8HnxP7XTajJsabEWTZSDUSLjfAddxfxe7BZZYHq97CQarykxJ727DBbfNPQWYMZEapkTnxKcx64StyokSci1tjUYQ4DnaEGbPdJ9gCKWhr3grstEKoQCyMFJ5Vefq4sF5pa8Z5Ts41pa7QvJFPzvbgeg6WPM2JQmSsJ72VMR49GLZ1KNehpdRFArZgCgP6NR8PgfKLd89YRPxZ6gLpaazZi2MSEv7dQ9QaatW8B4CYGfTTgeaM5CQTyLBtstEyDMJFR1zZfiyxbGG76XZw1Q3iNgkzJ4y5YyH6v4JB9z7V6MBhRdGmZZVf6rtbzbE7pTQNyQ3ib8mi3NbcwW3pXgGehX4UtRMivdcswCtcbiHxUfRrm51w4AWaCVn8xTRCUF1ydPViiDL56bVaSJS5CFHUEoEd7SySt6ocPb9oJ6nNKA9JStwvez1sFRcGgRwTTxPTa7Jz6PUAf51WYLXZEVY1N2AHEYJ9ceRekFmz1FwSh7Xju7a7u8d5GD1sLpVKbULBaGkiz5Tdqa2x841S5NrdFdsL8HdyiJ9Qj7rmt76vGxuBB361jtegkmC4X5hjkLubFDdeJKc5AyDAiRyFsUXtaBh9Efa2qi8iRZ1R8ySh6Snxkkopmh9tyKrPyYJvu8Du8gdnHLWBp5TmkZyyEyz8Uy8ey3j24yDP2r2S84X8keNLNb1hxJ31GDKHKtjeHHuzaYcMvyiJuUgMkW8CiibtpxbtiE2RfxJ8UP99TJQM4ymoQoTEuBusv8WtGLQDLLc5EdkyBYPhrZC4T43tGd7ukbVrwHV82BKNDBKeSt7TZ1WqY7cNdDAmUhnCosL8HLq7h1M78wStKGxdBVpmqYfsdYRy9Y3Xgeo8TakekENnFUtMUmFJQV253usb3PeCervkicNDsZKpDPEUJ5a56kjy7Ns2TWt8ci5sX3BTwrPy2gU8VBo6vNKWsYrxy4rkzJV2f4GsCjgUS9i2vukwaawiY6GXgZWFVJH669YtSMCeNGpfLdibkKBLFToprnxWyxhq1ZTa5twN4FENabQ3nuTdpufqGLbxLwCag3UuSG5Q1p9UJuLUZGkd5xztdUYLHwHu1y2GLakLrEaq3k8hXLpcpzfTa4p3qNv7n8tDsAondpbf5qM9Mh3uxCqAjCUwm5wN4qADd5bfgKWxhcK7NECgf6QwvmCcuB3o2t4vCJwPuhv3y6CP4CmSeDCHtUbneCT3cTJLXjP3NhvyXpZVxnDPPVrR5egZUS2aqPP8S99P7dF14hNao87pyHqbNF8LfnW8KW4vfWEXazQrqBPjyw7WB66581Rxk1oq5ovvi55pH8DyCe3pDur2FUzZ55k636hnhjT4VPfUMWSBpXyLKtd72QCPjZdNDf9TKXE1hxjsjLuCz8GSodDNiEqDSqudnxhr4VsQjHmYEdpDCjir93ortTCdSBRJ2nUW9KGneWgyNPQn9pXyGEzDGpRooYRHFEmB7kq1VRdLEK3jo2YRoCJYwp5ZMMeY7tVHbfAZwYfVerhdNi6ZnwBghod6TfohXyufaECTxDAZ"
+      },
+      "did:web:d.example": {
+       "ed25519": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      },
+      "did:web:e.example": {
+       "ed25519": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+       "mldsa44": "z4sdctNQyqar1dDKJxGScbDBTAwHMAmHgHveUPwaiw6CXPVr3KfogwEjNhgp2kUJNNhjCX7AzQg2eKzhynqzftkgvMswv6DYNUDG2z3dThceo6uVJxW3oTgZ1eTEMgqZ1t6pTMzHbEjPJKD7Sdu8uBmsKKZC8UqtKj9V5qTaukaDJVG8odEFqVcL8yquHg72w3A2XQAXXKuKcGWYv4KSdKUCDt7GZwkRBXsfufgdTXQ4SWMhqtTzLf8D6z8HnxP7XTajJsabEWTZSDUSLjfAddxfxe7BZZYHq97CQarykxJ727DBbfNPQWYMZEapkTnxKcx64StyokSci1tjUYQ4DnaEGbPdJ9gCKWhr3grstEKoQCyMFJ5Vefq4sF5pa8Z5Ts41pa7QvJFPzvbgeg6WPM2JQmSsJ72VMR49GLZ1KNehpdRFArZgCgP6NR8PgfKLd89YRPxZ6gLpaazZi2MSEv7dQ9QaatW8B4CYGfTTgeaM5CQTyLBtstEyDMJFR1zZfiyxbGG76XZw1Q3iNgkzJ4y5YyH6v4JB9z7V6MBhRdGmZZVf6rtbzbE7pTQNyQ3ib8mi3NbcwW3pXgGehX4UtRMivdcswCtcbiHxUfRrm51w4AWaCVn8xTRCUF1ydPViiDL56bVaSJS5CFHUEoEd7SySt6ocPb9oJ6nNKA9JStwvez1sFRcGgRwTTxPTa7Jz6PUAf51WYLXZEVY1N2AHEYJ9ceRekFmz1FwSh7Xju7a7u8d5GD1sLpVKbULBaGkiz5Tdqa2x841S5NrdFdsL8HdyiJ9Qj7rmt76vGxuBB361jtegkmC4X5hjkLubFDdeJKc5AyDAiRyFsUXtaBh9Efa2qi8iRZ1R8ySh6Snxkkopmh9tyKrPyYJvu8Du8gdnHLWBp5TmkZyyEyz8Uy8ey3j24yDP2r2S84X8keNLNb1hxJ31GDKHKtjeHHuzaYcMvyiJuUgMkW8CiibtpxbtiE2RfxJ8UP99TJQM4ymoQoTEuBusv8WtGLQDLLc5EdkyBYPhrZC4T43tGd7ukbVrwHV82BKNDBKeSt7TZ1WqY7cNdDAmUhnCosL8HLq7h1M78wStKGxdBVpmqYfsdYRy9Y3Xgeo8TakekENnFUtMUmFJQV253usb3PeCervkicNDsZKpDPEUJ5a56kjy7Ns2TWt8ci5sX3BTwrPy2gU8VBo6vNKWsYrxy4rkzJV2f4GsCjgUS9i2vukwaawiY6GXgZWFVJH669YtSMCeNGpfLdibkKBLFToprnxWyxhq1ZTa5twN4FENabQ3nuTdpufqGLbxLwCag3UuSG5Q1p9UJuLUZGkd5xztdUYLHwHu1y2GLakLrEaq3k8hXLpcpzfTa4p3qNv7n8tDsAondpbf5qM9Mh3uxCqAjCUwm5wN4qADd5bfgKWxhcK7NECgf6QwvmCcuB3o2t4vCJwPuhv3y6CP4CmSeDCHtUbneCT3cTJLXjP3NhvyXpZVxnDPPVrR5egZUS2aqPP8S99P7dF14hNao87pyHqbNF8LfnW8KW4vfWEXazQrqBPjyw7WB66581Rxk1oq5ovvi55pH8DyCe3pDur2FUzZ55k636hnhjT4VPfUMWSBpXyLKtd72QCPjZdNDf9TKXE1hxjsjLuCz8GSodDNiEqDSqudnxhr4VsQjHmYEdpDCjir93ortTCdSBRJ2nUW9KGneWgyNPQn9pXyGEzDGpRooYRHFEmB7kq1VRdLEK3jo2YRoCJYwp5ZMMeY7tVHbfAZwYfVerhdNi6ZnwBghod6TfohXyufaECTxDAZ",
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     },
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "times are written in the largest unit that fits",
+   "policy": "{\"version\":1,\"credential\":{\"maxLifetime\":\"3600s\",\"maxPresentationLifetime\":\"48h\",\"clockSkew\":\"120s\"},\"network\":{\"fetchBudget\":\"90s\"}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "2d",
+     "clockSkew": "2m",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "90s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a tier with one setting keeps its other defaults",
+   "policy": "{\"version\":1,\"freshness\":{\"tiers\":{\"critical\":{\"authority\":{\"enforceEpoch\":false}},\"sensitive\":{\"trustThreshold\":1,\"intentSealMaxAge\":null},\"routine\":{\"statusMaxAge\":\"0s\",\"authority\":{}}}}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "0s",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 1.0,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "one worker still has one place for a host",
+   "policy": "{\"version\":1,\"network\":{\"workers\":1}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 1,
+     "maxPending": 64,
+     "maxPendingPerHost": 1
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a host's places are half the workers",
+   "policy": "{\"version\":1,\"network\":{\"workers\":9}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 9,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "origins as a browser sends them",
+   "policy": "{\"version\":1,\"network\":{\"allowedOrigins\":[\"https://App.example:443\",\"http://app.example:80\",\"http://localhost:03000\",\"chrome-extension://abcdefghijklmnopabcdefghijklmnop\"]}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [
+      "https://app.example",
+      "http://app.example",
+      "http://localhost:3000",
+      "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+     ],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a shared replay store is not shown",
+   "policy": "{\"version\":1,\"network\":{\"replayStore\":\"rediss://:secret@cache.example:6380/0\"}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "<url>",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "an empty heartbeat.validator turns it on",
+   "policy": "{\"version\":1,\"heartbeat\":{\"validator\":{}}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     },
+     "validator": {
+      "agents": [],
+      "acceptAnyDidKey": false,
+      "interval": "1m",
+      "maxMissed": 2,
+      "voucherValidity": "2m",
+      "requireAudience": true,
+      "quorumMembers": [],
+      "initialTrust": 1.0,
+      "decayLambda": 0.01,
+      "maxTtl": "1h",
+      "scope": [
+       "agent_actions"
+      ],
+      "maxRequestAge": "2m",
+      "requireActionLeafHashes": true
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a section that is null has its defaults",
+   "policy": "{\"version\":1,\"credential\":null}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "the environment names a shared replay store",
+   "policy": "{\"version\":1}",
+   "replayStoreEnv": "redis://cache.example:6379",
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "<url>",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "the environment holds only spaces",
+   "policy": "{\"version\":1}",
+   "replayStoreEnv": "  ",
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": false,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "trustedValidators": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": false,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  }
+ ]
+}

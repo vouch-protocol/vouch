@@ -225,6 +225,37 @@ pub fn build_agent_identity(
     sign(&credential, issuer_seed, &issuer_did, created)
 }
 
+/// Issue a credential that says who an agent is.
+///
+/// This is [`build_agent_identity`] under the name every SDK shares. It takes
+/// the same arguments and gives the same credential, of type
+/// `AgentIdentityCredential`. A recognized issuer signs it about someone
+/// else's agent. It carries one signature (Ed25519); it makes no ML-DSA-44 or
+/// SLH-DSA signature.
+#[allow(clippy::too_many_arguments)]
+pub fn build_agent_identity_credential(
+    issuer_seed: &[u8],
+    subject_did: &str,
+    attributes: &Value,
+    valid_seconds: i64,
+    valid_from: &str,
+    created: &str,
+    credential_status: Option<Value>,
+    credential_id: &str,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
+    build_agent_identity(
+        issuer_seed,
+        subject_did,
+        attributes,
+        valid_seconds,
+        valid_from,
+        created,
+        credential_status,
+        credential_id,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
@@ -448,8 +479,10 @@ impl ChainHost for DidKeyHost {
 /// Verify an agent identity against a pinned Vouch root, fully offline for
 /// did:key issuers (see [`walk_identity_chain`] for a host that resolves
 /// other DIDs, checks revocation, and verifies the action credential with its
-/// verifier). `action_credential`, when given, must verify under its did:key
-/// issuer inside its window and be issued by the agent.
+/// verifier). `action_credential`, when given, must pass the full check
+/// ([`crate::credentials::verify_with_roots`]) under its did:key issuer and be
+/// issued by the agent. When it carries a delegation chain, the chain must
+/// start at `trusted_root`: the pinned root is the one starting point.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_identity_chain(
     identity_credential: &Value,
@@ -485,14 +518,21 @@ pub fn verify_identity_chain(
         Some(i) => i,
         None => return IdentityChainResult::fail("action_proof_invalid"),
     };
-    match resolve_key(&action_issuer) {
-        Some(pk) => match data_integrity::verify_proof(action_cred, &pk) {
-            Ok(true) => {}
-            _ => return IdentityChainResult::fail("action_proof_invalid"),
-        },
-        None => return IdentityChainResult::fail("action_proof_invalid"),
-    }
-    if !within_window(action_cred, now_iso, clock_skew_seconds) {
+    // The full check: the credential's own rules, a proof that names its
+    // issuer, the signature, the window, and a delegation chain that starts at
+    // the pinned root (the other SDKs start it at the roots their caller pins).
+    let roots = [trusted_root.to_string()];
+    let verified = resolve_key(&action_issuer).is_some_and(|key| {
+        crate::credentials::verify_with_roots(
+            action_cred,
+            &key,
+            now_iso,
+            clock_skew_seconds,
+            &roots,
+        )
+        .is_ok_and(|v| v.is_valid())
+    });
+    if !verified {
         return IdentityChainResult::fail("action_proof_invalid");
     }
     if Some(action_issuer.as_str()) != result.agent_did.as_deref() {
@@ -643,35 +683,6 @@ fn verify_trust_credential(
         return reason("not_yet_valid");
     }
     Ok(())
-}
-
-/// Whether `now_iso` falls inside the credential's validity window (used for the
-/// optional action credential check).
-fn within_window(credential: &Value, now_iso: &str, clock_skew_seconds: i64) -> bool {
-    let obj = match credential.as_object() {
-        Some(o) => o,
-        None => return false,
-    };
-    let vf = obj.get("validFrom").and_then(|v| v.as_str());
-    let vu = obj.get("validUntil").and_then(|v| v.as_str());
-    let (vf, vu) = match (vf, vu) {
-        (Some(a), Some(b)) => (a, b),
-        _ => return false,
-    };
-    let now = match parse_protocol_time_ns(now_iso) {
-        Ok(n) => n,
-        Err(_) => return false,
-    };
-    let from = match parse_protocol_time_ns(vf) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-    let until = match parse_protocol_time_ns(vu) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-    let skew = seconds_to_ns(clock_skew_seconds);
-    from <= until && now >= from - skew && now <= until + skew
 }
 
 /// Resolve an issuer's Ed25519 public key. Offline for did:key issuers, which is
@@ -1382,6 +1393,173 @@ mod tests {
         );
     }
 
+    /// An action credential by the agent, its proof naming `method`.
+    fn action_by_agent(method: &str) -> Value {
+        let agent = did_of_seed(&AGENT_SEED).unwrap();
+        let intent = json!({
+            "action": "read",
+            "target": "files",
+            "resource": "https://api.example.com/reports/q3",
+        });
+        let unsigned = json!({
+            "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+            "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+            "type": [VC_TYPE, "VouchCredential"],
+            "issuer": agent,
+            "validFrom": "2026-06-30T23:59:00Z",
+            "validUntil": "2026-07-01T00:04:00Z",
+            "credentialSubject": {"id": agent, "vouchVersion": "1.0", "intent": intent},
+        });
+        let opts = BuildProofOptions::new(method, "2026-06-30T23:59:00Z");
+        data_integrity::sign(&unsigned, &AGENT_SEED, &opts).unwrap()
+    }
+
+    // The action credential passes the full check: its proof names the agent,
+    // it is inside its window, and it carries what a credential must.
+    #[test]
+    fn the_action_credential_passes_the_full_check() {
+        let (root, recognition, identity) = build_all();
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        let agent = did_of_seed(&AGENT_SEED).unwrap();
+        let other = did_of_seed(&ISSUER_SEED).unwrap();
+        let walk = |action: &Value, now: &str| {
+            verify_identity_chain(
+                &identity,
+                &recognition,
+                &root_did,
+                Some(&root),
+                Some(action),
+                ACTION_ISSUE_AGENT_IDENTITY,
+                now,
+                30,
+            )
+        };
+        let good = action_by_agent(&verification_method_of(&agent));
+        let result = walk(&good, NOW);
+        assert!(result.ok, "{:?}", result.reason);
+        assert!(walk(&action_by_agent(&format!("{agent}#key-1")), NOW).ok);
+
+        let mut refused = vec![
+            (verification_method_of(&other), "names another DID"),
+            (format!("{agent}#key-9"), "names no key of the agent's"),
+            (agent.clone(), "has no fragment"),
+        ]
+        .into_iter()
+        .map(|(method, why)| (action_by_agent(&method), why))
+        .collect::<Vec<_>>();
+        let mut tampered = good.clone();
+        tampered["credentialSubject"]["intent"]["action"] = json!("delete");
+        refused.push((tampered, "changed after signing"));
+        let mut bare = good.clone();
+        bare.as_object_mut().unwrap().remove("proof");
+        refused.push((bare, "has no proof"));
+        for (action, why) in refused {
+            let result = walk(&action, NOW);
+            assert!(!result.ok, "{why}");
+            assert_eq!(
+                result.reason.as_deref(),
+                Some("action_proof_invalid"),
+                "{why}"
+            );
+        }
+        for now in ["2026-07-01T00:04:31Z", "2026-06-30T23:58:29Z"] {
+            assert_eq!(
+                walk(&good, now).reason.as_deref(),
+                Some("action_proof_invalid"),
+                "{now}"
+            );
+        }
+    }
+
+    /// An action credential by the agent that carries a one-link delegation
+    /// chain: `grantor_seed` signs the grant that names the agent.
+    fn delegated_action(grantor_seed: &[u8; 32]) -> Value {
+        let agent = did_of_seed(&AGENT_SEED).unwrap();
+        let grantor = did_of_seed(grantor_seed).unwrap();
+        let (from, until) = ("2026-06-30T23:00:00Z", "2026-07-01T01:00:00Z");
+        let grant_opts = crate::credentials::BuildCredentialOptions {
+            issuer_did: grantor.clone(),
+            credential_id: "urn:uuid:55555555-5555-5555-5555-555555555555".into(),
+            intent: json!({
+                "action": "read",
+                "target": "files",
+                "resource": "https://api.example.com/reports",
+                "delegatee": agent,
+            }),
+            valid_from: from.into(),
+            valid_until: until.into(),
+            reputation_score: None,
+            delegation_chain: None,
+            credential_status: None,
+        };
+        let grant = crate::credentials::sign_vouch_credential(
+            &grant_opts,
+            grantor_seed,
+            &BuildProofOptions::new(verification_method_of(&grantor), from),
+        )
+        .unwrap();
+        let intent = json!({
+            "action": "read",
+            "target": "files",
+            "resource": "https://api.example.com/reports/q3",
+        });
+        let link = json!({
+            "issuer": grantor,
+            "subject": agent,
+            "intent": intent,
+            "validFrom": from,
+            "validUntil": until,
+            "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
+            "parentCredential": grant,
+        });
+        let action_opts = crate::credentials::BuildCredentialOptions {
+            issuer_did: agent.clone(),
+            credential_id: "urn:uuid:66666666-6666-6666-6666-666666666666".into(),
+            intent,
+            valid_from: "2026-06-30T23:59:00Z".into(),
+            valid_until: "2026-07-01T00:04:00Z".into(),
+            reputation_score: None,
+            delegation_chain: Some(json!([link])),
+            credential_status: None,
+        };
+        crate::credentials::sign_vouch_credential(
+            &action_opts,
+            &AGENT_SEED,
+            &BuildProofOptions::new(verification_method_of(&agent), "2026-06-30T23:59:00Z"),
+        )
+        .unwrap()
+    }
+
+    // An action credential that carries a delegation chain is taken when the
+    // chain starts at the pinned root, and refused when it starts anywhere
+    // else.
+    #[test]
+    fn a_delegated_action_starts_at_the_pinned_root() {
+        let (root, recognition, identity) = build_all();
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        let walk = |action: &Value| {
+            verify_identity_chain(
+                &identity,
+                &recognition,
+                &root_did,
+                Some(&root),
+                Some(action),
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                30,
+            )
+        };
+        let from_root = delegated_action(&ROOT_SEED);
+        let result = walk(&from_root);
+        assert!(result.ok, "{:?}", result.reason);
+
+        let from_other = delegated_action(&ISSUER_SEED);
+        assert_eq!(
+            walk(&from_other).reason.as_deref(),
+            Some("action_proof_invalid")
+        );
+    }
+
     // A recognition that does not grant the required action is rejected.
     #[test]
     fn wrong_action_is_rejected() {
@@ -1630,5 +1808,217 @@ mod tests {
             rules_json(&r).unwrap()["credential"]["validUntil"],
             json!("9999-12-31T23:59:59Z")
         );
+    }
+
+    // The shared name and the first name are one function: the same
+    // credential for a good input, the same refusal for a bad one.
+    #[test]
+    fn the_shared_name_builds_the_same_agent_identity_credential() {
+        let agent_did = did_of_seed(&AGENT_SEED).unwrap();
+        let (root, recognition, first) = build_all();
+        let shared = build_agent_identity_credential(
+            &ISSUER_SEED,
+            &agent_did,
+            &agent_attributes(),
+            VALID_SECONDS,
+            VALID_FROM,
+            CREATED,
+            None,
+            IDENTITY_ID,
+        )
+        .unwrap();
+        assert_eq!(shared, first, "one credential under both names");
+        assert_eq!(shared["type"], json!([VC_TYPE, AGENT_IDENTITY_TYPE]));
+        // One signature, and it is the Ed25519 one.
+        let proof = shared["proof"].as_object().expect("one proof, not a set");
+        assert_eq!(proof["cryptosuite"], json!("eddsa-jcs-2022"));
+        assert_eq!(
+            shared["proof"]["proofValue"],
+            load_vector()["agentIdentity"]["proof"]["proofValue"]
+        );
+
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        let chain = |identity: &Value, trusted: &str| {
+            verify_identity_chain(
+                identity,
+                &recognition,
+                trusted,
+                Some(&root),
+                None,
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                30,
+            )
+        };
+        assert!(chain(&shared, &root_did).ok);
+
+        // A changed attribute no longer matches the signature.
+        let mut changed = shared.clone();
+        changed["credentialSubject"]["identity"]["owner"] = json!("Someone Else");
+        assert_eq!(
+            chain(&changed, &root_did).reason.as_deref(),
+            Some("identity_proof_invalid")
+        );
+        // Another root is not the one that recognized the issuer.
+        let other_root = did_of_seed(&AGENT_SEED).unwrap();
+        assert!(!chain(&shared, &other_root).ok);
+        // An issuer the root never recognized signs with the wrong key.
+        let stranger = build_agent_identity_credential(
+            &[0x09; 32],
+            &agent_did,
+            &agent_attributes(),
+            VALID_SECONDS,
+            VALID_FROM,
+            CREATED,
+            None,
+            IDENTITY_ID,
+        )
+        .unwrap();
+        assert_eq!(
+            chain(&stranger, &root_did),
+            chain(
+                &build_agent_identity(
+                    &[0x09; 32],
+                    &agent_did,
+                    &agent_attributes(),
+                    VALID_SECONDS,
+                    VALID_FROM,
+                    CREATED,
+                    None,
+                    IDENTITY_ID,
+                )
+                .unwrap(),
+                &root_did
+            )
+        );
+        assert!(!chain(&stranger, &root_did).ok);
+    }
+
+    #[test]
+    fn the_shared_name_refuses_what_the_first_name_refuses() {
+        let agent_did = did_of_seed(&AGENT_SEED).unwrap();
+        let issuer_did = did_of_seed(&ISSUER_SEED).unwrap();
+        let good = agent_attributes();
+        let status = json!({"type": "BitstringStatusListEntry"});
+        // (seed, subject, attributes, lifetime, valid_from, status)
+        let cases: [(&[u8], &str, Value, i64, &str, Option<Value>); 8] = [
+            (&ISSUER_SEED, "", good.clone(), 60, VALID_FROM, None),
+            (&ISSUER_SEED, &agent_did, json!({}), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                json!(["owner"]),
+                60,
+                VALID_FROM,
+                None,
+            ),
+            (&ISSUER_SEED, &agent_did, json!(null), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &issuer_did,
+                good.clone(),
+                60,
+                VALID_FROM,
+                None,
+            ),
+            (&[0x02; 31], &agent_did, good.clone(), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                good.clone(),
+                i64::MAX,
+                VALID_FROM,
+                None,
+            ),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                good.clone(),
+                60,
+                "yesterday",
+                Some(status),
+            ),
+        ];
+        for (index, (seed, subject, attributes, seconds, from, status)) in
+            cases.into_iter().enumerate()
+        {
+            let first = build_agent_identity(
+                seed,
+                subject,
+                &attributes,
+                seconds,
+                from,
+                CREATED,
+                status.clone(),
+                IDENTITY_ID,
+            );
+            let shared = build_agent_identity_credential(
+                seed,
+                subject,
+                &attributes,
+                seconds,
+                from,
+                CREATED,
+                status,
+                IDENTITY_ID,
+            );
+            assert!(first.is_err(), "case {index} is a bad input");
+            assert_eq!(shared, first, "case {index}");
+        }
+    }
+
+    // test-vectors/names/names.json lists the names of this module that
+    // every SDK shares. Each one is here, beside its first name, and the two
+    // give the same credential.
+    #[test]
+    fn the_names_vector_lists_names_this_module_has() {
+        type Build = fn(&[u8], &str, &Value, i64, &str, &str, Option<Value>, &str) -> Result<Value>;
+        let declared: [(&str, Build); 2] = [
+            ("build_agent_identity", build_agent_identity),
+            (
+                "build_agent_identity_credential",
+                build_agent_identity_credential,
+            ),
+        ];
+        let call = |name: &str| -> Result<Value> {
+            let build = declared
+                .iter()
+                .find(|(declared_name, _)| *declared_name == name)
+                .unwrap_or_else(|| panic!("names.json lists {name}, which is not declared here"))
+                .1;
+            build(
+                &ISSUER_SEED,
+                &did_of_seed(&AGENT_SEED).unwrap(),
+                &agent_attributes(),
+                VALID_SECONDS,
+                VALID_FROM,
+                CREATED,
+                None,
+                IDENTITY_ID,
+            )
+        };
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/names/names.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read names {}: {e}", path.display()));
+        let names: Value = serde_json::from_str(&text).expect("names.json is valid JSON");
+        let mut listed = 0;
+        for row in names["linked"].as_array().expect("linked is a list") {
+            let Some(entries) = row["rust"].as_array() else {
+                continue;
+            };
+            for entry in entries {
+                if entry["of"] != json!("vouch_core::root_of_trust") {
+                    continue;
+                }
+                listed += 1;
+                assert_eq!(entry["kind"], json!("call"), "{entry}");
+                let shared = call(entry["name"].as_str().expect("a name"));
+                let first = call(entry["old"].as_str().expect("the first name"));
+                assert!(shared.is_ok(), "{entry}");
+                assert_eq!(shared, first, "{entry}");
+            }
+        }
+        assert!(listed >= 1, "names.json lists no name of this module");
     }
 }

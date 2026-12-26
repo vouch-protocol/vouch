@@ -1,0 +1,135 @@
+{
+  "description": "A whole number in a signed document has an exact reading only inside the 64-bit range: from -9223372036854775808 to 18446744073709551615. Every SDK refuses to sign or verify a document that holds one outside it, anywhere, with one message. An amount that large is written as text. A number written with a fraction or an exponent is a double in every language, and is signed as RFC 8785 writes it.",
+  "publicKeyB64": "jkhuj7eUmduip4nGsWOdQJSVIzx54Or1Li6h/J27tz8=",
+  "publicKeyMultibase": "z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14",
+  "seedB64": "Tk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk4=",
+  "verificationMethod": "did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14",
+  "cases": [
+    {
+      "name": "the largest whole number",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":18446744073709551615},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2cE3eqacm82tJ6ocupaYxPbFbYqtFfpxQ99zsSeamag7rNdEoNg1xiCdmMvUoX2EEtLqanpEqtVJq5TqvAb7HH55\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":18446744073709551615}}",
+      "accepted": true
+    },
+    {
+      "name": "the smallest whole number",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":-9223372036854775808},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4nL216MN54UHFctjogBPFD8CvyF43KXomkj3pVn3ewB9997DAicQM8T5bnrt2MD4udHQDJf44LuqByQ4xGLfXDct\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":-9223372036854775808}}",
+      "accepted": true
+    },
+    {
+      "name": "a large number written with an exponent",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1e+20},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z56veUAYQ5MAdbwis9DJTtjXteujML4iHSqYqP3siwBWFVMRBaFoetdAjQ8SUCk1p1WamTfyEW3q5r1KyhnbwjR24\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1e+20}}",
+      "accepted": true,
+      "plainNumberMessage": "the whole number 100000000000000000000 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "a number of 22 digits written with an exponent",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1e+21},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4YFVWLJQUP3UvJXbjiMzakNkAfohHcFvyEDZp8EnG5jvSf3sQVUd1iYZaG89ZkVjSn4pAjpFx5FbnmivC9HNYaHR\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1e+21}}",
+      "accepted": true,
+      "plainNumberMessage": "the whole number 1000000000000000000000 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "a large amount written as text",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":\"100000000000000000001\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2DQ9e4QN3fg6gyRpnahpd3cZGKHEVwMyZ4fm6qmtSnSWwPwDhrxyrhvSDnKQUfTgqhPc9edQwwWc2HzVf9KgafJ6\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":\"100000000000000000001\"}}",
+      "accepted": true
+    },
+    {
+      "name": "a member named with a large number",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"100000000000000000001\":1},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zgCiyZ6QTQWTg8QMSe7HSNs1KoCEjUYnkfzMbmc6jwWJYjYykC8mE9G17FJkQ83XkmCN3tJVYkw9FcB6jeatiTuX\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"100000000000000000001\":1}}",
+      "accepted": true
+    },
+    {
+      "name": "a number with a fraction",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1.5},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2UukMNcSii8ggHRibbQ2nnxypgKnNV6qTS1bXatMaSgPs5fDrurJNAD6jyN8WW2MLqFcBMQJPneYq4W3yG3GLpsq\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1.5}}",
+      "accepted": true
+    },
+    {
+      "name": "one past the largest",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":18446744073709551616},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3uwEG62iHfYZdQvYUizBnMK8hUFNft7M7FF2UVfgp9icms4gwyT8sdATGJ6auDqFSUHvB1yRSPaMJbNsFG2muYR2\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":18446744073709551616}}",
+      "accepted": false,
+      "message": "the whole number 18446744073709551616 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "one below the smallest",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":-9223372036854775809},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2j6XyNx4uM8WMuujygFPfcLqzi6uqiLQFYfuXJBATGHMX28xodVp122VNozr9g9z3mboCiXTC5XJLo13kqQohvRe\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":-9223372036854775809}}",
+      "accepted": false,
+      "message": "the whole number -9223372036854775809 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "an amount of 21 digits",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":100000000000000000001},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z56veUAYQ5MAdbwis9DJTtjXteujML4iHSqYqP3siwBWFVMRBaFoetdAjQ8SUCk1p1WamTfyEW3q5r1KyhnbwjR24\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":100000000000000000001}}",
+      "accepted": false,
+      "message": "the whole number 100000000000000000001 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "another amount of 21 digits",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":100000000000000000007},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z56veUAYQ5MAdbwis9DJTtjXteujML4iHSqYqP3siwBWFVMRBaFoetdAjQ8SUCk1p1WamTfyEW3q5r1KyhnbwjR24\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":100000000000000000007}}",
+      "accepted": false,
+      "message": "the whole number 100000000000000000007 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "an amount of 22 digits",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1000000000000000000001},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4YFVWLJQUP3UvJXbjiMzakNkAfohHcFvyEDZp8EnG5jvSf3sQVUd1iYZaG89ZkVjSn4pAjpFx5FbnmivC9HNYaHR\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1000000000000000000001}}",
+      "accepted": false,
+      "message": "the whole number 1000000000000000000001 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "inside a list in an object",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"a\":[1,{\"b\":[2,99999999999999999999]}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5WkNCYivXxPb893TnVPKDMCv84rjGoR4CtSw9heeBRzeFJQRsgnNNBJ6aeXdvXxxdSTjpRdZ9WDCGvWfdd7VxMhA\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"a\":[1,{\"b\":[2,99999999999999999999]}]}}",
+      "accepted": false,
+      "message": "the whole number 99999999999999999999 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "after text that holds a quote",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"a\":\"\\\"1\",\"n\":18446744073709551616},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zjVZX2DSqvjq6s46YtYsEnkcnZGy9LgSfDTF31Q9LJ37XmYJJpfQ4XH9HWJy7t7r9mxCv9kVToe7JDaKM1TRyp9Z\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"a\":\"\\\"1\",\"n\":18446744073709551616}}",
+      "accepted": false,
+      "message": "the whole number 18446744073709551616 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "inside the proof",
+      "document": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T00:00:00Z\",\"verificationMethod\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14#z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"proofPurpose\":\"assertionMethod\",\"n\":18446744073709551616,\"proofValue\":\"z43h2pBAD37P6613CgQ9JKnvEAN3jdz7Uu6Lt5EF2GGZBuxntftTJCiHz56gFroZwasrE9joLff75KsG9y52cxgzu\"}}",
+      "unsigned": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:key:z6Mkp2fzpTkAj2sD7JjGHh1APV95HW6mJVcz6vM7bLHeSA14\",\"credentialSubject\":{\"n\":1}}",
+      "accepted": false,
+      "message": "the whole number 18446744073709551616 is outside the 64-bit range, so it has no exact JSON reading",
+      "proofOnly": true
+    }
+  ],
+  "passportUris": [
+    {
+      "name": "the largest whole number",
+      "uri": "vouch-passport:ueyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCJdLCJpc3N1ZXIiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7Im4iOjE4NDQ2NzQ0MDczNzA5NTUxNjE1fSwicHJvb2YiOnsiQGNvbnRleHQiOlsiaHR0cHM6Ly93d3cudzMub3JnL25zL2NyZWRlbnRpYWxzL3YyIl0sInR5cGUiOiJEYXRhSW50ZWdyaXR5UHJvb2YiLCJjcnlwdG9zdWl0ZSI6ImVkZHNhLWpjcy0yMDIyIiwiY3JlYXRlZCI6IjIwMjYtMTItMjRUMDA6MDA6MDBaIiwidmVyaWZpY2F0aW9uTWV0aG9kIjoiZGlkOmtleTp6Nk1rcDJmenBUa0FqMnNEN0pqR0hoMUFQVjk1SFc2bUpWY3o2dk03YkxIZVNBMTQjejZNa3AyZnpwVGtBajJzRDdKakdIaDFBUFY5NUhXNm1KVmN6NnZNN2JMSGVTQTE0IiwicHJvb2ZQdXJwb3NlIjoiYXNzZXJ0aW9uTWV0aG9kIiwicHJvb2ZWYWx1ZSI6InoyY0UzZXFhY204MnRKNm9jdXBhWXhQYkZiWXF0RmZweFE5OXpzU2VhbWFnN3JOZEVvTmcxeGlDZG1NdlVvWDJFRXRMcWFucEVxdFZKcTVUcXZBYjdISDU1In19",
+      "accepted": true
+    },
+    {
+      "name": "an amount of 21 digits",
+      "uri": "vouch-passport:ueyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCJdLCJpc3N1ZXIiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7Im4iOjEwMDAwMDAwMDAwMDAwMDAwMDAwMX0sInByb29mIjp7IkBjb250ZXh0IjpbImh0dHBzOi8vd3d3LnczLm9yZy9ucy9jcmVkZW50aWFscy92MiJdLCJ0eXBlIjoiRGF0YUludGVncml0eVByb29mIiwiY3J5cHRvc3VpdGUiOiJlZGRzYS1qY3MtMjAyMiIsImNyZWF0ZWQiOiIyMDI2LTEyLTI0VDAwOjAwOjAwWiIsInZlcmlmaWNhdGlvbk1ldGhvZCI6ImRpZDprZXk6ejZNa3AyZnpwVGtBajJzRDdKakdIaDFBUFY5NUhXNm1KVmN6NnZNN2JMSGVTQTE0I3o2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCIsInByb29mUHVycG9zZSI6ImFzc2VydGlvbk1ldGhvZCIsInByb29mVmFsdWUiOiJ6NTZ2ZVVBWVE1TUFkYndpczlESlR0alh0ZXVqTUw0aUhTcVlxUDNzaXdCV0ZWTVJCYUZvZXRkQWpROFNVQ2sxcDFXYW1UZnlFVzNxNXIxS3lobmJ3alIyNCJ9fQ",
+      "accepted": false,
+      "message": "the whole number 100000000000000000001 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "an amount of 22 digits",
+      "uri": "vouch-passport:ueyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCJdLCJpc3N1ZXIiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7Im4iOjEwMDAwMDAwMDAwMDAwMDAwMDAwMDF9LCJwcm9vZiI6eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6IkRhdGFJbnRlZ3JpdHlQcm9vZiIsImNyeXB0b3N1aXRlIjoiZWRkc2EtamNzLTIwMjIiLCJjcmVhdGVkIjoiMjAyNi0xMi0yNFQwMDowMDowMFoiLCJ2ZXJpZmljYXRpb25NZXRob2QiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCN6Nk1rcDJmenBUa0FqMnNEN0pqR0hoMUFQVjk1SFc2bUpWY3o2dk03YkxIZVNBMTQiLCJwcm9vZlB1cnBvc2UiOiJhc3NlcnRpb25NZXRob2QiLCJwcm9vZlZhbHVlIjoiejRZRlZXTEpRVVAzVXZKWGJqaU16YWtOa0Fmb2hIY0Z2eUVEWnA4RW5HNWp2U2Yzc1FWVWQxaVlaYUc4OVprVmpTbjRwQWpwRng1RmJubWl2QzlITllhSFIifX0",
+      "accepted": false,
+      "message": "the whole number 1000000000000000000001 is outside the 64-bit range, so it has no exact JSON reading"
+    },
+    {
+      "name": "inside the proof",
+      "uri": "vouch-passport:ueyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCJdLCJpc3N1ZXIiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7Im4iOjF9LCJwcm9vZiI6eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwidHlwZSI6IkRhdGFJbnRlZ3JpdHlQcm9vZiIsImNyeXB0b3N1aXRlIjoiZWRkc2EtamNzLTIwMjIiLCJjcmVhdGVkIjoiMjAyNi0xMi0yNFQwMDowMDowMFoiLCJ2ZXJpZmljYXRpb25NZXRob2QiOiJkaWQ6a2V5Ono2TWtwMmZ6cFRrQWoyc0Q3SmpHSGgxQVBWOTVIVzZtSlZjejZ2TTdiTEhlU0ExNCN6Nk1rcDJmenBUa0FqMnNEN0pqR0hoMUFQVjk1SFc2bUpWY3o2dk03YkxIZVNBMTQiLCJwcm9vZlB1cnBvc2UiOiJhc3NlcnRpb25NZXRob2QiLCJuIjoxODQ0Njc0NDA3MzcwOTU1MTYxNiwicHJvb2ZWYWx1ZSI6Ino0M2gycEJBRDM3UDY2MTNDZ1E5SktudkVBTjNqZHo3VXU2THQ1RUYyR0daQnV4bnRmdFRKQ2lIejU2Z0Zyb1p3YXNyRTlqb0xmZjc1S3NHOXk1MmN4Z3p1In19",
+      "accepted": false,
+      "message": "the whole number 18446744073709551616 is outside the 64-bit range, so it has no exact JSON reading"
+    }
+  ]
+}

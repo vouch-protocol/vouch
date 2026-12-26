@@ -88,6 +88,9 @@ func stateText(credential map[string]any) ([]byte, error) {
 	if credential == nil {
 		return nil, errors.New("an AuthorityState must be a JSON object")
 	}
+	if err := core.CheckExactJSON(credential); err != nil {
+		return nil, err
+	}
 	return core.Marshal(credential)
 }
 
@@ -452,7 +455,7 @@ func VerifyAuthorityStateBound(credential map[string]any, binding AuthorityBindi
 	if binding.Trusted != nil && len(binding.Trusted) == 0 {
 		return nil, ErrEmptyTrustedAuthorities
 	}
-	if credential == nil {
+	if credential == nil || core.CheckExactJSON(credential) != nil {
 		return nil, nil
 	}
 	text, err := core.Marshal(credential)
@@ -509,8 +512,14 @@ type voucherAuthority struct {
 	Problem *string `json:"problem"`
 }
 
-func readVoucherAuthority(voucher any) voucherAuthority {
+// readVoucherAuthority asks the core to read a voucher's authority fields,
+// after check (core.CheckExactJSON, or core.CheckUTF8Only for an answer that only
+// names a problem with the fields) passes.
+func readVoucherAuthority(voucher any, check func(any) error) voucherAuthority {
 	var out voucherAuthority
+	if check(voucher) != nil {
+		return out
+	}
 	text, err := core.Marshal(voucher)
 	if err != nil {
 		return out
@@ -530,7 +539,9 @@ func VoucherAuthorityProblem(subject any) string {
 	if _, ok := subject.(map[string]any); !ok {
 		return ""
 	}
-	out := readVoucherAuthority(map[string]any{"credentialSubject": subject})
+	// Only the four fields are read and no signature is checked, so a wide
+	// float elsewhere in the subject does not hide their problem.
+	out := readVoucherAuthority(map[string]any{"credentialSubject": subject}, core.CheckUTF8Only)
 	if out.Problem == nil {
 		return ""
 	}
@@ -552,7 +563,7 @@ func VoucherAuthorityOf(voucher map[string]any) *VoucherAuthority {
 	if voucher == nil {
 		return nil
 	}
-	a := readVoucherAuthority(voucher).Authority
+	a := readVoucherAuthority(voucher, core.CheckExactJSON).Authority
 	if a == nil {
 		return nil
 	}
@@ -583,6 +594,9 @@ func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed2551
 	var text []byte
 	if state != nil {
 		var err error
+		if core.CheckExactJSON(state) != nil {
+			return nil, AuthorityStateMissing, nil
+		}
 		if text, err = core.Marshal(state); err != nil {
 			return nil, AuthorityStateMissing, nil
 		}
@@ -605,7 +619,8 @@ func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed2551
 		"nowIso":             nowISO,
 		"clockSkewSeconds":   clockSkewSeconds,
 	}
-	if voucher != nil {
+	// A voucher with no exact JSON form counts as none, as in TypeScript.
+	if voucher != nil && core.CheckExactJSON(voucher) == nil {
 		request["voucher"] = voucher
 	}
 	if caller != "" {

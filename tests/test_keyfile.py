@@ -90,10 +90,37 @@ OTHER = generate_identity("other.example.com")
         ('{"id": "%s", "verificationMethod": [], "id": "x"}' % DID, "not valid JSON"),
         ("[]", "JSON object"),
     ],
+    # The documents hold keys made new in each process. Test names must not:
+    # parallel test workers have to collect the same names.
+    ids=lambda value: "document" if value.startswith(("{", "[")) else None,
 )
 def test_bad_key_files_are_refused(text, reason):
     with pytest.raises(keyfile.KeyFileError, match=reason):
         keyfile.loads(text)
+
+
+def test_a_long_or_odd_did_is_not_repeated_in_an_error():
+    odd = "did:web:a.example\x1b[2J\u202e" + "SECRET-PASTED-HERE" * 200
+
+    def rename(doc, methods, slot="key-2"):
+        doc["id"] = odd
+        for method in methods:
+            method["controller"] = odd
+        methods[0]["id"] = f"{odd}#{slot}"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(rename))
+    said = str(refused.value)
+    assert said.endswith("the Ed25519 key's id must be the key file's DID with #key-1 after it")
+    assert "SECRET" not in said and "\x1b" not in said
+
+    def controller(doc, methods):
+        rename(doc, methods, "key-1")
+        methods[0]["controller"] = "did:web:b.example"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(controller))
+    assert str(refused.value).endswith("its controller is not the key file's DID")
 
 
 def test_older_formats_are_refused_with_the_converter_named():

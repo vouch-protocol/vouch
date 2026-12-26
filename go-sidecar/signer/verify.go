@@ -1,8 +1,8 @@
 // Credential verification: the verifier's decision runs in the Rust core
 // (vouch_core::decision, through internal/core), the same code every SDK
 // calls. This file keeps the host's jobs: the Go options, asking the
-// caller's key resolvers, resolving did:webvh issuers through the caller's
-// log fetcher, fetching status lists, and the replay store.
+// caller's key resolvers, reading did:web documents and did:webvh logs through
+// the caller's fetchers, fetching status lists, and the replay store.
 //
 // VerifyWith is the full verifier. VerifyCredential and Verify are the older
 // entry points; they run the same checks.
@@ -22,6 +22,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
@@ -125,6 +126,11 @@ type ReplayStore interface {
 // resolver does not know (a did:key then uses its own key). An error means
 // the lookup failed: the DID is refused, and a did:key's own key is never
 // used in its place.
+//
+// A KeyResolver gives one key, so one signature is checked with it: the
+// Ed25519 one. A DID document can list a post-quantum key as well.
+// WithDIDDocumentFetcher (WithGuardDIDDocumentFetcher for a guard) reads the
+// document, so that signature is asked for and checked too.
 type KeyResolver func(did string) (ed25519.PublicKey, error)
 
 // unusablePostQuantumKey stands for a lookup that failed or answered
@@ -143,8 +149,10 @@ const ReasonUnpinnedDidKey = "the issuer is a did:key that was not pinned or lis
 
 // WithoutPinnedDidKey accepts a did:key issuer the caller has not pinned
 // (WithPublicKey, WithKeyResolver, WithTrustedRootKeys) or listed
-// (WithTrustedRoots). Only for a host that decides issuer trust itself, as
-// the guard does.
+// (WithTrustedRoot). Only for a host that decides issuer trust itself, as
+// the guard does. It changes who may be the issuer and nothing about the
+// signatures: the Ed25519 signature is still checked, and so are the
+// ML-DSA-44 and SLH-DSA signatures a credential carries.
 func WithoutPinnedDidKey() VerifyOption {
 	return func(c *verifyConfig) { c.noDidKeyPin = true }
 }
@@ -180,6 +188,7 @@ type verifyConfig struct {
 	publicKey         []byte
 	mldsa44           *mldsa44.PublicKey
 	now               string
+	clock             func() time.Time
 	skew              int64
 	trustedRoots      []string
 	rootsNamed        bool
@@ -197,6 +206,7 @@ type verifyConfig struct {
 	hasExpected       bool
 	statusFetch       StatusListFetcher
 	didLogFetch       DIDLogFetcher
+	didDocFetch       DIDDocumentFetcher
 	webvhRecord       DIDWebVHVersionRecord
 	noWebvhRecord     bool
 	chainOutsideRoots bool
@@ -207,10 +217,33 @@ type verifyConfig struct {
 	maxDepth          *int
 	limitOut          *string
 	causeOut          *string
+	windowTimeOut     *string
 	keyOut            *string
 	revokedList       *string
 	revokedOut        *string
-	err               error
+	// listEnds, when set, is filled with the last moment each status list
+	// used still counts (statusEnds), for a caller with more steps to run.
+	listEnds map[string]time.Time
+	err      error
+	// Which spelling named the trusted root in this call.
+	usedWithTrustedRoot  bool
+	usedWithTrustedRoots bool
+}
+
+// errTrustedRootTwice is what VerifyWith returns when the trusted root is
+// named with both spellings in one call.
+var errTrustedRootTwice = errors.New("name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both")
+
+// nameRoots records the DIDs a chain may start from. A call that used both
+// spellings is refused, whatever else its options say.
+func (c *verifyConfig) nameRoots(dids []string) {
+	c.rootsNamed = true
+	for _, d := range dids {
+		c.addRoot(d)
+	}
+	if c.usedWithTrustedRoot && c.usedWithTrustedRoots {
+		c.err = errTrustedRootTwice
+	}
 }
 
 // webvhRecordInUse returns the did:webvh version record this verification
@@ -270,22 +303,57 @@ func WithNow(nowISO string) VerifyOption {
 	return func(c *verifyConfig) { c.now = nowISO }
 }
 
+// withClock reads every date of the check from clock, in place of WithNow: a
+// guard hands over its own clock this way.
+func withClock(clock func() time.Time) VerifyOption {
+	return func(c *verifyConfig) { c.clock = clock }
+}
+
 // WithClockSkew sets the allowed clock skew in seconds (0 to 120; default 30).
 func WithClockSkew(seconds int64) VerifyOption {
 	return func(c *verifyConfig) { c.skew = seconds }
 }
 
-// WithTrustedRoots names the DIDs a delegation chain may start from. A bare
-// domain is short for its did:web ("yourcompany.com" is
+// WithTrustedRoot names who a delegation chain may start from: one DID, or
+// several. This is the name every Vouch Protocol SDK uses (trustedRoot,
+// trusted_root).
+//
+//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
+//
+// A bare domain is short for its did:web ("yourcompany.com" is
+// "did:web:yourcompany.com"). A credential that carries a chain is refused
+// when no trusted root is named. WithTrustedRoot() with no DID trusts nobody.
+// A root that is neither a DID nor a domain name makes VerifyWith return an
+// error.
+//
+// Use it more than once and the DIDs add up. It works together with
+// WithTrustedRootKeys. WithTrustedRoots is the same option under its first
+// name: pick one of the two in a call. A call that uses both returns an
+// error.
+//
+// It names who may start a chain and nothing else. It gives no key, and it
+// does not change which signatures a credential needs (Ed25519 always;
+// ML-DSA-44 and SLH-DSA as the other options ask).
+func WithTrustedRoot(dids ...string) VerifyOption {
+	return func(c *verifyConfig) {
+		c.usedWithTrustedRoot = true
+		c.nameRoots(dids)
+	}
+}
+
+// WithTrustedRoots is WithTrustedRoot under its first name. It does the same
+// thing and keeps working. It names the DIDs a delegation chain may start
+// from. A bare domain is short for its did:web ("yourcompany.com" is
 // "did:web:yourcompany.com"). A credential that carries a chain is refused
 // without trusted roots; a root that is neither a DID nor a domain name makes
-// VerifyWith return an error.
+// VerifyWith return an error. A call that uses both WithTrustedRoot and
+// WithTrustedRoots returns an error. Like WithTrustedRoot, it gives no key
+// and does not change which signatures a credential needs (Ed25519 always;
+// ML-DSA-44 and SLH-DSA as the other options ask).
 func WithTrustedRoots(dids ...string) VerifyOption {
 	return func(c *verifyConfig) {
-		c.rootsNamed = true
-		for _, d := range dids {
-			c.addRoot(d)
-		}
+		c.usedWithTrustedRoots = true
+		c.nameRoots(dids)
 	}
 }
 
@@ -320,8 +388,10 @@ func WithChainKeys(keys map[string]ed25519.PublicKey) VerifyOption {
 	}
 }
 
-// WithKeyResolver resolves delegation grant issuer keys the other options do
-// not supply (for example a did:web resolver).
+// WithKeyResolver resolves the Ed25519 key of a delegation grant issuer, or of
+// the credential issuer, that the other options do not supply. It gives one
+// key, so it checks one signature. For a did:web DID, WithDIDDocumentFetcher
+// reads every key the DID document lists, a post-quantum key too.
 func WithKeyResolver(resolver KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.keyResolver = resolver }
 }
@@ -366,9 +436,10 @@ func WithRequirePostQuantum() VerifyOption {
 // WithReplayStore sets the store that remembers accepted credentials, for
 // example one shared by several servers. After every other check passes the
 // verifier atomically checks and marks ReplayKey(issuer, proofValue), kept
-// until validUntil plus the skew; a second presentation is refused with
-// ErrCredentialAlreadyUsed. VerifyWith uses DefaultReplayStore when no store
-// is given.
+// until validUntil plus the largest clock skew any verifier may allow (120
+// seconds), so verifiers with different skews can share one store; a second
+// presentation is refused with ErrCredentialAlreadyUsed. VerifyWith uses
+// DefaultReplayStore when no store is given.
 //
 // A nil store (or a typed nil such as a nil *MemoryReplayStore) means the
 // default store; only WithoutReplayStore turns replay protection off.
@@ -443,6 +514,40 @@ func WithStatusFetcher(fetch StatusListFetcher) VerifyOption {
 // unless WithDIDWebVHStateCache is given.
 func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
 	return func(c *verifyConfig) { c.didLogFetch = fetch }
+}
+
+// WithDIDDocumentFetcher reads did:web DID documents through fetch, which
+// returns the document at the URL DIDWebDocumentURL names. Without it nothing
+// is fetched and a did:web issuer needs a key from the other options.
+//
+// The credential issuer's key, and each delegation grant issuer's, comes from
+// its document when no other option supplies it: the key the proof names must
+// be one the document lists in assertionMethod, controlled by the DID. When
+// the document lists a post-quantum key there (ML-DSA-44 or
+// SLH-DSA-SHA2-128s), that proof is required and checked too. A document is
+// read even for a DID whose Ed25519 key another option supplies, so the
+// post-quantum key it lists counts there as well.
+//
+// A DID is looked up only once it is known to matter: the credential's window
+// and chain fields are checked first, a grant issuer is looked up after every
+// grant above it has verified, and the credential issuer comes last. Each
+// document is fetched once per verification. When it cannot be fetched, a DID
+// with no key from another option is refused, and one with a key is checked
+// with that key. WithMLDSA44KeyResolver and WithMLDSA44PublicKey ask for the
+// post-quantum proof whether or not the document can be fetched.
+//
+// A document says whose signature this is. Whether you trust that issuer is
+// yours to decide: name your trusted roots (WithTrustedRoots), or compare the
+// passport's Issuer with your own list. The fetch is yours too: use HTTPS
+// only, follow no redirects, reach public addresses only, set a time limit and
+// a size limit, and refuse a document that names a member twice (see
+// DIDDocumentFetcher). VerifyWith sets no time limit of
+// its own across fetches: a verification asks for every document it needs, so
+// stop your fetcher once your own time for the call is spent.
+//
+// did:webvh DIDs are read with WithDIDLogFetcher. A nil fetch is no fetcher.
+func WithDIDDocumentFetcher(fetch DIDDocumentFetcher) VerifyOption {
+	return func(c *verifyConfig) { c.didDocFetch = fetch }
 }
 
 // WithDIDWebVHVersionRecord gives did:webvh resolution the caller's record of
@@ -524,30 +629,44 @@ type VerifyOutcome struct {
 	// over, "a proof whose key is not known" or "a post-quantum proof is
 	// missing". Reason is the same with and without it.
 	Cause string
+	// WindowTime is, for a refusal over the validity window whose signature
+	// holds, the signed end time (expired) or start time (not yet valid), in
+	// UTC ISO 8601 with Z. "" otherwise, since unsigned times could have been
+	// changed.
+	WindowTime string
 	// IssuerKey is the Ed25519 key a valid credential was checked with (a
 	// Multikey).
 	IssuerKey string
 	// RevokedEntry is the DID or the grant's digest on the server's own
 	// revoked list that refused it (WithRevokedList).
 	RevokedEntry string
+	// Code is one fixed word for a refused chain of grants or a credential
+	// used again, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists
+	// them). "" when the credential verified, or when the refusal has no
+	// code. It is for showing, logging and testing: read Valid to decide.
+	Code string
 }
 
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit, cause, key, entry string
+	var limit, cause, key, entry, windowTime string
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
+		c.windowTimeOut = &windowTime
 	})
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
+	code := ""
 	if ok {
-		limit, cause = "", ""
+		limit, cause, windowTime = "", "", ""
 	} else {
 		key = ""
+		code, _ = help.CodeFor(reason, "")
 	}
 	return VerifyOutcome{
 		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
-		IssuerKey: key, RevokedEntry: entry,
+		WindowTime: windowTime, IssuerKey: key, RevokedEntry: entry, Code: code,
 	}, err
 }
 
@@ -580,7 +699,13 @@ func WithGrantRole() VerifyOption {
 // The simplest call verifies a did:key credential whose chain starts at a
 // trusted root:
 //
-//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("did:web:yourcompany.com"))
+//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
+//
+// Signatures: the Ed25519 signature is always needed. A credential that also
+// carries an ML-DSA-44 or an SLH-DSA signature needs the key for it
+// (WithMLDSA44PublicKey, WithSLHDSA128PublicKey, a key resolver, or the
+// issuer's DID document), and every signature it carries must check out.
+// Giving one of those keys makes that signature required.
 //
 // Replay protection is on by default: VerifyWith remembers every short-lived
 // credential (valid 12 hours or less) it accepts until it expires
@@ -624,11 +749,14 @@ func VerifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *C
 // Pass the credential's ML-DSA-44 public key as the trailing optional
 // argument to check a post-quantum credential; without it, a credential
 // carrying an ML-DSA-44 proof returns ErrMissingMLDSA44Key rather than
-// passing on the Ed25519 proof alone.
+// passing on the Ed25519 proof alone. So this entry point checks the Ed25519
+// signature, and the ML-DSA-44 signature with that key. It takes no SLH-DSA
+// key: for a credential that carries an SLH-DSA signature, use VerifyWith
+// with WithSLHDSA128PublicKey.
 //
 // A credential that carries a delegation chain needs trusted roots, which
 // this entry point cannot take: it returns ErrChainRootsRequired. Use
-// VerifyWith with WithTrustedRoots. This entry point keeps no replay store.
+// VerifyWith with WithTrustedRoot. This entry point keeps no replay store.
 func VerifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -671,8 +799,11 @@ func verifyCredential(
 //
 // A did:key encodes one key, so a post-quantum credential's ML-DSA-44 key can
 // never be resolved from the issuer. Pass it as the trailing optional argument.
+// So Verify checks the Ed25519 signature, and the ML-DSA-44 signature with
+// that key. It takes no SLH-DSA key: for a credential that carries an SLH-DSA
+// signature, use VerifyWith with WithSLHDSA128PublicKey.
 // A credential that carries a delegation chain needs trusted roots: use
-// VerifyWith with WithTrustedRoots. Verify keeps no replay store; VerifyWith
+// VerifyWith with WithTrustedRoot. Verify keeps no replay store; VerifyWith
 // remembers accepted credentials by default, and is the entry point to use.
 func Verify(
 	credential map[string]any,
@@ -701,6 +832,7 @@ type coreDecision struct {
 	Reason   *string         `json:"reason"`
 	Limit    string          `json:"limit"`
 	Cause    string          `json:"cause"`
+	Window   string          `json:"windowTime"`
 	Revoked  string          `json:"revokedEntry"`
 	Passport json.RawMessage `json:"passport"`
 	Key      string          `json:"issuerKey"`
@@ -716,6 +848,7 @@ type corePlan struct {
 	Refusal     *string  `json:"refusal"`
 	Limit       string   `json:"limit"`
 	Cause       string   `json:"cause"`
+	WindowTime  string   `json:"windowTime"`
 	DIDs        []string `json:"dids"`
 	StatusLists []string `json:"statusLists"`
 }
@@ -769,6 +902,9 @@ func mldsaText(key *mldsa44.PublicKey) string {
 	return text
 }
 
+// wallClock is the computer's clock; tests set another.
+var wallClock = time.Now
+
 // verifyCredentialCfg runs the core's decision with everything the host
 // gathers for it. It returns (valid, passport, refusal reason, error).
 func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, string, error) {
@@ -778,15 +914,42 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if err := timefmt.CheckSkew(cfg.skew); err != nil {
 		return false, nil, "", err
 	}
+	started := wallClock()
+	fixed := cfg.clock == nil && cfg.now != ""
+	// Finding keys and lists takes time, so each decision after one, and the
+	// mark in the replay store, reads the time again from the clock. When the
+	// caller fixed the time (WithNow), every decision and the mark use it. The
+	// one exception is the check right after the replay store answers: a
+	// shared store forgets a key in real time, so there the time this check
+	// has taken is added to the fixed time. A credential that ends while it is
+	// being checked is refused, and so is one whose status list stops counting
+	// meanwhile.
 	var now time.Time
-	if cfg.now == "" {
-		now = time.Now().UTC()
-	} else {
+	later := func() time.Time {
+		switch {
+		case cfg.clock != nil:
+			// The core reads a time to the microsecond.
+			return cfg.clock().UTC().Truncate(time.Microsecond)
+		case fixed:
+			return now
+		default:
+			return wallClock().UTC()
+		}
+	}
+	afterStore := func() time.Time {
+		if fixed {
+			return now.Add(wallClock().Sub(started))
+		}
+		return later()
+	}
+	if fixed {
 		parsed, err := parseISO8601(cfg.now)
 		if err != nil {
 			return false, nil, "", fmt.Errorf("parse now: %w", err)
 		}
-		now = parsed
+		now = parsed.Truncate(time.Microsecond)
+	} else {
+		now = later()
 	}
 	if credential == nil {
 		return false, nil, "the credential is not a JSON object", nil
@@ -794,7 +957,14 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.credentialText != nil && !utf8.Valid(cfg.credentialText) {
 		return false, nil, "the credential is malformed (Error)", nil
 	}
-	if checkUTF8(credential) != nil {
+	// A map read with json.Unmarshal keeps a long amount only as a float64,
+	// so one that holds a whole float64 outside the 64-bit range is refused.
+	// With the text at hand the core reads every number from the text.
+	check := core.CheckExactJSON
+	if cfg.credentialText != nil {
+		check = core.CheckUTF8Only
+	}
+	if check(credential) != nil {
 		return false, nil, "the credential is malformed (Error)", nil
 	}
 	if _, err := core.Marshal(credential); err != nil {
@@ -850,21 +1020,22 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 
 	issuer := credentialIssuerDID(credential)
-	var documents *didDocumentSource
-	if cfg.didLogFetch != nil {
-		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
-	}
-	verdict := func(reason, limit, cause string) (bool, *CredentialPassport, string, error) {
+	documents := cfg.documentSource()
+	// windowTime is the signed time of a window refusal, which the core
+	// gives only when the signature holds.
+	verdict := func(reason, limit, cause string, windowTime ...string) (bool, *CredentialPassport, string, error) {
 		if cfg.limitOut != nil && reason == ReasonBudgetExceeded {
 			*cfg.limitOut = limit
 		}
 		if cfg.causeOut != nil {
 			*cfg.causeOut = cause
 		}
+		if cfg.windowTimeOut != nil && len(windowTime) > 0 {
+			*cfg.windowTimeOut = windowTime[0]
+		}
 		switch {
-		// A did:webvh issuer resolved through the caller's fetcher whose
-		// document lists no such key is an invalid credential, not a
-		// caller error.
+		// An issuer whose document the caller's fetcher gets, and which lists
+		// no such key, is an invalid credential, not a caller error.
 		case reason == "no key to check the signature with" && !documents.resolves(issuer):
 			return false, nil, reason, ErrNoVerificationKey
 		case len(cfg.trustedRoots) == 0 && strings.HasPrefix(reason, "the chain's starting point is not trusted"):
@@ -888,7 +1059,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	delete(request, "phase")
 	if plan.Refusal != nil {
-		return verdict(*plan.Refusal, plan.Limit, plan.Cause)
+		return verdict(*plan.Refusal, plan.Limit, plan.Cause, plan.WindowTime)
 	}
 
 	// 2. The keys, from the trusted root down: first the grant issuers of the
@@ -995,6 +1166,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// for a credential whose signatures and chain have verified.
 	var decision coreDecision
 	request["checkStatus"] = false
+	request["now"] = formatProtocolTime(later())
 	if cfg.revokedList != nil {
 		request["revokedList"] = *cfg.revokedList
 	}
@@ -1007,7 +1179,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if cfg.revokedOut != nil {
 			*cfg.revokedOut = decision.Revoked
 		}
-		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
+		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause, decision.Window)
 	}
 	// A did:key carries its own key, so anyone can make one: it is accepted
 	// only when the caller pinned or listed it. Named trusted roots do not
@@ -1019,6 +1191,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		resolvedText(resolved[issuer]) == "" {
 		return verdict(ReasonUnpinnedDidKey, "", "")
 	}
+	var ends map[string]time.Time
 	if cfg.statusFetch != nil {
 		request["checkStatus"] = true
 		var lists corePlan
@@ -1028,11 +1201,12 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 		delete(request, "phase")
 		if lists.Refusal != nil {
-			return verdict(*lists.Refusal, lists.Limit, lists.Cause)
+			return verdict(*lists.Refusal, lists.Limit, lists.Cause, lists.WindowTime)
 		}
 		statusLists := map[string]any{}
 		for _, url := range lists.StatusLists {
-			if list, err := cfg.statusFetch(url); err == nil && list != nil {
+			// A list with no exact reading counts as not fetched.
+			if list, err := cfg.statusFetch(url); err == nil && list != nil && core.CheckExactJSON(list) == nil {
 				statusLists[url] = list
 			}
 		}
@@ -1058,24 +1232,38 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			}
 		}
 		decision = coreDecision{}
+		request["now"] = formatProtocolTime(later())
 		if err := ask(core.VerifyDecision, request, &decision); err != nil {
 			return failed(err)
 		}
 		if !decision.Valid {
-			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
+			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause, decision.Window)
+		}
+		ends = statusEnds(statusLists, cfg.skew)
+		if cfg.listEnds != nil {
+			for url, end := range ends {
+				cfg.listEnds[url] = end
+			}
 		}
 	}
 
 	// 4. Accept each short-lived credential once.
 	if cfg.replay != nil && decision.Replay != nil && decision.Replay.SingleUse {
-		sec, frac := math.Modf(decision.Replay.ExpiresAt)
-		expires := time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC()
-		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, expires, now)
+		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, keepUntil(decision.Replay.ExpiresAt), later())
 		if err != nil {
 			return false, nil, ErrReplayStore.Error(), fmt.Errorf("%w: %v", ErrReplayStore, err)
 		}
 		if !fresh {
 			return false, nil, ErrCredentialAlreadyUsed.Error(), ErrCredentialAlreadyUsed
+		}
+		// A store keeps a key until its credential ends, so its answer counts
+		// only up to then. A status list counts only up to its own end.
+		at := afterStore()
+		if hasEnded(credential, cfg.skew, at) {
+			return verdict(reasonExpired, "", "")
+		}
+		if reason := statusRefusal(credential, ends, at); reason != "" {
+			return verdict(reason, "", "")
 		}
 	}
 	if cfg.keyOut != nil {

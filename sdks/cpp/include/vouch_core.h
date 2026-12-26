@@ -24,6 +24,39 @@ void vouch_string_free(char *s);
 char *vouch_version(void);
 
 /**
+ * Sign loose bytes with Ed25519: a 32-byte seed and the message, both in
+ * base64, to the 64-byte signature in base64. For a credential use
+ * `vouch_sign`, which signs its canonical form. The library wipes its copy of
+ * the seed.
+ */
+char *vouch_ed25519_sign(const char *seed_b64, const char *message_b64, char **err_out);
+
+/**
+ * Help for a refusal reason: one or two plain sentences on what to do next.
+ * `detail` may be NULL. Returns NULL when there is no help for the text, or
+ * when an argument is not valid UTF-8. The returned string is fixed, lives for
+ * the whole program, and must NOT be freed.
+ */
+const char *vouch_help_for(const char *reason, const char *detail);
+
+/**
+ * The fixed code for a refusal reason, such as "scope_exceeds_parent" or
+ * "nonce_replay": one word, spelled the same in every language. `detail` may
+ * be NULL. Returns NULL when the refusal has no code, or when an argument is
+ * not valid UTF-8. For showing, logging and testing: never decide on it
+ * whether a call may run. The returned string is fixed, lives for the whole
+ * program, and must NOT be freed.
+ */
+const char *vouch_code_for(const char *reason, const char *detail);
+
+/**
+ * Help for an error a command or server prints, by its text. `has_exit` says
+ * whether `exit_code` is a real exit code. Always returns help, except NULL
+ * when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
+ */
+const char *vouch_help_for_message(const char *text, int32_t exit_code, bool has_exit);
+
+/**
  * RFC 8785 canonicalization of a JSON string. NULL on error.
  */
 char *vouch_canonicalize(const char *json, char **err_out);
@@ -124,7 +157,9 @@ char *vouch_verify_with_keys(const char *credential_json,
  * the list fetched from it}, "maxDepth": the most grants above the leaf};
  * an option that is present must be well formed. Returns JSON {"ok",
  * "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
- * reason is verifier_budget_exceeded. Before any credential is
+ * reason is verifier_budget_exceeded, and "code" on a refusal that has one
+ * (see vouch_code_for; it can say more than the reason does, so it is for
+ * your own log). Before any credential is
  * verified, a text that is not a JSON object is refused ("credential {i} is
  * not a JSON object"), then the binding rule runs (see
  * vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -170,6 +205,14 @@ char *vouch_verify_with_root_keys(const char *credential_json,
  * marks this key once a credential verifies.
  */
 char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
+
+/**
+ * The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+ * *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+ * usable Ed25519 public key (not on the curve, spelled two ways, or of small
+ * order). The same rule every core check uses to read a did:key.
+ */
+char *vouch_ed25519_from_did_key(const char *did, char **err_out);
 
 /**
  * The digest of a signed grant (a JSON object, proof included), the value a
@@ -2171,7 +2214,9 @@ char *vouch_voucher_authority_problem(const char *subject_json, char **err_out);
  *   subject};
  * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
  *   intent, justification, validFrom, credentialId, includeReasoning?,
- *   sealedAt?, escrowReceipt?} to the credential;
+ *   sealedAt?, escrowReceipt?} to the credential (the justification's
+ *   "intent" must be this intent, else an error whose message names
+ *   "justification_intent_mismatch");
  * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
  *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
  *   verifies; with "now" the seal times are also checked against it);
@@ -2256,6 +2301,206 @@ char *vouch_robotics_call_limited(const char *name,
                                   uint64_t max_input_bytes,
                                   uint64_t max_items,
                                   char **err_out);
+
+/**
+ * The policy rules (vouch_core::policy::rules_json), one JSON request with
+ * the rule's name in "fn":
+ *
+ * - "load" {"textB64" (the file's bytes) | "document", "source",
+ *   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
+ * - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
+ * - "check" {"policy" (its text), "did", "action", "target", "resource",
+ *   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+ *
+ * NULL (with *err_out set) on a request it cannot read. A caller treats that
+ * as a refusal.
+ */
+char *vouch_policy_rules(const char *request_json, char **err_out);
+
+/**
+ * The guard rules (vouch_core::guard::rules_json), one JSON request with the
+ * rule's name in "fn":
+ *
+ * - "start" {"policy" (its text), "revokedList"} to {"errors"}: run once,
+ *   when a guard is made;
+ * - "reasons" {} to {"reasons", "details"}: every fixed text a refusal uses;
+ * - "toolCall" {"params", "resource"?, "amount"?, "schemaDefaults"?} to
+ *   {"credential", "call", "arguments"}: an MCP tools/call, read;
+ * - "step" {"policy", "credential", "call", "now", "revokedList", "can",
+ *   "answers"} to one round of a decision: {"next": "fetch", "fetch"},
+ *   {"next": "mark", "replay", "ifFirst", "ifUsed", "ifFailed"} or
+ *   {"next": "done", "decision"}.
+ *
+ * The call may run only when a decision says "allowed": true. NULL (with
+ * *err_out set) on a request it cannot read. A caller treats that as a
+ * refusal.
+ */
+char *vouch_guard_rules(const char *request_json, char **err_out);
+
+/**
+ * The accountability rules
+ * (vouch_core::accountability_json::rules_json_text), one JSON request with
+ * the rule's name in "fn":
+ *
+ * - the audit trail: "trailAppend", "trailRead", "signedHead",
+ *   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
+ * - the public log: "entryDigest", "logRoot", "inclusionProof",
+ *   "consistencyProof", "signTreeHead", "verifyTreeHead", "checkInclusion",
+ *   "checkConsistency", "merkleTree", "verifyMerkleProof";
+ * - outcomes: "commitOutcome", "verifyCommitment", "attestOutcome",
+ *   "verifyAttestation", "timestampAnchor", "accountabilityPointer";
+ * - "recorderLine", "history" and "historyTable".
+ *
+ * It reads no file, clock or network. The library wipes its copy of the
+ * request, which may hold a seed. NULL (with *err_out set) on a request it
+ * cannot read. A caller treats that as a no.
+ */
+char *vouch_accountability_rules(const char *request_json, char **err_out);
+
+/**
+ * The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
+ * "append" | "read" | "truncateTornTail", ...}. This is the one function of
+ * the library that opens a file. NULL (with *err_out set) means nothing was
+ * written.
+ */
+char *vouch_trail_file(const char *request_json, char **err_out);
+
+/**
+ * The identity rules (vouch_core::identity::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - keys and the saved file: "create", "load", "addKey", "publicKey",
+ * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+ * - signing: "sign", "prepare", "attach", "operatorGrant";
+ * - verifying: "verifyStep", asked again until its "next" is "done";
+ * - calls: "readListing", "toolCall", "functionCall";
+ * - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
+ * "sidecarRequest".
+ *
+ * It reads no file, clock or network. The request and the answer may hold
+ * keys: the library wipes its copies, and vouch_string_free wipes the
+ * answer. NULL (with *err_out set) on a request it cannot read. A caller
+ * treats that as a no.
+ */
+char *vouch_identity_rules(const char *request_json, char **err_out);
+
+/**
+ * The rules of every limit (vouch_core::limits::rules_json), one JSON
+ * request with the rule's name in "fn":
+ *
+ * - "limits.reasons": every fixed reason, asked for when an object is made;
+ * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
+ * "budget.spend", "budget.check", "budget.record";
+ * - the governor of a task: "governor.request", "governor.levels",
+ * "governor.compile", "governor.prepareCall", "governor.task",
+ * "governor.epoch", "governor.record", "governor.verifyRecord";
+ * - reputation: "reputation.receipt", "reputation.dispute",
+ * "reputation.resolution", "reputation.snapshot", "reputation.proof",
+ * "reputation.pointer", "reputation.admit", "reputation.score",
+ * "reputation.evaluate", "reputation.verify", "reputation.standing",
+ * "grade.step", "grade.badge";
+ * - pacing: "pacing.<module>.<name>".
+ *
+ * A rule that keeps a total answers {"next": "read" | "swap" | "done",
+ * ...}: the host's store reads and swaps, and the rule does the sums. It
+ * reads no store, clock or network. The library wipes its copy of the
+ * request, which may hold a secret. NULL (with *err_out set) on a request
+ * it cannot read. A caller treats that as a no.
+ */
+char *vouch_limits_rules(const char *request_json, char **err_out);
+
+/**
+ * The media rules (vouch_core::media_rules::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - the record beside a file: "recordSign", "recordFinish", "recordStep",
+ * "suggestClaim", "chain", "badge";
+ * - an identity in a C2PA manifest: "identityBind", "manifest",
+ * "selfCheck", "c2paStep";
+ * - "covenant" and "covenantCheck";
+ * - what made an output: "provenanceSign", "provenanceVerify",
+ * "contextRoot", "outputDigest", "replayCheck";
+ * - who wrote a line: "attributionObserve", "attributionRecord",
+ * "attributionFinalize", "attributionVerify", "attributionBlame".
+ *
+ * It opens no file and no connection. The library wipes its copy of the
+ * request, which may hold a seed. NULL (with *err_out set) on a request it
+ * cannot read. A caller treats that as a no.
+ */
+char *vouch_media_rules(const char *request_json, char **err_out);
+
+/**
+ * The transport rules (vouch_core::transport_rules::rules_json), one JSON
+ * request with the rule's name in "fn": "envelopeSeal", "envelopeOpen",
+ * "routeBuild", "routeFinish", "routeVerify", "routeAccept",
+ * "routeAnnounce", "routeFloor", "fingerprint", "address" and "inbox".
+ *
+ * It connects to nothing. The library wipes its copy of the request, which
+ * may hold a seed. NULL (with *err_out set) on a request it cannot read. A
+ * caller treats that as a no.
+ */
+char *vouch_transport_rules(const char *request_json, char **err_out);
+
+/**
+ * The tool rules (vouch_core::tool_rules::rules_json), one JSON request
+ * with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
+ * "trifecta", "integrationChallenge", "integrationAnswer",
+ * "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
+ * "kernelNarrower" and "scanText".
+ *
+ * The library wipes its copy of the request, which may hold a seed or a
+ * text with a key in it. NULL (with *err_out set) on a request it cannot
+ * read. A caller treats that as a no.
+ */
+char *vouch_tool_rules(const char *request_json, char **err_out);
+
+/**
+ * The media rules that read a whole file or sound
+ * (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
+ * bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
+ * "watermarkEmbed" or "watermarkDetect".
+ *
+ * `data` points to `data_len` bytes (NULL only when that is 0).
+ * "watermarkEmbed" writes the marked sound over them, the same number of
+ * bytes, and only when the call succeeds. No other rule changes them.
+ *
+ * NULL (with *err_out set) on a request it cannot read. A caller treats
+ * that as a no.
+ */
+char *vouch_media_bytes(const char *request_json,
+                        uint8_t *data,
+                        uintptr_t data_len,
+                        char **err_out);
+
+/**
+ * The heartbeat rules (vouch_core::heartbeat::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - the agent: "agentStart", then "agentStep" for each event;
+ * - the validator: "validatorStart", then "validatorStep" until its "next"
+ * is "done", "route" and "journal";
+ * - "quorum", "canary", "digest" and "receipt".
+ *
+ * It reads no file, clock or network, and no secret goes through it: a
+ * canary's secret comes from vouch_canary_secret, and the host signs. A
+ * step gives back the new state, and the host keeps it only once signing
+ * and saving have worked. NULL (with *err_out set) on a request it cannot
+ * read. A caller treats that as a no.
+ */
+char *vouch_heartbeat_rules(const char *request_json, char **err_out);
+
+/**
+ * A new canary secret, as text. It comes in the library's own memory, so a
+ * language whose text cannot be wiped need not copy it. vouch_string_free
+ * wipes it. NULL (with *err_out set) when there are no random bytes to be had.
+ */
+char *vouch_canary_secret(char **err_out);
+
+/**
+ * The commitment to a canary secret from vouch_canary_secret. The library
+ * wipes its own copy of the secret.
+ */
+char *vouch_canary_commitment(const char *secret, char **err_out);
 
 #ifdef __cplusplus
 }  // extern "C"

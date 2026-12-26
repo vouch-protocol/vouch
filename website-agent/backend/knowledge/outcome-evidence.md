@@ -92,7 +92,8 @@ from vouch.accountability.outcomes import attest_outcome, verify_attestation_rea
 
 settler = Signer.from_keypair(generate_did_key_identity())   # may be a third party
 
-# the settler observes the result and binds it to the commitment
+# the settler checks the commitment (verify_commitment, with the committer's key),
+# observes the result and binds it to the commitment
 attestation = attest_outcome(
     settler,
     commitment=commitment,
@@ -119,7 +120,16 @@ them, verification:
 3. rejects a settlement dated before its commitment.
 
 Without them, it checks the settler's proof, and checks that the revealed claim
-matches the digest the attestation cites.
+matches the digest the attestation cites. Pass `committer_public_key` to check
+the signature on the commitment. For a `did:key` committer, the key in its DID
+is used when you pass none. For any other committer, such as a `did:web`,
+`commitment=` with no key is never a yes: the reason is
+`committer_public_key_required` once everything else holds.
+
+The proof on each record must name a key of the party in its `issuer`. Check
+each record with the key of the party it names.
+
+Write a whole number past 64 bits in a claim or an outcome as text.
 
 `verify_commitment` and `verify_attestation` return `(ok, subject)`. The
 `_reasons` versions also return the reasons, such as `proof_invalid`,

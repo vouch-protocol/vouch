@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch.autosign import resolve_signer, sign_intent
 from vouch.guard import Call, Decision, Guard, Policy
+from vouch.guard._engine import add_fixed_words
 from vouch.profiles.reasoning import verify_justification
 from vouch.signer import Signer
 
@@ -97,6 +98,9 @@ EXCLUSIONS = {
 }
 
 _REFUSED = "not a trusted input"  # the guard log's reason for a refusal made here
+# The reasons a refusal made here gives as its detail: fixed words, so a
+# refused log line shows them as written.
+add_fixed_words(WORKER_SIGNED, CHAIN_TOO_DEEP, NOT_OWNER, INPUTS_UNDECLARED, TAINTED_INPUTS)
 
 
 def input_resource(value: Any) -> str:

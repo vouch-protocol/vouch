@@ -29,9 +29,9 @@ type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string 
  *
  * @example
  * ```ts
- * import { Agent, AuthorityEpochs, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, AuthorityEpochs, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
- * const authority = await Agent.create(undefined, { persist: false });
+ * const authority = await AgentIdentity.create(undefined, { persist: false });
  * const epochs = new AuthorityEpochs([authority.did]);
  * const guard = new Guard(
  *   policyFromObject({

@@ -29,7 +29,7 @@ def main():
 
     # A did:key identity kept in memory: nothing to host. A hosted did:web
     # identity works the same way.
-    agent = vouch.Agent(persist=False)
+    agent = vouch.AgentIdentity(persist=False)
 
     print(f"   Agent DID: {agent.did}")
     print(f"   Public Key: {agent.public_key_jwk[:50]}...")

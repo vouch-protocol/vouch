@@ -82,7 +82,7 @@ print("PART 3: Streamlit Dashboard WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-dashboard = vouch.Agent(persist=False)
+dashboard = vouch.AgentIdentity(persist=False)
 print(f"\n   Dashboard Identity: {dashboard.did[:50]}...")
 
 SESSION = "https://dashboard.example.com/sessions/q3-forecast"
@@ -155,7 +155,7 @@ print(f"\n   Edited record still valid? {outcome[0]} ({outcome.reason})")
 print("   The credential cannot be edited without invalidating the signature.")
 
 # Can the trader forge a new credential with $20M?
-trader = vouch.Agent(persist=False)
+trader = vouch.AgentIdentity(persist=False)
 forged = sign_action(trader, "ai_response", "gpt-4", output="Q3 forecast: $20M based on pipeline")
 
 print("\n   Trader forges a new credential with $20M...")

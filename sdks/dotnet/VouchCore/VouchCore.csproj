@@ -26,6 +26,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VouchCore.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Bundle the native core per runtime identifier. NuGet places these under
          runtimes/<rid>/native and the loader resolves them transparently.
          build-native.sh fills in additional RIDs (osx-arm64, win-x64, ...). -->

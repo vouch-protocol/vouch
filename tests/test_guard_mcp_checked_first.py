@@ -167,6 +167,17 @@ def test_a_call_to_a_tool_the_server_does_not_have_is_checked_too(how):
     assert is_error(result) and reason(result) == "no credential"
 
 
+@both_ways
+@pytest.mark.parametrize("amount", [2**64, 10**20 + 1, -(2**63) - 1])
+def test_a_call_to_a_missing_tool_with_a_huge_amount_is_refused(how, amount):
+    # Its arguments have no exact JSON form, so no resource is made for them:
+    # the call is refused, and nothing is raised.
+    server, sign, ran = _shop(how)
+    result = call(server, "nothing_here", {"amount": amount})
+    assert is_error(result)
+    assert ran == []
+
+
 # -- middleware and extensions see only checked calls (mcp 2.x) ----------------------------------
 
 

@@ -25,12 +25,18 @@ The steps, in order. The first failure wins.
 7. Check the verified values again (steps 3 and 4), and ask the rules again
    with the verified issuer.
 8. The tier's freshness checks: session voucher, trust threshold, authority.
-9. Mark the credential used, last: one atomic check-and-mark.
+9. Read the clock again, since looking things up takes time: a credential,
+   grant, status list, session voucher, authority state, intent seal or
+   workspace binding that ended meanwhile is refused.
+   Mark the credential used, last: one atomic check-and-mark. Then read the
+   clock once more, since the store takes time too.
 10. Allow.
 
 Every refusal is a fixed string (see the ``REASON_`` and ``DETAIL_``
 constants). Nothing fetched is ever echoed, and the arguments are never
-logged, only a digest.
+logged, only a digest. A refusal also carries ``help``: one or two plain
+sentences from the help table on what to do next, and ``code``: one fixed word
+for a refused chain of grants or a credential used again.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -62,16 +69,33 @@ from typing import (
     Union,
 )
 
-from vouch import _forksafe
+from vouch import _forksafe, timefmt
+from vouch._help import _KeepsCode, code_for, help_for, verifier_help_case
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
-from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
+from vouch.policy import (
+    MAX_GRANT_LIFETIME_LIMIT,
+    MAX_LIFETIME_LIMIT,
+    MIN_GRANT_LIFETIME,
+    Policy,
+    grant_too_long,
+    replay_store_for,
+)
 from vouch.policy._revoked import RevokedList, refused_by
+from vouch.policy.rules import (
+    REASON_INVALID_RESOURCE,
+    REASON_MALFORMED_RULES,
+    REASON_NO_MATCHING_RULE,
+    REASON_RESOURCE_OUTSIDE_SCOPE,
+    REASON_UNKNOWN_DID,
+)
 
-from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
+from vouch.guard._epochs import NOTE_AHEAD, SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
+from vouch.guard._resource import WHOLE_NUMBER_KIND
 from vouch.status.authority import epochs_left_out
+from vouch.guard._resource import STAR_FROM_FUNCTION
 
 logger = logging.getLogger("vouch.guard")
 
@@ -115,6 +139,15 @@ DETAIL_TOO_LARGE = "credential too large"
 # Details under "credential did not verify".
 DETAIL_NO_ISSUER = "no issuer"
 DETAIL_FAILED = "signature, issuer binding, or validity window failed"
+#: For the log only.
+NOTE_ENDED = "the credential ended while it was being checked"
+#: The log note when a status list stops counting while the call is checked.
+NOTE_LIST_ENDED = "a status list stopped counting while the call was being checked"
+#: What the verifier says when a credential, a proof or a grant has ended.
+_END_REASONS = frozenset({"the credential expired", "a proof expired", "delegation_expired"})
+# The verifier's causes for a refusal over the validity window: whether the
+# signature holds. A credential that ended during the check keeps its own note.
+_WINDOW_CAUSES = frozenset({"the signature holds", "the signature does not hold"})
 DETAIL_CHAIN_REQUIRED = "delegation chain required"
 DETAIL_CHAIN_UNTRUSTED = "delegation chain is not trusted"
 DETAIL_SCOPE = "scope exceeds the delegating grant"
@@ -122,11 +155,14 @@ DETAIL_GRANT_EXPIRED = "a delegating grant has expired"
 DETAIL_GRANT_NOT_YET_VALID = "a delegating grant is not valid yet"
 DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's"
 DETAIL_LIFETIME = "validity window is longer than this server accepts"
+DETAIL_GRANT_LIFETIME = "a grant in the chain lasts longer than this server accepts"
 DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
 DETAIL_GRANT = "a delegation grant is not a call credential"
 DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
 DETAIL_TEMPLATE = "an argument does not fit the resource template"
+#: A ``resource=`` function gave text with ``*``: no template is involved.
+DETAIL_STAR_FROM_FUNCTION = STAR_FROM_FUNCTION
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
 # Detail under "tool is not protected".
 DETAIL_NO_TARGET = "the policy has no target, the name callers sign for"
@@ -146,6 +182,14 @@ DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current aut
 #: without ``spiffe=``.
 DETAIL_NO_WORKSPACE_CHECK = "this server does not check which workspace a call comes from"
 
+#: The reasons the rules give. A note may name one of these.
+_RULE_REASONS = (
+    REASON_UNKNOWN_DID,
+    REASON_NO_MATCHING_RULE,
+    REASON_RESOURCE_OUTSIDE_SCOPE,
+    REASON_INVALID_RESOURCE,
+    REASON_MALFORMED_RULES,
+)
 #: Every reason a guard can give (the rules' reasons included).
 REASONS = (
     REASON_NO_CREDENTIAL,
@@ -168,11 +212,7 @@ REASONS = (
     REASON_LOW_TRUST,
     REASON_AUTHORITY,
     REASON_INTENT,
-    "unknown did",
-    "no matching rule",
-    "resource outside scope",
-    "invalid resource",
-    "malformed rules",
+    *_RULE_REASONS,
 )
 
 # What the verifier says when the replay store could not answer.
@@ -215,7 +255,12 @@ class Call:
       tier: the consequence tier; None means the allowing rule's, else the
         policy's default.
       session_voucher: a SessionVoucher that came with the call.
-      log_resource: what the decision log line shows for the call.
+      log_resource: what the decision log line shows for what the call acts
+        on. A refused line shows its digest. With ``log_args`` set, None
+        means the line shows the arguments' digest alone.
+      log_args: the digest of the call's arguments (``args=sha256:...``, or
+        ``args=-``), set by an adapter that has one. Both lines show it after
+        the resource, as it is.
       resource_error: set by an adapter that could not compute the resource
         (the error's type name, for the log only).
       peer_spiffe_id: the caller's SPIFFE ID, read from its verified mTLS
@@ -234,9 +279,9 @@ class Call:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -262,17 +307,34 @@ class Call:
     spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
     resource_as_sent: Optional[str] = None
     amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
+    log_args: Optional[str] = None
 
 
-@dataclass(frozen=True)
-class Decision:
+@dataclass(frozen=True, init=False)
+class Decision(_KeepsCode):
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
+
+    A refusal also has ``help``: what the caller can do next, in one or two
+    plain sentences.
+
+    A refused chain of grants, or a credential used again, also has ``code``:
+    one fixed word that is spelled the same in every language, such as
+    ``scope_exceeds_parent`` or ``nonce_replay``. It is None for every other
+    refusal. ``code`` is for this server: its tests and its log. It can say
+    more than ``reason`` and ``detail`` do, so do not send it to a caller.
+    :meth:`refusal` gives the caller the code that fits the text it is sent.
+    Read ``allowed`` to decide, never the code.
+
+    A code given here stays with the reason and detail it was given for.
+    ``copy`` and ``pickle`` keep it. Any copy made with ``dataclasses.replace``
+    or ``Decision(**vars(d))``, changed or not, reads its code again from its
+    own reason and detail.
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -282,6 +344,7 @@ class Decision:
       credential = agent.sign(action="read", target="ledger", resource="accounts/7")
       decision = guard.check(credential, Call(action="transfer", resource="accounts/7"))
       print(decision.allowed, decision.reason)  # False credential does not match request
+      print(decision.help)  # The credential names a different action from the one called. ...
       ```
     """
 
@@ -293,16 +356,78 @@ class Decision:
     issuer: Optional[str] = None
     note: Optional[str] = None
 
+    def __init__(
+        self,
+        allowed: bool,
+        reason: Optional[str] = None,
+        detail: Optional[str] = None,
+        passport: Optional[Any] = None,
+        rule_id: Optional[str] = None,
+        issuer: Optional[str] = None,
+        note: Optional[str] = None,
+        code: Optional[str] = None,
+    ) -> None:
+        values = {
+            "allowed": allowed,
+            "reason": reason,
+            "detail": detail,
+            "passport": passport,
+            "rule_id": rule_id,
+            "issuer": issuer,
+            "note": note,
+        }
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
+        self._keep_code(code, reason, detail)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed word for this refusal, always one from the list, or None."""
+        return None if self.allowed else self._code_of(self.reason, self.detail)
+
     def __bool__(self) -> bool:
         return self.allowed
 
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, for a refusal.
+
+        The text comes from the help table for ``reason`` (and ``detail``,
+        when it has a row of its own). When the guard or its adapter knows
+        more, such as which check failed or that the tool is in the list the
+        caller sees, the table's help for that case is used. It is fixed text, so it never repeats
+        anything the caller sent. None when the call was allowed, or when the
+        table has no help for this reason.
+        """
+        if self.allowed:
+            return None
+        return help_for(
+            self.reason,
+            self.detail,
+            self._case_of(self.reason, self.detail),
+            self._case_time_of(self.reason, self.detail),
+        )
+
+    def _sent_code(self) -> Optional[str]:
+        """The code that goes with the reason and detail as they are worded."""
+        return None if self.allowed else code_for(self.reason, self.detail)
+
     def refusal(self, name: str) -> Dict[str, Any]:
         """The structured refusal a transport sends back:
-        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...}``
-        (``detail`` left out when empty)."""
+        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
+        "code": ..., "help": ...}`` (``detail`` left out when empty, ``code``
+        and ``help`` when the table has none for this reason; ``help`` is
+        always last). The code is the one for the reason and detail sent here,
+        so it tells the caller nothing more than they do."""
         out: Dict[str, Any] = {"error": "refused", "reason": self.reason, "tool": name}
         if self.detail:
             out["detail"] = self.detail
+        code = self._sent_code()
+        if code is not None:
+            out["code"] = code
+        text = self.help
+        if text is not None:
+            out["help"] = text
         return out
 
     def refusal_text(self, name: str) -> str:
@@ -374,9 +499,9 @@ class Guard:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -413,8 +538,13 @@ class Guard:
         if not isinstance(policy, Policy):
             from vouch.policy import resolve_policy
 
-            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping)):
-                raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
+            from vouch.policy import Rules
+
+            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping, Rules)):
+                raise PolicyError(
+                    "Guard takes a vouch.policy.Policy, vouch.policy.Rules, a policy file path "
+                    "or a dict"
+                )
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):
@@ -469,6 +599,8 @@ class Guard:
         trust = policy.trust
         self._pinned = frozenset(trust.keys)
         self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
+        # The log notes that name a rule of this policy with an except.
+        self._fence_notes = _fence_notes(policy.rules)
         _forksafe.track(self)
 
     def _after_fork(self) -> None:
@@ -545,7 +677,7 @@ class Guard:
             return self._check(credential, call, single_use=single_use, then=then)
         with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
             decision = self._check(credential, call, single_use=single_use, then=then)
-            _span_decision(op, decision)
+            _span_decision(op, decision, call)
             return decision
 
     def _check(
@@ -582,7 +714,7 @@ class Guard:
             self._log(decision, call)
             if telemetry.enabled():
                 with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
-                    _span_decision(op, decision)
+                    _span_decision(op, decision, call)
             return decision
         try:
             loop = asyncio.get_running_loop()
@@ -639,14 +771,24 @@ class Guard:
             if printable is not None and p.trust.roots:
                 # What is missing is a grant, not a line in this server's policy.
                 detail = f"{printable}{NO_GRANT}"
-            return _deny(REASON_UNTRUSTED_ISSUER, detail, issuer=printable)
+            # The code is the verifier's for a credential that needs a chain,
+            # only when this guard takes delegates and this one came with none.
+            code = None
+            if p.trust.roots and p.trust.delegates_accepted and not _has_chain(credential):
+                code = "delegation_chain_required"
+            return _deny(REASON_UNTRUSTED_ISSUER, detail, issuer=printable, code=code)
 
         # 3. The claimed intent is this call.
         if call.resource_error is not None or not isinstance(call.resource, str):
             kind, _, why = str(call.resource_error).partition(": ")
             detail = DETAIL_NOT_CANONICAL
-            if kind == TemplateError.__name__:
+            if kind == TemplateError.__name__ and why == STAR_FROM_FUNCTION:
+                detail = DETAIL_STAR_FROM_FUNCTION
+            elif kind == TemplateError.__name__:
                 detail = f"{DETAIL_TEMPLATE}: {why}" if why else DETAIL_TEMPLATE
+            elif kind == WHOLE_NUMBER_KIND and why:
+                # What to fix, in fixed text (resource_problem).
+                detail = f"{DETAIL_NOT_CANONICAL}: {why}"
             return _deny(REASON_MISMATCH, detail, issuer=printable, note=kind)
         subject = credential.get("credentialSubject")
         claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
@@ -686,19 +828,29 @@ class Guard:
         # decided on one reading of it.
         listed = self._revoked.text() if self._revoked is not None else None
 
-        # 5. The rules, on the claimed values (D4).
-        rules = p.rules.check(claimed, call.action, target or "", call.resource)
+        # 5. The rules, on the claimed values (D4). The excepts of the DIDs in
+        # its chain wait for step 7, once the chain is verified.
+        # A web guard reads the host from the Host header, which the caller
+        # picks, so an except holds on every host there.
+        any_host = call.transport == "http"
+        rules = p.rules.check(
+            claimed, call.action, target or "", call.resource, (), any_host=any_host
+        )
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
-            refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
+            refusal, passport, _key = self._verified(credential, claimed, tier, text, listed, {})
             if refusal is None:
-                return _deny(rules.reason, passport=passport, issuer=printable)
-            return _with(
-                refusal, issuer=printable, note=f"rules before verification: {rules.reason}"
-            )
+                return _deny(
+                    rules.reason, passport=passport, issuer=printable, note=_fence_note(rules)
+                )
+            return _with(refusal, issuer=printable, note=f"{_RULES_FIRST}{rules.reason}")
 
-        # 6. Verify, without marking.
-        refusal, passport, verified_key = self._verified(credential, claimed, tier, text, listed)
+        # 6. Verify, without marking. ``list_ends`` keeps, for each status list
+        # used, the last moment it counts, to judge it again below.
+        list_ends: Dict[str, int] = {}
+        refusal, passport, verified_key = self._verified(
+            credential, claimed, tier, text, listed, list_ends
+        )
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -713,48 +865,69 @@ class Guard:
         if refusal is None:
             refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
         if refusal is None:
+            refusal = self._grant_lifetime_refusal(passport)
+        if refusal is None:
             from vouch.delegation.replica import replica_chain_problem
 
             replica = replica_chain_problem(passport)
             if replica is not None:
-                refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
+                refusal = _deny(
+                    REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica, code=code_for(replica)
+                )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
-        rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
+        links = passport.delegation_chain or []
+        chain = [d for link in links for d in (link.issuer, link.subject)]
+        rules = p.rules.check(
+            passport.iss, call.action, target or "", call.resource, chain, any_host=any_host
+        )
         if not rules.allow:
-            return _deny(rules.reason, passport=passport, issuer=printable)
+            return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
         tier = call.tier or rules.tier or p.freshness.default_tier
 
         # 8. Freshness for the tier.
-        moment = self._now()
+        session = {
+            "tier_name": tier,
+            "tier": p.freshness.tier(tier),
+            "voucher": call.session_voucher,
+            "issuer": passport.iss,
+            "issuer_key": (
+                verified_key if verified_key is not None else self._issuer_key(passport.iss)
+            ),
+            "passport": passport,
+            "validator_keys": self._validator_keys,
+            "quorum": p.heartbeat.quorum,
+            "revoked_list": listed,
+            "clock_skew": p.credential.clock_skew,
+        }
+        # The authority source's answer is kept, so the checks after the
+        # look-ups judge the same facts again at a later time.
+        facts: List[Any] = []
+        counting = that_counts(self._authority_source, listed)
+
+        def record_authority(issuer: str, voucher: Any) -> Any:
+            facts.append(counting(issuer, voucher))
+            return facts[-1]
+
         problem2 = freshness_refusal(
-            tier_name=tier,
-            tier=p.freshness.tier(tier),
-            voucher=call.session_voucher,
-            issuer=passport.iss,
-            issuer_key=verified_key if verified_key is not None else self._issuer_key(passport.iss),
-            passport=passport,
-            validator_keys=self._validator_keys,
-            quorum=p.heartbeat.quorum,
-            revoked_list=listed,
-            authority_source=that_counts(self._authority_source, listed),
-            now=moment,
-            clock_skew=p.credential.clock_skew,
+            **session,
+            authority_source=None if counting is None else record_authority,
+            clock=self._now,
         )
+        seal: Dict[str, Any] = {
+            "tier_name": tier,
+            "tier": p.freshness.tier(tier),
+            "credential": credential,
+            "escrow_key": self._escrow_key,
+            "last_pulse": None,
+            "clock_skew": p.credential.clock_skew,
+            "pins": p.trust.keys,
+            "revoked_list": listed,
+        }
         if problem2 is None:
-            problem2 = intent_refusal(
-                tier_name=tier,
-                tier=p.freshness.tier(tier),
-                credential=credential,
-                escrow_key=self._escrow_key,
-                last_pulse=(
-                    self._last_pulse(passport.iss) if self._last_pulse is not None else None
-                ),
-                now=moment,
-                clock_skew=p.credential.clock_skew,
-                pins=p.trust.keys,
-                revoked_list=listed,
-            )
+            if self._last_pulse is not None:
+                seal["last_pulse"] = self._last_pulse(passport.iss)
+            problem2 = intent_refusal(**seal, now=self._now())
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
         # Grant epochs, on every tier: each grant that records its delegate's
@@ -777,6 +950,7 @@ class Guard:
             problem3 = _registry_refusal(self._registry, passport, p.network.fetch_budget)
             if problem3 is not None:
                 return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
+        binding_until: Optional[int] = None
         if self._spiffe is not None:
             from vouch.crypto.data_integrity_hybrid import CRYPTOSUITE_EDDSA, proof_suites
 
@@ -791,14 +965,20 @@ class Guard:
                 or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
                 or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
             )
-            problem4 = self._spiffe.refusal(
-                passport.iss,
-                call.peer_spiffe_id,
-                now=moment,
-                presented=call.spiffe_binding,
-                post_quantum=post_quantum,
-                issuer_key=verified_key,
-            )
+            binding_args = {
+                "presented": call.spiffe_binding,
+                "post_quantum": post_quantum,
+                "issuer_key": verified_key,
+            }
+            if callable(getattr(self._spiffe, "_refusal_until", None)):
+                # The end of the binding that counted, to judge it again below.
+                problem4, binding_until = self._spiffe._refusal_until(
+                    passport.iss, call.peer_spiffe_id, clock=self._now, **binding_args
+                )
+            else:
+                problem4 = self._spiffe.refusal(
+                    passport.iss, call.peer_spiffe_id, now=self._now(), **binding_args
+                )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
         elif call.peer_spiffe_id is not None:
@@ -811,28 +991,65 @@ class Guard:
                 note="build the guard with spiffe=SpiffeBindings(...)",
             )
 
-        if call.amount is None:
-            self._say_uncounted(call, credential)
-        elif callable(call.amount):
+        if callable(call.amount):
             try:
                 refusal = _amount_mismatch(passport.intent, call.amount())
             except Exception as exc:  # noqa: BLE001 - it cannot say: refused
                 refusal = _deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT, note=type(exc).__name__)
             if refusal is not None:
                 return _with(refusal, issuer=printable, passport=passport)
+
+        def late() -> Optional[Decision]:
+            """The look-ups take time, and so do the hook and the store: a
+            credential, grant, status list, session voucher, authority state,
+            intent seal or workspace binding that ended meanwhile no longer
+            counts. Nothing is fetched again."""
+            ended = self._ended(credential)
+            if ended is not None:
+                return ended
+            from vouch.verifier import _status_refusal
+
+            stopped = _status_refusal(credential, list_ends, self._now())
+            if stopped is not None:
+                return _with(_verify_refusal(stopped), note=NOTE_LIST_ENDED)
+            problem5: Optional[Tuple[str, Optional[str]]] = None
+            if facts or call.session_voucher is not None:
+                again = facts[0] if facts else None
+                problem5 = freshness_refusal(
+                    **session,
+                    authority_source=(lambda *_: again) if facts else None,
+                    clock=self._now,
+                )
+            if problem5 is None:
+                problem5 = intent_refusal(**seal, now=self._now())
+            if problem5 is not None:
+                return _deny(problem5[0], note=problem5[1])
+            if binding_until is not None and timefmt.datetime_to_ns(self._now()) > binding_until:
+                from vouch.identity.spiffe import DETAIL_BINDING_INVALID
+
+                return _deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID)
+            return None
+
+        refusal = late()
+        if refusal is not None:
+            return _with(refusal, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if then is not None:
             refusal = then(allowed, listed)
             if refusal is not None:
                 return refusal
 
-        # 9. Mark it used, last.
-        if spend:
-            refusal = self._mark(credential, moment)
-            if refusal is not None:
-                return _with(refusal, issuer=printable, passport=passport)
+        # 9. Mark it used, last. A store keeps a key until its credential
+        # ends, so its answer counts only up to then.
+        refusal = self._mark(credential, self._now()) if spend else None
+        if refusal is None:
+            refusal = late()
+        if refusal is not None:
+            return _with(refusal, issuer=printable, passport=passport)
 
-        # 10. Allow.
+        # 10. Allow. The warning names the action, so it waits for an allowed call.
+        if call.amount is None:
+            self._say_uncounted(call, credential)
         return allowed
 
     # -- the parts -----------------------------------------------------------
@@ -883,6 +1100,14 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME)
         return None
 
+    def _grant_lifetime_refusal(self, passport: Any) -> Optional[Decision]:
+        """credential.maxGrantLifetime, on the verified grants: their windows
+        come from the signed grants, so a forged one has already failed."""
+        windows = [(link.valid_from, link.valid_until) for link in passport.delegation_chain or []]
+        if grant_too_long(windows, self._policy.credential.max_grant_lifetime) is None:
+            return None
+        return _deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME)
+
     def _issuer_key(self, did: str) -> Any:
         pinned = self._policy.trust.keys.get(did)
         if pinned is not None:
@@ -903,11 +1128,14 @@ class Guard:
         tier: str,
         text: Optional[str] = None,
         listed: Optional[str] = None,
+        list_ends: Optional[Dict[str, int]] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
         """(None, passport, the key it verified under) when ``credential``
         verifies and names ``claimed`` as its issuer, else (the refusal, None,
         None). ``listed`` is this server's revoked list. Nothing is marked
-        used."""
+        used. ``list_ends`` is filled with the last moment each status list
+        used still counts: its own end, or the tier's ``statusMaxAge``,
+        whichever comes first."""
         from vouch import verifier as v
 
         p = self._policy
@@ -928,6 +1156,8 @@ class Guard:
 
         # Why a status list was not used, for the log only.
         unusable: List[str] = []
+        aged: Dict[str, int] = {}
+        ends: Dict[str, int] = {}
         try:
             source = v._KeySource(
                 trusted_keys={did: key.ed25519 for did, key in pinned.items()},
@@ -939,8 +1169,12 @@ class Guard:
                 webvh_record=v._webvh_record(None),
                 fetch_hosts=p.network.fetch_hosts,
             )
-            status_fetch = self._status_fetcher(tier, unusable)
-            outcome = v._verify(
+            status_fetch = self._status_fetcher(tier, unusable, aged)
+            started = self._now()
+            # No vouch.verify span here: this guard's span reports the
+            # outcome, and a refused call's span tree must not show the
+            # action, credential id or issuer the caller wrote.
+            outcome = v._verified(
                 text if text is not None else credential,
                 explicit_key=None,
                 explicit_ml_key=ml_keys.get(claimed),
@@ -948,6 +1182,7 @@ class Guard:
                 source=source,
                 trusted_roots=p.trust.chain_roots(),
                 moment=self._now(),
+                clock=self._now,
                 skew=p.credential.clock_skew,
                 require_post_quantum=p.credential.require_post_quantum,
                 require_suites=p.credential.require_suites,
@@ -958,12 +1193,25 @@ class Guard:
                 max_depth=None,
                 chain_outside_roots=False,
                 revoked_list=listed,
+                status_ends=ends,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
         is_valid, passport = outcome
         if not is_valid or passport is None:
-            refusal = _verify_refusal(getattr(outcome, "reason", None))
+            # The exact code stays with the decision, for this server and its log.
+            # The help says which check failed when the verifier's answer shows
+            # it (a window refusal only when the signature was checked too).
+            refusal = _with(
+                _verify_refusal(getattr(outcome, "reason", None)),
+                code=getattr(outcome, "code", None),
+                help_case=verifier_help_case(
+                    getattr(outcome, "reason", None), getattr(outcome, "cause", None)
+                ),
+                # The signed time, which the core gives only when the
+                # signature holds.
+                help_time=getattr(outcome, "window_time", None),
+            )
             from vouch.delegation.replica import replica_chain_problem
 
             replica = replica_chain_problem(None, credential)
@@ -983,19 +1231,31 @@ class Guard:
                     note = _LIST_NOT_FETCHED
                 elif note is None and unusable:
                     note = _LIST_DOES_NOT_FIT
+            # The log says it ended during the check only when that is why
+            # it was refused.
+            if (
+                (note is None or note in _WINDOW_CAUSES)
+                and getattr(outcome, "reason", None) in _END_REASONS
+                and not v._has_ended(credential, started, p.credential.clock_skew)
+            ):
+                note = NOTE_ENDED
             return _with(refusal, note=note), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
+        if list_ends is not None:
+            for url, end in [*ends.items(), *aged.items()]:
+                list_ends[url] = min(list_ends.get(url, end), end)
         # The key the signature was checked with, for equivocation proofs.
         return None, passport, outcome.issuer_key
 
     def _status_fetcher(
-        self, tier: str, unusable: List[str]
+        self, tier: str, unusable: List[str], aged: Optional[Dict[str, int]] = None
     ) -> Optional[Callable[[str], Dict[str, Any]]]:
         """The status list fetch for one check: the host's fetch or the
         default one, refusing a list older than the tier's ``statusMaxAge``.
         What is wrong with a list goes into ``unusable``, and ``""`` for one
-        that is handed on."""
+        that is handed on. ``aged`` gets, for each list handed on, the moment
+        (nanoseconds) it becomes older than the tier accepts."""
         p = self._policy
         base = self._status_fetch
         max_age = p.freshness.tier(tier).status_max_age
@@ -1021,6 +1281,9 @@ class Guard:
                 unusable.append(_LIST_NOT_FETCHED)
                 raise
             holds(_check_age, document, clock(), max_age)
+            if aged is not None and isinstance(document, dict):
+                old = timefmt.parse_protocol_time_ns(document["validFrom"]) + int(max_age * 10**9)
+                aged[url] = min(aged.get(url, old), old)
             unusable.append("")
             return document
 
@@ -1041,6 +1304,15 @@ class Guard:
         fetch.shares_cache = base is None  # type: ignore[attr-defined]
         fetch.checks_hosts = True  # type: ignore[attr-defined]
         return fetch
+
+    def _ended(self, credential: Dict[str, Any]) -> Optional[Decision]:
+        """A refusal when the credential, or a grant above it, has ended by
+        now, else None."""
+        from vouch.verifier import _has_ended
+
+        if _has_ended(credential, self._now(), self._policy.credential.clock_skew):
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=NOTE_ENDED)
+        return None
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
         from vouch.replay import NonceStoreError
@@ -1067,31 +1339,169 @@ class Guard:
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(first_use).__name__)
 
     def _log(self, decision: Decision, call: Call) -> None:
-        verdict = "ALLOW" if decision.allowed else "DENY "
-        detail = ""
-        if not decision.allowed:
-            # Each on its own, so that a long detail never hides the reason.
-            detail = _loggable(decision.reason or "")
-            if decision.detail:
-                detail += f" ({_loggable(_cut(decision.detail))})"
-            if decision.note:
-                detail += f" [{_loggable(_cut(decision.note))}]"
-        shown = call.log_resource
-        if shown is None:
-            r = call.resource
-            shown = r if isinstance(r, str) and len(r) <= 128 and r.isprintable() else "-"
-        # The action, the claimed issuer, a request's path and the detail come
-        # from the caller or the credential: a newline in one would forge a log
-        # line.
-        logger.log(
-            logging.INFO if decision.allowed else logging.WARNING,
+        args = call.log_args
+        if decision.allowed:
+            shown = call.log_resource
+            if shown is None and args is None:
+                shown = short_resource(call.resource)
+                shown = "-" if shown is None else shown
+            parts = [_loggable(_cut(shown, 300), 300)] if shown is not None else []
+            if args is not None:
+                parts.append(_loggable(args))
+            # What the credential was verified for. A newline in one of these
+            # would forge a log line.
+            line = (
+                "%s  %s  %s  %s  %s",
+                "ALLOW",
+                _loggable(decision.issuer) if decision.issuer else "-",
+                _loggable(call.action),
+                " ".join(parts),
+                "",
+            )
+            logger.info(*line)
+            if call.transport == "function":
+                # A server (MCP, HTTP) runs under a framework that sets up
+                # logging; a plain function in a script may have none.
+                _first_allowed(line)
+            return
+        from vouch.telemetry import log_digest
+
+        # A refused call's claimed issuer, action and resource are the caller's
+        # own words, so each is a short digest. An issuer this policy names is
+        # the owner's own text. The detail and the note are shown only in
+        # fixed words. Each part on its own, so that a long detail never hides
+        # the reason.
+        issuer = decision.issuer
+        named = isinstance(issuer, str) and issuer in self._named
+        detail = _loggable(decision.reason or "")
+        shown_detail = _refused_detail(decision.reason, decision.detail)
+        if shown_detail:
+            detail += f" ({shown_detail})"
+        if decision.note:
+            # A note about an except names the policy's own rule, so it is
+            # the owner's text and is shown as written.
+            note = decision.note
+            shown_note = note if note in self._fence_notes else _refused_note(note)
+            detail += f" [{_loggable(shown_note, 400)}]"
+        if decision.code is not None and decision.code != decision._sent_code():
+            # The reason and detail do not say this much on their own.
+            detail += f" code={decision.code}"
+        logger.warning(
             "%s  %s  %s  %s  %s",
-            verdict,
-            _loggable(decision.issuer) if decision.issuer else "-",
-            _loggable(call.action),
-            _loggable(_cut(shown, 300), 300),
+            "DENY ",
+            _loggable(issuer) if named else log_digest(issuer),
+            log_digest(call.action),
+            _refused_resource(call),
             detail,
         )
+
+
+#: Said after the first allowed line a program with no logging set up sees.
+FIRST_ALLOWED_NOTE = (
+    "(Vouch Protocol shows only the first allowed call when logging is not set up. "
+    "To see every one, add: logging.basicConfig(level=logging.INFO))"
+)
+
+_first_allowed_lock = threading.Lock()
+_first_allowed_shown = False
+
+
+def _logging_untouched() -> bool:
+    """True when the program set up no logging at all: Python's defaults
+    everywhere this guard's log lines pass, and no handler anywhere.
+
+    No handler or level on ``vouch.guard``, ``vouch`` or the root (the root
+    still at WARNING), nothing turned off, and no logger in the process with a
+    handler other than a NullHandler. A server such as gunicorn or uvicorn
+    puts handlers on its own loggers, so it counts as set up.
+    """
+    root = logging.getLogger()
+    if root.handlers or root.level != logging.WARNING or logger.manager.disable:
+        return False
+    node: Optional[logging.Logger] = logger
+    while node is not None and node is not root:
+        if node.handlers or node.level != logging.NOTSET or node.disabled or not node.propagate:
+            return False
+        node = node.parent
+    for other in list(logger.manager.loggerDict.values()):
+        if isinstance(other, logging.Logger) and any(
+            not isinstance(h, logging.NullHandler) for h in other.handlers
+        ):
+            return False
+    return True
+
+
+def _first_allowed(line: Tuple[Any, ...]) -> None:
+    """Show the first allowed call of a guarded function once, on standard
+    error, when the program set up no logging at all.
+
+    Python then shows warnings only, so refused calls print and allowed ones
+    do not, and someone trying the guard for the first time sees nothing when
+    it works. The first allowed call decides, once: if the program set up
+    logging in any way (see :func:`_logging_untouched`), or there is no
+    last-resort output, nothing is ever shown, and a program's own settings
+    are left as they are. Nothing more is shown after the first line.
+    """
+    global _first_allowed_shown
+    if _first_allowed_shown:
+        return
+    with _first_allowed_lock:
+        if _first_allowed_shown:
+            return
+        _first_allowed_shown = True
+    last_resort = logging.lastResort
+    if last_resort is None or not _logging_untouched():
+        return
+    fmt, *args = line
+    record = logger.makeRecord(
+        logger.name, logging.INFO, __file__, 0, fmt + FIRST_ALLOWED_NOTE, tuple(args), None
+    )
+    try:
+        last_resort.handle(record)
+    except Exception:  # noqa: BLE001 - showing a line never changes the decision
+        pass
+
+
+def short_resource(value: Any) -> Optional[str]:
+    """What an allowed log line shows a call acts on: ``value`` when it is
+    printable text of at most 128 characters, else None. Every Python adapter
+    uses this one rule. Printable letters from any language are shown (the
+    TypeScript guard shows plain ASCII only)."""
+    if isinstance(value, str) and len(value) <= 128 and value.isprintable():
+        return value
+    return None
+
+
+def _fence_note(rules: Any) -> Optional[str]:
+    """For the server's log: the entry whose ``except`` refused the call, and
+    whether it covers the call or the resource is not in a strict form,
+    which that ``except`` needs. The caller's refusal never names it."""
+    if not rules.fence:
+        return None
+    return _fence_words(rules.fence, bool(getattr(rules, "not_plain", False)))
+
+
+def _fence_words(rule_id: str, not_plain: bool) -> str:
+    """The log note for the entry ``rule_id`` whose ``except`` refused a call
+    (see :func:`_fence_note`)."""
+    if not_plain:
+        from vouch.policy.rules import STRICT_FORM
+
+        return (
+            f"the resource is not in a strict form, which the except in rule {rule_id} "
+            f"needs: {STRICT_FORM}"
+        )
+    return f"an except in rule {rule_id}"
+
+
+def _fence_notes(rules: Any) -> frozenset:
+    """Every note :func:`_fence_note` can give for ``rules``: the policy's
+    own words, which a refused log line shows as written."""
+    fence_map = getattr(rules, "fence_map", None)
+    if not callable(fence_map):
+        return frozenset()
+    ids = {rule.id for entries in fence_map().values() for rule in entries if rule.id}
+    return frozenset(_fence_words(i, plain) for i in ids for plain in (False, True))
 
 
 def _cut(value: str, limit: int = 160) -> str:
@@ -1106,46 +1516,139 @@ def _loggable(value: Any, limit: int = 160) -> str:
     return "<unprintable>"
 
 
+def _refused_resource(call: Call) -> str:
+    """A refused line's resource: the digest of what the call acts on, and
+    the arguments' digest after it when the adapter gave one."""
+    from vouch.telemetry import log_digest
+
+    shown = call.log_resource
+    args = call.log_args
+    if args is None:
+        return log_digest(shown if shown is not None else call.resource)
+    # An adapter's args digest is shown as it is; anything else is digested.
+    args = args if isinstance(args, str) and _ARGS_DIGEST.fullmatch(args) else log_digest(args)
+    return args if shown is None else f"{log_digest(shown)} {args}"
+
+
+def _refused_detail(reason: Optional[str], detail: Optional[str]) -> Optional[str]:
+    """A refused line's detail in fixed words, or None. The details that are
+    built from the call or the credential (the claimed issuer, the claimed
+    intent's action or target) are never shown as written. Why the arguments
+    do not fit a resource template is shown: it names only the owner's
+    template and its fields, never an argument's value."""
+    if not detail:
+        return None
+    if detail.startswith(DETAIL_TEMPLATE + ": "):
+        return _loggable(_cut(detail))
+    if detail in _fixed_details():
+        return detail
+    if reason == REASON_MISMATCH:
+        for name in ("intent.action", "intent.target"):
+            if detail.startswith(name + " is "):
+                return f"{name} differs"
+    if reason == REASON_UNTRUSTED_ISSUER and detail.endswith(NO_GRANT):
+        return NO_GRANT[2:]
+    return None
+
+
+def _refused_note(note: str) -> str:
+    """A refused line's note in fixed words. A note is a code, an error's
+    type name (``...Error``), a count, or one of the fixed sentences; any
+    other part of it (which could hold a URL, a DID or other text from the
+    call) is a digest."""
+    from vouch.telemetry import log_digest
+
+    if note in _FIXED_NOTES or note in _ADDED_WORDS:
+        return note
+    if _CODE.fullmatch(note) or _TYPE_NAME.fullmatch(note):
+        return note
+    if note.startswith(_RULES_FIRST) and note[len(_RULES_FIRST) :] in _RULE_REASONS:
+        return note
+    head, sep, tail = note.partition(":")
+    if sep and _CODE.fullmatch(head):
+        parts = tail.split(",")
+        if not all(_TYPE_NAME.fullmatch(part) or _COUNT.fullmatch(part) for part in parts):
+            return f"{head}:{log_digest(tail)}"
+        if head == NOTE_AHEAD:
+            # The grant's number is whatever its signer wrote: only the
+            # guard's own number is shown.
+            kept = [part for part in parts if not part.startswith("grant=")]
+            return f"{head}:{','.join(kept)}" if kept else head
+        return note
+    return log_digest(note)
+
+
+_ARGS_DIGEST = re.compile(r"args=(?:sha256:[0-9a-f]{16}|-)")
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_TYPE_NAME = re.compile(r"[A-Z][A-Za-z0-9]{0,47}(?:Error|Exception|Warning)")
+_COUNT = re.compile(r"[a-z]{1,16}=[0-9?]{1,20}")
+_RULES_FIRST = "rules before verification: "
+
+
+#: Fixed refusal words an adapter adds to its own refusals (the tool
+#: governor, the A2A card check). See :func:`add_fixed_words`.
+_ADDED_WORDS: Set[str] = set()
+
+
+def add_fixed_words(*words: str) -> None:
+    """Let a refused log line and span show these words as written.
+
+    An adapter that refuses a call through the guard with its own detail or
+    note calls this once, at import, with its constant sentences. Only fixed
+    text the adapter wrote goes here, never text built from the call.
+    """
+    _ADDED_WORDS.update(words)
+
+
 def _fixed_details() -> frozenset:
     from vouch.identity.spiffe import DETAILS
 
-    return frozenset(
-        value for name, value in globals().items() if name.startswith("DETAIL_")
-    ) | frozenset(DETAILS)
+    return (
+        frozenset(value for name, value in globals().items() if name.startswith("DETAIL_"))
+        | frozenset(DETAILS)
+        | frozenset(_ADDED_WORDS)
+    )
 
 
 def _span_start(call: Call) -> Dict[str, Any]:
     from vouch import telemetry
 
     return {
-        telemetry.ATTR_ACTION: telemetry.showable_action(call.action),
-        telemetry.ATTR_TRANSPORT: call.transport,
-        telemetry.ATTR_TIER: call.tier,
+        telemetry.ATTR_TRANSPORT: telemetry.showable_text(call.transport or None, "<transport>"),
+        telemetry.ATTR_TIER: telemetry.showable_text(call.tier or None, "<tier>"),
     }
 
 
-def _span_decision(op: Any, decision: Decision) -> None:
+def _span_decision(op: Any, decision: Decision, call: Call) -> None:
     """The decision on the guard's span: the fixed reason, the detail only
     when it is one of the fixed details (an untrusted issuer's detail is the
     DID it claimed) or starts with the one for a template, and the verified
-    issuer only when allowed."""
+    issuer only when allowed. A refused call's action is ``<action>``: the
+    caller chose it, and may have written a DID or anything else there."""
     from vouch import telemetry
 
     if not telemetry.enabled():
         return
+    action = telemetry.showable_action(call.action)
+    if action is not None and not decision.allowed:
+        action = telemetry.ACTION_STAND_IN
+    op.set(telemetry.ATTR_ACTION, action)
     detail = decision.detail
     if detail is not None and detail.startswith(DETAIL_TEMPLATE + ": "):
         detail = DETAIL_TEMPLATE
     detail = detail if detail in _fixed_details() else None
-    op.decision(decision.allowed, decision.reason, detail)
+    # A refusal reason that is not one of the guard's fixed reasons (say, one
+    # an adapter built from the call) is shown as ``refused``, as the core does.
+    reason = decision.reason if decision.reason in REASONS else "refused"
+    op.decision(decision.allowed, reason, detail)
     if not decision.allowed:
         # Only a partner the operator named (enable(record_refused_issuers=...)).
         op.set(telemetry.ATTR_REFUSED_ISSUER, telemetry.refused_issuer(decision.issuer))
     if decision.allowed:
         passport = decision.passport
-        op.set(telemetry.ATTR_RULE_ID, decision.rule_id)
+        op.set(telemetry.ATTR_RULE_ID, telemetry.showable_text(decision.rule_id or None, "<rule>"))
         if passport is not None:
-            op.set(telemetry.ATTR_DID, passport.iss)
+            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,
                 telemetry.showable_text(passport.credential_id, "<credential>"),
@@ -1244,6 +1747,11 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
             "credential.maxLifetime must be between 1s and 12h, so every accepted "
             "credential stays single use"
         )
+    grant_limit = policy.credential.max_grant_lifetime
+    if grant_limit is not None and not (
+        MIN_GRANT_LIFETIME <= grant_limit <= MAX_GRANT_LIFETIME_LIMIT
+    ):
+        raise PolicyError("credential.maxGrantLifetime must be between 1m and 400d")
     if authority_source is None:
         for tier in policy.freshness.needs_authority():
             raise PolicyError(
@@ -1297,6 +1805,11 @@ def _validator_keys(policy: Policy) -> Dict[str, Any]:
 
 
 def _with(decision: Decision, **extra: Any) -> Decision:
+    case = extra.pop("help_case", None)
+    time = extra.pop("help_time", None)
+    kept = decision._case_of(decision.reason, decision.detail)
+    if kept is not None:
+        time = decision._case_time_of(decision.reason, decision.detail)
     values = {
         "allowed": decision.allowed,
         "reason": decision.reason,
@@ -1305,11 +1818,22 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         "rule_id": decision.rule_id,
         "issuer": decision.issuer,
         "note": decision.note,
+        "code": decision.code,
     }
     for key, value in extra.items():
         if value is not None and values.get(key) is None:
             values[key] = value
-    return Decision(**values)
+    out = Decision(**values)
+    out._keep_case(kept if kept is not None else case, out.reason, out.detail, time)
+    return out
+
+
+def with_help_case(decision: Decision, case: str) -> Decision:
+    """``decision`` with the help for ``case`` (see :func:`vouch._help.help_for`),
+    for an adapter that knows more than the guard, such as that the tool is
+    in the list the caller sees. Reason, detail, code and note stay as they
+    are, and so does a case the decision already has."""
+    return _with(decision, help_case=case)
 
 
 #: The refusals over a status list that was not used, and what the log says
@@ -1320,6 +1844,29 @@ _NOTHING_FETCHES = "nothing fetches status lists here: give the guard a status_f
 _LIST_DOES_NOT_FIT = (
     "the status list does not fit this credential: it has expired, its signature is wrong, "
     "or it is another list"
+)
+#: The notes a refused line shows as written: each is fixed text.
+_FIXED_NOTES = frozenset(
+    (
+        _LIST_NOT_FETCHED,
+        _NOTHING_FETCHES,
+        _LIST_DOES_NOT_FIT,
+        "host not in fetchHosts",
+        "build the guard with spiffe=SpiffeBindings(...)",
+        "the authority source gave no answer",
+        "the last seen epoch is not a whole number",
+        "a status list URL is https with no user name or password",
+        "the status list host is not in network.fetchHosts",
+        "the status list has no validFrom, so its age is not known",
+        "the status list is older than this tier accepts",
+        # Which proof of a grant was refused (the core's causes).
+        "a proof whose key is not known",
+        "a post-quantum proof is missing",
+        # Whether the signature of a credential refused for its time window
+        # holds (the core's causes).
+        "the signature holds",
+        "the signature does not hold",
+    )
 )
 
 

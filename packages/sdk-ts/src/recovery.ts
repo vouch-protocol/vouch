@@ -18,6 +18,7 @@
 import * as crypto from 'crypto';
 
 import { b64, ruleCall, unb64 } from './core';
+import { parseKeyJson } from './key-json';
 
 // The format (pinned by test-vectors/recovery/vector.json): a recovery share
 // is "vouch-recovery-2:" followed by the standard base64 of set_id (8 bytes) |
@@ -105,7 +106,7 @@ export type SplittableIdentity =
     };
 
 function seedFromPrivateJwk(privateKeyJwk: string): Uint8Array {
-  const data = JSON.parse(privateKeyJwk) as { kty?: unknown; crv?: unknown; d?: unknown };
+  const data = parseKeyJson(privateKeyJwk) as { kty?: unknown; crv?: unknown; d?: unknown };
   if (
     !data ||
     typeof data !== 'object' ||

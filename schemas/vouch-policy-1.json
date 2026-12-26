@@ -87,7 +87,7 @@
               }
             ]
           },
-          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its DID document is never fetched. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
           "examples": [
             {
               "did:web:agents.acme.com:nightly": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
@@ -141,6 +141,13 @@
           "description": "The longest validity window for a credential checked as a published document, such as an A2A Agent Card, which is not marked as used.",
           "examples": [
             "7d"
+          ]
+        },
+        "maxGrantLifetime": {
+          "$ref": "#/$defs/duration",
+          "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+          "examples": [
+            "30d"
           ]
         },
         "clockSkew": {
@@ -302,14 +309,30 @@
                   "examples": [
                     "sensitive"
                   ]
+                },
+                "except": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, and must be a path of letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address with a host name, an IPv4 address or \"*\" and no user name, query or fragment. A call this entry's action and target cover must then be a plain path such as reports/q3.txt or an https address with a host name such as https://api.example/items, and anything else is refused. Section 10.7 of the specification gives both forms. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one.",
+                  "examples": [
+                    [
+                      "invoices/archive/**"
+                    ]
+                  ]
                 }
               }
             },
-            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier."
+            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list."
           }
         }
       },
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     "freshness": {
       "type": "object",
@@ -389,7 +412,7 @@
         },
         "fetchBudget": {
           "$ref": "#/$defs/duration",
-          "description": "The most time one check may spend fetching DID documents and status lists, all fetches together.",
+          "description": "The most time one check may spend fetching DID documents and status lists, all fetches together. In Go, a fetch that has already started runs to its end, so give your fetch function its own time limit.",
           "examples": [
             "10s"
           ]
@@ -681,7 +704,7 @@
         },
         "allowAnyAction": {
           "type": "boolean",
-          "description": "Sign any intent without asking the rules. For local development only.",
+          "description": "Sign any intent without asking the rules, but for what an except leaves out. For local development only.",
           "examples": [
             true
           ]

@@ -59,6 +59,7 @@ python examples/autonomous_vehicles/12_in_car_assistant.py
 ## Good to know
 
 - Run the budget verifier where every payment passes, so daily and monthly totals cover all payees.
+- A limit for one payee limits that payee only, so set a daily limit too. To keep the totals over a restart, give the verifier `store=FileLimitStore("/var/lib/assistant/limits.db")` (from `vouch.limit_store`), with the file's full path.
 - The verifier supplies context values such as `hour` from its own clock and its own records, never from the request.
 - `vouch.delegate` and `vouch.sign_intent` give the same narrowing for agent tool calls, and `vouch.AuditTrail` keeps a hash-chained record of what the assistant did, checked against a signed head.
 - The assistant has its own DID, separate from the car's driving identity, so a verifier can always tell a request from the assistant apart from a driving decision.

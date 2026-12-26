@@ -53,6 +53,9 @@
                                 <a class="function" href="#PerceptionLog.record">record</a>
                         </li>
                         <li>
+                                <a class="function" href="#PerceptionLog.append">append</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#PerceptionLog.head">head</a>
                         </li>
                         <li>
@@ -215,6 +218,24 @@ only their hashes are.</p>
     
             <div class="docstring"><p>Append one frame-provenance record and return it. Provide either the raw
 <code>frame</code> (it is hashed) or a precomputed <code>frame_hash</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="PerceptionLog.append" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">append</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">sensor_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">modality</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">frame</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">frame_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#PerceptionLog.append"></a>
+    
+            <div class="docstring"><p>Append one frame-provenance record and return it.</p>
+
+<p>The same as <code><a href="#PerceptionLog.record">record()</a></code>, by the name the black-box and safety
+logs use. It calls <code><a href="#PerceptionLog.record">record()</a></code>, so both give the same entry.</p>
 </div>
 
 

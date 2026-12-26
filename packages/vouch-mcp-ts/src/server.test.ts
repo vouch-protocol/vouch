@@ -540,6 +540,61 @@ describe('a guarded server runs only what it checks', () => {
   });
 });
 
+describe('a template that names none of the arguments, on 2.x', () => {
+  it('starts, and every call to a tool that takes some is refused, by McpServer and by guardServer', async () => {
+    const { agent, guard } = await setUp();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ran: string[] = [];
+    const server = new McpServer({ name: TARGET, version: '1.0.0' }, { guard });
+    server.registerTool('read', { inputSchema: { path: z.string() }, resource: 'reports' }, async () => {
+      ran.push('read');
+      return done('x');
+    });
+    expect(String(log.mock.calls)).toContain('names none of its arguments');
+    server.registerTool('ping', { resource: 'reports/up' }, async () => done('ok'));
+
+    log.mockClear();
+    const sdk = new SdkMcpServer({ name: TARGET, version: '1.0.0' });
+    sdk.registerTool('read', { inputSchema: { path: z.string() } }, async () => {
+      ran.push('sdk read');
+      return done('x');
+    });
+    guardServer(sdk, { guard, resource: { read: 'reports' } });
+    expect(String(log.mock.calls)).toContain('names none of its arguments');
+
+    for (const made of [server, sdk]) {
+      const client = await legacy(made);
+      const fixed = await agent.sign({ action: 'read', target: TARGET, resource: 'reports' });
+      expect(reason(await call(client, 'q3', fixed))).toBe('credential does not match request');
+      await client.close();
+    }
+    expect(ran).toEqual([]);
+
+    const client = await legacy(server);
+    const up = await agent.sign({ action: 'ping', target: TARGET, resource: 'reports/up' });
+    expect(text(await client.callTool({ name: 'ping', arguments: {}, _meta: { [CREDENTIAL_META_KEY]: up } }))).toBe('ok');
+    await client.close();
+    log.mockRestore();
+  });
+
+  it('refuses a star in an argument', async () => {
+    const { agent, guard } = await setUp();
+    const ran: string[] = [];
+    const server = new McpServer({ name: TARGET, version: '1.0.0' }, { guard });
+    server.registerTool('read', { inputSchema: { path: z.string() }, resource: 'reports/{path}' }, async ({ path }: { path: string }) => {
+      ran.push(path);
+      return done(path);
+    });
+    const client = await legacy(server);
+    for (const path of ['*', '**', 'q*']) {
+      const credential = await agent.sign({ action: 'read', target: TARGET, resource: `reports/${path}` });
+      expect(reason(await call(client, path, credential))).toBe('credential does not match request');
+    }
+    expect(ran).toEqual([]);
+    await client.close();
+  });
+});
+
 describe('guardServer on a 2.x SDK server', () => {
   it('checks every call to the SDK McpServer, on either era, and gates a handler set later', async () => {
     const { agent, guard } = await setUp();

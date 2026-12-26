@@ -26,6 +26,13 @@ Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
 extension that wraps tool calls, and on mcp 2.x before any middleware.
 
+A refused call is answered with an error result holding the refusal as JSON:
+``{"error": "refused", "reason": ..., "tool": ..., "detail": ..., "code": ...,
+"help": ...}``. ``code`` is one fixed word for a refused chain of grants or a
+credential used again, and is left out for any other refusal. ``help`` comes
+last and says what the caller can do next, in one or two plain sentences; it is
+left out for a reason the help table does not know.
+
 A call binds to the tool name and, by default, the JCS of every argument the
 client sent (as sent, or with the defaults the tool lists filled in). A value
 the SDK makes for a call by itself, such as a Pydantic ``default_factory``, is
@@ -33,6 +40,13 @@ not one a client sends, so it is not part of what is signed. ``resource=``
 on a tool says what the call acts on instead, as a path a grant can cover and a
 rule can match: ``@mcp.tool(resource="reports/{path}")``. The server tells agents
 about it.
+
+Every guarded tool's listing says what to sign, in its ``_meta`` under
+``com.vouch-protocol/intent``: ``{"resource": "reports/{path}"}`` for a
+template, ``{"arguments": "all"}`` for a tool that signs all its arguments, and
+``"amount"`` beside either when the tool names one. A ``resource=`` function
+says nothing there, as only the server can run it. ``Agent.call`` reads this
+listing and signs exactly what it says.
 
 ``guard_server(server, guard=...)`` guards a server that is already built: an
 SDK low-level ``Server`` or the SDK's own ``FastMCP`` / ``MCPServer``, by gating
@@ -75,7 +89,16 @@ import weakref
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch import _wrapped
-from vouch._template import FIELD, Resource, check_resource, field_names, plain_number
+from vouch._template import (
+    FIELD,
+    NAMES_NO_ARGUMENT,
+    Resource,
+    check_resource,
+    field_names,
+    fixed_resource_problem,
+    names_no_argument,
+    plain_number,
+)
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, load_policy
 from vouch.verifier import showable_did
@@ -88,7 +111,10 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
+    short_resource,
+    with_help_case,
 )
+from vouch.policy.rules import REASON_NO_MATCHING_RULE
 from vouch.guard._peer import check_peer_reader
 from vouch.guard.function import ALREADY_GUARDED
 from vouch.guard._resource import (
@@ -113,10 +139,9 @@ except ImportError:
     try:
         from mcp.server.fastmcp import FastMCP as _BaseServer  # type: ignore[no-redef]  # mcp 1.x
     except ImportError as exc:  # pragma: no cover
-        raise ImportError(
-            'vouch.guard.mcp needs the MCP SDK: pip install "vouch-protocol[mcp]"'
-            f" (import error: {exc})"
-        ) from exc
+        from vouch._extras import missing
+
+        raise missing("mcp", "vouch.guard.mcp", "mcp", exc)
 
 __all__ = ["FastMCP", "MCPServer", "guard_server", "request_meta_credential"]
 
@@ -412,8 +437,12 @@ def _round_note(decision: Decision, context: Any) -> Decision:
 
 
 def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
+    from vouch.telemetry import log_digest
+
     shown = f"{REASON_NOT_PROTECTED} ({detail})" if detail else REASON_NOT_PROTECTED
-    logger.warning("DENY   -  %s  -  %s", name, shown)
+    # The caller chose the name, so the log shows its digest (as the guard's
+    # own line does for every refused call).
+    logger.warning("DENY   -  %s  -  %s", log_digest(name), shown)
     return Decision(False, REASON_NOT_PROTECTED, detail)
 
 
@@ -422,6 +451,272 @@ def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
 
 #: The most the text below may take of a server's instructions.
 _MAX_INSTRUCTIONS = 512
+
+
+#: The help case for a tool the caller sees in this server's tool list.
+HELP_CASE_LISTED = "tool_listed"
+
+#: The most tool names the owner is told about, once each, per guard.
+_MAX_TOLD = 1000
+
+#: The tools the owner was told about, per guard.
+_TOLD: "weakref.WeakKeyDictionary[Any, Set[str]]" = weakref.WeakKeyDictionary()
+
+
+#: How many pages of the server's own tool list a refusal reads, how long
+#: it may take, and how long the names a caller sees are kept (seconds).
+_LIST_PAGES = 5
+_LIST_SECONDS = 2.0
+_LIST_KEPT_SECONDS = 5.0
+#: The most callers whose listed names are kept, per server.
+_LIST_KEPT_CALLERS = 256
+
+#: The tool names each caller was shown, per server: caller key -> (until,
+#: names, a weak reference to the caller's session or None). A key made from
+#: a session's id is only read back while that same session is alive, so a
+#: new session that gets the same id never reads another caller's names.
+_SEEN: "weakref.WeakKeyDictionary[Any, Dict[Any, Tuple[float, frozenset, Any]]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _caller_key(
+    lowlevel: Any, context: Any, identity: Optional[str], peer: Optional[str] = None
+) -> Tuple[Any, Any]:
+    """Who asked, for keeping the tool names they were shown: (key, the
+    session to hold weakly, or None). (None, None) when it is not known, and
+    then nothing is kept: the list is asked fresh.
+
+    Every key holds the caller's verified identity (the DID the guard checked)
+    and the SPIFFE ID of its workspace when there is one, so two callers that
+    sign as different identities never share, even over one connection, and
+    a list that hides tools by the signed identity is kept apart by it.
+
+    - On mcp 1.x, a caller with a session: that session (SSE and streamable
+      HTTP keep one per client).
+    - Over HTTP otherwise: a hash of the caller's Authorization header and
+      Mcp-Session-Id. A request with neither keeps nothing, since it cannot
+      be told from another caller's (cookies, an API key header, a client
+      certificate, a proxy).
+    - Over stdio or in memory on mcp 2.x, where one client talks to the
+      server: the identity alone.
+    """
+    import hashlib
+
+    if not isinstance(identity, str) or not identity:
+        return None, None
+    who = (identity, peer if isinstance(peer, str) else None)
+    request = getattr(context, "request", None) if context is not None else None
+    inside = None
+    if lowlevel is not None:
+        try:
+            inside = lowlevel.request_context
+        except (LookupError, AttributeError):
+            inside = None
+    if request is None and inside is not None:
+        request = getattr(inside, "request", None)
+    if not _by_method(lowlevel):  # mcp 1.x keeps a session per client
+        session = getattr(context, "session", None) or getattr(inside, "session", None)
+        if session is not None:
+            return ("session", id(session), who), session
+    headers = getattr(request, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        try:
+            said = [str(headers.get(name) or "") for name in ("authorization", "mcp-session-id")]
+        except Exception:  # noqa: BLE001 - headers that cannot be read: not known
+            return None, None
+        if not any(said):
+            return None, None
+        digest = hashlib.sha256("\n".join(said).encode("utf-8", "replace")).hexdigest()
+        return ("http", digest, who), None
+    if request is not None:
+        return None, None
+    if _by_method(lowlevel):
+        return ("local", who), None
+    return None, None
+
+
+def _request_behind(lowlevel: Any, context: Any) -> Any:
+    """The request context of the client request a call came in, for asking
+    the tool list as that caller. None for a call with no request behind it,
+    such as ``server.call_tool(...)`` from a notebook: no client asked, so
+    nothing says which tools the caller may see, and a list asked with no
+    request could show tools the server hides from its callers.
+
+    Args:
+      lowlevel: the server's low-level server.
+      context: the request context a check was given, an SDK ``Context``, or None.
+    """
+    if _by_method(lowlevel):  # mcp 2.x: the context the request was handed
+        try:
+            inner = getattr(context, "request_context", context)
+        except Exception:  # noqa: BLE001 - an SDK Context outside a request
+            return None
+        return inner if getattr(inner, "session", None) is not None else None
+    var = _sdk_request_ctx()  # mcp 1.x: the request the SDK is serving now
+    return None if var is None else var.get(None)
+
+
+async def _listed(
+    lowlevel: Any,
+    name: str,
+    context: Any,
+    identity: Optional[str] = None,
+    peer: Optional[str] = None,
+) -> bool:
+    """True when ``name`` is in the answer this server's own ``tools/list``
+    handler gives the caller of this request (asked with its context, at most
+    ``_LIST_PAGES`` pages within ``_LIST_SECONDS``). The names are kept for
+    that caller a few seconds, so refusals in a row ask once. A call with no
+    client request behind it, any failure, a list that takes too long, or no
+    handler: False."""
+    import time
+
+    context = _request_behind(lowlevel, context)
+    if context is None:
+        return False
+    key, session = _caller_key(lowlevel, context, identity, peer)
+    now = time.monotonic()
+    try:
+        kept = _SEEN.setdefault(lowlevel, {}) if lowlevel is not None else None
+    except TypeError:  # a server that cannot be weakly referenced keeps nothing
+        kept = None
+    if kept is not None and key is not None:
+        held = kept.get(key)
+        if held is not None and held[0] > now and (session is None or held[2]() is session):
+            return name in held[1]
+    import anyio
+
+    names: Optional[frozenset] = None
+    with anyio.move_on_after(_LIST_SECONDS):
+        names = await _listed_names(lowlevel, context)
+    if names is None:
+        return False
+    if kept is not None and key is not None:
+        ref: Any = None
+        if session is not None:
+            try:
+                ref = weakref.ref(session)
+            except TypeError:  # a session that cannot be weakly referenced is not kept
+                return name in names
+        if len(kept) >= _LIST_KEPT_CALLERS:
+            stale = [
+                k
+                for k, held in kept.items()
+                if held[0] <= now or (held[2] is not None and held[2]() is None)
+            ]
+            for old in stale or list(kept)[:1]:
+                kept.pop(old, None)
+        kept[key] = (now + _LIST_KEPT_SECONDS, names, ref)
+    return name in names
+
+
+async def _listed_names(lowlevel: Any, context: Any) -> Optional[frozenset]:
+    """The tool names this server's own ``tools/list`` handler shows the
+    caller of this request, from at most ``_LIST_PAGES`` pages. None when
+    there is no handler or it fails."""
+    tools = await _listed_tools(lowlevel, context)
+    return None if tools is None else frozenset(tools)
+
+
+async def _caller_sees(lowlevel: Any, name: str, context: Any) -> Tuple[bool, Any]:
+    """``(True, its input schema)`` when the caller of this request sees the
+    tool ``name`` in this server's own tool list. ``(False, None)`` when it
+    does not, or when that cannot be known: a call with no client request
+    behind it, a list that fails or takes longer than ``_LIST_SECONDS``."""
+    import anyio
+
+    asked = _request_behind(lowlevel, context)
+    if asked is None:
+        return False, None
+    tools: Optional[Dict[str, Any]] = None
+    with anyio.move_on_after(_LIST_SECONDS):
+        tools = await _listed_tools(lowlevel, asked)
+    if tools is None or name not in tools:
+        return False, None
+    return True, tools[name]
+
+
+async def _listed_tools(lowlevel: Any, context: Any) -> Optional[Dict[str, Any]]:
+    """The tools this server's own ``tools/list`` handler shows the caller of
+    this request, from at most ``_LIST_PAGES`` pages: name -> input schema.
+    None when there is no handler or it fails."""
+    table = _handlers(lowlevel) if lowlevel is not None else None
+    if not table:
+        return None
+    try:
+        import mcp.types as types
+
+        if _by_method(lowlevel):  # mcp 2.x
+            entry = table.get("tools/list")
+            if entry is None or context is None:
+                return None
+
+            def ask(cursor: Any) -> Any:
+                return entry.handler(context, types.PaginatedRequestParams(cursor=cursor))
+
+        else:  # mcp 1.x
+            handler = table.get(types.ListToolsRequest)
+            if handler is None:
+                return None
+
+            def ask(cursor: Any) -> Any:
+                params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
+                return handler(types.ListToolsRequest(method="tools/list", params=params))
+
+        cursor = None
+        tools: Dict[str, Any] = {}
+        for _ in range(_LIST_PAGES):
+            result = await ask(cursor)
+            answer = getattr(result, "root", result)
+            for tool in getattr(answer, "tools", None) or ():
+                found = getattr(tool, "name", None)
+                if isinstance(found, str):
+                    tools.setdefault(found, _field(tool, "input_schema", "inputSchema"))
+            cursor = _field(answer, "next_cursor", "nextCursor")
+            if not isinstance(cursor, str) or not cursor:
+                break
+    except Exception:  # noqa: BLE001 - the server's own listing failed: not known
+        return None
+    return tools
+
+
+async def _say_listed(
+    decision: Decision,
+    guard: Guard,
+    name: str,
+    lowlevel: Any,
+    context: Any,
+    peer: Optional[str] = None,
+) -> Decision:
+    """``decision``, with help that says the tool exists, when it was refused
+    for having no rule and the caller sees the tool in this server's tool
+    list. A tool that is not in that list (none by that name, or one the
+    server hides) keeps the general help, so the refusal says no more than
+    the list does. So does a call with no client request behind it, such as
+    ``server.call_tool(...)`` from a notebook. The owner's log says, once per
+    tool, which policy file and action to change."""
+    if decision.allowed or decision.reason != REASON_NO_MATCHING_RULE:
+        return decision
+    # The identity the guard verified for this call, for keeping the names.
+    passport = decision.passport
+    identity = getattr(passport, "iss", None) if passport is not None else None
+    if not await _listed(lowlevel, name, context, identity, peer):
+        return decision
+    told = _TOLD.setdefault(guard, set())
+    if name not in told and len(told) < _MAX_TOLD:
+        told.add(name)
+        policy = guard.policy
+        where = policy.file or policy.source
+        logger.warning(
+            "Vouch Protocol: a call to the listed tool %r was refused: no rule in the policy "
+            "(%s) allows it for the caller. If it should be allowed, add the action %r to a "
+            "rule for that identity there",
+            name,
+            "given in code" if where == "<memory>" else where,
+            name,
+        )
+    return with_help_case(decision, HELP_CASE_LISTED)
 
 
 def _quotable(name: str) -> bool:
@@ -914,16 +1209,16 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         return added
 
     def _vouch_publish(self, tool_name: str, served: Any) -> None:
-        """Say in the tool's listing what resource to sign, when ``resource=``
-        is a template: in its ``_meta`` for programs, and in its description
-        for an agent that reads (unless ``credential_hint=False``)."""
+        """Say in a guarded tool's listing what to sign: in its ``_meta`` for
+        programs, and for a template also in its description, for an agent
+        that reads (unless ``credential_hint=False``)."""
         mark = _wrapped.own_mark(served, _wrapped.REGISTERED)
         tool = next((t for t in self._vouch_tools() if getattr(t, "fn", None) is served), None)
-        if tool is None or mark is None:
+        if tool is None or mark is None or not mark.facts.get("guarded"):
             return
         spec, note = _to_publish(mark.facts["resource"], mark.facts["amount"])
-        if spec and hasattr(tool, "meta"):
-            tool.meta = {INTENT_META_KEY: spec, **(tool.meta or {})}
+        if hasattr(tool, "meta"):
+            tool.meta = _with_intent(tool.meta, spec)
         if note and self._vouch_hint:
             tool.description = f"{tool.description or ''}\n\n{note}".strip()
 
@@ -1074,13 +1369,19 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if tool is None:
             credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
             payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+            digest = args_digest(payload)
+            try:
+                resource, error = call_resource(payload), None
+            except Exception as exc:  # noqa: BLE001 - refused as not canonical
+                resource, error = "", resource_problem(exc)
             call = Call(
                 name,
-                call_resource(payload),
+                resource,
+                resource_error=error,
                 target=self._vouch_target,
                 transport="mcp",
                 session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
-                log_resource=_log_resource(None, payload),
+                log_args=digest,
                 peer_spiffe_id=_peer_of(self._vouch_peer, context),
             )
             decision = await self._vouch_guard.acheck(credential, call)
@@ -1088,6 +1389,14 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
             defaults = _schema_defaults(getattr(tool, "parameters", None))
             decision = await _RAW_CHECKS[fn](arguments, meta, context, defaults)
         if not decision.allowed:
+            decision = await _say_listed(
+                decision,
+                self._vouch_guard,
+                name,
+                self._vouch_lowlevel,
+                context,
+                _peer_of(self._vouch_peer, context),
+            )
             return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
@@ -1196,15 +1505,34 @@ def _to_publish(
     resource: Optional[Resource], amount: Optional[Amount]
 ) -> Tuple[Dict[str, str], str]:
     """What a tool's listing says to sign: for programs, and for an agent
-    that reads."""
-    given = {"resource": resource, "amount": amount}
-    spec = {name: value for name, value in given.items() if isinstance(value, str)}
+    that reads. For programs, a template is ``{"resource": "reports/{path}"}``,
+    and a tool that signs all of its arguments (the default) says
+    ``{"arguments": "all"}``. A tool whose resource or amount is a function
+    says nothing for programs: only the server knows the function, and half
+    of what to sign would make a client sign the wrong thing."""
+    if callable(resource) or callable(amount):
+        spec: Dict[str, str] = {}
+    else:
+        given = {"resource": resource, "amount": amount}
+        spec = {name: value for name, value in given.items() if isinstance(value, str)}
+        if resource is None:
+            spec = {"arguments": "all", **spec}
     notes = [] if resource is None else [_resource_note(resource)]
     if amount is not None:
         named = isinstance(amount, str)
         of = f"its argument {json.dumps(amount, ensure_ascii=False)}" if named else "what it spends"
         notes.append(f"State amount = {of} in what you sign.")
     return spec, " ".join(notes)
+
+
+def _with_intent(own: Any, spec: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """A tool's own ``_meta``, with what the guard says to sign in place of
+    any intent the tool's own says: the guard checks the call, so its word is
+    the one a client reads. None when that leaves nothing."""
+    out = {k: v for k, v in (own or {}).items() if k != INTENT_META_KEY}
+    if spec:
+        out[INTENT_META_KEY] = spec
+    return out or None
 
 
 def _resource_note(resource: Resource) -> str:
@@ -1224,16 +1552,24 @@ _PLAIN_TYPES = frozenset({"string", "integer", "number", "boolean"})
 
 
 def _types(schema: Any, whole: Dict[str, Any], depth: int = 0) -> Set[str]:
-    """The JSON types an argument's schema allows. ``whole`` is the tool's."""
+    """The JSON types an argument's schema allows. ``whole`` is the tool's.
+    A schema that is not an object (``true`` or ``false``) gives none, so it
+    never fits a template."""
     if not isinstance(schema, dict) or depth > 8:
         return set()
     own = schema.get("type")
-    found = {own} if isinstance(own, str) else set(own or ())
+    found = {own} if isinstance(own, str) else {t for t in _list(own) if isinstance(t, str)}
     shared = str(schema.get("$ref", "")).replace("#/$defs/", "", 1)  # an Enum, say
-    elsewhere = [(whole.get("$defs") or {}).get(shared)] if shared else []
-    for choice in (*schema.get("anyOf", ()), *schema.get("oneOf", ()), *elsewhere):
+    defs = whole.get("$defs")
+    elsewhere = [defs.get(shared)] if shared and isinstance(defs, dict) else []
+    for choice in (*_list(schema.get("anyOf")), *_list(schema.get("oneOf")), *elsewhere):
         found |= _types(choice, whole, depth + 1)
     return found
+
+
+def _list(value: Any) -> List[Any]:
+    """A schema's list, or nothing when it holds something else."""
+    return list(value) if isinstance(value, (list, tuple)) else []
 
 
 def _fits_a_template(name: str, schema: Any, whole: Dict[str, Any], null: bool = False) -> bool:
@@ -1241,7 +1577,8 @@ def _fits_a_template(name: str, schema: Any, whole: Dict[str, Any], null: bool =
     true or false (or ``null``, when that is fine), and is there in each call or
     has a default."""
     types = _types(schema, whole) - ({"null"} if null else set())
-    there = name in (whole.get("required") or ()) or schema.get("default") is not None
+    default = schema.get("default") if isinstance(schema, dict) else None
+    there = name in _list(whole.get("required")) or default is not None
     return bool(FIELD.fullmatch(f"{{{name}}}") and types and types <= _PLAIN_TYPES and there)
 
 
@@ -1266,7 +1603,8 @@ def _advice(
             fields = [n for n, value in arguments.items() if _fits_a_template(n, value, schema)]
             # Text goes last: it may hold a "/", which would end its field.
             fields.sort(key=lambda n: "string" in _types(arguments[n], schema))
-            if example is None or (fields and len(example) == 1):
+            # A template must name an argument of a tool that takes some.
+            if (fields or not arguments) and (example is None or (fields and len(example) == 1)):
                 example = [name, *(f"{{{n}}}" for n in fields)]
         elif isinstance(resource, str):
             for n in field_names(resource):
@@ -1302,6 +1640,12 @@ def _advice(
         out.append(
             f"a grant for a path does not cover calls to {', '.join(uncovered)}. Say what each "
             f"call acts on, for example {setting}, which a grant for {example[0]} covers"
+        )
+    elif roots and uncovered:
+        out.append(
+            f"a grant for a path does not cover calls to {', '.join(uncovered)}. Say what each "
+            "call acts on: give resource a function of the arguments that returns a path, such "
+            f"as one under {uncovered[0]}"
         )
     return out
 
@@ -1343,17 +1687,20 @@ def _sdk_view(fn: Any, tool_name: str) -> Any:
         return None
 
 
-def _refuse_renamed(fn: Any, tool_name: str) -> None:
+def _refuse_renamed(fn: Any, tool_name: str) -> Set[str]:
     """Refuse a guarded tool with a parameter renamed with ``alias=``. A
     client sends it under the alias, and a guarded tool takes each argument
-    under its own name. The SDK's own ``Tool`` says which those are."""
+    under its own name. The SDK's own ``Tool`` says which those are.
+
+    Returns the parameters the SDK fills in itself (``Resolve`` on mcp 2.x),
+    which a client never sends."""
     try:
         parameters = inspect.signature(fn).parameters
     except (TypeError, ValueError):
-        return
+        return set()
     tool = _sdk_view(fn, tool_name)
     if tool is None:
-        return
+        return set()
     resolved = set(getattr(tool, "resolved_params", None) or ())
     model = getattr(getattr(tool, "fn_metadata", None), "arg_model", None)
     fields = getattr(model, "model_fields", None) or {}
@@ -1369,13 +1716,13 @@ def _refuse_renamed(fn: Any, tool_name: str) -> None:
             "takes each argument under its own name. Name the parameter as callers send it, and "
             "drop alias=."
         )
+    return resolved
 
 
-def _log_resource(value: Optional[str], payload: Dict[str, Any]) -> str:
-    """What the log shows a call for: what it acts on, when the tool says, and
-    a digest of its arguments."""
-    digest = args_digest(payload)
-    return f"{value} {digest}" if value and len(value) <= 128 and value.isprintable() else digest
+def _log_resource(value: Optional[str]) -> Optional[str]:
+    """What the log shows a call acts on, when the tool says and it is short
+    plain text. The digest of its arguments follows it on the line."""
+    return short_resource(value) if value else None
 
 
 def _wrap(
@@ -1402,10 +1749,18 @@ def _wrap(
     async function, so a check that waits never holds up the server's event
     loop, and the developer's code keeps a plain one, so calling it directly
     still returns a value."""
-    _refuse_renamed(fn, tool_name)
+    resolved = _refuse_renamed(fn, tool_name)
     context_name = _context_parameter(fn)
     check_resource(resource_fn, _argument_names(fn), tool_name)
     check_amount_setting(amount, _argument_names(fn), tool_name)
+    # What a client may send: a parameter the SDK fills in is none of it.
+    names = _argument_names(fn)
+    sent = None if names is None else [name for name in names if name not in resolved]
+    fixed = fixed_resource_problem(resource_fn, sent, tool_name)
+    if fixed:
+        # The server still starts, and says why each call to this tool is
+        # refused: one credential must not cover calls with any arguments.
+        logger.warning("Vouch Protocol: %s. Every call to it is refused", fixed)
 
     def call_for(
         payload: Dict[str, Any],
@@ -1420,7 +1775,12 @@ def _wrap(
             error = None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, sent, error = "", None, resource_problem(exc)
-        shown = _log_resource(value if resource_fn is not None and not error else None, payload)
+        if fixed or names_no_argument(resource_fn, payload):
+            # A tool that takes arguments, or a call that sends some, with a
+            # template that names none of them.
+            value, sent, error = "", None, f"TemplateError: {NAMES_NO_ARGUMENT}"
+        digest = args_digest(payload)
+        shown = _log_resource(value if resource_fn is not None and not error else None)
         return Call(
             tool_name,
             value,
@@ -1428,6 +1788,7 @@ def _wrap(
             transport="mcp",
             session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
             log_resource=shown,
+            log_args=digest,
             resource_error=error,
             resource_as_sent=sent,
             amount=call_spend(counted, amount),
@@ -1738,12 +2099,17 @@ async def _listed_schema(lowlevel: Any, name: str, context: Any) -> Any:
     return None
 
 
+def _registered_tool(server: Any, name: str) -> Any:
+    """A tool an SDK ``FastMCP`` server holds, or None."""
+    get_tool = getattr(getattr(server, "_tool_manager", None), "get_tool", None)
+    return get_tool(name) if callable(get_tool) else None
+
+
 async def _tool_properties(
     server: Any, lowlevel: Any, name: str, context: Any = None
 ) -> Dict[str, Any]:
     """The arguments a tool's published schema lists, by name."""
-    get_tool = getattr(getattr(server, "_tool_manager", None), "get_tool", None)
-    tool = get_tool(name) if callable(get_tool) else None
+    tool = _registered_tool(server, name)
     schema = getattr(tool, "parameters", None)
     if tool is None:
         try:
@@ -2275,6 +2641,17 @@ def guard_server(
             "this server is guarded already. Say resource= and amount= on the tool: "
             '@mcp.tool(resource="reports/{path}")'
         )
+    for tool_name, given in resources.items():
+        # A tool the server holds already, whose template names none of its
+        # arguments: the server still starts, the log says why, and each
+        # call to it is refused. One added later is refused the same way.
+        schema = getattr(_registered_tool(server, tool_name), "parameters", None)
+        listed = schema.get("properties") if isinstance(schema, dict) else None
+        fixed = fixed_resource_problem(
+            given, listed if isinstance(listed, dict) else None, tool_name
+        )
+        if fixed:
+            logger.warning("Vouch Protocol: %s. Every call to it is refused", fixed)
     lowlevel = _lowlevel_server_of(server)
     settings = {"resource": resources, "amount": amounts, "hostname": hostname}
     for there in (server, lowlevel):
@@ -2341,13 +2718,21 @@ def guard_server(
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
+        digest = args_digest(payload)
+        if isinstance(given, str) and not field_names(given):
+            # What the tool takes and what the call sends: one credential
+            # must not cover calls with any arguments.
+            listed = await _tool_properties(server, lowlevel, name, context)
+            if names_no_argument(given, listed) or names_no_argument(given, payload):
+                value, error = "", f"TemplateError: {NAMES_NO_ARGUMENT}"
         return credential, Call(
             name,
             value,
             target=target,
             transport="mcp",
             session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
-            log_resource=_log_resource(value if given and not error else None, payload),
+            log_resource=_log_resource(value if given and not error else None),
+            log_args=digest,
             resource_error=error,
             amount=call_spend(counted, amounts.get(name)),
             peer_spiffe_id=_peer_of(peer_certificate, context),
@@ -2368,14 +2753,19 @@ def guard_server(
             try:
                 check_resource(given, listed or None, tool.name)
                 check_amount_setting(spends, listed or None, tool.name)
+                fixed = fixed_resource_problem(given, listed or None, tool.name)
+                if fixed:
+                    raise ValueError(fixed)
             except ValueError as exc:
                 lines.append(f"{exc}. Every call to it is refused")
             changes: Dict[str, Any] = {}
             spec, note = _to_publish(given, spends)
             if note and credential_hint:
                 changes["description"] = f"{tool.description or ''}\n\n{note}".strip()
-            if spec and hasattr(tool, "meta"):
-                changes["meta"] = {INTENT_META_KEY: spec, **(tool.meta or {})}
+            if hasattr(tool, "meta"):
+                meta = _with_intent(tool.meta, spec)
+                if meta != tool.meta:
+                    changes["meta"] = meta
             out.append(tool.model_copy(update=changes) if changes else tool)
         lines += _advice(
             seen,
@@ -2397,12 +2787,27 @@ def guard_server(
 
     async def own_credential(
         name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
-    ) -> Optional[Decision]:
-        """The refusal for a ``credential`` argument that is not the caller's
-        (that one came in ``_meta``) and that the tool takes itself: it is
-        removed from the arguments, so the tool would run without it."""
+    ) -> Tuple[Optional[Decision], bool]:
+        """``(refusal or None, ask again)`` for a ``credential`` argument that
+        is not the caller's (that one came in ``_meta``) and that the tool
+        takes itself: it is removed from the arguments, so the tool would run
+        without it. Asked before the guard, it reads only the tool list this
+        caller sees, so the refusal never shows a tool the list hides. For any
+        other tool, ``ask again`` is True: ``own_credential_after`` answers
+        once the guard has allowed the call."""
         if _meta_value(meta) in (None, "") or arguments.get(CREDENTIAL_ARG) in (None, ""):
-            return None
+            return None, False
+        seen, schema = await _caller_sees(lowlevel, name, context)
+        if not seen:
+            return None, True
+        properties = schema.get("properties") if isinstance(schema, dict) else None
+        if not isinstance(properties, dict) or CREDENTIAL_ARG not in properties:
+            return None, False
+        return _not_protected(name, DETAIL_OWN_CREDENTIAL), False
+
+    async def own_credential_after(name: str, context: Any = None) -> Optional[Decision]:
+        """The same refusal, for a call the guard allowed to a tool the caller
+        was not seen to list: read from the tool as the server holds it."""
         if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
             return None
         return _not_protected(name, DETAIL_OWN_CREDENTIAL)
@@ -2411,13 +2816,19 @@ def guard_server(
         if meta is None:
             # mcp 2.x hands the gate the request context; mcp 1.x keeps it aside.
             meta = _meta_of(context) if context is not None else _current_request_meta()
-        refusal = await own_credential(name, arguments, meta, context)
+        refusal, again = await own_credential(name, arguments, meta, context)
         if refusal is not None:
             return refusal.refusal_text(name), arguments
         credential, call = await call_for(name, arguments, meta, context)
         decision = await guard.acheck(credential, call)
         if not decision.allowed:
+            decision = await _say_listed(
+                decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
+            )
             return _round_note(decision, context).refusal_text(name), arguments
+        refusal = await own_credential_after(name, context) if again else None
+        if refusal is not None:
+            return refusal.refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
     if lowlevel is not None:
@@ -2455,13 +2866,19 @@ def guard_server(
                     meta = _current_request_meta()
             else:
                 meta = _current_request_meta()
-            refusal = await own_credential(name, args, meta)
+            refusal, again = await own_credential(name, args, meta, context)
             if refusal is not None:
                 raise _tool_error(refusal, name)
             credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
+                decision = await _say_listed(
+                    decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
+                )
                 raise _tool_error(_round_note(decision, context), name)
+            refusal = await own_credential_after(name, context) if again else None
+            if refusal is not None:
+                raise _tool_error(refusal, name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)
             if inspect.isawaitable(result):

@@ -659,7 +659,12 @@ func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
 		t.Fatalf("startup without a policy should exit non-zero; err=%v output=%s", err, out)
 	}
-	line := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
+	// The refusal is one line, followed by one line of help.
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-1], "What to do: ") {
+		t.Fatalf("the refusal should end with a What to do line: %q", out)
+	}
+	line := strings.TrimSpace(lines[len(lines)-2])
 	if !strings.HasPrefix(line, "vouch-sidecar: no policy file") || !strings.Contains(line, "VOUCH_POLICY") ||
 		!strings.Contains(line, "vouch policy init") {
 		t.Fatalf("the refusal should be one line naming VOUCH_POLICY and vouch policy init: %q", out)

@@ -154,11 +154,14 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     from_env = {"VOUCH_DID": mine.did, "VOUCH_KEY": other.private_key_jwk}
     signed = _run(vouch_command, home, "sign", "--json", json.dumps(INTENT), env=from_env)
     assert signed.returncode == 1 and signed.stdout == ""
-    assert signed.stderr.strip() == (
+    # The refusal is unchanged; a fixed "What to do:" line follows it.
+    refusal, _, advice = signed.stderr.strip().partition("\nWhat to do: ")
+    assert refusal == (
         f"Error: VOUCH_DID {mine.did} is the did:key of a different key; the key in "
         f"VOUCH_KEY has the did:key {other.did}. A did:key names its own key, so "
         "everything signed with another key fails to verify."
     )
+    assert advice and "\n" not in advice
     granted = _run(vouch_command, home, "delegate", *delegate, env=from_env)
     assert granted.returncode == 1 and granted.stdout == ""
     assert f"VOUCH_DID {mine.did} is the did:key of a different key" in granted.stderr

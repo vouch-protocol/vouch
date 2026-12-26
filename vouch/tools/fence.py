@@ -67,6 +67,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
+from vouch._paths import path_as_found
 
 logger = logging.getLogger(__name__)
 
@@ -1048,7 +1049,7 @@ def _open_grant(path: str, kind: str, required: bool, abi: int) -> Optional[_Pre
     """
     fd: Optional[int] = None
     try:
-        expanded = os.path.abspath(os.path.expanduser(path))
+        expanded = path_as_found(os.path.expanduser(path))
         o_path = getattr(os, "O_PATH", None)
         if o_path is not None:
             fd = os.open(expanded, o_path | os.O_CLOEXEC)
@@ -1148,14 +1149,14 @@ def _resolve_executable(name: str, launch_cwd: str, search_path: Optional[str]) 
     if not name:
         raise FenceCommandNotFoundError("no command given")
     if os.sep in name:
-        candidate = os.path.normpath(os.path.join(launch_cwd, os.path.expanduser(name)))
+        candidate = path_as_found(os.path.join(launch_cwd, os.path.expanduser(name)))
         if not os.path.isfile(candidate):
             raise FenceCommandNotFoundError("command not found: %s" % name)
         return candidate
     found = shutil.which(name, path=search_path)
     if found is None:
         raise FenceCommandNotFoundError("command not found: %s" % name)
-    return os.path.abspath(found)
+    return path_as_found(found)
 
 
 def _require_executable_inside(executable: str, prepared: Sequence[_Prepared]) -> None:
@@ -1190,7 +1191,7 @@ def _checked_report_path(
     """Return where to write the report, refusing a place the agent can change."""
     if report_path is None:
         return None
-    target = os.path.abspath(os.path.expanduser(report_path))
+    target = path_as_found(os.path.expanduser(report_path))
     real = os.path.join(os.path.realpath(os.path.dirname(target)), os.path.basename(target))
     for item in prepared:
         grant = item.grant

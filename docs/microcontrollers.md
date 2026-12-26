@@ -41,7 +41,7 @@ fn allowed(credential: &Value, issuer_key: &[u8], now: &str) -> bool {
 }
 ```
 
-Read JSON with `vouch_core::nesting::parse`, so it gets the depth check below. If you build `Value`s yourself, use the `serde_json` that `vouch-core` re-exports, so your `Value`s and the core's match.
+Read JSON with `vouch_core::nesting::parse`, so it gets the depth check below. It also refuses a whole number past 64 bits: write one that large as text. If you build `Value`s yourself, use the `serde_json` that `vouch-core` re-exports, so your `Value`s and the core's match.
 
 ## Deeply nested JSON is refused
 

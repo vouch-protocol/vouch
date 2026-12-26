@@ -111,6 +111,32 @@ stays out even if it reaches the ledger after the resolution.
 `apply_resolution` returns True only when it matched a receipt the ledger
 already held.
 
+## When a proof or a snapshot counts
+
+A signed threshold proof or snapshot counts only between its dates, `validFrom`
+and `validUntil`. Too early or too late, `verify_reputation_proof` and
+`verify_reputation_credential` refuse it and return `(False, None)`. One with no
+`validUntil` has no end, so give `valid_seconds` when you build one.
+
+Both checks take two new options:
+
+- `at=` checks the dates at another moment (an aware datetime), such as the day
+  you got a snapshot you kept as a record. The default is now.
+- `clock_skew_seconds=` says how far the issuer's clock may differ from yours, a
+  whole number from 0 to 120. The default is 30, as elsewhere in the SDK.
+
+`evaluate_reputation` gives a snapshot the same 30 seconds, so the two checks
+agree.
+
+```python
+from vouch.profiles.reputation.ledger import verify_reputation_credential
+from vouch.profiles.reputation.portability import verify_reputation_proof
+
+ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_pub)
+ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)
+```
+
 ## Where it sits
 
 Reviews and ratings are subjective, belong at the application level, and are

@@ -306,6 +306,39 @@ func TestTheBindingIsByteForByteThePythonOne(t *testing.T) {
 	}
 }
 
+// The method a binding names is one of its agent's
+// (test-vectors/spiffe/binding-methods.json, which every SDK reads).
+func TestTheMethodABindingNames(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "spiffe", "binding-methods.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Now       string `json:"now"`
+		PublicKey string `json:"publicKey"`
+		Cases     []struct {
+			Name    string         `json:"name"`
+			Binding map[string]any `json:"binding"`
+			Valid   bool           `json:"valid"`
+			Reason  string         `json:"reason"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := signer.MultikeyDecode(v.PublicKey)
+	if err != nil || len(v.Cases) < 12 {
+		t.Fatalf("the vector is not the full one: %d cases, %v", len(v.Cases), err)
+	}
+	at, _ := time.Parse(time.RFC3339, v.Now)
+	for _, c := range v.Cases {
+		check := spiffe.VerifyBinding(c.Binding, spiffe.VerifyOptions{PublicKey: ed25519.PublicKey(key), Now: at})
+		if check.Valid != c.Valid || check.Reason != c.Reason {
+			t.Errorf("%s: valid=%v reason=%q, want %v %q", c.Name, check.Valid, check.Reason, c.Valid, c.Reason)
+		}
+	}
+}
+
 func roundTrip(m map[string]any) map[string]any {
 	raw, _ := json.Marshal(m)
 	var out map[string]any
@@ -520,6 +553,63 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 		}
 		if d := check(g, cred, peer, tc.sent); d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
 			t.Errorf("sent %v: %+v", tc.sent != nil, d)
+		}
+	}
+}
+
+// The same for an agent whose DID document lists its post-quantum key: its call
+// carries both proofs, so a binding that came with the call does not count.
+func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
+	const did = "did:web:agent.example"
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := agent{did: did, vm: did + "#key-1", key: key}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := s.PublicKeyMultikey()
+	ml, err := s.PublicKeyMLDSA44Multikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	method := func(id, key string) any {
+		return map[string]any{"id": id, "type": "Multikey", "controller": did, "publicKeyMultibase": key}
+	}
+	binding := a.bind(t, peer, time.Now())
+	for name, tc := range map[string]struct {
+		listed []any
+		sign   func(signer.SignOptions) (map[string]any, error)
+		loaded []map[string]any
+		sent   any
+		detail string
+	}{
+		"both keys, a binding with the call": {
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
+		},
+		"both keys, a binding the server has": {
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, []map[string]any{binding}, nil, "",
+		},
+		"one key, a binding with the call": {[]any{s.VerificationMethodID()}, s.Sign, nil, roundTrip(binding), ""},
+	} {
+		held, err := spiffe.NewBindings(tc.loaded, spiffe.BindingsOptions{AcceptPresented: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := guardFor(t, did, signer.WithGuardPeerCheck(held), signer.WithGuardDIDDocumentFetcher(func(string) (map[string]any, error) {
+			return map[string]any{
+				"id": did, "assertionMethod": tc.listed,
+				"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSA44VerificationMethodID(), ml)},
+			}, nil
+		}))
+		cred, err := tc.sign(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := check(g, cred, peer, tc.sent); d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
+			t.Errorf("%s: %+v", name, d)
 		}
 	}
 }

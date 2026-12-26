@@ -65,9 +65,9 @@ func isDamage(err error) bool {
 // Python sidecar says it.
 func identityError(did string, err error) error {
 	if isDamage(err) {
-		return fmt.Errorf("the identity for %s is damaged: %w", did, err)
+		return fmt.Errorf("the identity for %s is damaged: %w", shownDID(did), err)
 	}
-	return fmt.Errorf("cannot read the identity for %s: %w", did, plainError(err))
+	return fmt.Errorf("cannot read the identity for %s: %w", shownDID(did), plainError(err))
 }
 
 // keyFileError says what is wrong with the --key file, as the Python sidecar

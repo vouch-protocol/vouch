@@ -16,8 +16,8 @@
 <div class="tsd-signature tsd-anchor-link" id="verifydualproof"><span class="tsd-kind-call-signature">verifyDualProof</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">ed25519PublicKey</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">KeyObject</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">mldsa44PublicKey</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Uint8Array</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#verifydualproof" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
-MUST validate. Returns true only if the array is a proof set of those two
-proofs and both validate. Accepts the pre-alignment
+MUST validate, and both name a key of the credential's issuer. Returns true
+only if the array is a proof set of those two proofs and both validate. Accepts the pre-alignment
 <code>mldsa44-jcs-2026</code> identifier and the pre-alignment signing input; the
 ML-DSA proofValue must be base64url (&quot;u&quot;). A set that also carries an
 SLH-DSA proof fails here, because this call has no key to check it with;

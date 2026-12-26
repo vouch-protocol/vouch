@@ -51,7 +51,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
 - `--no-parent`: Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given.
-- `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
+- `--valid-for DURATION`: Use it to choose how long the grant works. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. Ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
 - `--new-list`: Use it with --status-list when the command could not reach your website and you never put a list at that address.
@@ -116,6 +116,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--root DOMAIN`: Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more.
 - `--action ACTION`: Use it when this server should allow less than a grant might, for example only read. Leave it out to let each grant decide.
 - `--resource RESOURCE`: Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide.
+- `--except PATTERN`: Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.
 - `--signer`: Use it on the machine that signs, for vouch sidecar or vouch mcp-signer. It writes a rule for the identity saved there, and --action says what that may sign. Run it again with another action to add that one.
 - `--did DID`: Use it with --signer when the policy is for an identity other than the one 'vouch whoami' prints here: one on another machine, or one of several saved here.
 - `--target TARGET`: Use it for an HTTP API, which has no name of its own: callers sign for this name. An MCP server already has a name, so leave it out there.
@@ -212,7 +213,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3.
 
 ## vouch attribute record
 
@@ -304,7 +305,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch sidecar
 
 - `-did string`: Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off.
-- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it.
+- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0. Set VOUCH_SIDECAR_TOKEN first. Over plain http the SDK clients send it only to a private address or a one-word name such as vouch-sidecar. Use https for any other host. Leave the default when only programs on this machine call it, or when your app shares the sidecar's network (a pod, or network_mode: service:).
 - `-port int`: Use it when the default port is taken, or when you run several sidecars on one machine.
 - `-key file`: Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run.
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.

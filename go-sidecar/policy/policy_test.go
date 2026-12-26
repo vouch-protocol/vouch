@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const repoTests = "../../tests/policy_files"
@@ -298,6 +299,36 @@ func TestRuleMatching(t *testing.T) {
 	if rs.CoversEverythingUnder("did:web:a", "write", "files", "reports") || rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
 		t.Error("another action, or another DID's rule")
 	}
+	// In a web address the query or fragment is one piece: its text cannot
+	// line up with a rule's segments, and a ".." in it is refused.
+	urls := &RuleSet{byDID: map[string][]Rule{"did:web:a": {
+		{Action: "GET", Target: "api", Resource: "GET https://api.example/**/public/**"},
+		{Action: "GET", Target: "api", Resource: "GET https://api.example/open/**"},
+	}}}
+	for resource, want := range map[string]bool{
+		"GET https://api.example/private/y?x=/public/z":     false,
+		"GET https://api.example/private/y#/public/z":       false,
+		"GET https://api.example/private/y?q=/../../open/z": false,
+		"GET https://api.example/v1/public/a?page=2":        true,
+		"GET https://api.example/open/?page=2":              true,
+	} {
+		if got := urls.CoversEverythingUnder("did:web:a", "GET", "api", resource); got != want {
+			t.Errorf("everything under %s: got %v", resource, got)
+		}
+	}
+	for pattern, want := range map[string]string{
+		"GET https://a/b?q=/x//y": "GET https://a/b?q=/x//y", "GET https://a/b/?q": "GET https://a/b/?q",
+		"GET https://a//b?q": "",
+		"GET https://a#x":    "GET https://a#x", "https://a/b?q=1/**": "https://a/b?q=1",
+		"GET https://a?q=/**/x": "", "GET https://a/**?q": "", "GET https://a?q=/../b": "",
+		"GET https://a/..?q": "", "GET https://a?q=\\..": "",
+		// Anything else reads as it always did: ? and # are ordinary text.
+		"a//b?q=/x//y": "a/b?q=/x/y", "a?q=/**": "a?q=/**", "slack/#general/**": "slack/#general/**",
+	} {
+		if got, err := NormalizePattern(pattern); got != want || (err == nil) != (want != "") {
+			t.Errorf("pattern %q: got %q, %v", pattern, got, err)
+		}
+	}
 	everything := &RuleSet{byDID: map[string][]Rule{Any: {{Action: Any, Target: Any, Resource: "**"}}}}
 	if !everything.CoversEverythingUnder("did:web:b", "read", "files", "x") {
 		t.Error("** covers everything")
@@ -306,6 +337,48 @@ func TestRuleMatching(t *testing.T) {
 	empty := &RuleSet{byDID: map[string][]Rule{}}
 	if empty.Check("did:web:a", "read", "files", "x").Reason != ReasonUnknownDID {
 		t.Error("no rules: unknown did")
+	}
+}
+
+// One rule must cover a resource and everything under it, at every depth, for
+// a grant to be safe to hand on. The same cases run in
+// tests/test_policy_rules.py, so the sidecar and the MCP signer agree.
+func TestCoveringEverythingUnderTakesOneRule(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		patterns []string
+		resource string
+		deep     string
+		covers   bool
+	}{
+		{"a name with # reads as before", []string{"files/*/**"}, "files/#general", "files/#general/x/y", true},
+		{"two rules for a name with #", []string{"files/#general/*", "files/*/**"}, "files/#general", "files/#general/x/y", true},
+		{"a * then ** covers a query and what is written under it", []string{"GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x", true},
+		{"one of two rules covers it alone", []string{"GET https://api.example/items?page=2/*", "GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", true},
+		{"a rule with a query covers one level", []string{"GET https://api.example/items?page=*"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x", false},
+		{"a * at the end covers one level", []string{"GET https://api.example/items/*"},
+			"GET https://api.example/items", "GET https://api.example/items/x/y", false},
+		{"a ** takes the query and what is under it", []string{"GET https://api.example/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", true},
+	} {
+		var rules []Rule
+		for _, pattern := range c.patterns {
+			normalised, err := NormalizePattern(pattern)
+			if err != nil {
+				t.Fatalf("%s: %s: %v", c.name, pattern, err)
+			}
+			rules = append(rules, Rule{Action: "read", Target: "files", Resource: normalised})
+		}
+		rs := &RuleSet{byDID: map[string][]Rule{"did:web:a": rules}}
+		if got := rs.CoversEverythingUnder("did:web:a", "read", "files", c.resource); got != c.covers {
+			t.Errorf("%s: covers everything under %s: got %v", c.name, c.resource, got)
+		}
+		if deep := rs.Check("did:web:a", "read", "files", c.deep).Allow; deep != c.covers {
+			t.Errorf("%s: %s allowed: %v", c.name, c.deep, deep)
+		}
 	}
 }
 
@@ -340,13 +413,17 @@ func TestTheSharedRuleCases(t *testing.T) {
 		Rules json.RawMessage `json:"rules"`
 	}
 	var shared struct {
-		DID   string
-		Cases []struct {
+		DID        string
+		StrictForm string `json:"strict_form"`
+		Cases      []struct {
 			Name, DID, Action, Target, Resource string
+			Chain                               []string
 			Rules                               *rulesFile
 			Expect                              struct {
-				Allow  bool
-				Reason string
+				Allow      bool
+				Reason     string
+				UnderFence json.RawMessage `json:"under_fence"`
+				NotPlain   *bool           `json:"not_plain"`
 			}
 		}
 	}
@@ -373,12 +450,407 @@ func TestTheSharedRuleCases(t *testing.T) {
 			did = shared.DID
 		}
 		checked++
-		got := p.Rules.Check(did, c.Action, c.Target, c.Resource)
+		got := p.Rules.CheckChain(did, c.Chain, c.Action, c.Target, c.Resource)
 		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
 			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
+		}
+		if c.Expect.NotPlain != nil {
+			// Whether an except refused it as not in a strict form, and then
+			// the words the server's log gets.
+			want := ""
+			if *c.Expect.NotPlain {
+				want = shared.StrictForm
+			}
+			if got.NotPlain != *c.Expect.NotPlain || got.PlainProblem != want {
+				t.Errorf("%s: not plain %v %q, want %v", c.Name, got.NotPlain, got.PlainProblem, *c.Expect.NotPlain)
+			}
+		}
+		if c.Expect.UnderFence != nil {
+			// For a grant: the entry whose except reaches anywhere under the
+			// resource, or null for none.
+			var want *string
+			if err := json.Unmarshal(c.Expect.UnderFence, &want); err != nil {
+				t.Fatalf("%s: under_fence: %v", c.Name, err)
+			}
+			fence, _ := p.Rules.FenceHitChain(did, c.Chain, c.Action, c.Target, c.Resource, true)
+			if (want == nil && fence != "") || (want != nil && fence != *want) {
+				t.Errorf("%s: under fence %q, want %v", c.Name, fence, c.Expect.UnderFence)
+			}
 		}
 	}
 	if checked < 60 {
 		t.Fatalf("only %d cases", checked)
+	}
+	if shared.StrictForm != StrictForm {
+		t.Errorf("the strict form words differ from the shared ones: %q", StrictForm)
+	}
+}
+
+// A web address has one form. Text that starts like one but breaks it is
+// unusable, as a resource and as a rule, and the same reading as Python's
+// holds for the host, a query right after it and a query that is a part of
+// its own.
+func TestAWebAddressHasOneForm(t *testing.T) {
+	for _, bad := range []string{
+		"GET https:/a/../b", "https:/a/b", "/https://a/b", "GET  https://a/b", "GET\u00a0https://a/b",
+		"https:///a", `https://a\b/c`, "https://a/b%2fc", "https://a@b/c", "proxy/https://a/../b", "a%3F/../x",
+	} {
+		if got, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, got)
+		}
+	}
+	for value, want := range map[string]string{
+		"https://a/?q":      "https://a/?q",
+		"file:///etc/x":     "file:///etc/x",
+		"file:///":          "file://",
+		"proxy/https://a/b": "proxy/https:/a/b",
+		"C:/a/../b":         "C:/b",
+	} {
+		if got, ok := NormalizeResource(value); !ok || got != want {
+			t.Errorf("%q reads as %q, %v, want %q", value, got, ok, want)
+		}
+	}
+	for _, c := range []struct {
+		pattern, resource string
+		match             bool
+	}{
+		{"GET https://*.api.example/**", "GET https://other.example#.api.example", false},
+		{"GET https://api.example/**", "GET https://api.example?x=1", true},
+		{"POST https://api.example/items/*", "POST https://api.example/items/#sha256:ab", false},
+		{"POST https://api.example/items/*", "POST https://api.example/items/42#sha256:ab", true},
+		{"file:///srv/**", "file://srv/a.txt", false},
+	} {
+		pattern, err := NormalizePattern(c.pattern)
+		if err != nil {
+			t.Fatalf("%s: %v", c.pattern, err)
+		}
+		if got := ResourceMatches(pattern, c.resource); got != c.match {
+			t.Errorf("%s against %s: %v", c.pattern, c.resource, got)
+		}
+	}
+	for _, bad := range []string{"https:/a/**", "GET  https://a/**", `https://a\b/**`, "https:///**", "https://**?q"} {
+		if got, err := NormalizePattern(bad); err == nil {
+			t.Errorf("%q loads as %q", bad, got)
+		}
+	}
+}
+
+// Any HTTP method word starts a web address, one letter before "://" is a
+// drive, a host has one form, a path holds no "//", and a part is a dot part
+// up to its first ";", as in Python.
+func TestAWebAddressHostAndPathHaveOneForm(t *testing.T) {
+	for _, bad := range []string{
+		"https://a//?q", "GET https://a//b?x", "file:////etc/x", "https://a;b/x", "https://a:80.b/x",
+		"https://a:/x", "https://:80/x", "https://*.a/x", "https://a\uff0fb/x", "https://[::1]x/x",
+		"https://a/b/..;/c", "https://a/b/.;x/c", "reports/..;/x", "reports/..%3B/x", "proxy/https://a?b/x",
+		"jdbc:pg://a#b/x", "git/ssh://me@host/x", "proxy/https:/a%3fb/x", "* https://a/b?x",
+		"..%2F..%2Fx# https://a/b", "..%3b https://a/b", "https://a/b ", "https://a/b /", "https://a/.. /b",
+		"reports/.. /x", "reports/\uff0e\uff0e\uff0f\uff0e\uff0e\uff0fetc", "reports/\u2025/x", "reports/a\u2215../x",
+		"https://a/\uff0e\uff0e/b", "https://\u1c8a.example/x", "https://\U0002ebf0.example/x", "ssh://a@b@c/x",
+		"ssh://git@/x", "ssh://g%40t@h/x", "http:///x", "ftp://u@h/x",
+	} {
+		if got, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, got)
+		}
+	}
+	for value, want := range map[string]string{
+		"M-SEARCH https://a/b":               "M-SEARCH https://a/b",
+		"GET_2 https://a/b":                  "GET_2 https://a/b",
+		"G.T https://a/b":                    "G.T https:/a/b",
+		"reports/a b":                        "reports/a b",
+		"reports/a\uff0eb":                   "reports/a\uff0eb",
+		"sqlite:///data/x":                   "sqlite:///data/x",
+		"ssh://git@github.com/x":             "ssh://git@github.com/x",
+		"redis://:pw@cache:6379/0":           "redis://:pw@cache:6379/0",
+		"C://a?/b":                           "C:/a?/b",
+		"https://b\u00fccher.example:8443/x": "https://b\u00fccher.example:8443/x",
+		"https://[::1]:8080/x":               "https://[::1]:8080/x",
+		"reports/a;b/x":                      "reports/a;b/x",
+		"proxy/https://a/b?c":                "proxy/https:/a/b?c",
+	} {
+		if got, ok := NormalizeResource(value); !ok || got != want {
+			t.Errorf("%q reads as %q, %v, want %q", value, got, ok, want)
+		}
+	}
+	if got, err := NormalizePattern("* https://*.example:*/**"); err != nil || got != "* https://*.example:*/**" {
+		t.Errorf("a pattern with a * port: %q, %v", got, err)
+	}
+	anyHost, err := NormalizePattern("GET https://**/b/**")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ResourceMatches(anyHost, "GET https://b/x") || !ResourceMatches(anyHost, "GET https://h/b/x") {
+		t.Error("a ** host must take a host first")
+	}
+	for bad, why := range map[string]string{
+		"GET https://a//b/?x": `its path holds "//"; write one "/", as no rule can allow a path with "//"`,
+		"https://a;b/**":      `its host holds ";"; write a host of letters and marks from Unicode 15.0, digits, ".", "-", "_" and "~", or its xn-- form`,
+		"https://a:8x/**":     "its port is not a number; write it as digits, as in :8443",
+		"https://u@a/**":      `"https:" takes no user name before the host; write https://host/path`,
+		"https://a b/**":      "its host holds a space; take it out",
+		"https://:80/**":      "it has a port and no host name; write the host before the port",
+		"https:///**":         `"https:" needs a host; write https://host/path`,
+		"https://[::1/x":      `its IPv6 address needs its closing "]"`,
+		"https://h/x ":        "it ends with a space; take it out",
+		"ssh://a@b@h/**":      `it holds a second "@" before its path, so no rule can allow it`,
+		"https:/h/x":          `it has one "/" after "https:"; write two`,
+		"GET  https://h/x":    "it has more than one space, or another kind of space, after the method word; write one plain space",
+	} {
+		_, err := NormalizePattern(bad)
+		if err == nil || err.Error() != urlFormSaid+", but "+why {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	for _, bad := range []string{"reports/..;/x", "reports/.. /x", "reports/\uff0e\uff0e/x"} {
+		if _, err := NormalizePattern(bad); err == nil || err.Error() != readsAsADot {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if _, err := NormalizePattern("G**T https://a/x"); err == nil || err.Error() != notAWholePart {
+		t.Errorf("G**T https://a/x: %v", err)
+	}
+	if _, err := NormalizePattern("jdbc:pg://a?b/x"); err == nil || !strings.HasSuffix(err.Error(), "so no call can match it") {
+		t.Errorf("jdbc:pg://a?b/x: %v", err)
+	}
+	if p, err := NormalizePattern("** https://a/**"); err != nil || !ResourceMatches(p, "M-SEARCH https://a/x") {
+		t.Errorf("** https://a/**: %q %v", p, err)
+	}
+	if p, err := NormalizePattern("G*T https://a/x"); err != nil || !ResourceMatches(p, "GET https://a/x") {
+		t.Errorf("G*T https://a/x: %q %v", p, err)
+	}
+}
+
+func TestOtherSchemesMayHaveAnEmptyHostOrAUserName(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"sqlite:///data/**", "sqlite:///data/app.db", true},
+		{"sqlite://*/data/**", "sqlite:///data/app.db", false},
+		{"file://**/etc/x", "file:///etc/x", false},
+		{"ssh://git@github.com/org/**", "ssh://git@github.com/org/x", true},
+		{"ssh://git@github.com/org/**", "ssh://other@github.com/org/x", false},
+		{"ssh://*/org/**", "ssh://git@github.com/org/x", false},
+		{"ssh://git@*.com/**", "ssh://git@github.com/org/x", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+}
+
+func TestAStarInAQueryCoversOneValue(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"https://h/login?next=/*", "https://h/login?next=/home", true},
+		{"https://h/login?next=/*", "https://h/login?next=//other.example", false},
+		{"https://h/login?next=/*", "https://h/login?next=/%2Fother.example", false},
+		{"https://h/login?next=/*", "https://h/login?next=/a&next=x", false},
+		{"https://h/s?q=*", "https://h/s?q=a&page=2", false},
+		{"https://h/s?q=**", "https://h/s?q=a&page=2", true},
+		{"https://h/s?a=/*/b", "https://h/s?a=//b", false},
+		{"https://h/s?a=//b", "https://h/s?a=//b", true},
+		{"https://h/items/*", "https://h/items/5?x=1&y=2", true},
+		{"https://h/items/*", "https://h/items/5?x=1", true},
+		{"https://h/s?q=*", "https://h/s?q=a;b=1", false},
+		{"https://h/s?q=*", "https://h/s?q=a%3Bb=1", false},
+		{"https://h/s?q=*;b=*", "https://h/s?q=a;b=1", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+}
+
+func TestThePathAndTheQueryAreMatchedApart(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt?.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt#.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt?x=.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.pdf?x=1", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.pdf", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?expand=a&fields=b", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?a#f", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?next=/a/b", true},
+		{"GET https://h/v1/**", "GET https://h/v1?x=1", true},
+		{"GET https://h/report", "GET https://h/report?x=1", false},
+		{"GET https://h/report?**", "GET https://h/report?x=1", true},
+		{"GET https://h/s?q=*", "GET https://h/s", false},
+		{"*:/h/files/*.pdf", "https://h/files/a.txt?.pdf", false},
+		{"GET https://h/api", "GET https://h/api/", false},
+		{"GET https://h/api/", "GET https://h/api", false},
+		{"GET https://h/api/**", "GET https://h/api/", true},
+		{"GET https://h/api/**", "GET https://h/api", true},
+		{"GET https://h/api/*", "GET https://h/api/", false},
+		{"GET https://h/", "GET https://h", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+	if r, _ := NormalizeResource("GET https://h/api/"); r != "GET https://h/api/" {
+		t.Errorf("a slash at the end of a path is kept: %q", r)
+	}
+	for pattern, why := range map[string]string{
+		"GET https://h/**?*":   `"**" already covers any query and fragment, so drop "?*"`,
+		"GET https://h/**?q=1": `or end the rule with "**", which covers any query`,
+		"https://..:8443/**":   `its host or user name reads as "." or ".."`,
+		"file://C:/a/**":       "it has a drive where the host goes; write three slashes before the drive",
+		"mongodb://a,b/x":      "it names more than one host; a rule names one host, so write one rule for each",
+		"mysql://u:p%40@a/x":   `its user name or password holds "%"; leave the password out of the rule`,
+	} {
+		if _, err := NormalizePattern(pattern); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%q: %v, want %q", pattern, err, why)
+		}
+	}
+}
+
+func TestMoreLookAlikesEncodedSpacesAndHostsAreRead(t *testing.T) {
+	for _, bad := range []string{
+		"reports/..\u2216..\u2216b", "reports/..\ufe68..\ufe68b", "reports/..\u00a5..\u00a5b", "reports/..\u20a9..\u20a9b",
+		"reports/\ufe30/b", "reports/..%20/b", "reports/..%09/b", "reports/%2e%2e%20/b", "reports/..%C2%A0/b",
+		"reports/..+/b", "https://h/files/..%20/b", "ssh://git@../x", "https://..:443/x", "ssh://..@h/x",
+		"proxy/https://b%2f.a.example/x", "proxy/https://b\uff0f.a.example/x", "proxy/https://b\uff20x.a.example/x",
+		"proxy/https://a%40b.example/x",
+	} {
+		if r, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, r)
+		}
+	}
+	for value, want := range map[string]string{
+		"reports/a%20b":            "reports/a%20b",
+		"reports/\u00a5100":        "reports/\u00a5100",
+		"proxy/http\u017f://a?b/x": "proxy/http\u017f:/a?b/x",
+	} {
+		if r, ok := NormalizeResource(value); !ok || r != want {
+			t.Errorf("%q reads as %q %v, want %q", value, r, ok, want)
+		}
+	}
+}
+
+func TestALongNameIsReadAtOnce(t *testing.T) {
+	for _, value := range []string{
+		strings.Repeat("a", 200000), strings.Repeat("a1", 100000), "x/" + strings.Repeat("a", 200000) + "!:/x?",
+		"reports/" + strings.Repeat(" ", 200000) + "x",
+		"GET https://h/" + strings.Repeat("a/", 100000), "GET https://h/" + strings.Repeat("/", 200000) + "x",
+	} {
+		began := time.Now()
+		if _, ok := NormalizeResource(value); ok {
+			t.Errorf("%.20q is read", value)
+		}
+		if _, err := NormalizePattern(value); err == nil || !strings.Contains(err.Error(), "longer than 16384 characters") {
+			t.Errorf("%.20q loads: %v", value, err)
+		}
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", value, took)
+		}
+	}
+	// 16384 characters is the longest, counted as Python counts them.
+	if _, ok := NormalizeResource("reports/" + strings.Repeat("\U0001F600", 16376)); !ok {
+		t.Error("16384 characters are refused")
+	}
+	if _, ok := NormalizeResource("reports/" + strings.Repeat("\U0001F600", 16377)); ok {
+		t.Error("16385 characters are read")
+	}
+}
+
+func TestTheLongestResourceIsMatchedAtOnce(t *testing.T) {
+	pattern, err := NormalizePattern("GET https://api.example/**/" + strings.Repeat("*/", 60) + "z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := "GET https://api.example/"
+	for _, c := range []struct {
+		path string
+		fits bool
+	}{
+		{strings.Repeat("a/", 8170) + "z", true},
+		{strings.Repeat("a/", 8180), false},
+		{strings.Repeat("a", 16300), false},
+	} {
+		resource, ok := NormalizeResource(start + c.path)
+		if !ok || len(start+c.path) > 16384 {
+			t.Fatalf("%.20q is not read", c.path)
+		}
+		began := time.Now()
+		if got := ResourceMatches(pattern, resource); got != c.fits {
+			t.Errorf("%.20q: %v", c.path, got)
+		}
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", c.path, took)
+		}
+	}
+}
+
+// The one form of a web address, in a rule and in a call alike, shared with
+// Python and TypeScript in test-vectors/policy-rules/one-form.json.
+func TestTheOneFormOfAWebAddress(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "policy-rules", "one-form.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct {
+		Cases []struct {
+			Value             string
+			Resource, Pattern *string
+		}
+	}
+	if err := json.Unmarshal(raw, &shared); err != nil {
+		t.Fatal(err)
+	}
+	show := func(s *string) string {
+		if s == nil {
+			return "<none>"
+		}
+		return *s
+	}
+	for _, c := range shared.Cases {
+		var resource, pattern *string
+		if got, ok := NormalizeResource(c.Value); ok {
+			resource = &got
+		}
+		if got, err := NormalizePattern(c.Value); err == nil {
+			pattern = &got
+		}
+		if show(resource) != show(c.Resource) || show(pattern) != show(c.Pattern) {
+			t.Errorf("%q reads as %q and %q, want %q and %q", c.Value, show(resource), show(pattern), show(c.Resource), show(c.Pattern))
+		}
+		for _, written := range []*string{c.Resource, c.Pattern} {
+			if written == nil {
+				continue
+			}
+			if got, ok := NormalizeResource(*written); ok && got != *written {
+				t.Errorf("%q reads again as %q", *written, got)
+			}
+			if c.Pattern != nil {
+				if got, err := NormalizePattern(*written); err != nil || got != *written {
+					t.Errorf("%q loads again as %q, %v", *written, got, err)
+				}
+			}
+		}
+	}
+	if len(shared.Cases) < 50 {
+		t.Fatalf("only %d cases", len(shared.Cases))
+	}
+}
+
+// Text that is not UTF-8 is not a web address.
+func TestAWebAddressThatIsNotUTF8IsRefused(t *testing.T) {
+	if got, ok := NormalizeResource("https://h/a\xffb"); ok {
+		t.Errorf("reads as %q", got)
+	}
+	if _, err := NormalizePattern("https://h/a\xffb"); err == nil {
+		t.Error("loads")
 	}
 }

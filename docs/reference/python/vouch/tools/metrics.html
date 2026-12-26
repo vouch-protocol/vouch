@@ -265,7 +265,9 @@ is installed) and a simple in-memory metrics store.</p>
 <ul>
 <li><strong>namespace:</strong>  Metric name prefix.</li>
 <li><strong>enable_prometheus:</strong>  Whether to register Prometheus metrics.</li>
-<li><strong>registry:</strong>  Optional Prometheus registry (uses default if None).</li>
+<li><strong>registry:</strong>  The Prometheus registry to register the metrics in.
+None gives this collector one of its own, so two collectors
+can live side by side.</li>
 </ul>
 </div>
 
@@ -433,7 +435,8 @@ is installed) and a simple in-memory metrics store.</p>
     </div>
     <a class="headerlink" href="#VouchMetrics.get_prometheus_metrics"></a>
     
-            <div class="docstring"><p>Get metrics in Prometheus text format.</p>
+            <div class="docstring"><p>Get metrics in Prometheus text format: the text of the registry
+this collector's metrics are in.</p>
 </div>
 
 

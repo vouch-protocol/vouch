@@ -1,0 +1,123 @@
+{
+  "description": "credential.maxGrantLifetime decision vectors. Each case is a policy limit (a duration as a policy file writes it, or null for no limit) and the validity windows of the grants a credential carries, root first, each as [validFrom, validUntil] (null for a missing value). expect is the index of the first grant that breaks the limit, or null when every grant keeps it. A grant breaks the limit when it lasts longer than the limit, or when its start or end is missing or cannot be read. A grant that lasts exactly the limit keeps it.",
+  "cases": [
+    {
+      "name": "no limit: a long grant is fine",
+      "limit": null,
+      "windows": [["2026-01-01T00:00:00Z", "2027-06-01T00:00:00Z"]],
+      "expect": null
+    },
+    {
+      "name": "no limit: a grant with no end is fine",
+      "limit": null,
+      "windows": [["2026-01-01T00:00:00Z", null]],
+      "expect": null
+    },
+    {
+      "name": "short grant",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", "2026-01-08T00:00:00Z"]],
+      "expect": null
+    },
+    {
+      "name": "long grant",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z"]],
+      "expect": 0
+    },
+    {
+      "name": "grant with no end",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", null]],
+      "expect": 0
+    },
+    {
+      "name": "grant with no start",
+      "limit": "30d",
+      "windows": [[null, "2026-01-08T00:00:00Z"]],
+      "expect": 0
+    },
+    {
+      "name": "end that is not a protocol time",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", "next week"]],
+      "expect": 0
+    },
+    {
+      "name": "end written as a number",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", 1767830400]],
+      "expect": 0
+    },
+    {
+      "name": "exactly the limit",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", "2026-01-31T00:00:00Z"]],
+      "expect": null
+    },
+    {
+      "name": "one second over the limit",
+      "limit": "30d",
+      "windows": [["2026-01-01T00:00:00Z", "2026-01-31T00:00:01Z"]],
+      "expect": 0
+    },
+    {
+      "name": "one nanosecond over the limit",
+      "limit": "1h",
+      "windows": [["2026-01-01T00:00:00Z", "2026-01-01T01:00:00.000000001Z"]],
+      "expect": 0
+    },
+    {
+      "name": "exactly the limit, with fractions",
+      "limit": "1h",
+      "windows": [["2026-01-01T00:00:00.5Z", "2026-01-01T01:00:00.500Z"]],
+      "expect": null
+    },
+    {
+      "name": "short last grant under a long middle one",
+      "limit": "7d",
+      "windows": [
+        ["2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z"],
+        ["2026-01-01T00:00:00Z", "2026-04-01T00:00:00Z"],
+        ["2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z"]
+      ],
+      "expect": 1
+    },
+    {
+      "name": "long root grant above short ones",
+      "limit": "7d",
+      "windows": [
+        ["2026-01-01T00:00:00Z", "2027-01-01T00:00:00Z"],
+        ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]
+      ],
+      "expect": 0
+    },
+    {
+      "name": "every grant in a chain keeps the limit",
+      "limit": "7d",
+      "windows": [
+        ["2026-01-01T00:00:00Z", "2026-01-08T00:00:00Z"],
+        ["2026-01-02T00:00:00Z", "2026-01-05T00:00:00Z"]
+      ],
+      "expect": null
+    },
+    {
+      "name": "the smallest limit",
+      "limit": "1m",
+      "windows": [["2026-01-01T00:00:00Z", "2026-01-01T00:01:01Z"]],
+      "expect": 0
+    },
+    {
+      "name": "the largest limit",
+      "limit": "400d",
+      "windows": [["2026-01-01T00:00:00Z", "2027-02-05T00:00:00Z"]],
+      "expect": null
+    },
+    {
+      "name": "no grants",
+      "limit": "1h",
+      "windows": [],
+      "expect": null
+    }
+  ]
+}

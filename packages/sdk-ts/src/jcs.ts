@@ -18,7 +18,8 @@
  * Integers given as bigints are written exactly when they lie in
  * [-2^63, 2^64 - 1], as the Python, Go and Rust implementations write them;
  * beyond that they are written as the nearest double, and one too large for
- * any double is refused.
+ * any double is refused. A signed document holds only whole numbers in that
+ * range: `buildProof` and `verifyProof` refuse any other.
  *
  * Text must be valid Unicode: a string or member name holding a lone UTF-16
  * surrogate has no UTF-8 form, so the Python, Go and Rust implementations
@@ -28,7 +29,7 @@
 
 import { randomBytes } from 'node:crypto';
 
-import { core } from './core';
+import { core, outOfRangeMessage, unboxed, WholeNumberError, wideWholeNumber } from './core';
 import { isWellFormedText } from './pycompat';
 
 const NOT_UNICODE = 'JCS: the text is not valid Unicode: it holds a lone surrogate';
@@ -59,6 +60,15 @@ export function canonicalizeToString(value: unknown): string {
     return core().canonicalize(jsonText(value));
 }
 
+/**
+ * {@link canonicalizeToString} for a value whose hash or signature is kept,
+ * such as the arguments a call signs: a whole number outside the 64-bit range
+ * is refused with the core's message, as a signed document refuses it.
+ */
+export function canonicalizeExact(value: unknown): string {
+    return core().canonicalize(exactJsonText(value));
+}
+
 const INT64_MIN = -(BigInt(2) ** BigInt(63));
 const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
 
@@ -67,28 +77,49 @@ const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
  * languages can read: undefined (alone or in a list; an undefined member is
  * left out), a number that is not finite, text that is not valid Unicode, a
  * function or a symbol. A bigint is written exactly within 64 bits, else as
- * the nearest double, and refused when no double is near it.
+ * the nearest double, and refused when no double is near it. For a document
+ * to sign or verify, use {@link exactJsonText}.
  */
 export function jsonText(value: unknown): string {
+    return writeJson(value, false);
+}
+
+/**
+ * {@link jsonText} for a document to sign or verify: a whole number outside
+ * 64 bits is refused with the core's message, a bigint or a number. A number
+ * read by JSON.parse has lost its exact digits, so 1e21 counts as the whole
+ * number it stands for.
+ */
+export function exactJsonText(value: unknown): string {
+    return writeJson(value, true);
+}
+
+function writeJson(value: unknown, exact: boolean): string {
     if (value === undefined) throw new TypeError('JCS cannot serialize undefined');
     // An exact integer rides through JSON.stringify as a tagged string, then
     // is written as bare digits. The tag is fresh and random, so no text can
     // be mistaken for one.
     const tag = `jcs-int-${randomBytes(12).toString('hex')}:`;
     let tagged = false;
-    const text = JSON.stringify(value, function (this: unknown, _key: string, v: unknown) {
+    const text = JSON.stringify(value, function (this: unknown, _key: string, given: unknown) {
+        const v = unboxed(given);
         switch (typeof v) {
             case 'undefined':
                 if (Array.isArray(this)) throw new TypeError('JCS cannot serialize undefined');
                 return v;
             case 'number':
                 if (!Number.isFinite(v)) throw new RangeError('JCS cannot serialize NaN or Infinity');
+                if (exact) {
+                    const wide = wideWholeNumber(v);
+                    if (wide !== null) throw new WholeNumberError(wide);
+                }
                 return v;
             case 'bigint': {
                 if (v >= INT64_MIN && v <= UINT64_MAX) {
                     tagged = true;
                     return tag + v.toString();
                 }
+                if (exact) throw new WholeNumberError(outOfRangeMessage(v.toString()));
                 const nearest = Number(v);
                 if (!Number.isFinite(nearest)) throw new RangeError('JCS: the number is too large to write');
                 return nearest;

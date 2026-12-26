@@ -26,6 +26,8 @@ from jwcrypto import jwk
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
+from vouch._paths import path_as_found
+
 logger = logging.getLogger(__name__)
 
 # Constants
@@ -312,6 +314,14 @@ def _digest(private_key: bytes) -> str:
     """The check value stored beside an unlocked private key, so damage to
     any of its bytes is noticed when it is read back."""
     return hashlib.sha256(private_key).hexdigest()
+
+
+def _shown_did(did: str) -> str:
+    """The DID asked for, as a message repeats it: whole when it is a plain
+    one, else words for it. It may come from a command line or a request."""
+    from vouch.verifier import shown_did
+
+    return shown_did(did)
 
 
 def _damaged(what: str) -> IdentityDamagedError:
@@ -962,7 +972,8 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
     else:
         if password:
             raise WrongPasswordError(
-                f"the identity file for {did} is not locked, but a passphrase was given. "
+                f"the identity file for {_shown_did(did)} is not locked, but a passphrase was "
+                "given. "
                 "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
                 "it may have been replaced; check it before using it"
             )
@@ -1248,6 +1259,19 @@ class KeyManager:
         # The file holds a private key: only its owner may read or change it.
         return _read_json_file(filename, owner_only=True)
 
+    def _read_identity(self, did: str) -> Dict[str, Any]:
+        """The file saved for ``did``. It has to name this exact DID.
+
+        Raises:
+          IdentityError: it names another DID.
+        """
+        data = self._read_file(did)
+        if "id" in data and data["id"] != did:
+            raise IdentityError(
+                f"the keystore file for {_shown_did(did)} names a different identity"
+            )
+        return data
+
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """
         Load identity from disk. Decrypts if encrypted.
@@ -1259,8 +1283,9 @@ class KeyManager:
             given for a file that is not locked (it may have been replaced).
           IdentityDamagedError: the file or a saved key is damaged. A damaged
             key is never replaced with a new one on its own.
+          IdentityError: the file names another DID than ``did``.
         """
-        return _identity_from_data(self._read_file(did), did, password)
+        return _identity_from_data(self._read_identity(did), did, password)
 
     @contextlib.contextmanager
     def _identity_lock(self, did: str, timeout: float = 10.0) -> Iterator[None]:
@@ -1370,7 +1395,7 @@ class KeyManager:
             identity = self.load_identity(did, password)
             if identity.key_for(MLDSA44) is not None:
                 return identity
-            data = self._read_file(did)
+            data = self._read_identity(did)
             if "keys" in data or not _is_version_one(data):
                 raise _damaged(
                     "it has a key list but no post-quantum key, so it was altered. "
@@ -1433,7 +1458,7 @@ class KeyManager:
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
-            return _is_locked_data(self._read_file(did))
+            return _is_locked_data(self._read_identity(did))
         except (FileNotFoundError, IdentityError):
             return False
 
@@ -1597,7 +1622,7 @@ def new_keys(did: Optional[str] = None) -> KeyPair:
 def key_file_path(km: "KeyManager", did: str) -> str:
     """Where an identity's key file goes: ``keyfiles/`` beside the keystore
     folder, named like the identity's keystore entry."""
-    folder = os.path.join(os.path.dirname(os.path.abspath(km.key_dir)), "keyfiles")
+    folder = os.path.join(os.path.dirname(path_as_found(km.key_dir)), "keyfiles")
     return os.path.join(folder, os.path.basename(km._get_filename(did)))
 
 

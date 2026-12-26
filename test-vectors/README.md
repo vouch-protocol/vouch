@@ -10,15 +10,36 @@ There are two families of vectors in this directory:
   `jcs/`, `data-integrity-eddsa-jcs-2022/`, `hybrid-eddsa-mldsa44/` (a
   refusal vector: the earlier composite proof, which every verifier refuses
   as of 4.0), `slhdsa128-jcs-2024/` (SLH-DSA-SHA2-128s keys, signatures and
-  credentials, written by the Rust core), `require-suites/` (the verifier's
-  `requireSuites` setting, written by the Rust core),
-  `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
+  credentials, written by the Rust core), `proof-set/` (post-quantum proof
+  sets; `issuer.json` says who a proof speaks for: the credential's issuer is a
+  DID, and every proof of a set names a key of it), `require-suites/` (the verifier's
+  `requireSuites` setting, written by the Rust core), `spiffe/` (a binding of an
+  agent to its SPIFFE ID, and which methods may sign it),
+  `bitstring-status-list/`, `audit-trail/` (the exact line each entry is
+  written as, every refusal when a trail is read, and signed heads, exports
+  and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,
+  `signed.json`), `transparency/` (log roots, inclusion and consistency
+  proofs, signed tree heads, and the two checks a reader makes),
+  `flight-recorder/` (the recorder's plain line), `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),
   `resource-template/` (what a template such as `reports/{path}` gives for the
   arguments of a tool call), `revoked-list/` (which credentials a server's own
-  list of revoked agents and grants refuses, and which lists cannot be used).
+  list of revoked agents and grants refuses, and which lists cannot be used),
+  `guard-span/` (what a guard's trace span shows for one decision),
+  `guard-log/` (what a guard's refused log line shows for a note and a detail),
+  `justification/` (a justification is accepted only for the action it names,
+  when signing and when verifying), `deliberation/` (what the check of an
+  announced action must answer: the wait, the witness, vetoes and the caller's
+  own class rule), `grant-lifetime/` (which grant a policy's
+  `credential.maxGrantLifetime` refuses: too long, no end date, or exactly at
+  the limit), `agent-verify/` (what `load` and `verify` of the agent class in
+  the C++, .NET, Java and Swift SDKs answer, with and without the status lists
+  a credential names), `record-keys/` (a log's tree head or an outcome
+  commitment is accepted only when its signature was checked: with no key,
+  only a did:key party is checked, and any other is refused with a reason that
+  says to pass the key).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.
@@ -36,6 +57,22 @@ There are two families of vectors in this directory:
 
 Folder names match the Python module names so a porter mapping "the
 `trust_entropy` module" finds the same-named folder.
+
+## Heartbeat sessions, validators and receipts
+
+These folders are written by
+[`scripts/gen_heartbeat_vectors.py`](../scripts/gen_heartbeat_vectors.py) and
+played in Python by `tests/test_heartbeat_vectors.py`. Each folder has a
+README with the shape of its cases.
+
+| Folder | Python module | Spec section | What it covers |
+|---|---|---|---|
+| `heartbeat-agent/` | `vouch.heartbeat.session`, `vouch.heartbeat.lineage` | 11.3, 11.10 | What an agent signs and sends at each step, and its lineage file after each one |
+| `heartbeat-validator/` | `vouch.heartbeat.validator`, `vouch.heartbeat.lineage` | 11.3, 11.7, 11.10 | What a validator answers to each heartbeat of a script, the session it keeps, and its lineage records (`vector.json` by hand, `random.json` from a fixed seed) |
+| `heartbeat-files/` | `vouch.heartbeat.lineage`, `vouch.servers.validator` | 11.10 | The validator's journal, the agent's lineage file and the revocation file, read and written byte for byte |
+| `heartbeat-routes/` | `vouch.servers.validator` | 11.3 | The validator's nine web routes: request in, status and body out |
+| `heartbeat-store/` | none (the store rules in its README) | 11.3 | `read` and `commit` of the store a validator writes through |
+| `conformance-receipt/` | `vouch.heartbeat.conformance` | PAD-073 (not in the specification) | Liveness receipts: built, checked, trust over time, and when to revoke |
 
 ## Delegation chains
 

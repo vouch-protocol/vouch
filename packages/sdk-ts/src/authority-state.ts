@@ -556,7 +556,9 @@ export const VOUCHER_AUTHORITY_FIELDS: readonly string[] = [
 export function voucherAuthorityProblem(subject: unknown): string | null {
   let text: string;
   try {
-    text = toJsonText(subject ?? null);
+    // Only the four fields are read and no signature is checked, so a wide
+    // number elsewhere in the subject does not hide their problem.
+    text = toJsonText(subject ?? null, false);
   } catch {
     return null;
   }

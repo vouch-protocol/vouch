@@ -15,7 +15,7 @@
 </div>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-example">
-<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">Agent</span><span class="hl-1">, </span><span class="hl-4">Verifier</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">agent</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">Agent</span><span class="hl-1">.</span><span class="hl-0">create</span><span class="hl-1">(</span><span class="hl-5">undefined</span><span class="hl-1">, { </span><span class="hl-4">persist:</span><span class="hl-1"> </span><span class="hl-5">false</span><span class="hl-1"> });</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">credential</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-0">sign</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-4">intent:</span><span class="hl-1"> { </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;read&#39;</span><span class="hl-1">, </span><span class="hl-4">target:</span><span class="hl-1"> </span><span class="hl-2">&#39;reports-api&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;reports/q3&#39;</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">result</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">Verifier</span><span class="hl-1">.</span><span class="hl-0">verify</span><span class="hl-1">(</span><span class="hl-4">credential</span><span class="hl-1">, </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-4">publicKeyJwk</span><span class="hl-1">);</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">result</span><span class="hl-1">.</span><span class="hl-4">isValid</span><span class="hl-1">, </span><span class="hl-4">result</span><span class="hl-1">.</span><span class="hl-4">passport</span><span class="hl-1">?.</span><span class="hl-4">iss</span><span class="hl-1"> === </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-4">did</span><span class="hl-1">); </span><span class="hl-7">// true true</span>
+<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">AgentIdentity</span><span class="hl-1">, </span><span class="hl-4">Verifier</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">agent</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">AgentIdentity</span><span class="hl-1">.</span><span class="hl-0">create</span><span class="hl-1">(</span><span class="hl-5">undefined</span><span class="hl-1">, { </span><span class="hl-4">persist:</span><span class="hl-1"> </span><span class="hl-5">false</span><span class="hl-1"> });</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">credential</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-0">sign</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-4">intent:</span><span class="hl-1"> { </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;read&#39;</span><span class="hl-1">, </span><span class="hl-4">target:</span><span class="hl-1"> </span><span class="hl-2">&#39;reports-api&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;reports/q3&#39;</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">result</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">Verifier</span><span class="hl-1">.</span><span class="hl-0">verify</span><span class="hl-1">(</span><span class="hl-4">credential</span><span class="hl-1">, </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-4">publicKeyJwk</span><span class="hl-1">);</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">result</span><span class="hl-1">.</span><span class="hl-4">isValid</span><span class="hl-1">, </span><span class="hl-4">result</span><span class="hl-1">.</span><span class="hl-4">passport</span><span class="hl-1">?.</span><span class="hl-4">iss</span><span class="hl-1"> === </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-4">did</span><span class="hl-1">); </span><span class="hl-7">// true true</span>
 </code><button type="button">Copy</button></pre>
 
 </div></div></section>
@@ -72,8 +72,15 @@ process-wide <code>DEFAULT_WEBVH_RECORD</code>, or your own (anything with <code
 HTTPS fetch. The log is checked in full either way.</p>
 </div></li>
 <li class="tsd-parameter">
+<h5 id="trustedroot"><code class="tsd-tag">Optional</code><span class="tsd-kind-property">trustedRoot</span><span class="tsd-signature-symbol">?: </span><span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <a href="../interfaces/JWKKey.html" class="tsd-signature-type tsd-kind-interface">JWKKey</a><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Who this verifier trusts to start a delegation chain: one DID, a list of DIDs, or a map of DIDs to their public
+keys. A bare domain means its did:web. The keys in a map are also used for those issuers. A DID given without a
+key may start a chain, and its key is found from the DID. An empty list or map trusts nobody.</p>
+</div></li>
+<li class="tsd-parameter">
 <h5 id="trustedroots"><code class="tsd-tag">Optional</code><span class="tsd-kind-property">trustedRoots</span><span class="tsd-signature-symbol">?: </span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <a href="../interfaces/JWKKey.html" class="tsd-signature-type tsd-kind-interface">JWKKey</a><span class="tsd-signature-symbol">&gt;</span></h5>
-<div class="tsd-comment tsd-typography"><p>Map of trusted DIDs to their public keys</p>
+<div class="tsd-comment tsd-typography"><p>The earlier name of <code>trustedRoot</code>, for a map of trusted DIDs to their public keys. It keeps working. Give one of
+the two names, never both.</p>
 </div></li></ul></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">Verifier</a></h4>
 <div class="tsd-comment tsd-typography">
@@ -81,7 +88,8 @@ HTTPS fetch. The log is checked in full either way.</p>
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>ProtocolTimeError the clock skew is outside 0 to 120 seconds.</p>
 </div>
 <div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>didWebvhRecord</code> or <code>fetchDidLog</code> is not usable.</p>
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>didWebvhRecord</code> or <code>fetchDidLog</code> is not usable, or
+<code>trustedRoot</code> and <code>trustedRoots</code> are both given.</p>
 </div></div></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
@@ -117,15 +125,22 @@ HTTPS fetch. The log is checked in full either way.</p>
 <div class="tsd-comment tsd-typography"><p>Verify a W3C Vouch Credential, finding the issuer's key from this
 verifier's trusted roots, did:key, or the issuer's did:web or did:webvh
 document, using the verificationMethod each proof names.</p>
-<p>The chain's trusted starting points are <code>options.trustedRoots</code>, else this
-verifier's trusted roots.</p>
+<p>The chain's trusted starting points are <code>options.trustedRoot</code> (or
+<code>options.trustedRoots</code>, its earlier name), else this verifier's trusted
+roots. The proofs are checked as <a href="#verify" class="tsd-kind-method">Verifier.verify</a> checks them:
+the Ed25519 proof always, and the ML-DSA-44 and SLH-DSA proofs when the
+credential carries them or a key for them is known.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">credential</span>: <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span> <span class="tsd-signature-symbol">|</span> <a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a></span></li>
 <li><span><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/VerifyOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyOptions</a><span class="tsd-signature-symbol"> = {}</span></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/CredentialVerificationResult.html" class="tsd-signature-type tsd-kind-interface">CredentialVerificationResult</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/CredentialVerificationResult.html" class="tsd-signature-type tsd-kind-interface">CredentialVerificationResult</a><span class="tsd-signature-symbol">&gt;</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-2">Throws<a href="#throws-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>trustedRoot</code> and <code>trustedRoots</code> are both given.</p>
+</div></div></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="checkstructureonly"><code class="tsd-tag">Static</code><span>check<wbr/>Structure<wbr/>Only</span><a href="#checkstructureonly" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -165,11 +180,13 @@ verified did:webvh log) lists under assertionMethod for the
 verificationMethod the proof names. No key means &quot;not valid&quot;.
 For a chained credential this happens only after the whole chain has
 verified.</li>
-<li>Verify the proof. A proof set (eddsa-jcs-2022 plus mldsa44-jcs-2024)
-needs both to verify. When the caller supplies an
-ML-DSA-44 key or sets <code>requirePostQuantum</code>, or the issuer's DID
-document publishes an ML-DSA-44 key, a classical proof alone is
-refused.</li>
+<li>Verify the proofs. The Ed25519 proof (eddsa-jcs-2022) is always
+needed, and every proof the credential carries must verify: the
+ML-DSA-44 proof (mldsa44-jcs-2024) and the SLH-DSA proof
+(slhdsa128-jcs-2024) too, when they are there. A key the caller
+supplies or the issuer's DID document publishes for ML-DSA-44 or
+SLH-DSA makes that proof required. <code>requirePostQuantum</code> needs one
+of the two, and <code>requireSuites</code> names the ones needed.</li>
 <li>Check credentialStatus, when present (unless <code>checkStatus: false</code>).</li>
 <li>With a <code>replayStore</code>, accept the credential only once.</li>
 </ol>
@@ -192,10 +209,13 @@ key is found as in step 4.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/CredentialVerificationResult.html" class="tsd-signature-type tsd-kind-interface">CredentialVerificationResult</a><span class="tsd-signature-symbol">&gt;</span></h4>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws-2">Throws<a href="#throws-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>ProtocolTimeError <code>now</code> or the skew is not acceptable.</p>
+<h4 class="tsd-anchor-link" id="throws-3">Throws<a href="#throws-3" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>ProtocolTimeError <code>now</code> or the skew is not acceptable.</p>
 </div>
 <div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws-3">Throws<a href="#throws-3" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError / TrustedRootError <code>trustedRoots</code> is malformed.</p>
+<h4 class="tsd-anchor-link" id="throws-4">Throws<a href="#throws-4" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError / TrustedRootError <code>trustedRoot</code> is malformed.</p>
+</div>
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-5">Throws<a href="#throws-5" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>trustedRoot</code> and <code>trustedRoots</code> are both given.</p>
 </div></div></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">

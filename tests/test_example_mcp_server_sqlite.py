@@ -341,7 +341,6 @@ def test_an_unknown_table_or_column_gets_a_plain_error(
         'Ada"; DROP TABLE "public.customers"; --',
         "'; DELETE FROM \"public.customers\" WHERE '1'='1",
         "%",
-        "*",
         "AC/DC",
         "",
         'Robert\'); DROP TABLE "internal.salaries";--',
@@ -352,6 +351,20 @@ def test_a_value_is_only_ever_a_value(example: Example, value: str) -> None:
     args = {"table": "public.customers", "column": "name", "value": value}
     refused, text = example.call("find_rows", args, example.sign("find_rows", args))
     assert (refused, returned(text)) == (False, [])
+    assert example.snapshot() == before
+
+
+def test_a_star_in_a_value_is_refused_before_it_runs(example: Example) -> None:
+    # A rule reads "*" as a pattern, so a template never takes one. A
+    # credential made for the text it would give is refused too.
+    before = example.snapshot()
+    args = {"table": "public.customers", "column": "name", "value": "*"}
+    with pytest.raises(TemplateError, match="which a rule reads as a pattern"):
+        example.sign("find_rows", args)
+    intent = {"action": "find_rows", "target": TARGET, "resource": "public.customers/name/*"}
+    refused, text = example.call("find_rows", args, example.agent.sign(intent, valid_seconds=60))
+    assert refused and refused_because(text) == "credential does not match request"
+    assert not leaked(text)
     assert example.snapshot() == before
 
 

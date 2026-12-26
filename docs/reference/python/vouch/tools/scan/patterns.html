@@ -73,6 +73,21 @@
                         <li>
                                 <a class="variable" href="#Kind.MNEMONIC_NEAR_VOUCH_CONFIG">MNEMONIC_NEAR_VOUCH_CONFIG</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Kind.ED25519_PRIVATE_PEM">ED25519_PRIVATE_PEM</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Kind.POST_QUANTUM_PRIVATE_KEY">POST_QUANTUM_PRIVATE_KEY</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Kind.LOCKED_IDENTITY_FILE">LOCKED_IDENTITY_FILE</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Kind.RECOVERY_SHARE">RECOVERY_SHARE</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Kind.RECOVERY_SHARE_SET">RECOVERY_SHARE_SET</a>
+                        </li>
                 </ul>
 
             </li>
@@ -99,6 +114,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#VouchPattern.multiline">multiline</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchPattern.finder">finder</a>
                         </li>
                 </ul>
 
@@ -150,13 +168,18 @@
 represents) and carries:</p>
 
 <ul>
-<li>a compiled regex</li>
+<li>a finder, the code that looks for this kind in a text</li>
 <li>a severity level</li>
 <li>a human-readable remediation message</li>
 </ul>
 
-<p>The pattern set is the OSS surface of PAD-058. New patterns are
-added by extending VOUCH_PATTERNS; the detector uses them uniformly.</p>
+<p>The pattern set is the OSS surface of PAD-058. To scan, call
+<code><a href="../scan.html#scan_text">vouch.tools.scan.scan_text()</a></code> or <code><a href="../scan.html#scan_path">vouch.tools.scan.scan_path()</a></code>:
+they run the finders and print no part of a key.</p>
+
+<p>The <code>pattern</code> of an older kind is a rough regex of its plainest form. The
+scan does not use it, it misses many forms the finder reads, and what it
+matches holds the key itself. Do not use it to find or print keys.</p>
 </div>
 
                 
@@ -324,6 +347,66 @@ added by extending VOUCH_PATTERNS; the detector uses them uniformly.</p>
     
 
                             </div>
+                            <div id="Kind.ED25519_PRIVATE_PEM" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ED25519_PRIVATE_PEM</span>        =
+<span class="default_value">&lt;<a href="#Kind.ED25519_PRIVATE_PEM">Kind.ED25519_PRIVATE_PEM</a>: &#39;vouch_ed25519_private_pem&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Kind.ED25519_PRIVATE_PEM"></a>
+    
+    
+
+                            </div>
+                            <div id="Kind.POST_QUANTUM_PRIVATE_KEY" class="classattr">
+                                <div class="attr variable">
+            <span class="name">POST_QUANTUM_PRIVATE_KEY</span>        =
+<span class="default_value">&lt;<a href="#Kind.POST_QUANTUM_PRIVATE_KEY">Kind.POST_QUANTUM_PRIVATE_KEY</a>: &#39;vouch_post_quantum_private_key&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Kind.POST_QUANTUM_PRIVATE_KEY"></a>
+    
+    
+
+                            </div>
+                            <div id="Kind.LOCKED_IDENTITY_FILE" class="classattr">
+                                <div class="attr variable">
+            <span class="name">LOCKED_IDENTITY_FILE</span>        =
+<span class="default_value">&lt;<a href="#Kind.LOCKED_IDENTITY_FILE">Kind.LOCKED_IDENTITY_FILE</a>: &#39;vouch_locked_identity_file&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Kind.LOCKED_IDENTITY_FILE"></a>
+    
+    
+
+                            </div>
+                            <div id="Kind.RECOVERY_SHARE" class="classattr">
+                                <div class="attr variable">
+            <span class="name">RECOVERY_SHARE</span>        =
+<span class="default_value">&lt;<a href="#Kind.RECOVERY_SHARE">Kind.RECOVERY_SHARE</a>: &#39;vouch_recovery_share&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Kind.RECOVERY_SHARE"></a>
+    
+    
+
+                            </div>
+                            <div id="Kind.RECOVERY_SHARE_SET" class="classattr">
+                                <div class="attr variable">
+            <span class="name">RECOVERY_SHARE_SET</span>        =
+<span class="default_value">&lt;<a href="#Kind.RECOVERY_SHARE_SET">Kind.RECOVERY_SHARE_SET</a>: &#39;vouch_recovery_share_set&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Kind.RECOVERY_SHARE_SET"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="VouchPattern">
                     <div class="attr class">
@@ -343,7 +426,7 @@ added by extending VOUCH_PATTERNS; the detector uses them uniformly.</p>
                             <div id="VouchPattern.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VouchPattern</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">kind</span><span class="p">:</span> <span class="n"><a href="#Kind">Kind</a></span>,</span><span class="param">	<span class="n">pattern</span><span class="p">:</span> <span class="n">Pattern</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">severity</span><span class="p">:</span> <span class="n"><a href="#Severity">Severity</a></span>,</span><span class="param">	<span class="n">description</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">remediation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">multiline</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">VouchPattern</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">kind</span><span class="p">:</span> <span class="n"><a href="#Kind">Kind</a></span>,</span><span class="param">	<span class="n">pattern</span><span class="p">:</span> <span class="n">Pattern</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">severity</span><span class="p">:</span> <span class="n"><a href="#Severity">Severity</a></span>,</span><span class="param">	<span class="n">description</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">remediation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">multiline</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">finder</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Iterable</span><span class="p">[</span><span class="n"><a href="finders.html#Found">vouch.tools.scan.finders.Found</a></span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -415,6 +498,18 @@ added by extending VOUCH_PATTERNS; the detector uses them uniformly.</p>
         
     </div>
     <a class="headerlink" href="#VouchPattern.multiline"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchPattern.finder" class="classattr">
+                                <div class="attr variable">
+            <span class="name">finder</span><span class="annotation">: Optional[Callable[[str], Iterable[<a href="finders.html#Found">vouch.tools.scan.finders.Found</a>]]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchPattern.finder"></a>
     
     
 
@@ -512,7 +607,7 @@ added by extending VOUCH_PATTERNS; the detector uses them uniformly.</p>
                     <div class="attr variable">
             <span class="name">VOUCH_PATTERNS</span><span class="annotation">: list[<a href="#VouchPattern">VouchPattern</a>]</span>        =
 <input id="VOUCH_PATTERNS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="VOUCH_PATTERNS-view-value"></label><span class="default_value">[VouchPattern(kind=&lt;<a href="#Kind.ED25519_PRIVATE_JWK">Kind.ED25519_PRIVATE_JWK</a>: &#39;vouch_ed25519_private_jwk&#39;&gt;, pattern=re.compile(&#39;&#34;kty&#34;\\s*:\\s*&#34;OKP&#34;[^}]{0,200}?&#34;crv&#34;\\s*:\\s*&#34;Ed25519&#34;[^}]{0,200}?&#34;d&#34;\\s*:\\s*&#34;[A-Za-z0-9_-]{43,44}&#34;&#39;, re.IGNORECASE), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#34;Ed25519 private JWK detected (JWK with kty=OKP, crv=Ed25519, and private &#39;d&#39; field)&#34;, remediation=&#39;Rotate the corresponding DID immediately. Generate a new Ed25519 keypair, update the DID Document, and revoke the leaked DID via the revocation registry.&#39;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.ED25519_PRIVATE_MULTIBASE">Kind.ED25519_PRIVATE_MULTIBASE</a>: &#39;vouch_ed25519_private_multibase&#39;&gt;, pattern=re.compile(&#39;&#34;privateKeyMultibase&#34;\\s*:\\s*&#34;z[1-9A-HJ-NP-Za-km-z]{45,52}&#34;&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Ed25519 private key in multibase form (privateKeyMultibase field with base58btc encoding)&#39;, remediation=&#34;Rotate the corresponding DID immediately. Multibase private keys are equivalent to JWK &#39;d&#39; material: same urgency, same response.&#34;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.HYBRID_PQ_PRIVATE_KEY">Kind.HYBRID_PQ_PRIVATE_KEY</a>: &#39;vouch_hybrid_pq_private_key&#39;&gt;, pattern=re.compile(&#39;&#34;privateKeyHybridMultibase&#34;\\s*:\\s*&#34;u[A-Za-z0-9_-]{3300,3500}&#34;&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Hybrid Ed25519+ML-DSA-44 private keypair (PAD-040 cryptosuite)&#39;, remediation=&#34;Rotate to a fresh hybrid keypair. Per PAD-058&#39;s never-downgrade rule, the replacement MUST be at least hybrid; do not downgrade to classical Ed25519.&#34;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.SEED_ENV_VAR">Kind.SEED_ENV_VAR</a>: &#39;vouch_seed_env_var&#39;&gt;, pattern=re.compile(&#39;\\b(VOUCH_ED25519_SEED|ED25519_SEED|ED25519_PRIVATE_KEY(?:_HEX)?|VOUCH_PRIVATE_SEED)(?:\\s*[:=]\\s*|\\s+is\\s+)[&#34;\\\&#39;]?[0-9a-fA-F]{64}[&#34;\\\&#39;]?&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Ed25519 seed in an environment-variable assignment&#39;, remediation=&#39;Move the seed to a secret manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets). Do not commit raw seeds. Rotate the DID after removal.&#39;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.DID_DOC_WITH_PRIVATE_KEY">Kind.DID_DOC_WITH_PRIVATE_KEY</a>: &#39;vouch_did_doc_with_private_key&#39;&gt;, pattern=re.compile(&#39;&#34;verificationMethod&#34;\\s*:\\s*\\[[^\\]]*?&#34;private(?:KeyJwk|KeyMultibase|KeyHybridMultibase|KeyHex)&#34;&#39;, re.DOTALL), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;DID Document carrying a private key field in verificationMethod&#39;, remediation=&#39;Strip the private key field. A published DID Document MUST only contain publicKey* fields. Rotate immediately since the document is publicly resolvable.&#39;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.VOUCH_CONFIG_FILENAME">Kind.VOUCH_CONFIG_FILENAME</a>: &#39;vouch_config_filename&#39;&gt;, pattern=re.compile(&#39;^(?:.*/)?(?:vouch\\.(?:json|jwk|key)|agent\\.(?:jwk|key)|.*\\.vouch\\.(?:json|jwk|key))$&#39;, re.IGNORECASE), severity=&lt;<a href="#Severity.MEDIUM">Severity.MEDIUM</a>: &#39;medium&#39;&gt;, description=&#39;Vouch-specific config filename: verify the file does not contain private key material&#39;, remediation=&#39;Add the file to .gitignore if it carries keys. Move keys to a secret manager. Keep only the DID and configuration metadata in tracked files.&#39;, multiline=False), VouchPattern(kind=&lt;<a href="#Kind.MNEMONIC_NEAR_VOUCH_CONFIG">Kind.MNEMONIC_NEAR_VOUCH_CONFIG</a>: &#39;vouch_mnemonic_near_config&#39;&gt;, pattern=re.compile(&#39;^\\s*(?:[a-z]{3,8}\\s+){11,23}[a-z]{3,8}\\s*$&#39;, re.MULTILINE), severity=&lt;<a href="#Severity.HIGH">Severity.HIGH</a>: &#39;high&#39;&gt;, description=&#39;Word sequence shaped like a 12/24-word mnemonic phrase&#39;, remediation=&#39;If this is a real mnemonic, treat it as compromised: rotate the derived DID and migrate. Mnemonic phrases must never appear in tracked code.&#39;, multiline=False)]</span>
+            <label class="view-value-button pdoc-button" for="VOUCH_PATTERNS-view-value"></label><span class="default_value">[VouchPattern(kind=&lt;<a href="#Kind.ED25519_PRIVATE_JWK">Kind.ED25519_PRIVATE_JWK</a>: &#39;vouch_ed25519_private_jwk&#39;&gt;, pattern=re.compile(&#39;&#34;kty&#34;\\s*:\\s*&#34;OKP&#34;[^}]{0,200}?&#34;crv&#34;\\s*:\\s*&#34;Ed25519&#34;[^}]{0,200}?&#34;d&#34;\\s*:\\s*&#34;[A-Za-z0-9_-]{43,44}&#34;&#39;, re.IGNORECASE), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#34;Ed25519 private JWK detected (JWK with crv=Ed25519 and private &#39;d&#39; field)&#34;, remediation=&#39;Rotate the corresponding DID immediately. Generate a new Ed25519 keypair, update the DID Document, and revoke the leaked DID via the revocation registry.&#39;, multiline=False, finder=&lt;function find_private_jwks&gt;), VouchPattern(kind=&lt;<a href="#Kind.ED25519_PRIVATE_MULTIBASE">Kind.ED25519_PRIVATE_MULTIBASE</a>: &#39;vouch_ed25519_private_multibase&#39;&gt;, pattern=re.compile(&#39;&#34;privateKeyMultibase&#34;\\s*:\\s*&#34;z[1-9A-HJ-NP-Za-km-z]{45,52}&#34;&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Ed25519 private key in multibase form (a private Multikey, on its own or in a privateKeyMultibase or secretKeyMultibase field)&#39;, remediation=&#34;Rotate the corresponding DID immediately. Multibase private keys are equivalent to JWK &#39;d&#39; material: same urgency, same response.&#34;, multiline=False, finder=&lt;function find_ed25519_multikeys&gt;), VouchPattern(kind=&lt;<a href="#Kind.HYBRID_PQ_PRIVATE_KEY">Kind.HYBRID_PQ_PRIVATE_KEY</a>: &#39;vouch_hybrid_pq_private_key&#39;&gt;, pattern=re.compile(&#39;&#34;privateKeyHybridMultibase&#34;\\s*:\\s*&#34;u[A-Za-z0-9_-]{3300,3500}&#34;&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Hybrid Ed25519+ML-DSA-44 private keypair (PAD-040 cryptosuite)&#39;, remediation=&#34;Rotate to a fresh hybrid keypair. Per PAD-058&#39;s never-downgrade rule, the replacement MUST be at least hybrid; do not downgrade to classical Ed25519.&#34;, multiline=False, finder=&lt;function find_hybrid_keys&gt;), VouchPattern(kind=&lt;<a href="#Kind.SEED_ENV_VAR">Kind.SEED_ENV_VAR</a>: &#39;vouch_seed_env_var&#39;&gt;, pattern=re.compile(&#39;\\b(VOUCH_ED25519_SEED|ED25519_SEED|ED25519_PRIVATE_KEY(?:_HEX)?|VOUCH_PRIVATE_SEED)(?:\\s*[:=]\\s*|\\s+is\\s+)[&#34;\\\&#39;]?[0-9a-fA-F]{64}[&#34;\\\&#39;]?&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Ed25519 seed in an environment-variable assignment&#39;, remediation=&#39;Move the seed to a secret manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets). Do not commit raw seeds. Rotate the DID after removal.&#39;, multiline=False, finder=&lt;function find_seed_settings&gt;), VouchPattern(kind=&lt;<a href="#Kind.DID_DOC_WITH_PRIVATE_KEY">Kind.DID_DOC_WITH_PRIVATE_KEY</a>: &#39;vouch_did_doc_with_private_key&#39;&gt;, pattern=re.compile(&#39;&#34;verificationMethod&#34;\\s*:\\s*\\[[^\\]]*?&#34;private(?:KeyJwk|KeyMultibase|KeyHybridMultibase|KeyHex)&#34;&#39;, re.DOTALL), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;DID Document carrying a private key field in verificationMethod&#39;, remediation=&#39;Strip the private key field. A published DID Document MUST only contain publicKey* fields. Rotate immediately since the document is publicly resolvable.&#39;, multiline=False, finder=&lt;function find_did_document_keys&gt;), VouchPattern(kind=&lt;<a href="#Kind.VOUCH_CONFIG_FILENAME">Kind.VOUCH_CONFIG_FILENAME</a>: &#39;vouch_config_filename&#39;&gt;, pattern=re.compile(&#39;^(?:.*/)?(?:vouch\\.(?:json|jwk|key)|agent\\.(?:jwk|key)|.*\\.vouch\\.(?:json|jwk|key))$&#39;, re.IGNORECASE), severity=&lt;<a href="#Severity.MEDIUM">Severity.MEDIUM</a>: &#39;medium&#39;&gt;, description=&#39;Vouch-specific config filename: verify the file does not contain private key material&#39;, remediation=&#39;Add the file to .gitignore if it carries keys. Move keys to a secret manager. Keep only the DID and configuration metadata in tracked files.&#39;, multiline=False, finder=None), VouchPattern(kind=&lt;<a href="#Kind.MNEMONIC_NEAR_VOUCH_CONFIG">Kind.MNEMONIC_NEAR_VOUCH_CONFIG</a>: &#39;vouch_mnemonic_near_config&#39;&gt;, pattern=re.compile(&#39;^\\s*(?:[a-z]{3,8}\\s+){11,23}[a-z]{3,8}\\s*$&#39;, re.MULTILINE), severity=&lt;<a href="#Severity.HIGH">Severity.HIGH</a>: &#39;high&#39;&gt;, description=&#39;Word sequence shaped like a 12/24-word mnemonic phrase&#39;, remediation=&#39;If this is a real mnemonic, treat it as compromised: rotate the derived DID and migrate. Mnemonic phrases must never appear in tracked code.&#39;, multiline=False, finder=&lt;function find_word_phrases&gt;), VouchPattern(kind=&lt;<a href="#Kind.ED25519_PRIVATE_PEM">Kind.ED25519_PRIVATE_PEM</a>: &#39;vouch_ed25519_private_pem&#39;&gt;, pattern=re.compile(&#39;(?!)&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Ed25519 private key in a PEM file, such as the commit signing key vouch git init writes&#39;, remediation=&#39;Make a new signing key, take the old public key out of every place that trusts it, and keep the new private key out of tracked files.&#39;, multiline=False, finder=&lt;function find_ed25519_pem_keys&gt;), VouchPattern(kind=&lt;<a href="#Kind.POST_QUANTUM_PRIVATE_KEY">Kind.POST_QUANTUM_PRIVATE_KEY</a>: &#39;vouch_post_quantum_private_key&#39;&gt;, pattern=re.compile(&#39;(?!)&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Post-quantum private key (ML-DSA-44 or SLH-DSA) from a key file or an identity file&#39;, remediation=&#34;Rotate the identity&#39;s keys and publish the new ones in its DID Document. Replace a post-quantum key with a post-quantum key.&#34;, multiline=False, finder=&lt;function find_post_quantum_keys&gt;), VouchPattern(kind=&lt;<a href="#Kind.LOCKED_IDENTITY_FILE">Kind.LOCKED_IDENTITY_FILE</a>: &#39;vouch_locked_identity_file&#39;&gt;, pattern=re.compile(&#39;(?!)&#39;), severity=&lt;<a href="#Severity.MEDIUM">Severity.MEDIUM</a>: &#39;medium&#39;&gt;, description=&#39;Identity file locked with a passphrase&#39;, remediation=&#39;Keep it out of tracked files: its passphrase is all that protects the key. If others could read it, rotate the identity.&#39;, multiline=False, finder=&lt;function find_locked_identity&gt;), VouchPattern(kind=&lt;<a href="#Kind.RECOVERY_SHARE_SET">Kind.RECOVERY_SHARE_SET</a>: &#39;vouch_recovery_share_set&#39;&gt;, pattern=re.compile(&#39;(?!)&#39;), severity=&lt;<a href="#Severity.CRITICAL">Severity.CRITICAL</a>: &#39;critical&#39;&gt;, description=&#39;Recovery shares of one identity, enough of them in one place to rebuild its keys&#39;, remediation=&#39;Rotate the identity: these shares together are its private keys. Split the new identity again and keep each share in a place of its own.&#39;, multiline=False, finder=&lt;function find_recovery_share_sets&gt;), VouchPattern(kind=&lt;<a href="#Kind.RECOVERY_SHARE">Kind.RECOVERY_SHARE</a>: &#39;vouch_recovery_share&#39;&gt;, pattern=re.compile(&#39;(?!)&#39;), severity=&lt;<a href="#Severity.HIGH">Severity.HIGH</a>: &#39;high&#39;&gt;, description=&#39;Recovery share of an identity: one piece of its private keys&#39;, remediation=&#39;Keep each share in a place of its own, out of tracked files. If others could read enough shares to reach the threshold, rotate the identity and split it again.&#39;, multiline=False, finder=&lt;function find_recovery_shares&gt;)]</span>
 
         
     </div>

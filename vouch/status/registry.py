@@ -644,12 +644,15 @@ def _ssrf_registry_transport(url: str, timeout: float, max_bytes: int) -> Option
 
 
 def _parse_registry(body: bytes) -> List[RevocationRecord]:
-    """The records in a did-revocations.json body. Malformed is an error."""
-    from vouch.keys import _json_too_deep
+    """The records in a did-revocations.json body. Malformed is an error, and so
+    is a member named twice: readers differ on which one counts. NaN and
+    Infinity are not JSON, so a list that holds one is malformed too."""
+    from vouch.keys import _JSONProblem, _load_json_text
 
-    if _json_too_deep(body, 64):
-        raise ValueError("revocation list is nested too deeply")
-    data = json.loads(body.decode("utf-8"))
+    try:
+        data = _load_json_text(body.decode("utf-8"), unique_members=True)
+    except _JSONProblem as e:
+        raise ValueError(f"revocation list cannot be read: {e}") from None
     if not isinstance(data, dict) or not isinstance(data.get("revocations"), list):
         raise ValueError("revocation list must be an object with a revocations array")
     return [RevocationRecord.from_dict(item) for item in data["revocations"]]

@@ -1010,3 +1010,27 @@ def test_a_download_host_needs_a_certificate_this_machine_trusts(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://agent:made-up-password@mirror.invalid/releases",
+        "http://agent:made-up-password@mirror.invalid/releases",
+        "https://agent:made-up-password@mirror.invalid/releases?key=made-up-password",
+        "https://agent:443made-up-password@localhost:1/releases",
+        # A password with a mark in it that ends the name of a host.
+        "https://agent:x/made-up-password@mirror.invalid/releases",
+        "https://agent:x?made-up-password@mirror.invalid/releases",
+        "https://agent:x#made-up-password@mirror.invalid/releases",
+        "https:agent:made-up-password@mirror.invalid/releases",
+        "https:/agent:made-up-password@mirror.invalid/releases",
+        "made-up-password@mirror.invalid/releases",
+    ],
+)
+def test_a_refusal_does_not_repeat_a_password_in_the_address(tmp_path, base):
+    with pytest.raises(DownloadRefused) as refused:
+        download_binary(_download_env(tmp_path, base), **LINUX)
+    said = str(refused.value)
+    assert "made-up" not in said and "agent" not in said and "mirror" not in said
+    assert "no user name and no password" in said

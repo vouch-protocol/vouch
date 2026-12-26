@@ -11,11 +11,16 @@ file is read back when the gate starts.
 Each line is a JSON object ``{"k": <SHA-256 of the replay key>, "u": <keep
 until, epoch seconds>}``.
 
-The store stays small while the gate runs. Entries past their keep-until time
-are dropped from memory as new requests come in, and once the file holds more
+The store stays small while the gate runs. Entries well past their keep-until
+time are dropped from memory as new requests come in, and once the file holds more
 dead lines than live ones it is rewritten with the live ones only. It never
 holds more than ``max_entries`` live requests: past that it refuses new ones
 (:class:`vouch.replay.NonceStoreFullError`) rather than forget a live one.
+
+Set the clock back to before the keep-until time of a request that was dropped,
+and the store cannot say what was accepted before: it raises
+:class:`vouch.replay.NonceStoreError` until the clock is past that time. The file
+remembers it too, as a line for no request (its key is all zeros).
 
 Only one gate may use a store at a time: it holds an exclusive lock on
 ``<path>.lock`` for as long as it is open.
@@ -35,6 +40,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
+from vouch import replay as _replay
 from vouch.replay import NonceStoreError, NonceStoreFullError, NonceTrackerInterface
 
 try:  # pragma: no cover - fcntl is missing only on Windows
@@ -46,6 +52,13 @@ except ImportError:  # pragma: no cover
 DEFAULT_MAX_ENTRIES = 1_000_000
 #: A file is rewritten once it holds this many dead lines and more dead than live.
 COMPACT_AFTER_DEAD_LINES = 1024
+#: Seconds an entry stays after its keep-until time, so a clock that is set back
+#: a little still gets an answer. It is the one in vouch.replay (120 seconds,
+#: also with an older vouch-protocol that does not name it).
+KEEP_ENDED_SECONDS: float = getattr(_replay, "KEEP_ENDED_SECONDS", 120.0)
+
+#: The key of the line that says until when dropped requests were kept.
+_DROPPED = "0" * 64
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
@@ -101,6 +114,8 @@ class FileReplayStore(NonceTrackerInterface):
         self._clock = clock or time.time
         self._lock = threading.Lock()
         self._entries: Dict[str, float] = {}
+        # The latest keep-until time of any entry that is no longer held.
+        self._dropped = -math.inf
         # (keep until, key), so expired entries come off in expiry order.
         self._expiries: List[Tuple[float, str]] = []
         self._lines = 0
@@ -116,7 +131,7 @@ class FileReplayStore(NonceTrackerInterface):
     # -- startup -------------------------------------------------------------
 
     def _take_lock(self) -> None:
-        directory = os.path.dirname(os.path.abspath(self.path))
+        directory = os.path.dirname(self.path) or "."
         try:
             os.makedirs(directory, exist_ok=True)
             self._lock_fd = os.open(f"{self.path}.lock", os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
@@ -155,7 +170,9 @@ class FileReplayStore(NonceTrackerInterface):
             if not line.strip():
                 continue
             key, until = self._parse(line, number)
-            if until >= moment and until > self._entries.get(key, -math.inf):
+            if key == _DROPPED or until < moment - KEEP_ENDED_SECONDS:
+                self._dropped = max(self._dropped, until)
+            elif until > self._entries.get(key, -math.inf):
                 self._entries[key] = until
         self._rewrite()
 
@@ -175,7 +192,7 @@ class FileReplayStore(NonceTrackerInterface):
 
     def _rewrite(self) -> None:
         """Write the live entries to a fresh file and put it in place."""
-        directory = os.path.dirname(os.path.abspath(self.path))
+        directory = os.path.dirname(self.path) or "."
         temp: Optional[str] = None
         try:
             # mkstemp: a new, unpredictable name, created exclusively (O_EXCL),
@@ -184,6 +201,8 @@ class FileReplayStore(NonceTrackerInterface):
                 prefix=f".{os.path.basename(self.path)}.", suffix=".tmp", dir=directory
             )
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                if self._dropped > -math.inf:
+                    handle.write(json.dumps({"k": _DROPPED, "u": self._dropped}) + "\n")
                 for key, until in self._entries.items():
                     handle.write(json.dumps({"k": key, "u": until}) + "\n")
                 handle.flush()
@@ -219,6 +238,16 @@ class FileReplayStore(NonceTrackerInterface):
             until, key = heapq.heappop(self._expiries)
             if self._entries.get(key) == until:
                 del self._entries[key]
+                self._dropped = max(self._dropped, until)
+
+    def _check_clock(self, moment: float) -> None:
+        check = getattr(_replay, "check_clock", None)
+        if check is not None:
+            check(moment, self._dropped)
+        elif moment <= self._dropped:  # pragma: no cover - an older vouch-protocol
+            raise NonceStoreError(
+                "the clock was set back, so the replay store cannot say what was used before"
+            )
 
     def _heal_tail(self) -> None:
         """Cut a half-written last line (left by a failed write) back to the
@@ -263,12 +292,21 @@ class FileReplayStore(NonceTrackerInterface):
             if self._fd is None:
                 raise NonceStoreError(f"the replay store {self.path} is closed")
             moment = self._clock() if now is None else _seconds(now, "now")
-            self._prune(moment)
+            # Entries go by the store's own clock, never by a later moment a
+            # caller passes in, so a check at another time cannot drop what the
+            # live clock still holds.
+            at = min(moment, self._clock())
+            self._prune(at - KEEP_ENDED_SECONDS)
             current = self._entries.get(stored)
             if current is not None and moment <= current:
                 return False
-            if until < moment:
-                return True
+            self._check_clock(moment)
+            # A request that has already ended is kept too, for the keep time,
+            # the same as in every language.
+            if current is not None:
+                until = max(until, current)
+            if len(self._entries) >= self.max_entries:
+                self._prune(at)
             if len(self._entries) >= self.max_entries:
                 raise NonceStoreFullError("replay store is full of live entries")
             dead = self._lines - len(self._entries)
@@ -299,8 +337,11 @@ class FileReplayStore(NonceTrackerInterface):
 
     async def is_used(self, jti: str) -> bool:
         with self._lock:
-            until = self._entries.get(_hashed(jti))
-            return until is not None and self._clock() <= until
+            until, moment = self._entries.get(_hashed(jti)), self._clock()
+            if until is not None and moment <= until:
+                return True
+            self._check_clock(moment)
+            return False
 
     async def mark_used(self, jti: str, expires_at: int) -> None:
         self.check_and_mark_sync(jti, expires_at)
@@ -308,7 +349,7 @@ class FileReplayStore(NonceTrackerInterface):
     async def cleanup_expired(self) -> int:
         with self._lock:
             before = len(self._entries)
-            self._prune(self._clock())
+            self._prune(self._clock() - KEEP_ENDED_SECONDS)
             if len(self._entries) != before:
                 self._rewrite()
             return before - len(self._entries)

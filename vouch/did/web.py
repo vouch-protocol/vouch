@@ -114,9 +114,12 @@ class DIDDocument:
         """
         from vouch.crypto._proofcore import proof_rules, unb64
 
+        from vouch import _corecall
+
         answer = proof_rules(
             "documentKey",
-            document=self.raw,
+            # The rules read no number, so one past 64 bits goes over as 0.
+            document=_corecall.wide_numbers_as_zero(self.raw),
             did=did,
             verificationMethod=verification_method,
             algorithm=algorithm,
@@ -133,14 +136,19 @@ class DIDDocument:
         if not isinstance(did, str):
             # Never the document's id: it lists no key for it.
             return {"mldsa44": False, "slhdsa128": False}
-        if not _corecall.readable(self.raw, _corecall._RULE_DEPTH):
+        try:
+            # The rules read no number, so one past 64 bits goes over as 0.
+            document = _corecall.wide_numbers_as_zero(self.raw)
+        except ValueError:
+            return {"mldsa44": True, "slhdsa128": True}
+        if not _corecall.readable(document, _corecall._RULE_DEPTH):
             # A document with a value the core cannot be shown (a lone
             # surrogate in a method id, a NaN): a cleaned copy could drop a
             # post-quantum key, so both proofs are required (closed by
             # default, as the TypeScript SDK does).
             return {"mldsa44": True, "slhdsa128": True}
         try:
-            return proof_rules("documentPublishes", document=self.raw, did=did)
+            return proof_rules("documentPublishes", document=document, did=did)
         except (TypeError, ValueError):
             # A document the core cannot read: require the post-quantum
             # proofs rather than drop them (closed by default).

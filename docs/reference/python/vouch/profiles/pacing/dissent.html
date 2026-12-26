@@ -547,6 +547,23 @@ no known author does not count.</p>
 <p>Each period the author reveals the previous secret and commits to the next.
 A lapse is a declared release condition, so a registration outlives the
 author's capacity or willingness to act.</p>
+
+<p>A lapse is silence after a sign of life, so a chain that has seen none has
+not lapsed. The chain lives in this object only: a service that restarts
+must save <code><a href="#LivenessChain.commitment">commitment</a></code> and <code><a href="#LivenessChain.last_seen">last_seen</a></code> and pass them back, because a
+new chain knows nothing about the author and never lapses. <code><a href="#LivenessChain.last_seen">last_seen</a></code>
+may come back as the text it was saved as, such as
+<code>chain.last_seen.isoformat()</code>. To count the author's silence from the
+day of the registration, start the chain with
+<code>LivenessChain(last_seen=registered_at)</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  A saved <code><a href="#LivenessChain.last_seen">last_seen</a></code> is not a time with a timezone, or
+lies more than two minutes ahead of this clock, or a saved
+<code><a href="#LivenessChain.commitment">commitment</a></code> is not text.</li>
+</ul>
 </div>
 
 
@@ -597,6 +614,16 @@ author's capacity or willingness to act.</p>
     <a class="headerlink" href="#LivenessChain.pulse"></a>
     
             <div class="docstring"><p>Reveal the previous secret and commit to the next. False on a break.</p>
+
+<p><code>at_time</code> is when this service got the sign of life, by its own
+clock, so that a lapse is measured on that one clock.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>at_time</code> has no timezone, or lies more than two
+minutes ahead of this clock. Nothing is changed then.</li>
+</ul>
 </div>
 
 
@@ -612,6 +639,15 @@ author's capacity or willingness to act.</p>
     <a class="headerlink" href="#LivenessChain.lapsed"></a>
     
             <div class="docstring"><p>True if the chain has gone quiet for longer than the declared gap.</p>
+
+<p>False for a chain that has seen no sign of life yet. A release cannot
+be undone, so it needs a chain that is known to have gone quiet.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>at_time</code> has no timezone.</li>
+</ul>
 </div>
 
 

@@ -140,7 +140,7 @@ def process_file(filepath):
         "title": extract_title(html),
         "registered": datetime.utcnow().isoformat() + "Z",
         "type": "article",
-        "tier": "pro",
+        "source": "project",
     }
 
     # Upload to KV with paper: prefix (for handlePaperPage compatibility)

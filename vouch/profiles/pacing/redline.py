@@ -146,7 +146,9 @@ class PolicyCommitment:
         """The committed leaf value for one threshold."""
         for threshold in self._ordered():
             if threshold.name == name:
-                return unmb64(blinded_commitment(threshold.to_dict(), self.blindings[name]))
+                return unmb64(
+                    blinded_commitment(threshold.to_dict(), self.blindings[name], new=True)
+                )
         raise PacingError(f"unknown threshold: {name!r}")
 
     def leaves(self) -> List[bytes]:

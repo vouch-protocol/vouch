@@ -11,7 +11,7 @@ import vouch
 # The identity the agent signs with. This is a did:key kept in memory, so there
 # is nothing to host or configure. In production, run `vouch init` once and the
 # saved identity is used automatically, or set VOUCH_KEY (a key file or the key itself).
-AGENT = vouch.Agent(persist=False)
+AGENT = vouch.AgentIdentity(persist=False)
 
 try:
     from langchain.agents import AgentType, initialize_agent

@@ -258,9 +258,15 @@ def strict_rules(request: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _requirement_json(requirement: "FreshnessRequirement") -> Dict[str, Any]:
+    max_age = requirement.max_age_seconds
+    if isinstance(max_age, int) and not isinstance(max_age, bool):
+        # The core reads whole numbers of 64 bits. A longer age limit is a
+        # local setting, so it goes over as the nearest such number: no seal
+        # is older than 2^63 - 1 seconds, so the answer is the same.
+        max_age = max(-(2**63), min(max_age, 2**63 - 1))
     return {
         "requireFreshSeal": bool(requirement.require_fresh_seal),
-        "maxAgeSeconds": requirement.max_age_seconds,
+        "maxAgeSeconds": max_age,
     }
 
 

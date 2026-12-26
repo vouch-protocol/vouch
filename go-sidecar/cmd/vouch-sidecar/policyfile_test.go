@@ -87,6 +87,7 @@ func TestNoPolicyFileStopsTheSidecar(t *testing.T) {
 	defer os.Chdir(old)
 	os.Chdir(dir)
 	t.Setenv("VOUCH_POLICY", "")
+	t.Setenv("VOUCH_DIR", filepath.Join(dir, "home"))
 	_, err := loadSidecarPolicy("")
 	if err == nil {
 		t.Fatal("no policy file must stop the sidecar")
@@ -109,6 +110,61 @@ func TestNoPolicyFileStopsTheSidecar(t *testing.T) {
 	os.WriteFile(yaml, []byte("version: 1\n"), 0o600)
 	if _, err := loadSidecarPolicy(yaml); err == nil || !strings.Contains(err.Error(), "read a policy as JSON only") {
 		t.Fatalf("a YAML policy: %v", err)
+	}
+}
+
+// The user's own policy is the MCP signer's: the sidecar never reads it by
+// itself, and with none of its own it says how to use that one.
+func TestNoPolicyNamesTheUsersOwnPolicyAndHowToUseIt(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	defer os.Chdir(old)
+	os.Chdir(dir)
+	t.Setenv("VOUCH_POLICY", "")
+	home := filepath.Join(dir, "home")
+	t.Setenv("VOUCH_DIR", home)
+	own := filepath.Join(home, "policy.json")
+	os.MkdirAll(home, 0o700)
+	os.WriteFile(own, []byte(`{"version": 1, "rules": [{"did": "*", "allow": [{"action": "*"}]}]}`), 0o600)
+	_, err := loadSidecarPolicy("")
+	if err == nil {
+		t.Fatal("the user's own policy must not be read by itself")
+	}
+	if !strings.Contains(err.Error(), "Your own policy, "+own+", is the one the MCP signer reads") ||
+		!strings.HasSuffix(err.Error(), "To use it here: --policy "+policy.ShellQuote(own)) ||
+		strings.Contains(err.Error(), "\n") {
+		t.Fatalf("got %q", err.Error())
+	}
+	// Named, it is read.
+	if _, err := loadSidecarPolicy(own); err != nil && strings.Contains(err.Error(), "no policy file") {
+		t.Fatalf("named: %v", err)
+	}
+	// A folder that is not a file is not named.
+	os.Remove(own)
+	os.MkdirAll(own, 0o700)
+	if _, err := loadSidecarPolicy(""); err == nil || strings.Contains(err.Error(), "Your own policy") {
+		t.Fatalf("a folder: %v", err)
+	}
+}
+
+func TestTheStartLineSaysHowThePolicyWasFound(t *testing.T) {
+	env := func(v string) func(string) string {
+		return func(name string) string {
+			if name == "VOUCH_POLICY" {
+				return v
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct{ path, env, want string }{
+		{"p.json", "", "named by --policy"},
+		{"", "p.json", "named by VOUCH_POLICY"},
+		{"", "  ", "found in the folder the sidecar started in"},
+		{"", "", "found in the folder the sidecar started in"},
+	} {
+		if got := policyFoundBy(c.path, env(c.env)); got != c.want {
+			t.Errorf("%q %q: got %q", c.path, c.env, got)
+		}
 	}
 }
 
@@ -174,6 +230,28 @@ func TestTheSidecarSignsOnlyWhatThePolicyRulesAllow(t *testing.T) {
 	unspecified := `{"intent":{"action":"read.file","target":"report","resource":"unspecified"}}`
 	if rec := do(t, h, http.MethodPost, "/sign", unspecified); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "requireResource") {
 		t.Fatalf("unspecified: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A web address with a "." or ".." part is refused, and the refusal says why.
+func TestAURLWithADotPartIsRefusedWithItsReason(t *testing.T) {
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`",
+		"allow": [{"action": "read.file", "target": "report", "resource": "https://api.example.com/**"}]}]}`), "p.json", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"https://api.example.com/reports/../b", "https://api.example.com/files?path=docs/../readme",
+		"https:/api.example.com/reports", "GET  https://api.example.com/reports"} {
+		got := policyRefusal(p, testDID, "read.file", "report", resource, false)
+		if !strings.Contains(got, "(invalid resource)") || !strings.HasSuffix(got, urlForm) {
+			t.Errorf("%s: %s", resource, got)
+		}
+	}
+	if got := policyRefusal(p, testDID, "read.file", "report", "https://api.example.com/app.js?v=1.2", false); got != "" {
+		t.Errorf("?v=1.2 holds no . or .. part: %s", got)
+	}
+	if got := policyRefusal(p, testDID, "read.file", "report", "../x", false); strings.Contains(got, urlForm) {
+		t.Errorf("not a URL: %s", got)
 	}
 }
 

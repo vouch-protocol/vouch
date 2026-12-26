@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -41,10 +40,13 @@ func rcall(name string, req map[string]any) ([]byte, error) {
 
 // rcallLimited is rcall under the caller's limits (nil keeps the default).
 func rcallLimited(name string, req map[string]any, limits *Limits) ([]byte, error) {
-	for _, v := range req {
-		if !validUTF8(v) {
+	// The signer's walk: text must be UTF-8, and a float must not be a whole
+	// number outside the 64-bit range, in any shape encoding/json writes.
+	if err := core.CheckExactJSON(req); err != nil {
+		if errors.Is(err, core.ErrNotUTF8) {
 			return nil, errors.New("robotics: a string is not UTF-8")
 		}
+		return nil, err
 	}
 	var out []byte
 	var err error
@@ -193,32 +195,6 @@ func rcallPlain(name string, req map[string]any) (any, error) {
 		return nil, err
 	}
 	return v, nil
-}
-
-func validUTF8(value any) bool {
-	switch v := value.(type) {
-	case string:
-		return utf8.ValidString(v)
-	case map[string]any:
-		for k, item := range v {
-			if !utf8.ValidString(k) || !validUTF8(item) {
-				return false
-			}
-		}
-	case []any:
-		for _, item := range v {
-			if !validUTF8(item) {
-				return false
-			}
-		}
-	case []map[string]any:
-		for _, item := range v {
-			if !validUTF8(item) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // nowArg is a verifier's clock as a protocol time (the host clock when zero).

@@ -4,6 +4,7 @@ named, validator keys given as did:key, and epochs in the safe range."""
 from __future__ import annotations
 
 import base64
+import copy
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -245,7 +246,16 @@ def test_a_voucher_epoch_out_of_range_is_malformed(team, epoch):
     agent, a, _, _ = team
     unsigned = voucher_for(agent.did, [a.did])
     unsigned["credentialSubject"]["authorityEpoch"] = epoch
-    v = sign_session_voucher(unsigned, a)
+    if epoch == 2**64:
+        # A whole number past 64 bits cannot be signed. Put it into a signed
+        # voucher afterwards: the check still refuses it, without an exception.
+        with pytest.raises(ValueError, match="outside the 64-bit range"):
+            sign_session_voucher(copy.deepcopy(unsigned), a)
+        unsigned["credentialSubject"]["authorityEpoch"] = 7
+        v = sign_session_voucher(unsigned, a)
+        v["credentialSubject"]["authorityEpoch"] = epoch
+    else:
+        v = sign_session_voucher(unsigned, a)
     ok, reason = verify_session_voucher(v, a.did, at_time=AT)
     # A whole number outside the 64-bit range does not read as JSON at all.
     expected = "voucher_malformed:" + ("not plain JSON" if epoch == 2**64 else "authorityEpoch")

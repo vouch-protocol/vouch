@@ -23,6 +23,7 @@ here are the open, free protocol surface.
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -106,6 +107,10 @@ def check_credential_status(
     purpose, or when every entry for that purpose that references this list
     has its bit clear.
 
+    This reads the bit. It checks the list's own signature only when
+    `key_resolver` is given. :func:`check_robot_credential_status` always
+    checks it.
+
     Raises:
         StatusListError: The credential has an entry for this purpose but none
             references the supplied list (the list cannot answer, so "not
@@ -113,8 +118,77 @@ def check_credential_status(
             credential's issuer; or, when `key_resolver` is given, the list's
             signature does not verify. Without `key_resolver` the caller MUST
             verify the list's proof first (or use
+            :func:`check_robot_credential_status`, or
             :func:`vouch.status.list.check_credential_status`).
     """
+    return _check_status(credential, status_list_credential, status_purpose, key_resolver, None)
+
+
+#: The refusal when the signed status check is given no key source.
+KEYS_NEEDED = (
+    "check_robot_credential_status always checks the status list's signature: "
+    "give key_resolver, the keys of the list's issuer"
+)
+
+
+def check_robot_credential_status(
+    credential: Dict[str, Any],
+    status_list_credential: Dict[str, Any],
+    *,
+    key_resolver: Any,
+    status_purpose: str = STATUS_PURPOSE_REVOCATION,
+    now: Optional[datetime] = None,
+) -> bool:
+    """
+    Return True if the robot credential's status bit for `status_purpose` is
+    set in the status list, after checking the list's own signature.
+
+    This is :func:`check_credential_status` with the signature check always
+    on. Use it when the list came from somewhere you do not control. Every
+    Vouch Protocol SDK has this function under the same name
+    (``checkRobotCredentialStatus``, ``CheckRobotCredentialStatus``).
+
+    The check works on its own copy of both credentials, so another thread
+    cannot change the list between the signature check and the bit.
+
+    Args:
+        credential: The robot credential that carries a status entry.
+        status_list_credential: The signed BitstringStatusListCredential.
+        key_resolver: Finds the key of the list's issuer:
+            ``key_resolver(issuer_did, verification_method)`` returns the key,
+            or None when it has none. Required.
+        status_purpose: Which bit to read (revocation by default).
+        now: The verifier's clock for the list's proof dates (default: now).
+
+    Returns:
+        False when the credential has no status entry for that purpose, or
+        when every matching bit is clear. True when one is set.
+
+    Raises:
+        TypeError: `key_resolver` is None.
+        StatusListError: no entry references this list; the list is not from
+            the credential's issuer; or the list's signature does not verify.
+    """
+    if key_resolver is None:
+        raise TypeError(KEYS_NEEDED)
+    return _check_status(
+        copy.deepcopy(credential),
+        copy.deepcopy(status_list_credential),
+        status_purpose,
+        key_resolver,
+        now,
+    )
+
+
+def _check_status(
+    credential: Any,
+    status_list_credential: Any,
+    status_purpose: str,
+    key_resolver: Optional[Any],
+    now: Optional[datetime],
+) -> bool:
+    """The status check behind both public calls. With `key_resolver`, the
+    list's signature is checked at `now` before any bit is read."""
     if not isinstance(credential, dict) or not isinstance(status_list_credential, dict):
         raise StatusListError("credential and status list must be objects")
     entries = [e for e in _status_entries(credential) if e.get("statusPurpose") == status_purpose]
@@ -129,7 +203,7 @@ def check_credential_status(
     if issuer_id(status_list_credential.get("issuer")) != issuer_id(credential.get("issuer")):
         raise StatusListError("the status list is not from the credential's issuer")
     if key_resolver is not None and not _status_list.verify_status_list_signature(
-        status_list_credential, key_resolver=key_resolver
+        status_list_credential, key_resolver=key_resolver, now=now
     ):
         raise StatusListError("the status list signature does not verify")
     return any(
@@ -147,4 +221,6 @@ __all__ = [
     "build_status_list_entry",
     "attach_credential_status",
     "check_credential_status",
+    "check_robot_credential_status",
+    "KEYS_NEEDED",
 ]

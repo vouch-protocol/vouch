@@ -1269,6 +1269,10 @@ receiver can verify integrity without re-deriving the seal context.</p>
     
             <div class="docstring"><p>Reconstruct an envelope from its wire form and verify its seal.</p>
 
+<p>An envelope with no <code><a href="#VouchEnvelope.content_digest">content_digest</a></code> is opened too, and a warning is
+logged. Call <code><a href="#VouchEnvelope.verify_integrity">verify_integrity()</a></code> to know whether the cargo
+arrived whole: it is False for such an envelope.</p>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
@@ -2044,7 +2048,9 @@ capabilities the message is for.</p>
 
 <p>Returns <code>None</code> (→ fallback) for any non-<code>did:web</code> identifier, since
 HTTP has no way to locate a location-independent DID. Raises
-<code><a href="#TransportUnavailable">TransportUnavailable</a></code> if the DID Document cannot be fetched.</p>
+<code><a href="#TransportUnavailable">TransportUnavailable</a></code> if the DID Document cannot be fetched,
+and <code><a href="../net/ssrf.html#SSRFError">vouch.net.ssrf.SSRFError</a></code> if the inbox is at an unsafe address.
+The manager goes on to the next transport after either.</p>
 </div>
 
 
@@ -2060,6 +2066,21 @@ HTTP has no way to locate a location-independent DID. Raises
     <a class="headerlink" href="#HttpTransport.send"></a>
     
             <div class="docstring"><p>POST the sealed envelope to the peer's inbox over TLS.</p>
+
+<p>At most 1 MiB of the answer is read, and it is
+asked for uncompressed. When the peer took the envelope (a 2xx status)
+and its answer is larger, compressed, not JSON, or still not whole
+after 30 seconds, the envelope is delivered and the reply is
+<code>{"status": "accepted"}</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TransportUnavailable:</strong>  the peer could not be reached, broke off,
+refused the envelope, or sent no status and headers within 30
+seconds.</li>
+<li><strong><a href="../net/ssrf.html#SSRFError">vouch.net.ssrf.SSRFError</a>:</strong>  the peer's address is not safe to reach.</li>
+</ul>
 </div>
 
 
@@ -2257,7 +2278,9 @@ expired; a naive <code>at</code> is refused (<a href="../timefmt.html#ProtocolTi
     
             <div class="docstring"><p>True when the signature is valid, the DID owns the signing key, and the
 record has not expired. Only <code>did:key</code> is supported here, since the key
-is in the identifier and needs no network lookup.</p>
+is in the identifier and needs no network lookup. The signature is
+checked in the Rust core with the strict Ed25519 rules, so every SDK
+gives the same answer.</p>
 </div>
 
 
@@ -2782,7 +2805,9 @@ sequence number for.</li>
             <div class="docstring"><p>Publish a signed route record. Verifies the record locally first, so a
 caller never ships an unsigned or expired record, then POSTs it. Raises
 <code>ValueError</code> if the record does not verify, or
-<code>httpx.HTTPStatusError</code> if the rendezvous rejects it.</p>
+<code>httpx.HTTPStatusError</code> if the rendezvous rejects it. At most
+<code>MAX_RESPONSE_BYTES</code> of its answer are read, and only the status
+counts.</p>
 </div>
 
 
@@ -2909,7 +2934,12 @@ Leave on in production; tests against an in-process app turn it off.</li>
     </div>
     <a class="headerlink" href="#HttpRendezvousChannel.exchange"></a>
     
-    
+            <div class="docstring"><p>POST a frame to the endpoint the DID announced, and return the answer.
+At most 1 MiB of it is read, uncompressed.
+The answer to a frame that was taken is empty when it is larger, or
+still not whole after 30 seconds.</p>
+</div>
+
 
                             </div>
                             <div id="HttpRendezvousChannel.close" class="classattr">

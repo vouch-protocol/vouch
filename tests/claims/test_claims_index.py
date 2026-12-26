@@ -80,3 +80,80 @@ def test_test_references_name_a_real_declaration(tmp_path):
     assert not exists("b.test.ts::a real")
     assert exists("c.rs::refuses_it")
     assert not exists("c.rs::helper")
+
+
+def test_sdk_test_references_name_a_real_test(tmp_path):
+    (tmp_path / "A.cs").write_text(
+        "public class A\n{\n    [Fact]\n    public void Refuses()\n    {\n    }\n\n"
+        "    public void Helper()\n    {\n    }\n}\n"
+    )
+    (tmp_path / "A.java").write_text(
+        "class A {\n    @Test\n    void refuses() {\n    }\n\n    void helper() {\n    }\n}\n"
+    )
+    (tmp_path / "A.swift").write_text(
+        "final class A: XCTestCase {\n    func testRefuses() {\n    }\n\n"
+        "    func helper() {\n    }\n}\n"
+    )
+    (tmp_path / "a.cpp").write_text(
+        'int main() {\n  check(!agent.verify(c),\n        "a replay is refused");\n'
+        '  // "only in a comment"\n  return 0;\n}\n'
+    )
+
+    def exists(ref):
+        return check_claims.test_exists(ref, root=tmp_path)
+
+    assert exists("A.cs::Refuses")
+    assert not exists("A.cs::Helper")
+    assert exists("A.java::refuses")
+    assert not exists("A.java::helper")
+    assert exists("A.swift::testRefuses")
+    assert not exists("A.swift::helper")
+    assert exists("a.cpp::a replay is refused")
+    assert not exists("a.cpp::only in a comment")
+    assert not exists("a.cpp::a replay")
+    assert not exists("missing.cs::Refuses")
+
+
+def test_java_dotnet_and_cpp_references_name_a_real_test(tmp_path):
+    (tmp_path / "ATest.java").write_text(
+        "class ATest {\n"
+        "    // @Test void inAComment() {}\n"
+        "    private static void helper() {}\n"
+        "    @Test\n"
+        "    void refusesIt() throws Exception {}\n"
+        '    @ParameterizedTest\n    @ValueSource(strings = {"a"})\n'
+        "    void refusesEach(String s) {}\n"
+        "}\n"
+    )
+    (tmp_path / "ATests.cs").write_text(
+        "public class ATests {\n"
+        "    private static void Helper() {}\n"
+        "    [Fact]\n    public void RefusesIt() {}\n"
+        '    [Theory]\n    [InlineData("a")]\n    public void RefusesEach(string s) {}\n'
+        "}\n"
+    )
+    (tmp_path / "a_test.cpp").write_text(
+        "static void check(bool cond, const char* name) {}\n"
+        "int main() {\n"
+        '  // check(false, "only in a comment");\n'
+        '  check(f("x)"), "refuses it");\n'
+        "  check(g(')'),\n        \"wrapped over two lines\");\n"
+        '  std::puts("not a check");\n'
+        "}\n"
+    )
+
+    def exists(ref):
+        return check_claims.test_exists(ref, root=tmp_path)
+
+    assert exists("ATest.java::refusesIt")
+    assert exists("ATest.java::refusesEach")
+    assert not exists("ATest.java::helper")
+    assert not exists("ATest.java::inAComment")
+    assert exists("ATests.cs::RefusesIt")
+    assert exists("ATests.cs::RefusesEach")
+    assert not exists("ATests.cs::Helper")
+    assert exists("a_test.cpp::refuses it")
+    assert exists("a_test.cpp::wrapped over two lines")
+    assert not exists("a_test.cpp::only in a comment")
+    assert not exists("a_test.cpp::not a check")
+    assert not exists("a_test.cpp::x)")

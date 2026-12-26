@@ -27,8 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +39,8 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/proofrule"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -549,7 +549,7 @@ func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Tim
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	proof, _ := b["proof"].(map[string]any)
-	if proof == nil || proof["proofPurpose"] != "assertionMethod" || !signer.ProofNamesIssuer(proof, issuer) {
+	if proof == nil || !proofrule.BoundToIssuer(proof, issuer) {
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	return issuer, id.String(), from, until, ""
@@ -725,22 +725,16 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 	if err != nil {
 		return nil, err
 	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		path = home + path[1:]
-	}
-	if b.file, err = filepath.Abs(path); err != nil {
+	if path, err = paths.ExpandHome(path); err != nil {
 		return nil, err
 	}
+	b.file = paths.AsWritten(path)
 	_, wrong, err := b.readFile(askedOnce(o.KeyResolver, ""))
 	if err == nil && len(wrong) > 0 {
 		err = wrong[0]
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", b.file, err)
+		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", paths.AsFound(b.file), err)
 	}
 	return b, nil
 }
@@ -884,14 +878,14 @@ func (b *Bindings) heldFor(did string) []*kept {
 			why = err.Error()
 		}
 		for _, one := range wrong {
-			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, b.file)
+			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, paths.AsFound(b.file))
 		}
 		inFile = held
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if why != "" && why != b.told {
-		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
+		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, paths.AsFound(b.file))
 	}
 	b.told = why
 	return append(append([]*kept(nil), b.byDID[did]...), inFile[did]...)
@@ -902,20 +896,35 @@ func (b *Bindings) heldFor(did string) []*kept {
 // checked with: the binding of an agent that is not a did:key must be signed
 // with it.
 func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, now time.Time) string {
+	detail, _ := b.RefusalUntil(issuer, peerSpiffeID, presented, issuerKey, func() time.Time { return now })
+	return detail
+}
+
+// RefusalUntil is for the signer guard only: it is not a supported API and
+// may change in any release. Use Refusal.
+//
+// It is Refusal on a clock. A binding counts only while its window holds
+// after its key was looked up: clock is read again then. With a yes it also
+// gives the last moment the binding that counted still counts (its
+// validUntil plus the clock skew), so the guard can judge it again before and
+// after it marks the credential used.
+func (b *Bindings) RefusalUntil(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time) {
 	if peerSpiffeID == "" {
-		return DetailNoPeer
+		return DetailNoPeer, time.Time{}
 	}
 	peer, err := ParseWorkloadID(peerSpiffeID)
 	if err != nil {
-		return DetailPeerMalformed
+		return DetailPeerMalformed, time.Time{}
 	}
 	if len(b.opts.TrustDomains) > 0 && !containsString(b.opts.TrustDomains, peer.TrustDomain().Name()) {
-		return DetailTrustDomain
+		return DetailTrustDomain, time.Time{}
 	}
 	skew := b.opts.ClockSkew
 	if skew == 0 {
 		skew = 30 * time.Second
 	}
+	now := clock()
+	counts := func(until time.Time) bool { return !clock().Add(-skew).After(until) }
 	resolver := askedOnce(b.opts.KeyResolver, issuer)
 	held := b.heldFor(issuer)
 	var bound []string
@@ -925,16 +934,17 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 			if (k.spiffeID == peer.String()) != naming || now.Add(skew).Before(k.from) || now.Add(-skew).After(k.until) {
 				continue
 			}
-			if !b.signed(k, issuer, issuerKey, resolver, now) {
+			if !b.signed(k, issuer, issuerKey, resolver, now) || !counts(k.until) {
 				continue
 			}
 			if naming {
-				return ""
+				return "", k.until.Add(skew)
 			}
 			bound = append(bound, k.spiffeID)
 		}
 	}
 	stale := len(held) > 0 && len(bound) == 0
+	var matched time.Time
 	if presented != nil && b.acceptPresented {
 		opts := b.opts
 		opts.Now = now
@@ -943,22 +953,25 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 			opts.PublicKey = issuerKey
 		}
 		check := VerifyBinding(presented, opts)
-		if check.Valid && check.DID == issuer {
+		if check.Valid && check.DID == issuer && counts(check.ValidUntil) {
 			bound = append(bound, check.SpiffeID)
+			if check.SpiffeID == peer.String() {
+				matched = check.ValidUntil.Add(skew)
+			}
 		} else {
 			stale = true
 		}
 	}
 	if containsString(bound, peer.String()) {
-		return ""
+		return "", matched
 	}
 	if len(bound) > 0 {
-		return DetailMismatch
+		return DetailMismatch, time.Time{}
 	}
 	if stale {
-		return DetailBindingInvalid
+		return DetailBindingInvalid, time.Time{}
 	}
-	return DetailNoBinding
+	return DetailNoBinding, time.Time{}
 }
 
 // Details lists every detail Refusal can give.

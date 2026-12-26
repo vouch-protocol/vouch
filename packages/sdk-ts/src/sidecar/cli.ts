@@ -9,6 +9,7 @@
  * `--help` never downloads. Use `SidecarClient` to talk to it.
  */
 
+import { helpForGroup, helpForMessage } from '../help';
 import {
   BinaryNotFoundError,
   findOrDownloadSidecarBinary,
@@ -21,6 +22,14 @@ import {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The error line, then one line on what to do next (fixed text from the help table). */
+function report(error: unknown): void {
+  const line = `vouch-sidecar-ts: ${message(error)}`;
+  const help =
+    error instanceof BinaryNotFoundError ? helpForGroup('sidecar-binary') : helpForMessage(line);
+  process.stderr.write(`${line}\n${help === undefined ? '' : `What to do: ${help}\n`}`);
 }
 
 /** The installed binary, or undefined when there is none. Never downloads. */
@@ -49,13 +58,13 @@ async function main(args: string[]): Promise<number> {
       binary = await findOrDownloadSidecarBinary();
     }
   } catch (error) {
-    process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
+    report(error);
     return error instanceof BinaryNotFoundError ? NOT_FOUND_STATUS : 1;
   }
   try {
     return await runSidecar(binary, args);
   } catch (error) {
-    process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
+    report(error);
     return 1;
   }
 }

@@ -23,8 +23,11 @@ This GitHub App posts **two** check runs against each pull request:
    policy.
 2. **Vouch Leak Check** — the PAD-058 leak-detection check (new in v2.1).
    Scans every file changed in the PR for Vouch-shaped private key
-   material. Fails the check (red X) on critical findings, neutral on
-   medium-severity filename matches, success on a clean scan.
+   material. Every file GitHub lists is read (up to 3000), of any size up to
+   the 100 MB GitHub hands out, and up to 1 GB or 10 minutes of files for one
+   pull request. Fails the check (red X) on critical and high findings, and
+   when a file could not be scanned. Neutral on medium-severity filename matches, success on a
+   clean scan of every file.
 
 Both checks run concurrently. Either one failing blocks merge if branch
 protection requires them; you can require either, both, or neither.

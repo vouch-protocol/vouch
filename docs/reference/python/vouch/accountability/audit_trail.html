@@ -434,7 +434,8 @@ the hash no longer matches, and every later entry's prev_hash is wrong too.</p>
     </div>
     <a class="headerlink" href="#AuditEntry.from_dict"></a>
     
-            <div class="docstring"><p>Build an entry from a dict. Raises ValueError("entry_malformed: ...") on bad input.</p>
+            <div class="docstring"><p>Build an entry from a dict. Raises ValueError("entry_malformed: ...") on
+bad input, a whole number outside the 64-bit range included.</p>
 </div>
 
 
@@ -458,8 +459,8 @@ recent entry and is what a signed export commits to.</p>
 (raising ValueError if it does not verify) and continues from its head. Pass
 <code><a href="#AuditTrail.head">head</a></code> (a document from <code><a href="#signed_head">signed_head</a></code>) and <code>head_public_key</code> to also
 refuse a file that was truncated. New files are created owner-only (0600),
-appends take an exclusive file lock where the OS has one, and each entry is
-flushed and fsynced.</p>
+appends take an exclusive file lock, on Windows too, and each entry is
+flushed and fsynced. Readers wait for a write to finish.</p>
 
 <p>The path must name a regular file. It is opened without following a
 symbolic link, and every append checks that the file is still the one this
@@ -570,7 +571,21 @@ automatically.</p>
     
             <div class="docstring"><p>Add one entry, chained to the one before it, and return it.</p>
 
-<p>With a file, the entry is also written to it before this returns.</p>
+<p>With a file, the entry is also written to it before this returns. The
+trail keeps its own copy of <code>metadata</code>.</p>
+
+<p>An entry a reader would refuse is refused here, before anything is
+written: <code>action</code> is text, <code>actor</code>, <code>resource</code>, <code>decision</code> and
+<code>timestamp</code> are text or left out, and <code>metadata</code> is a dict of JSON
+values that nests at most 124 levels and holds no whole number outside
+the 64-bit range (write such an amount as text).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError / TypeError:</strong>  the entry is refused, or the file is not the
+one this writer knows (see the class).</li>
+</ul>
 </div>
 
 
@@ -693,10 +708,11 @@ head matches before trusting the proof.</p>
     </div>
     <a class="headerlink" href="#verify_export"></a>
     
-            <div class="docstring"><p>Verify a signed audit-trail export: the Data Integrity proof, the chain
-integrity, and that the declared head matches the recomputed head. The key
-may be an Ed25519 key object, a Multikey string or a JWK. A malformed
-manifest or entry gives a reason (<code>manifest_malformed</code>,
+            <div class="docstring"><p>Verify a signed audit-trail export: that it is one, the Data Integrity proof,
+the chain integrity, and that the declared head matches the recomputed head.
+The proof must name a key of the party in <code>exportedBy</code>, and <code>public_key</code>
+is that party's key: an Ed25519 key object, a Multikey string or a JWK. A
+malformed manifest or entry gives a reason (<code>manifest_malformed</code>,
 <code>entry_malformed:&lt;i&gt;</code>), never an exception.</p>
 </div>
 
@@ -733,7 +749,12 @@ matches it, which is the only way tail truncation shows up.</p>
             <div class="docstring"><p>Check a trail against a signed head: the head's proof, the chain itself, that
 the trail is not shorter than the head's count (<code>truncated</code>), and that the
 entry at that count still hashes to the head (<code>head_mismatch</code>). Entries
-appended after the head was signed are fine.</p>
+appended after the head was signed are fine. The proof must name a key of
+the party in <code>signedBy</code> (<code>head_proof_not_by_signer</code>), and <code>public_key</code>
+is that party's key.</p>
+
+<p>An older head also passes with an older copy of the trail, so keep the
+newest head you have.</p>
 </div>
 
 
@@ -780,10 +801,12 @@ URL identifying the action.</li>
     </div>
     <a class="headerlink" href="#verify_human_oversight_attestation"></a>
     
-            <div class="docstring"><p>Verify the Data Integrity proof on a human-oversight attestation.</p>
+            <div class="docstring"><p>Verify a human-oversight attestation: that it is one, and its Data
+Integrity proof, which must name a key of its <code>issuer</code>.</p>
 
 <p>A True result means the issuer signed it. It does not mean the named
-reviewer reviewed anything. The key may be a key object, Multikey or JWK.</p>
+reviewer reviewed anything. <code>public_key</code> is the issuer's key: a key
+object, Multikey or JWK. Any other kind of record is False.</p>
 </div>
 
 

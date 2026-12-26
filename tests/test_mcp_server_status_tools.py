@@ -703,7 +703,31 @@ def test_intent_freshness_checks_signature_and_escrow(own):
     out = notary.check_intent_freshness(
         json.dumps(tampered), escrow_public_key=escrow_kp.public_key_jwk, **kwargs
     )
-    assert out == "REJECTED (tier=high): invalid_proof"
+    assert out == notary.with_help("REJECTED (tier=high): invalid_proof")
+
+
+def test_intent_freshness_help_comes_from_the_reason_never_the_tier(own):
+    from vouch._help import help_for
+
+    _, _, agent = own
+    escrow_kp, _, escrow_signer = _did_key_identity()
+    notary._amend_policy(
+        trust={"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    )
+    cred = _reasoned(agent, escrow_signer, T(10, 0, 10), T(10, 0, 20))
+    tampered = copy.deepcopy(cred)
+    tampered["credentialSubject"]["intent"]["action"] = "drain"
+    for tier in ("x): trust_below_threshold:1", "x): crypto error: y"):
+        out = notary.check_intent_freshness(
+            json.dumps(tampered),
+            last_pulse="2026-08-02T10:00:00Z",
+            now_iso="2026-08-02T10:00:20Z",
+            tier=tier,
+            escrow_public_key=escrow_kp.public_key_jwk,
+        )
+        head = f"REJECTED (tier={tier}): invalid_proof"
+        found = help_for("invalid_proof")
+        assert out == (head if found is None else f"{head}\n{notary.HELP_PREFIX}{found}")
 
 
 def test_intent_freshness_of_an_agent_that_was_revoked(own, tmp_path):
@@ -878,7 +902,8 @@ def from_a_site(own, monkeypatch):
         pulse = (now - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         said = notary.check_intent_freshness(json.dumps(credential), pulse, tier="low")
         # Its escrow is not one this server knows, which is asked last.
-        return said.endswith("escrow_receipt_invalid"), list(asked)
+        verdict = said.split(f"\n{notary.HELP_PREFIX}")[0]
+        return verdict.endswith("escrow_receipt_invalid"), list(asked)
 
     site.snapshot, site.decision = snapshot, decision
     return site
@@ -1089,6 +1114,56 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
     else:  # no key is pinned: only a tool that is given one can check it
         assert first_words(answers(boss, True, second)) == ["VALID", "REJECTED", "REJECTED"]
         assert first_words(answers(thief, True, second)) == no
+
+
+def test_every_proof_of_a_set_names_the_issuer_for_the_tools(own):
+    """Each proof of a set is the issuer's by name as well as by key. Every
+    signature here is a real one, by the keys the policy pins."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+    from vouch.status.authority import sign_authority_state
+
+    keys, robot = generate_identity("boss.example", post_quantum=True), _did_key_identity()[1]
+    boss = Signer.from_keypair(keys)
+    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa44_multikey()
+    notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
+    boss._ensure_mldsa44_keypair()
+
+    def answers(second_method):
+        def signed(document):
+            return hybrid.sign_dual(
+                document,
+                ed25519_private_key=boss._raw_priv,
+                mldsa44_secret_key=boss._mldsa44_secret,
+                ed25519_verification_method=boss.verification_method_id(),
+                mldsa44_verification_method=second_method,
+            )
+
+        scope = signed(
+            build_physical_scope_credential(
+                boss, subject_did=robot, max_force_n=50, max_speed_mps=1
+            )
+        )
+        state = signed(sign_authority_state(boss, 7, subject_did=robot))
+        assert hybrid.proof_suites(scope) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+        text = json.dumps(scope)
+        said = [
+            notary.robot_verify_credential(text, key, issuer_did=boss.did),
+            notary.robot_verify_credential(text, key, second, issuer_did=boss.did),
+            notary.robot_check_action(text, '{"forceN": 20}', key, issuer_did=boss.did),
+            notary.verify_authority_state(json.dumps(state), key, issuer_did=boss.did),
+        ]
+        return [one.split()[0].strip(":") for one in said]
+
+    assert answers(boss.mldsa44_verification_method_id()) == ["VALID", "VALID", "ALLOW", "VERIFIED"]
+    for method in (
+        "did:web:someone-else.example#key-2",
+        boss.did + ".test#key-2",
+        boss.did.replace("boss", "Boss") + "#key-2",
+        "#key-2",
+        "",
+    ):
+        assert answers(method) == ["INVALID", "INVALID", "REJECTED", "REJECTED"], method
 
 
 def test_a_scope_names_one_robot_by_its_did(own):
@@ -1341,7 +1416,7 @@ def test_verify_tool_is_single_use_and_says_so(own):
     _, _, signer = own
     cred = json.dumps(signer.sign(action="read", target="files", resource="reports/q3.txt"))
     assert notary.verify(cred).startswith("VERIFIED")
-    assert notary.verify(cred) == "REJECTED: this credential was already used"
+    assert notary.verify(cred) == notary.with_help("REJECTED: this credential was already used")
     source = inspect.getsource(notary)
     start = source.index("def verify(")
     doc = " ".join(source[start : source.index("@mcp.tool()", start)].split())

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
+from vouch._paths import path_as_found, path_as_written
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, _textedit
 from vouch.policy._file import (
@@ -59,7 +60,14 @@ class RevokedList:
     """The revoked list of one policy, read again on every use."""
 
     def __init__(self, policy_file: Optional[str], named: Optional[str] = None) -> None:
-        self._policy_file = None if policy_file is None else os.path.abspath(policy_file)
+        whole = None if policy_file is None else path_as_written(policy_file)
+        self._policy_file = whole
+        # The names this policy is remembered by, however its path is written.
+        # One is its path from the root as written, with any ``..`` kept: it
+        # stays the same when a link in it is pointed elsewhere. The other takes
+        # a ``..`` after a link as the system takes it, so two different files
+        # never share a name. Neither is opened.
+        self._known_as: Tuple[str, ...] = () if whole is None else (whole, path_as_found(whole))
         self._named = named
         # Only asked for when it is needed: it may be gone.
         alone = policy_file is None and not os.path.isabs(named or "")
@@ -93,10 +101,10 @@ class RevokedList:
             raw = read_own_file(path, _KIND)
         except FileNotFoundError:
             if self._named is None and not os.path.lexists(path):
-                if path not in _SEEN and self._policy_file not in _SEEN:
+                if path not in _SEEN and not _SEEN.intersection(self._known_as):
                     return None
             raise RevokedListGone(path) from None
-        _SEEN.update((path, self._policy_file or path))
+        _SEEN.update((path,) + self._known_as)
         try:
             return raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -374,7 +382,9 @@ def change(
 def list_file(to: str) -> str:
     """The list that somebody means by ``to``: a file, or the folder for it."""
     given = os.path.expanduser(to)
-    path = os.path.abspath(given)
+    path = path_as_found(given)
+    if os.pardir in path.split(os.sep):  # by way of a folder that is not there
+        path = os.path.realpath(path)
     try:
         path.encode("utf-8")
     except UnicodeEncodeError:
@@ -461,9 +471,9 @@ def folders_to_mount(policy_file: str, named: str) -> List[str]:
     own = _folder_of(policy_file)
     at, parts = own, os.path.dirname(named).split(os.sep)
     for place, part in enumerate(parts, 1):
-        at = os.path.normpath(os.path.join(at, part))
+        at = path_as_found(os.path.join(at, part))
         while os.path.islink(at):
-            at = os.path.normpath(os.path.join(os.path.dirname(at), os.readlink(at)))
+            at = path_as_found(os.path.join(os.path.dirname(at), os.readlink(at)))
             if not os.path.join(at, "").startswith(os.path.join(own, "")):
                 return [os.path.join(at, *parts[place:]), own]
     return [at, own]

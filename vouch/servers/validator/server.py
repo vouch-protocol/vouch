@@ -103,11 +103,13 @@ from fastapi import FastAPI, Request, Response  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 
+from vouch._paths import path_as_found
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES, parse_authority_state_text
 from vouch.heartbeat.session import (
     MAX_EVIDENCE_ITEMS,
     HeartbeatError,
     SessionLimitError,
+    _MAX_ACTIONS_PER_HEARTBEAT,
     _parse_iso,
 )
 from vouch.heartbeat.validator import (
@@ -134,7 +136,8 @@ Coordinator = Union[HeartbeatValidator, HeartbeatQuorum]
 # a body of 1 MiB holds the largest number of leaf hashes accepted with room
 # to spare. Anything larger is refused before it is read in full.
 MAX_HEARTBEAT_BYTES = 1024 * 1024
-MAX_ACTION_LEAF_HASHES = 10_000
+# The most action leaf hashes the SDK's sessions put in one heartbeat.
+MAX_ACTION_LEAF_HASHES = _MAX_ACTIONS_PER_HEARTBEAT
 MAX_REVOKE_BYTES = 16 * 1024
 # Values kept for every session are bounded, so the session cap bounds memory.
 MAX_DID_LENGTH = 1024
@@ -279,6 +282,22 @@ def _coordinator_dids(coordinator: Any) -> List[str]:
         return [qv.validator.validator_did for qv in coordinator.validators]
     did = getattr(coordinator, "validator_did", None)
     return [did] if isinstance(did, str) else []
+
+
+def _names_to_use(coordinator: Any, signer: Any) -> List[str]:
+    """The validator DIDs an agent names in a heartbeat's audience here: every
+    member of a quorum, else this validator."""
+    members = getattr(coordinator, "quorum_members", None)
+    if not members and isinstance(coordinator, HeartbeatQuorum):
+        members = _coordinator_dids(coordinator)
+    return list(members) if members else [signer.did]
+
+
+def _names_no_validator(result: Dict[str, Any]) -> bool:
+    """Whether a refusal says the heartbeat named no validator (for a quorum
+    run in one process, what any of its validators said)."""
+    said = [result.get("reasons")] + list((result.get("rejections") or {}).values())
+    return any("audience_missing" in (reasons or []) for reasons in said)
 
 
 def _coordinator_now(coordinator: Any) -> datetime:
@@ -512,7 +531,8 @@ def create_validator_app(
         When both are given, both must allow.
       max_body_bytes: the largest heartbeat body read; larger ones get 413.
       max_action_leaf_hashes: the most action leaf hashes one heartbeat may
-        carry; more get 400.
+        carry; more get 400 (`too_many_action_leaf_hashes`). The default is
+        the most a HeartbeatSession puts in one heartbeat.
       co_signers: for a quorum run in one process, the Signers of the other
         validators. Each one that approved adds its own proof to the voucher,
         so verifiers can count M of N with
@@ -644,10 +664,9 @@ def create_validator_app(
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "validator": signer.get_did()}
-        members = getattr(coordinator, "quorum_members", None)
-        if members:
-            # Quorum mode: an agent names all of these in its audience.
-            answer["quorum"] = list(members)
+        if getattr(coordinator, "quorum_members", None) or isinstance(coordinator, HeartbeatQuorum):
+            # A quorum: an agent names all of these in its audience.
+            answer["quorum"] = _names_to_use(coordinator, signer)
         max_missed = _coordinator_max_missed(coordinator)
         if max_missed is not None:
             # An agent sends at least this many earlier canary reveals.
@@ -706,6 +725,12 @@ def create_validator_app(
         # agent's HTTP client sees it as a failure and resends.
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
+            if _names_no_validator(result):
+                names = _names_to_use(coordinator, signer)
+                result["help"] = (
+                    "This validator takes only heartbeats that name it. Put this in the "
+                    f"heartbeat's audience: {', '.join(names)}"
+                )
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
                 # longer current, so it is never served again.
@@ -767,6 +792,13 @@ def create_validator_app(
             return JSONResponse({"error": "revoked"}, status_code=404)
         if _authority_revoked(voucher):
             return JSONResponse({"error": "authority_revoked"}, status_code=404)
+        # Asking takes time: a voucher that ended meanwhile, or that a newer
+        # one replaced, is not served. The store drops an ended one. A store
+        # may hand back a copy, so the two are compared by value.
+        now = _coordinator_now(coordinator)
+        latest = voucher_store.get(did, session_id, now=now)
+        if latest is None or latest != voucher or _valid_until(voucher) <= now.timestamp():
+            return JSONResponse({"error": "no_voucher_for_session"}, status_code=404)
         etag = _etag(voucher)
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})
@@ -1219,7 +1251,7 @@ class _FileRevocationStore(MemoryRevocationStore):
                 indent=1,
                 sort_keys=True,
             ).encode("utf-8")
-            folder = os.path.dirname(os.path.abspath(self._path))
+            folder = os.path.dirname(self._path) or "."
             temporary = f"{self._path}.{os.getpid()}.{threading.get_ident()}.tmp"
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
@@ -1257,7 +1289,7 @@ def _default_data_dir() -> str:
     """Next to the keystore: ~/.vouch/validator (in the container, /data/.vouch)."""
     from vouch.keys import KeyManager
 
-    return os.path.join(os.path.dirname(os.path.abspath(KeyManager().key_dir)), "validator")
+    return os.path.join(os.path.dirname(path_as_found(KeyManager().key_dir)), "validator")
 
 
 # The data directories this process holds, each with its lock open for as

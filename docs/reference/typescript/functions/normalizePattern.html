@@ -18,7 +18,10 @@
 <div class="tsd-comment tsd-typography"><p>Normalise a rule's resource pattern. Throws RuleError if unusable.</p>
 <p>Deliberately stricter than normalizeResource: a pattern containing <code>.</code> or
 <code>..</code> segments is a mistake in the rules file, not something to silently
-resolve, because the author's intent is ambiguous.</p>
+resolve, because the author's intent is ambiguous. In a web address the
+query or fragment is matched apart from the path, as in a resource, so a
+<code>**</code> may only end it. One that ends in <code>/**</code>, as <code>vouch policy init</code> once wrote it, loads
+without that <code>/**</code>, which allows less, and a warning says so once.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

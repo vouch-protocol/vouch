@@ -77,8 +77,10 @@ runs), else from <code><a href="#incoming_credential">incoming_credential</a></c
 can set. The call binds to the function's name and the JCS of its bound
 arguments (defaults included), unless <code>action=</code> or <code>resource=</code> say
 otherwise (a credential for the arguments as they were passed, defaults left
-out, counts too). A refusal raises <code><a href="../exceptions.html#Refused">vouch.exceptions.Refused</a></code>. While the body
-runs, <code><a href="#current_passport">current_passport()</a></code> returns the verified passport.</p>
+out, counts too). A refusal raises <code><a href="../exceptions.html#Refused">vouch.exceptions.Refused</a></code>; its
+<code>help</code> says what the caller can do next, in one or two plain sentences (None
+for a reason the help table does not know). While the body runs,
+<code><a href="#current_passport">current_passport()</a></code> returns the verified passport.</p>
 </div>
 
                 
@@ -105,7 +107,14 @@ runs, <code><a href="#current_passport">current_passport()</a></code> returns th
 <code>__name__</code>).</li>
 <li><strong>resource:</strong>  what the call acts on, as a template such as
 <code>"accounts/{to}"</code> or a function of the arguments. Leave it out and
-a credential is for exactly these arguments, as JSON.</li>
+a credential is for exactly these arguments, as JSON. A template
+names at least one argument of a function that takes some: with one
+that names none, the log says so and every call is refused, because
+one credential would stand for calls with any arguments. A method's
+<code>self</code> or <code>cls</code> is not counted when it holds the object (or
+class) the method is called on; any other value there counts. A
+function's result names one
+thing, so a call whose resource holds <code>*</code> is refused.</li>
 <li><strong>amount:</strong>  the argument that holds what a call spends, such as
 <code>"amount"</code>, or a function of the arguments. The credential must then
 state the same <code>intent.amount</code>, so a spending cap (<code>maxSpend</code>) in

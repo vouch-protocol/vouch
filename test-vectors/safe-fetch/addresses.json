@@ -1,0 +1,1056 @@
+{
+ "description": "Which addresses a fetch may connect to. See README.md.",
+ "refused": {
+  "ipv4": [
+   "0.0.0.0/8",
+   "10.0.0.0/8",
+   "100.64.0.0/10",
+   "127.0.0.0/8",
+   "169.254.0.0/16",
+   "172.16.0.0/12",
+   "192.0.0.0/24",
+   "192.0.2.0/24",
+   "192.88.99.0/24",
+   "192.168.0.0/16",
+   "198.18.0.0/15",
+   "198.51.100.0/24",
+   "203.0.113.0/24",
+   "224.0.0.0/4",
+   "240.0.0.0/4"
+  ],
+  "ipv6": [
+   "::/96",
+   "64:ff9b:1::/48",
+   "100::/64",
+   "2001::/23",
+   "2001:db8::/32",
+   "2002::/16",
+   "3fff::/20",
+   "5f00::/16",
+   "fc00::/7",
+   "fe80::/10",
+   "fec0::/10",
+   "ff00::/8"
+  ],
+  "ipv6ByIpv4": [
+   "::ffff:0:0/96",
+   "64:ff9b::/96"
+  ],
+  "ipv6Global": "2000::/3"
+ },
+ "pythonDiffers": [
+  "IETF protocol assignments",
+  "IETF protocol assignments, 192.0.0.9",
+  "IETF protocol assignments, 192.0.0.10",
+  "the old 6to4 relay address",
+  "IPv4-mapped, public inside",
+  "IPv4-mapped in hex, public inside",
+  "IPv4-mapped, loopback inside",
+  "IPv4-mapped, private inside",
+  "IPv4-mapped, metadata inside",
+  "NAT64, public inside",
+  "NAT64 in hex, public inside",
+  "NAT64, private inside",
+  "NAT64, loopback inside",
+  "NAT64, metadata inside",
+  "NAT64, shared address space inside",
+  "local NAT64",
+  "Teredo",
+  "Teredo carrying a public address",
+  "IETF protocol assignments, 2001:1::1",
+  "IETF protocol assignments, 2001:4:112::",
+  "ORCHIDv2",
+  "drone remote ID",
+  "benchmarking IPv6",
+  "6to4, public inside",
+  "6to4, private inside",
+  "documentation 3fff::/20",
+  "segment routing",
+  "a zone on a public address",
+  "a zone on a link-local address",
+  "not text",
+  "a mapped private address among public ones"
+ ],
+ "cases": [
+  {
+   "name": "a public IPv4 address",
+   "ips": [
+    "8.8.8.8"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "another public IPv4 address",
+   "ips": [
+    "93.184.215.14"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "the last public address before 10/8",
+   "ips": [
+    "9.255.255.255"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "the first public address after 10/8",
+   "ips": [
+    "11.0.0.0"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "this network",
+   "ips": [
+    "0.0.0.0"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "0.0.0.0"
+   }
+  },
+  {
+   "name": "this network, inside",
+   "ips": [
+    "0.1.2.3"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "0.1.2.3"
+   }
+  },
+  {
+   "name": "private 10/8",
+   "ips": [
+    "10.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "10.0.0.1"
+   }
+  },
+  {
+   "name": "private 10/8, its end",
+   "ips": [
+    "10.255.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "10.255.255.255"
+   }
+  },
+  {
+   "name": "shared address space",
+   "ips": [
+    "100.64.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "100.64.0.1"
+   }
+  },
+  {
+   "name": "shared address space, its end",
+   "ips": [
+    "100.127.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "100.127.255.255"
+   }
+  },
+  {
+   "name": "just past shared address space",
+   "ips": [
+    "100.128.0.0"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "loopback",
+   "ips": [
+    "127.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "127.0.0.1"
+   }
+  },
+  {
+   "name": "loopback, anywhere in 127/8",
+   "ips": [
+    "127.1.2.3"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "127.1.2.3"
+   }
+  },
+  {
+   "name": "link-local",
+   "ips": [
+    "169.254.1.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "169.254.1.1"
+   }
+  },
+  {
+   "name": "the cloud metadata address",
+   "ips": [
+    "169.254.169.254"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "169.254.169.254"
+   }
+  },
+  {
+   "name": "private 172.16/12",
+   "ips": [
+    "172.16.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "172.16.0.1"
+   }
+  },
+  {
+   "name": "private 172.16/12, its end",
+   "ips": [
+    "172.31.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "172.31.255.255"
+   }
+  },
+  {
+   "name": "just past 172.16/12",
+   "ips": [
+    "172.32.0.0"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "IETF protocol assignments",
+   "ips": [
+    "192.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.0.0.1"
+   }
+  },
+  {
+   "name": "IETF protocol assignments, 192.0.0.9",
+   "ips": [
+    "192.0.0.9"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.0.0.9"
+   }
+  },
+  {
+   "name": "IETF protocol assignments, 192.0.0.10",
+   "ips": [
+    "192.0.0.10"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.0.0.10"
+   }
+  },
+  {
+   "name": "documentation 192.0.2/24",
+   "ips": [
+    "192.0.2.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.0.2.1"
+   }
+  },
+  {
+   "name": "the old 6to4 relay address",
+   "ips": [
+    "192.88.99.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.88.99.1"
+   }
+  },
+  {
+   "name": "private 192.168/16",
+   "ips": [
+    "192.168.1.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "192.168.1.1"
+   }
+  },
+  {
+   "name": "benchmarking",
+   "ips": [
+    "198.18.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "198.18.0.1"
+   }
+  },
+  {
+   "name": "benchmarking, its end",
+   "ips": [
+    "198.19.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "198.19.255.255"
+   }
+  },
+  {
+   "name": "documentation 198.51.100/24",
+   "ips": [
+    "198.51.100.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "198.51.100.1"
+   }
+  },
+  {
+   "name": "documentation 203.0.113/24",
+   "ips": [
+    "203.0.113.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "203.0.113.1"
+   }
+  },
+  {
+   "name": "multicast",
+   "ips": [
+    "224.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "224.0.0.1"
+   }
+  },
+  {
+   "name": "multicast, its end",
+   "ips": [
+    "239.255.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "239.255.255.255"
+   }
+  },
+  {
+   "name": "reserved 240/4",
+   "ips": [
+    "240.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "240.0.0.1"
+   }
+  },
+  {
+   "name": "broadcast",
+   "ips": [
+    "255.255.255.255"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "255.255.255.255"
+   }
+  },
+  {
+   "name": "a public IPv6 address",
+   "ips": [
+    "2606:4700:4700::1111"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "a public IPv6 address in capitals",
+   "ips": [
+    "2606:4700:4700::ABCD"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "a public IPv6 address written in full",
+   "ips": [
+    "2001:4860:4860:0000:0000:0000:0000:8888"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "the unspecified IPv6 address",
+   "ips": [
+    "::"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::"
+   }
+  },
+  {
+   "name": "IPv6 loopback",
+   "ips": [
+    "::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::1"
+   }
+  },
+  {
+   "name": "IPv4-compatible, public inside",
+   "ips": [
+    "::8.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::8.8.8.8"
+   }
+  },
+  {
+   "name": "IPv4-mapped, public inside",
+   "ips": [
+    "::ffff:8.8.8.8"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "IPv4-mapped in hex, public inside",
+   "ips": [
+    "::ffff:808:808"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "IPv4-mapped, loopback inside",
+   "ips": [
+    "::ffff:127.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::ffff:127.0.0.1"
+   }
+  },
+  {
+   "name": "IPv4-mapped, private inside",
+   "ips": [
+    "::ffff:10.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::ffff:10.0.0.1"
+   }
+  },
+  {
+   "name": "IPv4-mapped, metadata inside",
+   "ips": [
+    "::ffff:169.254.169.254"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::ffff:169.254.169.254"
+   }
+  },
+  {
+   "name": "NAT64, public inside",
+   "ips": [
+    "64:ff9b::8.8.8.8"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "NAT64 in hex, public inside",
+   "ips": [
+    "64:ff9b::808:808"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "NAT64, private inside",
+   "ips": [
+    "64:ff9b::10.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "64:ff9b::10.0.0.1"
+   }
+  },
+  {
+   "name": "NAT64, loopback inside",
+   "ips": [
+    "64:ff9b::127.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "64:ff9b::127.0.0.1"
+   }
+  },
+  {
+   "name": "NAT64, metadata inside",
+   "ips": [
+    "64:ff9b::a9fe:a9fe"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "64:ff9b::a9fe:a9fe"
+   }
+  },
+  {
+   "name": "NAT64, shared address space inside",
+   "ips": [
+    "64:ff9b::100.64.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "64:ff9b::100.64.0.1"
+   }
+  },
+  {
+   "name": "local NAT64",
+   "ips": [
+    "64:ff9b:1::8.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "64:ff9b:1::8.8.8.8"
+   }
+  },
+  {
+   "name": "discard-only",
+   "ips": [
+    "100::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "100::1"
+   }
+  },
+  {
+   "name": "Teredo",
+   "ips": [
+    "2001::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001::1"
+   }
+  },
+  {
+   "name": "Teredo carrying a public address",
+   "ips": [
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:0:4136:e378:8000:63bf:3fff:fdd2"
+   }
+  },
+  {
+   "name": "IETF protocol assignments, 2001:1::1",
+   "ips": [
+    "2001:1::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:1::1"
+   }
+  },
+  {
+   "name": "IETF protocol assignments, 2001:4:112::",
+   "ips": [
+    "2001:4:112::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:4:112::1"
+   }
+  },
+  {
+   "name": "ORCHIDv2",
+   "ips": [
+    "2001:20::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:20::1"
+   }
+  },
+  {
+   "name": "drone remote ID",
+   "ips": [
+    "2001:30::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:30::1"
+   }
+  },
+  {
+   "name": "benchmarking IPv6",
+   "ips": [
+    "2001:2::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:2::1"
+   }
+  },
+  {
+   "name": "documentation IPv6",
+   "ips": [
+    "2001:db8::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:db8::1"
+   }
+  },
+  {
+   "name": "6to4, public inside",
+   "ips": [
+    "2002:808:808::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2002:808:808::1"
+   }
+  },
+  {
+   "name": "6to4, private inside",
+   "ips": [
+    "2002:a00:1::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2002:a00:1::1"
+   }
+  },
+  {
+   "name": "documentation 3fff::/20",
+   "ips": [
+    "3fff::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "3fff::1"
+   }
+  },
+  {
+   "name": "segment routing",
+   "ips": [
+    "5f00::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "5f00::1"
+   }
+  },
+  {
+   "name": "unique local",
+   "ips": [
+    "fc00::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "fc00::1"
+   }
+  },
+  {
+   "name": "unique local, fd",
+   "ips": [
+    "fd12:3456:789a::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "fd12:3456:789a::1"
+   }
+  },
+  {
+   "name": "link-local IPv6",
+   "ips": [
+    "fe80::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "fe80::1"
+   }
+  },
+  {
+   "name": "site-local",
+   "ips": [
+    "fec0::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "fec0::1"
+   }
+  },
+  {
+   "name": "IPv6 multicast",
+   "ips": [
+    "ff02::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "ff02::1"
+   }
+  },
+  {
+   "name": "reserved, below 2000::/3",
+   "ips": [
+    "1000::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "1000::1"
+   }
+  },
+  {
+   "name": "reserved, above 2000::/3",
+   "ips": [
+    "4000::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "4000::1"
+   }
+  },
+  {
+   "name": "the last address of 2000::/3",
+   "ips": [
+    "3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "empty text",
+   "ips": [
+    ""
+   ],
+   "expect": {
+    "allowed": false,
+    "address": ""
+   }
+  },
+  {
+   "name": "a name",
+   "ips": [
+    "example.com"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "example.com"
+   }
+  },
+  {
+   "name": "three parts",
+   "ips": [
+    "8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "8.8.8"
+   }
+  },
+  {
+   "name": "five parts",
+   "ips": [
+    "8.8.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "8.8.8.8.8"
+   }
+  },
+  {
+   "name": "a part past 255",
+   "ips": [
+    "256.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "256.8.8.8"
+   }
+  },
+  {
+   "name": "a leading zero",
+   "ips": [
+    "08.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "08.8.8.8"
+   }
+  },
+  {
+   "name": "a leading zero that reads as private",
+   "ips": [
+    "010.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "010.0.0.1"
+   }
+  },
+  {
+   "name": "hex parts",
+   "ips": [
+    "0x7f.0.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "0x7f.0.0.1"
+   }
+  },
+  {
+   "name": "one number",
+   "ips": [
+    "134744072"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "134744072"
+   }
+  },
+  {
+   "name": "a trailing dot",
+   "ips": [
+    "8.8.8.8."
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "8.8.8.8."
+   }
+  },
+  {
+   "name": "a space before",
+   "ips": [
+    " 8.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": " 8.8.8.8"
+   }
+  },
+  {
+   "name": "a line break after",
+   "ips": [
+    "8.8.8.8\n"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "8.8.8.8\n"
+   }
+  },
+  {
+   "name": "brackets",
+   "ips": [
+    "[2606:4700:4700::1111]"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "[2606:4700:4700::1111]"
+   }
+  },
+  {
+   "name": "a zone on a public address",
+   "ips": [
+    "2606:4700:4700::1111%eth0"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2606:4700:4700::1111%eth0"
+   }
+  },
+  {
+   "name": "a zone on a link-local address",
+   "ips": [
+    "fe80::1%eth0"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "fe80::1%eth0"
+   }
+  },
+  {
+   "name": "two double colons",
+   "ips": [
+    "2001::db8::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001::db8::1"
+   }
+  },
+  {
+   "name": "too many groups",
+   "ips": [
+    "1:2:3:4:5:6:7:8:9"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "1:2:3:4:5:6:7:8:9"
+   }
+  },
+  {
+   "name": "a group of five digits",
+   "ips": [
+    "2001:04860::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "2001:04860::1"
+   }
+  },
+  {
+   "name": "a full-width digit",
+   "ips": [
+    "８.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "８.8.8.8"
+   }
+  },
+  {
+   "name": "not text",
+   "ips": [
+    134744072
+   ],
+   "expect": {
+    "allowed": false,
+    "address": 134744072
+   }
+  },
+  {
+   "name": "two public addresses",
+   "ips": [
+    "8.8.8.8",
+    "2606:4700:4700::1111"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "one private address among public ones",
+   "ips": [
+    "8.8.8.8",
+    "10.0.0.1",
+    "1.1.1.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "10.0.0.1"
+   }
+  },
+  {
+   "name": "a private address first",
+   "ips": [
+    "127.0.0.1",
+    "8.8.8.8"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "127.0.0.1"
+   }
+  },
+  {
+   "name": "a public address given twice",
+   "ips": [
+    "8.8.8.8",
+    "8.8.8.8"
+   ],
+   "expect": {
+    "allowed": true
+   }
+  },
+  {
+   "name": "an IPv6 loopback among public ones",
+   "ips": [
+    "8.8.8.8",
+    "::1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::1"
+   }
+  },
+  {
+   "name": "a mapped private address among public ones",
+   "ips": [
+    "8.8.8.8",
+    "::ffff:192.168.0.1"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "::ffff:192.168.0.1"
+   }
+  },
+  {
+   "name": "something that is no address among public ones",
+   "ips": [
+    "8.8.8.8",
+    "example.com"
+   ],
+   "expect": {
+    "allowed": false,
+    "address": "example.com"
+   }
+  },
+  {
+   "name": "no address at all",
+   "ips": [],
+   "expect": {
+    "allowed": false,
+    "address": null
+   }
+  }
+ ]
+}

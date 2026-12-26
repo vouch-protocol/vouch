@@ -6,7 +6,9 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { z } from 'zod';
@@ -100,6 +102,35 @@ it('tells agents what to sign, in the description and in _meta', async () => {
   expect((await (await client(quiet)).listTools()).tools[0].description).toBe('Reads.');
 });
 
+it('says in _meta what to sign for every guarded tool, as the Python guard does', async () => {
+  const s = server({ roots: ['did:web:yourcompany.com'] });
+  const body = async () => said('ok');
+  const inputSchema = { to: z.string(), amount: z.number() };
+  s.registerTool('all_args', { inputSchema }, body);
+  s.registerTool('all_args_spend', { inputSchema, amount: 'amount' }, body);
+  s.registerTool('template', { inputSchema, resource: 'pay/{to}', amount: 'amount' }, body);
+  s.registerTool('resource_fn', { inputSchema, resource: (args) => `pay/${args.to as string}` }, body);
+  s.registerTool('amount_fn', { inputSchema, resource: 'pay/{to}', amount: (args) => args.amount as number }, body);
+  s.registerTool('all_args_amount_fn', { inputSchema, amount: (args) => args.amount as number }, body);
+  s.registerTool('open', { inputSchema, unprotected: true }, body);
+  const tools = (await (await client(s)).listTools()).tools;
+  const intent = Object.fromEntries(
+    tools.map((t) => [t.name, (t._meta as Args | undefined)?.['com.vouch-protocol/intent']]),
+  );
+  expect(intent).toEqual({
+    all_args: { arguments: 'all' },
+    all_args_spend: { arguments: 'all', amount: 'amount' },
+    template: { resource: 'pay/{to}', amount: 'amount' },
+    // A function is known only to the server: half of what to sign would be wrong.
+    resource_fn: undefined,
+    amount_fn: undefined,
+    all_args_amount_fn: undefined,
+    open: undefined,
+  });
+  // The same text, key for key, as the Python guard writes.
+  expect(JSON.stringify(intent.all_args_spend)).toBe('{"arguments":"all","amount":"amount"}');
+});
+
 it('refuses a template that could not work', () => {
   const s = server({ roots: ['did:web:yourcompany.com'] });
   const inputSchema = { path: z.string() };
@@ -108,6 +139,88 @@ it('refuses a template that could not work', () => {
     expect(() => s.registerTool('t', { inputSchema, resource: bad as any }, async () => said('x'))).toThrow('resource');
   }
   expect(() => s.registerTool('t', { resource: 'x', unprotected: true }, async () => said('x'))).toThrow('no meaning');
+});
+
+it('starts, and refuses every call to a tool whose template names none of its arguments', async () => {
+  const company = await Agent.create(undefined, { persist: false });
+  const agent = await Agent.create(undefined, { persist: false });
+  const grant = await company.sign({
+    intent: { action: 'read0', target: 'files', resource: 'calendar', delegatee: agent.did },
+    validSeconds: 600,
+  });
+  const s = server({ roots: [company.did] });
+  const ran: unknown[] = [];
+  const body = async (args: unknown) => {
+    ran.push(args);
+    return said('x');
+  };
+  const cases = [
+    ['calendar/work', 'calendar/work/{id}'],
+    ['calendar/**', 'calendar/{id}'],
+    ['calendar/*', 'calendar/{id}'],
+    ['*', '{id}'],
+  ];
+  for (const [i, [fixed, example]] of cases.entries()) {
+    log.mockClear();
+    s.registerTool(`read${i}`, { inputSchema: { id: z.string().default('today') }, resource: fixed }, body);
+    // The owner hears why, with a template that works.
+    expect(String(log.mock.calls)).toContain(
+      `names none of its arguments, so one credential would cover every call to it. Name an argument in it, such as '${example}'`,
+    );
+    expect(String(log.mock.calls)).toContain('Every call to it is refused');
+  }
+  // A tool that takes no arguments may have a fixed one: there is nothing else to sign.
+  s.registerTool('ping', { resource: 'calendar/status' }, body);
+  s.registerTool('pong', { inputSchema: {}, resource: 'calendar/status' }, body);
+  const c = await client(s);
+  const tools = (await c.listTools()).tools.map((t) => t.name);
+  expect(tools).toEqual(['read0', 'read1', 'read2', 'read3', 'ping', 'pong']);
+  const signed = () =>
+    agent.sign({ intent: { action: 'read0', target: 'files', resource: 'calendar/work' }, parentCredential: grant });
+  for (const args of [{ id: 'q3' }, {}]) {
+    expect(await call(c, 'read0', args, await signed())).toBe('credential does not match request');
+  }
+  expect(ran).toEqual([]);
+});
+
+it('refuses a call with arguments to a tool whose template names none', async () => {
+  const company = await Agent.create(undefined, { persist: false });
+  const agent = await Agent.create(undefined, { persist: false });
+  const grant = await company.sign({
+    intent: { action: 'ping', target: 'files', resource: 'calendar', delegatee: agent.did },
+    validSeconds: 600,
+  });
+  const s = server({ roots: [company.did] });
+  const ran: string[] = [];
+  s.registerTool('ping', { inputSchema: {}, resource: 'calendar/status' }, async () => {
+    ran.push('ping');
+    return said('ok');
+  });
+  const c = await client(s);
+  const signed = () =>
+    agent.sign({ intent: { action: 'ping', target: 'files', resource: 'calendar/status' }, parentCredential: grant });
+  expect(await call(c, 'ping', { made_up: 'x' }, await signed())).toBe('credential does not match request');
+  expect(ran).toEqual([]);
+  expect(await call(c, 'ping', {}, await signed())).toBeUndefined();
+  expect(ran).toEqual(['ping']);
+});
+
+it("says what the guard signs for, whatever the tool's own _meta says", async () => {
+  const s = server({ roots: ['did:web:yourcompany.com'] });
+  const body = async () => said('x');
+  const own = { 'com.vouch-protocol/intent': { resource: 'other/{id}' }, mine: 1 };
+  const inputSchema = { id: z.string() };
+  s.registerTool('template', { inputSchema, resource: 'cal/{id}', _meta: own }, body);
+  s.registerTool('all', { inputSchema, _meta: own }, body);
+  s.registerTool('fn', { inputSchema, resource: (a) => `cal/${a.id as string}`, _meta: own }, body);
+  const tools = (await (await client(s)).listTools()).tools;
+  expect(tools.map((t) => t._meta)).toEqual([
+    { 'com.vouch-protocol/intent': { resource: 'cal/{id}' }, mine: 1 },
+    // A tool that signs all of its arguments says so.
+    { 'com.vouch-protocol/intent': { arguments: 'all' }, mine: 1 },
+    // A function is known only to the server: no intent is said for it.
+    { mine: 1 },
+  ]);
 });
 
 it('warns about tools that no grant covers', async () => {
@@ -311,6 +424,9 @@ describe('guardServer', () => {
       'Reads.\n\nSign each call with resource = "reports/{path}", filled from its arguments, defaults included.',
     );
     expect(tools[0]._meta).toEqual({ 'com.vouch-protocol/intent': { resource: 'reports/{path}' } });
+    // A tool with no template signs all its arguments, and says so.
+    expect(tools[1]._meta).toEqual({ 'com.vouch-protocol/intent': { arguments: 'all' } });
+    expect(tools[1].description).toBeUndefined();
     // The owner hears about the other tool, once, with a line that works.
     expect(advised()).toHaveLength(1);
     expect(advised()[0]).toContain('calls to ping.');
@@ -328,6 +444,62 @@ describe('guardServer', () => {
     log.mockClear();
     await c.listTools();
     expect(String(log.mock.calls)).toContain('resource names raed_file, and this server has no such tool');
+  });
+
+  it('refuses every call to a tool whose template names none of its arguments', async () => {
+    const { company, agent, grant } = await people();
+    const guard = server({ roots: [company.did] }).vouchGuard;
+    const fixed = () =>
+      agent.sign({ intent: { action: 'read_file', target: 'files', resource: 'reports' }, parentCredential: grant });
+    // An SDK server: it still starts, the owner hears why, and every call to
+    // the tool is refused.
+    log.mockClear();
+    const held = await client(guardServer(sdkServer(), { guard, resource: { read_file: 'reports' } }));
+    expect(String(log.mock.calls)).toContain('names none of its arguments');
+    for (const args of [{ path: 'q3' }, {}]) {
+      expect(await call(held, 'read_file', args, await fixed())).toBe('credential does not match request');
+    }
+    // A tool registered after the server is guarded: the same.
+    const later = guardServer(new SdkServer({ name: 'files', version: '1.0.0' }), {
+      guard,
+      resource: { read_file: 'reports' },
+    });
+    log.mockClear();
+    later.registerTool('read_file', { inputSchema: { path: z.string() } }, async () => said('read'));
+    expect(String(log.mock.calls)).toContain('names none of its arguments');
+    const lateClient = await client(later);
+    expect(await call(lateClient, 'read_file', { path: 'q3' }, await fixed())).toBe(
+      'credential does not match request',
+    );
+    // A tool with no arguments may have one.
+    const c = await client(guardServer(sdkServer(), { guard, resource: { ping: 'reports/status' } }));
+    const pingGrant = await company.sign({
+      intent: { action: 'ping', target: 'files', resource: 'reports', delegatee: agent.did },
+      validSeconds: 600,
+    });
+    const signed = await agent.sign({
+      intent: { action: 'ping', target: 'files', resource: 'reports/status' },
+      parentCredential: pingGrant,
+    });
+    expect(await call(c, 'ping', {}, signed)).toBeUndefined();
+
+    // A low-level server: what it lists is known only once it lists it, so
+    // the owner hears of it then, and every call to the tool is refused.
+    const low = new Server({ name: 'files', version: '1.0.0' }, { capabilities: { tools: {} } });
+    const ran: unknown[] = [];
+    low.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [{ name: 'read_file', inputSchema: { type: 'object' as const, properties: { path: { type: 'string' } } } }],
+    }));
+    low.setRequestHandler(CallToolRequestSchema, async (request) => {
+      ran.push(request.params.arguments);
+      return said('read');
+    });
+    const lc = await client(guardServer(low, { guard, resource: { read_file: 'reports' } }) as unknown as SdkServer);
+    log.mockClear();
+    await lc.listTools();
+    expect(String(log.mock.calls)).toContain('names none of its arguments');
+    expect(await call(lc, 'read_file', { path: 'q3' }, await fixed())).toBe('credential does not match request');
+    expect(ran).toEqual([]);
   });
 
   it('fills in a default the call leaves out', async () => {

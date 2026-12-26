@@ -42,7 +42,7 @@ async def main():
     # public key, so anyone can verify it offline and nothing has to be hosted.
     # persist=False keeps it in memory. In production you would save it once
     # (agent.save(...)) or load it from env vars or a KMS.
-    agent = vouch.Agent(persist=False)
+    agent = vouch.AgentIdentity(persist=False)
 
     print("✅ Identity Created!")
     print(f"   DID (ID Card):    {agent.did}")

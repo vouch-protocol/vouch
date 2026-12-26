@@ -10,14 +10,21 @@ import os
 from typing import Any, Dict
 
 from vouch import Signer
+from vouch._corecall import exact_canonical_text
 from vouch._operator_grant import signer_grant
-from vouch.crypto import jcs
 
 
 def _item_intent(item_data: Any) -> Dict[str, str]:
     """A valid intent for one workflow item: the action, a target, and a
-    resource that names the item by the SHA-256 of its canonical JSON."""
-    digest = hashlib.sha256(jcs.canonicalize(item_data)).hexdigest()
+    resource that names the item by the SHA-256 of its canonical JSON.
+
+    Raises:
+      ValueError: the item holds a whole number outside the 64-bit range
+        (JSON keeps only the nearest double of it, so two items would share
+        one credential: write such an amount as text).
+      TypeError: the item has no JSON form.
+    """
+    digest = hashlib.sha256(exact_canonical_text(item_data).encode("utf-8")).hexdigest()
     return {
         "action": "n8n_workflow",
         "target": "n8n",
@@ -35,35 +42,17 @@ class N8NHelper:
 # n8n Python Code Node for Vouch Identity
 # ----------------------------------------
 # Prerequisite: Set EXTERNAL_PYTHON_PACKAGES=vouch-protocol in n8n env
-# Also set VOUCH_KEY (the private JWK) and VOUCH_DID environment variables
+# Also set VOUCH_KEY (the private JWK or a key file). VOUCH_DID is optional:
+# without it, the DID comes from the key.
 
-from vouch import Signer, jcs, sign_intent
-import hashlib
-import json
-import os
+from vouch.integrations.n8n import N8NHelper
 
-# 1. CONFIG: Get Identity from Environment Variables
-private_key = os.environ.get('VOUCH_KEY')
-did = os.environ.get('VOUCH_DID')
-
-if not private_key or not did:
-    raise ValueError("VOUCH_KEY and VOUCH_DID must be set")
-
-signer = Signer(private_key=private_key, did=did)
-
-# 2. PROCESS: Sign every item in the workflow
+# Sign every item in the workflow. With no key, this stops and says why.
 for item in _input.all():
-    # The intent names the item by the hash of its data
-    digest = hashlib.sha256(jcs.canonicalize(item.json)).hexdigest()
-    credential = sign_intent(
-        "n8n_workflow",
-        target="n8n",
-        resource=f"n8n:item:sha256:{digest}",
-        signer=signer,
-    )
-
-    # The signed credential, as the JSON string a Vouch-Credential header carries
-    item.json['vouch_token'] = json.dumps(credential)
+    # The credential names the item by the hash of its exact data. Write a
+    # very large whole number, such as an amount in wei, as text.
+    # It is the JSON string a Vouch-Credential header carries.
+    item.json['vouch_token'] = N8NHelper.sign_workflow_item(item.json)
 
 return _input.all()
 """

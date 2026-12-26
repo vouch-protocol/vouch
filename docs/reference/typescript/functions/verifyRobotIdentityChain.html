@@ -22,7 +22,8 @@ provenance and hardware-rooting.</p>
 <li>The authority chain: the recognized manufacturer must be recognized by the
 pinned root for the <code>issueRobotIdentity</code> action, and the authority identity
 must be signed by that manufacturer (via the shared identity-chain walk;
-keys of issuers that are not did:key come from <code>trustedRoots</code>).</li>
+keys of issuers that are not did:key come from <code>pinnedKeys</code>, or
+<code>trustedRoots</code>, its earlier name).</li>
 <li>The vouched key: the authority identity must carry a hardware key.</li>
 <li>The robot credential: the robot's own RobotIdentityCredential must verify
 under <code>robotPublicKey</code> and its secure-element attestation, name the same
@@ -45,6 +46,9 @@ returns a <a href="../interfaces/RobotIdentityChainResult.html" class="tsd-kind-
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>clockSkewSeconds</code> is not a whole number from 0 to 120.</p>
+</div>
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>pinnedKeys</code> and <code>trustedRoots</code> are both given.</p>
 </div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">

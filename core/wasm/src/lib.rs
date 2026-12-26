@@ -123,6 +123,32 @@ fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
 }
 
 // --------------------------------------------------------------------------
+// Refusal help
+// --------------------------------------------------------------------------
+
+/// Help for a refusal reason (and its detail): one or two plain sentences on
+/// what to do next. Returns undefined when the table has none. Fixed text.
+#[wasm_bindgen(js_name = helpFor)]
+pub fn help_for(reason: &str, detail: Option<String>) -> Option<String> {
+    vouch_core::help::help_for(reason, detail.as_deref()).map(str::to_owned)
+}
+
+/// Help for an error a command or server prints, by its text and, when known,
+/// its exit code. Always returns help.
+#[wasm_bindgen(js_name = helpForMessage)]
+pub fn help_for_message(text: &str, exit_code: Option<i32>) -> String {
+    vouch_core::help::help_for_message(text, exit_code).to_owned()
+}
+
+/// The fixed code for a refusal reason (and its detail), such as
+/// "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in
+/// every language. Returns undefined when the refusal has none.
+#[wasm_bindgen(js_name = codeFor)]
+pub fn code_for(reason: &str, detail: Option<String>) -> Option<String> {
+    vouch_core::help::code_for(reason, detail.as_deref()).map(str::to_owned)
+}
+
+// --------------------------------------------------------------------------
 // JCS
 // --------------------------------------------------------------------------
 
@@ -3288,7 +3314,8 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
 /// "requireTarget", "requireResource", "checkStatus", "statusLists",
 /// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
-/// ("size" or "depth") when the reason is verifier_budget_exceeded.
+/// ("size" or "depth") when the reason is verifier_budget_exceeded, and
+/// "code" on a refusal that has one (see `codeFor`).
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,
@@ -3419,4 +3446,104 @@ pub fn recovery_split_identity_keys(
 #[wasm_bindgen(js_name = recoveryRecoverIdentity)]
 pub fn recovery_recover_identity(shares_json: &str, did: &str) -> Result<String, JsError> {
     vouch_core::recovery_json::recover_identity(shares_json, did).map_err(jerr)
+}
+
+/// The policy rules as one entry (see `vouch_core::policy::rules_json`):
+/// `{fn: "load" | "allow" | "check", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = policyRules)]
+pub fn policy_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::policy::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The guard rules as one entry (see `vouch_core::guard::rules_json`): `{fn:
+/// "start" | "reasons" | "toolCall" | "step", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = guardRules)]
+pub fn guard_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::guard::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Run a rule whose request may hold a secret. The library wipes its own
+/// copies. JavaScript keeps the ones it has.
+fn secret_rule(
+    request_json: &str,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, JsError> {
+    rule(request_json.to_string())
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
+/// The accountability rules as one entry (see
+/// `vouch_core::accountability_json::rules_json_text`): the audit trail, the
+/// public log, outcomes and history. An error means no.
+#[wasm_bindgen(js_name = accountabilityRules)]
+pub fn accountability_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The identity rules as one entry (see `vouch_core::identity::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = identityRules)]
+pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::identity::rules_json_text)
+}
+
+/// The rules of every limit as one entry (see
+/// `vouch_core::limits::rules_json`). An error means no.
+#[wasm_bindgen(js_name = limitsRules)]
+pub fn limits_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules as one entry (see `vouch_core::media_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = mediaRules)]
+pub fn media_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules as one entry (see
+/// `vouch_core::transport_rules::rules_json`). An error means no.
+#[wasm_bindgen(js_name = transportRules)]
+pub fn transport_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules as one entry (see `vouch_core::tool_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = toolRules)]
+pub fn tool_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see
+/// `vouch_core::media_rules::bytes_json`). "watermarkEmbed" writes the marked
+/// sound over `data`, and only when the call succeeds.
+#[wasm_bindgen(js_name = mediaBytes)]
+pub fn media_bytes(request_json: &str, data: &mut [u8]) -> Result<String, JsError> {
+    let (answer, marked) =
+        vouch_core::media_rules::bytes_json_text(request_json, data).map_err(jerr)?;
+    if let Some(marked) = marked {
+        if marked.len() != data.len() {
+            return Err(JsError::new("the answer has another length than the data"));
+        }
+        data.copy_from_slice(&marked);
+    }
+    Ok(answer.to_string())
+}
+
+/// The heartbeat rules as one entry (see
+/// `vouch_core::heartbeat::rules_json`). An error means no.
+#[wasm_bindgen(js_name = heartbeatRules)]
+pub fn heartbeat_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::heartbeat::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
 }

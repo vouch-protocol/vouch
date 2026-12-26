@@ -5,16 +5,17 @@
  * Mastra `Agent` (tools made with `createTool`) and returns the same record
  * with each tool signed: before a tool runs, the call is signed as a Vouch
  * Credential naming the tool (action), a target and the call's resource.
- * Under a grant (`parent`), a call outside the grant, over its `maxSpend`,
- * under an expired grant, or that cannot be signed for any other reason does
- * not run: the model gets the refusal as the tool's result and the run goes
- * on.
+ * With an `AgentIdentity` or a `Signer` as the signer, that credential
+ * carries one signature, Ed25519. Under a grant (`parentCredential`), a call
+ * outside the grant, over its `maxSpend`, under an expired grant, or that
+ * cannot be signed for any other reason does not run: the model gets the
+ * refusal as the tool's result and the run goes on.
  *
  * ```ts
  * import { Agent } from '@mastra/core/agent';
- * import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await VouchAgent.create();
+ * const me = await AgentIdentity.create();
  * const agent = new Agent({
  *   name: 'calendar',
  *   instructions: 'Help with my calendar.',
@@ -48,14 +49,17 @@ const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
  * `'mastra:tool'`. The resource defaults to the JCS of the call's input,
  * which a Vouch Protocol guard compares by default.
  *
- * @throws TypeError the record or an entry is not a tool object, or no
- *   signer is given.
+ * Each call's credential carries one signature, Ed25519, when the signer is
+ * an `AgentIdentity` or a `Signer`.
+ *
+ * @throws TypeError the record or an entry is not a tool object, no signer
+ *   is given, or `parentCredential` and `parent` are both given.
  *
  * @example
  * ```ts
- * import { Agent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await Agent.create(undefined, { persist: false });
+ * const me = await AgentIdentity.create(undefined, { persist: false });
  * const readDay = {
  *   id: 'readDay',
  *   description: 'Read one day of a calendar',

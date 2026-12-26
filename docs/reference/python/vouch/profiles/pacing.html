@@ -613,6 +613,9 @@
                         <li>
                                 <a class="variable" href="#Accumulation.weights">weights</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Accumulation.classes">classes</a>
+                        </li>
                 </ul>
 
             </li>
@@ -2354,6 +2357,10 @@ gives distance one, since the authorship signature is itself the human
 edge. Otherwise the distance is one more than the minimum over the
 artifact's parents. An artifact with no path to human custody is
 unbounded.</p>
+
+<p>The search goes one hop further at a time, so a chain may be of any
+length, and records that lead back to themselves, or parents listed in
+another order, give the same distance.</p>
 </div>
 
 
@@ -2762,7 +2769,7 @@ to every form.</p>
                     <div class="decorator decorator-dataclass">@dataclass</div>
 
     <span class="def">class</span>
-    <span class="name">AdmissionController</span>:
+    <span class="name">AdmissionController</span><wbr>(<span class="base">vouch.profiles.pacing._common.LockedState</span>):
 
         
     </div>
@@ -2773,6 +2780,23 @@ to every form.</p>
 <p>The envelope is enforced at the point the resource is granted, so a breach
 is refused rather than reported later. When the mandate names per-provider
 sub-envelopes, this provider's own sub-envelope is the limit.</p>
+
+<p><code><a href="#AdmissionController.tally">tally</a></code> is everything admitted so far, and <code><a href="#AdmissionController.admitted">admitted</a></code> is the total for
+each workload. Admissions take turns, so threads may share one controller.</p>
+
+<p>Both live in this object only. After a restart, or in a second controller
+for the same mandate, the count starts from zero again. To carry on, save
+both and pass them back:
+<code>AdmissionController(..., tally=saved_tally, admitted=saved_admitted)</code>.
+Use one controller per mandate; two processes do not see each other's
+tally.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  The mandate does not verify, or the saved totals passed in
+are not whole numbers that add up.</li>
+</ul>
 </div>
 
 
@@ -2865,7 +2889,10 @@ sub-envelopes, this provider's own sub-envelope is the limit.</p>
     </div>
     <a class="headerlink" href="#AdmissionController.ceiling"></a>
     
-            <div class="docstring"><p>The mandate's per-workload ceiling, if it declares one.</p>
+            <div class="docstring"><p>The mandate's per-workload ceiling, or None when it declares none.</p>
+
+<p>A ceiling that is not a whole number, zero or more, reads as 0, and
+such a mandate admits nothing (see <code><a href="#AdmissionController.limit">limit()</a></code>).</p>
 </div>
 
 
@@ -2896,6 +2923,9 @@ sub-envelopes, this provider's own sub-envelope is the limit.</p>
     <a class="headerlink" href="#AdmissionController.admit"></a>
     
             <div class="docstring"><p>Admit a workload and issue its receipt, or refuse with a reason.</p>
+
+<p>A workload may be admitted in parts: the per-workload ceiling covers
+all the parts admitted under one <code>workload_id</code> together.</p>
 
 <p>Returns <code>(receipt, None)</code> on admission and <code>(None, reason)</code> on refusal.</p>
 </div>
@@ -3190,7 +3220,9 @@ per-provider sub-envelopes are then checked against both books.</p>
 <p>Silence contracts authority. A verifier that has not observed a current
 epoch within <code>max_age_seconds</code> applies the more conservative of the last
 known rate and the declared stale rate, so a failure of the coordination
-channel is not the same as permission to continue at full authority.</p>
+channel is not the same as permission to continue at full authority. An
+observation more than <code>max_age_seconds</code> later than <code>at_time</code> counts as
+stale too, because its real age is not known.</p>
 
 <p>With no record, the rate is <code>default_lambda</code> or the stale rate, whichever
 is higher. With neither, this raises instead of returning zero, because no
@@ -3213,7 +3245,10 @@ epoch in force must never read as "no decay".</p>
 
 <p><code>standing(t) = initial * exp(-lambda * elapsed_seconds)</code>, the same decay
 model the protocol already uses for session trust, with the rate supplied by
-the pace epoch rather than by the grant.</p>
+the pace epoch rather than by the grant. Before <code>anchored_at</code> the standing
+is 0.0, because the grant has not started yet. To decide whether a load
+may run, use <code><a href="#check_load">check_load</a></code>: it refuses a load before the start, whatever
+the threshold table says.</p>
 </div>
 
 
@@ -3323,9 +3358,36 @@ ones, and so on down.</p>
 
 <p>A verifier that has already observed epoch N will not accept an older,
 slower epoch, so a prior rate cannot be replayed to restore authority. Epoch
-N itself stays acceptable. A verifier should keep the last record it
-accepted and pass it as <code>last_accepted</code>: it stays in force until a higher
-epoch replaces it, so withholding records cannot drop the rate back to none.</p>
+N itself stays acceptable. A verifier should keep the last record this
+function gave it and pass it as <code>last_accepted</code>: it stays in force until a
+higher epoch replaces it, so withholding records, or moving the verifier's
+clock back before the record's start, cannot drop the rate back to none.</p>
+
+<p>When several records carry one number, the faster rate applies, for each
+consequence class on its own, over the wider scope. If one of them is the
+strictest in everything, it is the answer. If not, the answer is a new
+record that takes the strictest part of each: its other members come from
+the same one of them whatever the order, its scope is sorted, and its
+<code>classOverrides</code> name only the classes whose rate differs from the base
+rate. So the same set of records gives the same record in any order.</p>
+
+<p>A rate that cannot be read stays on the refusing side. When one of the
+records with that number has a base rate or a class rate that is not a
+finite number, zero or more, the answer carries no rate there, and
+<code><a href="#effective_lambda">effective_lambda()</a></code> raises for that class as it does for that record
+alone.</p>
+
+<p>Check every record with <code><a href="#verify_epoch">verify_epoch()</a></code> before you pass it here. A
+joined record is not one that the holders endorsed, so <code><a href="#verify_epoch">verify_epoch</a></code>
+cannot check it again. Keep the originals and their endorsements if you
+want to check again later, for example after a restart, and pass the
+joined record back as <code>last_accepted</code>: it stays the answer.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>last_accepted</code> is not a pace epoch record.</li>
+</ul>
 </div>
 
 
@@ -4069,14 +4131,17 @@ elsewhere.</p>
 
 <p><code><a href="#Accumulation.receipts_used">receipts_used</a></code> lists the nonces relied on. <code><a href="#Accumulation.receipt_keys">receipt_keys</a></code> lists the
 matching ledger keys, and <code><a href="#Accumulation.weights">weights</a></code> maps each key to the weight applied to
-it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each receipt by what it contributed.</p>
+it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each receipt by what it contributed.
+<code><a href="#Accumulation.classes">classes</a></code> maps each key to its work class, so <code><a href="#authorize_step">authorize_step()</a></code> can
+add the classes up again from what the ledger holds at that moment. A key
+with no class there counts toward the total and toward no class floor.</p>
 </div>
 
 
                             <div id="Accumulation.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Accumulation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">total</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">by_class</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">receipts_used</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">reasons</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">skipped</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">receipt_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">weights</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+        <span class="name">Accumulation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">total</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">by_class</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">receipts_used</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">reasons</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">skipped</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">receipt_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">weights</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">classes</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -4162,13 +4227,24 @@ it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each r
     
 
                             </div>
+                            <div id="Accumulation.classes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">classes</span><span class="annotation">: Dict[str, str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Accumulation.classes"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="NonceLedger">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass</div>
 
     <span class="def">class</span>
-    <span class="name">NonceLedger</span>:
+    <span class="name">NonceLedger</span><wbr>(<span class="base">vouch.profiles.pacing._common.LockedState</span>):
 
         
     </div>
@@ -4179,6 +4255,26 @@ it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each r
 <p>Partial consumption lets a receipt whose measure exceeds one step's
 requirement carry its remainder to a later step, while preventing the same
 measure from being counted twice. Entries are keyed by <code><a href="#receipt_key">receipt_key()</a></code>.</p>
+
+<p>Threads may share one ledger: each change takes its turn, and
+<code><a href="#authorize_step">authorize_step()</a></code> checks and spends the receipts of a step in one turn.</p>
+
+<p>The ledger lives in this object only. After a restart a new ledger knows
+nothing: every receipt that was spent, in part or in full, counts at its
+full measure again. To keep what was spent, save <code><a href="#NonceLedger.remaining">remaining</a></code> and
+<code><a href="#NonceLedger.consumed">consumed</a></code> after each step and pass them back:
+<code>NonceLedger(remaining=saved_remaining, consumed=saved_consumed)</code>. Two
+processes with a ledger each do not see each other's spending.</p>
+
+<p>A saved amount never counts for more than the receipt's own measure.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  Saved state passed in is of the wrong kind: an amount
+that is not a finite number, zero or more, or spent receipts that
+are not a list or a set of keys.</li>
+</ul>
 </div>
 
 
@@ -4227,6 +4323,9 @@ measure from being counted twice. Entries are keyed by <code><a href="#receipt_k
     <a class="headerlink" href="#NonceLedger.register"></a>
     
             <div class="docstring"><p>Record a receipt's full measure as available.</p>
+
+<p>An amount the ledger holds already stays, cut down to the measure when
+it is larger: a receipt never backs more than it states.</p>
 </div>
 
 
@@ -4257,6 +4356,12 @@ measure from being counted twice. Entries are keyed by <code><a href="#receipt_k
     <a class="headerlink" href="#NonceLedger.spend"></a>
     
             <div class="docstring"><p>Spend part or all of a receipt's measure.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>amount</code> is negative or not a finite number.</li>
+</ul>
 </div>
 
 
@@ -4316,8 +4421,22 @@ receipt.</p>
 <p>Consumption happens at issuance, so a subsequent step must be supported by
 oversight work that has not already been spent. Each receipt is debited by
 the raw measure that covers its weighted share of the requirement. The
-<code>ledger</code> must be the one passed to <code><a href="#accumulate">accumulate()</a></code>, and the step is
-refused when that ledger no longer backs the accumulation.</p>
+<code>ledger</code> must be the one passed to <code><a href="#accumulate">accumulate()</a></code>.</p>
+
+<p>The ratio and the class floors are checked against what the ledger holds
+at the moment of issuance, in the same turn as the spending. So when
+another step has spent part of the same receipts since the accumulation
+was made, this step is judged on what is left, and the authorization
+states what was left: <code>oversightMeasure</code>, <code>oversightByClass</code> and
+<code>receipts</code> are the live figures.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  The predicate is not satisfied, or the ledger no longer
+holds enough unspent oversight for the ratio or for a class floor.
+Nothing is spent then.</li>
+</ul>
 </div>
 
 
@@ -5211,6 +5330,9 @@ envelope, will have narrowed.</p>
 <code>maxConsequenceClass</code>, and an envelope without one admits nothing. When a
 pace epoch rate is given, the faster of it and the record's own decay rate
 applies, so an epoch can only speed decay up.</p>
+
+<p>Before the record's <code>anchoredAt</code> nothing is admitted, whatever the
+thresholds say: the reason is <code>not_yet_anchored</code>.</p>
 </div>
 
 
@@ -5341,6 +5463,23 @@ expansion, because a false negative here is an authority-escalation bug.</p>
 <p>Each period the author reveals the previous secret and commits to the next.
 A lapse is a declared release condition, so a registration outlives the
 author's capacity or willingness to act.</p>
+
+<p>A lapse is silence after a sign of life, so a chain that has seen none has
+not lapsed. The chain lives in this object only: a service that restarts
+must save <code><a href="#LivenessChain.commitment">commitment</a></code> and <code><a href="#LivenessChain.last_seen">last_seen</a></code> and pass them back, because a
+new chain knows nothing about the author and never lapses. <code><a href="#LivenessChain.last_seen">last_seen</a></code>
+may come back as the text it was saved as, such as
+<code>chain.last_seen.isoformat()</code>. To count the author's silence from the
+day of the registration, start the chain with
+<code>LivenessChain(last_seen=registered_at)</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  A saved <code><a href="#LivenessChain.last_seen">last_seen</a></code> is not a time with a timezone, or
+lies more than two minutes ahead of this clock, or a saved
+<code><a href="#LivenessChain.commitment">commitment</a></code> is not text.</li>
+</ul>
 </div>
 
 
@@ -5391,6 +5530,16 @@ author's capacity or willingness to act.</p>
     <a class="headerlink" href="#LivenessChain.pulse"></a>
     
             <div class="docstring"><p>Reveal the previous secret and commit to the next. False on a break.</p>
+
+<p><code>at_time</code> is when this service got the sign of life, by its own
+clock, so that a lapse is measured on that one clock.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>at_time</code> has no timezone, or lies more than two
+minutes ahead of this clock. Nothing is changed then.</li>
+</ul>
 </div>
 
 
@@ -5406,6 +5555,15 @@ author's capacity or willingness to act.</p>
     <a class="headerlink" href="#LivenessChain.lapsed"></a>
     
             <div class="docstring"><p>True if the chain has gone quiet for longer than the declared gap.</p>
+
+<p>False for a chain that has seen no sign of life yet. A release cannot
+be undone, so it needs a chain that is known to have gone quiet.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>at_time</code> has no timezone.</li>
+</ul>
 </div>
 
 
@@ -5935,6 +6093,15 @@ must then match it.</p>
 
 <p>In ordinal mode the revealed values are differences from the descriptor's
 reference, so ordering and gaps are established without levels.</p>
+
+<p>Equal values share a place. When several participants share the maximum,
+<code>result</code> is None and <code>tied</code> names all of them. An ordering lists equal
+values by name, with a gap of 0.0 between them, and <code>tied</code> holds one list
+of names for each shared place. <code>tied</code> is there only when values are
+equal. The order the reveals arrived in never matters.</p>
+
+<p>Every predicate uses one meaning of equal: two values are equal when they
+agree to 12 decimal places, so <code>0.1 + 0.2</code> and <code>0.3</code> are.</p>
 </div>
 
 

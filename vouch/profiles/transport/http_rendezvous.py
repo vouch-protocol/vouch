@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
@@ -57,7 +58,8 @@ try:  # FastAPI is optional; the routes below need these at module level
 except ImportError:  # pragma: no cover - exercised only without FastAPI
     FastAPI = Request = Response = JSONResponse = None  # type: ignore[assignment,misc]
 
-from vouch.profiles.transport._pinned import request_pinned, request_pinned_capped
+from vouch.profiles.transport._pinned import request_pinned_capped
+from vouch.profiles.transport.http_transport import _MAX_ANSWER_BYTES
 from vouch.profiles.transport.rendezvous import (
     RendezvousFullError,
     RendezvousRateLimitError,
@@ -67,6 +69,8 @@ from vouch.profiles.transport.rendezvous import (
     route_record_size_problem,
 )
 from vouch.profiles.transport.udna import DEFAULT_FACET
+
+logger = logging.getLogger(__name__)
 
 #: Path prefix the service mounts its two routes under.
 RECORDS_PATH = "/vouch/rendezvous/records"
@@ -313,15 +317,18 @@ class HttpRendezvousResolver:
         Publish a signed route record. Verifies the record locally first, so a
         caller never ships an unsigned or expired record, then POSTs it. Raises
         :class:`ValueError` if the record does not verify, or
-        :class:`httpx.HTTPStatusError` if the rendezvous rejects it.
+        :class:`httpx.HTTPStatusError` if the rendezvous rejects it. At most
+        :data:`MAX_RESPONSE_BYTES` of its answer are read, and only the status
+        counts.
         """
         if not record.verify():
             raise ValueError("refusing to announce a route record that fails verification")
         client = self._get_client()
-        response = await request_pinned(
+        response, _body = await request_pinned_capped(
             client,
             "POST",
             self._records_url(),
+            max_bytes=MAX_RESPONSE_BYTES,
             validate=self._validate_target,
             json=record.to_wire(),
         )
@@ -448,21 +455,33 @@ class HttpRendezvousChannel:
         return await self._resolver.resolve(did, facet) is not None
 
     async def exchange(self, udna_address: str, frame: bytes) -> bytes:
+        """
+        POST a frame to the endpoint the DID announced, and return the answer.
+        At most 1 MiB of it is read, uncompressed.
+        The answer to a frame that was taken is empty when it is larger, or
+        still not whole after 30 seconds.
+        """
         did, facet = self._split(udna_address)
         endpoint = await self._resolver.resolve(did, facet)
         if endpoint is None:
             raise KeyError(f"no route record for {did} on facet {facet}")
         client = self._get_client()
-        response = await request_pinned(
+        response, answer = await request_pinned_capped(
             client,
             "POST",
             endpoint,
+            max_bytes=_MAX_ANSWER_BYTES,
             validate=self._validate_endpoint,
             content=frame,
             headers={"Content-Type": "application/json", "Accept": "application/json"},
         )
         response.raise_for_status()
-        return response.content
+        if answer is None:
+            logger.warning(
+                "the answer of %s was too large, compressed or too slow, so it was not read", did
+            )
+            return b""
+        return answer
 
     async def close(self) -> None:
         if self._client is not None and self._owns_client:

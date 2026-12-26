@@ -204,7 +204,9 @@ class TrustedLog:
         if not isinstance(proof, list) or not all(isinstance(step, str) for step in proof):
             return False
         try:
-            failure = transparency.check_consistency(tree_head, self.head, proof)
+            failure = transparency.check_consistency(
+                tree_head, self.head, proof, log_public_key=self.public_key
+            )
         except (transparency.TransparencyError, ValueError, TypeError, KeyError):
             return False
         return failure is None
@@ -467,7 +469,9 @@ def _prove_one(entry: Any, evidence: Dict[str, Any], log: TrustedLog) -> Optiona
     if leaf is None or isinstance(logged, (bytes, bytearray)):
         return None
     try:
-        failure = transparency.check_inclusion(leaf, index, tree_head, path)
+        failure = transparency.check_inclusion(
+            leaf, index, tree_head, path, log_public_key=log.public_key
+        )
         logged_by = parse_iso(str(tree_head.get("validFrom")))
     except (
         PacingError,

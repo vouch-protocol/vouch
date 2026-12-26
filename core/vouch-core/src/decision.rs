@@ -46,7 +46,9 @@ use crate::multikey;
 use crate::pq;
 use crate::revoked_list::{self, RevokedList};
 use crate::status_list;
-use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
+use crate::time::{
+    check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState, MAX_CLOCK_SKEW_SECONDS,
+};
 
 /// The refusal when the issuer's key cannot be established.
 pub const REASON_NO_KEY: &str = "no key to check the signature with";
@@ -65,6 +67,18 @@ pub const REASON_BUDGET: &str = "verifier_budget_exceeded";
 pub const REASON_CHAIN_REQUIRED: &str = "delegation_chain_required";
 /// The refusal a host gives when its replay store already holds the key.
 pub const REASON_REPLAYED: &str = "this credential was already used";
+/// The refusal when the credential's validity window has ended.
+pub const REASON_EXPIRED: &str = "the credential expired";
+/// The refusal when the credential's validity window has not started.
+pub const REASON_NOT_YET_VALID: &str = "the credential is not yet valid";
+/// The cause, for the host's log and its help text, of a refusal for the
+/// validity window when the credential's Ed25519 signature holds under a key
+/// already at hand: the window is the one its signer signed.
+pub const CAUSE_SIGNATURE_HOLDS: &str = "the signature holds";
+/// The cause of a refusal for the validity window when the credential's
+/// Ed25519 signature does not hold under a key already at hand: the window may
+/// not be the one its signer signed.
+pub const CAUSE_SIGNATURE_DOES_NOT_HOLD: &str = "the signature does not hold";
 /// Credentials valid this long or less (12 hours) are single use.
 pub const DEFAULT_MAX_REPLAY_WINDOW_SECONDS: f64 = 12.0 * 60.0 * 60.0;
 /// The clock skew the reference verifier allows by default, in seconds.
@@ -79,7 +93,7 @@ const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 const REQUIRED_TYPES: [&str; 2] = ["VerifiableCredential", "VouchCredential"];
 const SUPPORTED_VOUCH_VERSIONS: [&str; 1] = ["1.0"];
 const ASSERTION: &str = "assertionMethod";
-const ROOT_PLACEHOLDER: &str = "<root DID>";
+pub(crate) const ROOT_PLACEHOLDER: &str = "<root DID>";
 const VALUE_ERROR: &str = "ValueError";
 const WEAK_KEY_ERROR: &str = "WeakKeyError";
 const NS_PER_SECOND: i128 = 1_000_000_000;
@@ -235,7 +249,10 @@ pub struct ReplayIdentity {
     /// The replay key ([`crate::credentials::replay_key`]).
     pub key: String,
     /// Seconds since the epoch until which the key is kept: validUntil plus
-    /// the clock skew.
+    /// the largest clock skew any verifier may allow
+    /// ([`MAX_CLOCK_SKEW_SECONDS`]), whatever skew this verifier uses. A
+    /// store shared by verifiers with different skews then keeps the
+    /// credential for as long as any of them could still accept it.
     pub expires_at: f64,
     /// False when the credential is valid longer than the replay window: it
     /// is meant to be shown many times, so the host neither refuses nor
@@ -267,6 +284,13 @@ pub struct Decision {
     /// [`hybrid::CAUSE_PROOF_MISSING`]). For the host's log: `reason` is the
     /// same with and without it.
     pub cause: Option<&'static str>,
+    /// For a refusal over the validity window whose signature holds
+    /// ([`CAUSE_SIGNATURE_HOLDS`]): the signed end time (the credential
+    /// expired) or start time (it is not yet valid), as the verifier read it,
+    /// in UTC ISO 8601 with `Z`. None on every other path, and always None
+    /// when the signature does not hold or was not checked, since the times
+    /// could have been changed too.
+    pub window_time: Option<String>,
     /// The DID or the grant digest on the server's revoked list that refused
     /// the credential ([`crate::revoked_list`]), or what is wrong with the
     /// list. For the host's log.
@@ -274,6 +298,18 @@ pub struct Decision {
 }
 
 impl Decision {
+    /// The fixed code of a refusal ([`crate::help::REFUSAL_CODES`]), the same
+    /// in every language, such as `link_signature_invalid`. `None` when the
+    /// credential is valid, or when the refusal has no code. It is for showing,
+    /// logging and testing: read `valid` to decide. [`decide_json`] does not
+    /// carry it.
+    pub fn code(&self) -> Option<&'static str> {
+        if self.valid {
+            return None;
+        }
+        crate::help::code_for(self.reason.as_deref()?, None)
+    }
+
     fn refuse(reason: impl Into<String>) -> Self {
         Self {
             valid: false,
@@ -283,6 +319,7 @@ impl Decision {
             issuer_key: None,
             limit: None,
             cause: None,
+            window_time: None,
             revoked_entry: None,
         }
     }
@@ -336,7 +373,9 @@ pub fn untrusted_root_reason(root: Option<&str>, roots_given: bool) -> String {
     }
 }
 
-fn showable_did(s: &str) -> bool {
+/// Whether a DID is plain enough to print: `did:[a-z0-9]+:` and then 1 to
+/// 200 of `A-Za-z0-9._:%-`.
+pub(crate) fn showable_did(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("did:") else {
         return false;
     };
@@ -358,9 +397,12 @@ fn showable_did(s: &str) -> bool {
 pub(crate) fn shown_did(did: Option<&Value>) -> String {
     match did.and_then(Value::as_str) {
         Some(s) if showable_did(s) => crate::grant_chain::py_repr_str(s),
-        _ => "a DID with unusual characters (not shown)".into(),
+        _ => DID_NOT_SHOWN.into(),
     }
 }
+
+/// What a refusal says in place of a DID it does not repeat.
+pub(crate) const DID_NOT_SHOWN: &str = "a DID with unusual characters (not shown)";
 
 /// The issuer DID the reference reads: a string, or the `id` of an issuer
 /// object, that starts with "did:" and is longer than "did:".
@@ -476,8 +518,8 @@ pub fn structure_problem_as(
         WindowState::Inverted => {
             return Some("the credential's validity window ends before it starts".into())
         }
-        WindowState::Expired => return Some("the credential expired".into()),
-        WindowState::NotYetValid => return Some("the credential is not yet valid".into()),
+        WindowState::Expired => return Some(REASON_EXPIRED.into()),
+        WindowState::NotYetValid => return Some(REASON_NOT_YET_VALID.into()),
         WindowState::Ok => {}
     }
     grant_chain::binding_fields_problem(&credential["credentialSubject"]).map(String::from)
@@ -1265,31 +1307,30 @@ pub fn replay_window_too_long(credential: &Value, max_replay_window_seconds: f64
     Ok(window_seconds(credential)? > check_replay_window(max_replay_window_seconds)?)
 }
 
-fn identity_from(
-    cred: &Value,
-    proofs: &Proofs,
-    skew_seconds: i64,
-    max_window: f64,
-) -> Result<ReplayIdentity> {
+fn identity_from(cred: &Value, proofs: &Proofs, max_window: f64) -> Result<ReplayIdentity> {
     let issuer = issuer_did(cred).unwrap_or_default();
     let key = crate::credentials::replay_key(issuer, &proofs.replay_proof_value())?;
     let until = cred
         .get("validUntil")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::Json("credential missing validUntil".into()))?;
-    // As the reference computes it: validUntil read to the microsecond, as
-    // seconds (micros / 10^6, one correctly rounded division), plus the skew.
+    // validUntil read to the microsecond, as seconds (micros / 10^6, one
+    // correctly rounded division), plus the largest skew any verifier may
+    // allow. Verifiers that share a store may each allow a different skew,
+    // and the one that marks a credential must keep it for all of them.
     let until_micros = parse_protocol_time_ns(until)?.div_euclid(1000);
     Ok(ReplayIdentity {
         key,
-        expires_at: until_micros as f64 / 1e6 + skew_seconds as f64,
+        expires_at: until_micros as f64 / 1e6 + MAX_CLOCK_SKEW_SECONDS as f64,
         single_use: !replay_window_too_long(cred, max_window)?,
     })
 }
 
 /// `(replay key, keep-until)` for a credential that has already verified
 /// (the reference's `vouch.verifier.replay_identity`), with whether it is
-/// single use under `max_replay_window_seconds`.
+/// single use under `max_replay_window_seconds`. The keep-until is
+/// validUntil plus [`MAX_CLOCK_SKEW_SECONDS`] for every skew: the skew given
+/// here is only how the proofs are read.
 ///
 /// Errors: a skew outside 0..120, a malformed `now` or validity window, a
 /// replay window that is not a positive number, or proofs of a shape the
@@ -1307,12 +1348,7 @@ pub fn replay_identity(
     let issuer = issuer_did(credential).unwrap_or_default();
     let proofs =
         read_proofs(credential, issuer, now, skew).map_err(|p| CoreError::Json(p.into()))?;
-    identity_from(
-        credential,
-        &proofs,
-        clock_skew_seconds,
-        max_replay_window_seconds,
-    )
+    identity_from(credential, &proofs, max_replay_window_seconds)
 }
 
 // ---------------------------------------------------------------------------
@@ -1424,6 +1460,170 @@ pub(crate) fn format_time_micros(ns: i128) -> Result<String> {
 
 type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 
+/// For a credential refused for its validity window, which is checked before
+/// any signature: whether its Ed25519 signature holds, so a host can say the
+/// window is the one its signer signed ([`CAUSE_SIGNATURE_HOLDS`]) or that the
+/// credential was changed or signed with another key
+/// ([`CAUSE_SIGNATURE_DOES_NOT_HOLD`]). Only a key already at hand is used:
+/// the key handed over, a pinned or resolved key, the did:key itself, or a
+/// document the host already gave. Nothing is fetched for it, and a chain over
+/// the verifier's budget is not read. None for any other refusal, or when no
+/// such key is at hand. The refusal is the same either way.
+///
+/// When the decision would require a post-quantum proof too (`requireSuites`,
+/// `requirePostQuantum`, or a post-quantum key handed over, resolved or
+/// published), the signature holds only when every proof of the set holds
+/// under a key at hand. A required proof that is missing, or whose key is not
+/// at hand, gives None.
+fn window_signature_cause(
+    input: &DecisionInput,
+    reason: &str,
+) -> Option<(&'static str, Option<String>)> {
+    if reason != REASON_EXPIRED && reason != REASON_NOT_YET_VALID {
+        return None;
+    }
+    let cred = &input.credential;
+    let issuer = issuer_did(cred)?;
+    if let Some(chain) = cred["credentialSubject"].get("delegationChain") {
+        if !matches!(
+            crate::attenuation::chain_budget_exceeded(chain, input.max_depth),
+            Ok(None)
+        ) {
+            return None;
+        }
+    }
+    let eddsa = match cred.get("proof") {
+        Some(p @ Value::Object(_)) => p.clone(),
+        Some(Value::Array(items)) => hybrid::set_members(items)?.eddsa.clone(),
+        _ => return None,
+    };
+    if hybrid::Suite::of_proof(&eddsa) != Some(hybrid::Suite::Eddsa) {
+        return None;
+    }
+    let source = KeySource {
+        keys: effective_keys(input),
+        mldsa44: &input.mldsa44_keys,
+        slhdsa128: &input.slhdsa128_keys,
+        documents: &input.documents,
+    };
+    let key = match &input.public_key {
+        Some(KeyEntry::Ed25519(k)) => {
+            let pinned = strict_ed25519(k)?;
+            if issuer.starts_with("did:key:") && did_key_key(issuer).as_ref() != Some(&pinned) {
+                return None;
+            }
+            pinned
+        }
+        Some(KeyEntry::Unusable) => return None,
+        None => {
+            let vm = eddsa.get("verificationMethod").and_then(Value::as_str);
+            source.keys(issuer, vm, None, None).ed25519?
+        }
+    };
+    let mut candidate = without_proof(cred);
+    candidate["proof"] = eddsa;
+    if verify_ed25519_proof(&candidate, &key) != Ok(true) {
+        return Some((CAUSE_SIGNATURE_DOES_NOT_HOLD, None));
+    }
+    if !window_post_quantum_holds(input, issuer, &source, &key)? {
+        return Some((CAUSE_SIGNATURE_DOES_NOT_HOLD, None));
+    }
+    // The signature holds, so the times are the signed ones: the end of the
+    // window for an expired credential, its start for one not yet valid.
+    let field = if reason == REASON_EXPIRED {
+        "validUntil"
+    } else {
+        "validFrom"
+    };
+    let time = cred
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|t| parse_protocol_time_ns(t).ok())
+        .map(protocol_time_ns_to_iso);
+    Some((CAUSE_SIGNATURE_HOLDS, time))
+}
+
+/// For [`window_signature_cause`]: whether the post-quantum proofs the
+/// decision would require hold, under keys already at hand. `Some(true)` when
+/// none is required. None when a required proof is missing, or a proof's key
+/// is not at hand, so nothing is said about the signature.
+fn window_post_quantum_holds(
+    input: &DecisionInput,
+    issuer: &str,
+    source: &KeySource<'_>,
+    ed25519: &[u8],
+) -> Option<bool> {
+    let cred = &input.credential;
+    let set = match cred.get("proof") {
+        Some(Value::Array(items)) => hybrid::set_members(items),
+        _ => None,
+    };
+    let vm = |p: Option<&Value>| {
+        p.and_then(|p| p.get("verificationMethod"))
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let (ml_vm, slh_vm) = match &set {
+        Some(members) => (vm(members.mldsa44), vm(members.slhdsa128)),
+        None => (None, None),
+    };
+    let published = source.keys(issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
+    let mut required = hybrid::Required {
+        post_quantum: input.require_post_quantum,
+        mldsa44: input.mldsa44_public_key.is_some()
+            || published.publishes_mldsa44
+            || input.mldsa44_keys.contains_key(issuer),
+        slhdsa128: input.slhdsa128_public_key.is_some()
+            || published.publishes_slhdsa128
+            || input.slhdsa128_keys.contains_key(issuer),
+    };
+    for suite in &input.require_suites {
+        required = required.with(*suite);
+    }
+    if !required.any() {
+        return Some(true);
+    }
+    let members = set?;
+    if !required.met_by(&hybrid::proof_suites(cred)) {
+        return None;
+    }
+    // A key handed over that is not a key of its kind is refused by the
+    // decision; nothing is said here.
+    let mldsa44 = match &input.mldsa44_public_key {
+        Some(Some(k)) if k.len() == pq::MLDSA44_PUBLIC_LEN => Some(k.clone()),
+        Some(_) => return None,
+        None => published.mldsa44,
+    };
+    let slhdsa128 = match &input.slhdsa128_public_key {
+        Some(Some(k)) if k.len() == crate::slh::SLHDSA128_PUBLIC_LEN => Some(k.clone()),
+        Some(_) => return None,
+        None => published.slhdsa128,
+    };
+    if (members.mldsa44.is_some() && mldsa44.is_none())
+        || (members.slhdsa128.is_some() && slhdsa128.is_none())
+    {
+        return None;
+    }
+    Some(verify_proof_set(cred, ed25519, mldsa44.as_deref(), slhdsa128.as_deref()) == Ok(true))
+}
+
+/// A protocol time in nanoseconds as UTC ISO 8601 with `Z`: whole seconds,
+/// and the fraction only when there is one, without trailing zeros.
+fn protocol_time_ns_to_iso(ns: i128) -> String {
+    let seconds = ns.div_euclid(1_000_000_000) as i64;
+    let fraction = ns.rem_euclid(1_000_000_000);
+    let whole = crate::time::epoch_seconds_to_iso(seconds);
+    if fraction == 0 {
+        return whole;
+    }
+    let digits = alloc::format!("{fraction:09}");
+    alloc::format!(
+        "{}.{}Z",
+        whole.trim_end_matches('Z'),
+        digits.trim_end_matches('0')
+    )
+}
+
 /// The checks that need nothing fetched, in the reference's order: the
 /// shape, the trusted issuers, every proof's own fields, and for a
 /// delegation chain the size guard and depth budget, the trusted roots and
@@ -1524,7 +1724,17 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let input = &at_microseconds(input)?;
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
-        Err(reason) => return Ok(Decision::refuse_early(reason, input)),
+        Err(reason) => {
+            let (cause, window_time) = match window_signature_cause(input, &reason) {
+                Some((cause, time)) => (Some(cause), time),
+                None => (None, None),
+            };
+            return Ok(Decision {
+                cause,
+                window_time,
+                ..Decision::refuse_early(reason, input)
+            });
+        }
     };
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
@@ -1789,12 +1999,12 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         replay: Some(identity_from(
             cred,
             &proofs,
-            input.clock_skew_seconds,
             input.max_replay_window_seconds,
         )?),
         issuer_key: keys.ed25519.clone(),
         limit: None,
         cause: None,
+        window_time: None,
         revoked_entry: None,
     })
 }
@@ -1828,6 +2038,9 @@ pub struct FetchPlan {
     /// For the host's log: why a grant's proofs were refused, as [`decide`]
     /// gives it.
     pub cause: Option<&'static str>,
+    /// The signed time of a window refusal whose signature holds, as
+    /// [`decide`] gives it.
+    pub window_time: Option<String>,
     /// DIDs whose DID document (did:web) or log (did:webvh) to fetch.
     pub dids: Vec<String>,
     /// Status list URLs to fetch.
@@ -1899,6 +2112,10 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             let (_, chain, _) = match precheck(input)? {
                 Ok(pre) => pre,
                 Err(reason) => {
+                    if let Some((cause, time)) = window_signature_cause(input, &reason) {
+                        plan.cause = Some(cause);
+                        plan.window_time = time;
+                    }
                     plan.refusal = Some(reason);
                     return Ok(plan);
                 }
@@ -1933,6 +2150,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             if !decision.valid {
                 plan.refusal = decision.reason;
                 plan.cause = decision.cause;
+                plan.window_time = decision.window_time;
                 return Ok(plan);
             }
             if !input.check_status {
@@ -1964,6 +2182,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                 if !decision.valid {
                     plan.refusal = decision.reason;
                     plan.cause = decision.cause;
+                    plan.window_time = decision.window_time;
                 }
             }
         }
@@ -2300,6 +2519,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     if let Some(cause) = decision.cause {
         out["cause"] = json!(cause);
     }
+    if let Some(time) = &decision.window_time {
+        out["windowTime"] = json!(time);
+    }
     if let Some(entry) = &decision.revoked_entry {
         out["revokedEntry"] = json!(entry);
     }
@@ -2512,6 +2734,9 @@ pub fn fetch_plan_json_with_clock(
     if let Some(cause) = plan.cause {
         out["cause"] = json!(cause);
     }
+    if let Some(time) = &plan.window_time {
+        out["windowTime"] = json!(time);
+    }
     Ok(out)
 }
 
@@ -2712,6 +2937,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_window_time_is_utc_with_z() {
+        let at = |t: &str| protocol_time_ns_to_iso(parse_protocol_time_ns(t).unwrap());
+        assert_eq!(at("2026-05-01T12:04:00Z"), "2026-05-01T12:04:00Z");
+        assert_eq!(at("2026-05-01T12:04:00.500Z"), "2026-05-01T12:04:00.5Z");
+        assert_eq!(
+            at("2026-05-01T12:04:00.000001Z"),
+            "2026-05-01T12:04:00.000001Z"
+        );
+        assert_eq!(at("2026-05-01T14:04:00+02:00"), "2026-05-01T12:04:00Z");
+    }
+
+    #[test]
     fn showable_dids() {
         assert!(showable_did("did:web:example.com"));
         assert!(showable_did("did:key:z6Mk"));
@@ -2719,6 +2956,16 @@ mod tests {
         assert!(!showable_did("did:web:"));
         assert!(!showable_did("did:web:a b"));
         assert!(!showable_did(&format!("did:web:{}", "a".repeat(201))));
+        assert!(showable_did(&format!("did:{}:x", "a".repeat(51))));
+        // Any plain DID is named, however long its method. A reason past the
+        // lookup limit has no code; the refusal stands.
+        let long = format!("did:{}:x", "a".repeat(9000));
+        assert!(showable_did(&long));
+        let named = untrusted_root_reason(Some(&long), true);
+        assert!(named.contains(&long));
+        assert_eq!(crate::help::code_for(&named, None), None);
+        let fits = format!("did:{}:x", "a".repeat(4000));
+        assert!(untrusted_root_reason(Some(&fits), false).contains(&fits));
         assert_eq!(
             untrusted_root_reason(Some("did:web:root.example"), true),
             "the chain's starting point is not trusted: run `vouch trust did:web:root.example` \

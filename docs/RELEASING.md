@@ -23,6 +23,11 @@ Bump the version in the relevant manifest (Cargo.toml, .csproj, build.gradle.kts
 package.json, pyproject.toml) before tagging. The npm and PyPI workflows skip
 versions that already exist, so re-running is safe.
 
+The TypeScript SDK also keeps its version in `packages/sdk-ts/src/version.ts`.
+Use `npm version <number>` in `packages/sdk-ts` and both files change
+together. If you edit package.json by hand, run
+`node scripts/write-version.mjs` there too, and commit both files.
+
 ## Picking a version number
 
 Every package uses three numbers, MAJOR.MINOR.PATCH, like 4.4.1. We move them slowly.
@@ -59,6 +64,16 @@ Until step 3 runs, the pin files hold no entry for the version, and the
 launchers refuse to download it. The PyPI and npm publish workflows run
 `python3 scripts/check_sidecar_pins.py` first and stop when either pin file
 lacks the launchers' `SIDECAR_VERSION` or any of its five binaries.
+
+## After a Python release: move the "new in" marks
+
+The developer reference on the website is built from main, so it shows the
+next release. Anything the last release did not have is marked "new in" the
+next number. After you push a `py-v*` tag, move those marks on:
+
+1. `python3 scripts/reference/released.py py-vX.Y.Z --next A.B.C`, with the tag
+   you just pushed and the number the next release will carry.
+2. `python3 scripts/reference/build_all.py`, then commit the changes.
 
 ## Required repository secrets
 

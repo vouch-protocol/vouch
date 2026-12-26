@@ -258,9 +258,11 @@ pub fn check_value(value: &Value) -> Result<()> {
 
 /// Parse JSON text into a [`Value`], refusing text nested past
 /// [`NO_STD_MAX_NESTING`] in a `no_std` build before serde_json reads it.
-/// Firmware should read every JSON input it hands to the core with this.
+/// Firmware should read every JSON input it hands to the core with this. It
+/// also refuses a whole number outside the 64-bit range.
 pub fn parse(text: &str) -> Result<Value> {
     check_text(text.as_bytes())?;
+    crate::jcs::check_whole_numbers(text)?;
     serde_json::from_str(text).map_err(|e| CoreError::Json(format!("json: {e}")))
 }
 
@@ -439,17 +441,29 @@ mod tests {
 
     fn sources() -> Vec<(String, String)> {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let std_only = [
-            "recovery.rs",
-            "recovery_json.rs",
-            "threshold.rs",
-            "threshold_json.rs",
-        ];
+        // The modules `lib.rs` builds only with a feature on. The no_std build
+        // does not have them.
+        let lib = std::fs::read_to_string(format!("{dir}/lib.rs")).unwrap();
+        let lines: Vec<&str> = lib.lines().collect();
+        let std_only: Vec<String> = lines
+            .windows(2)
+            .filter(|pair| pair[0].starts_with("#[cfg(feature = "))
+            .filter_map(|pair| {
+                let line = pair[1].strip_prefix("pub ").unwrap_or(pair[1]);
+                Some(format!(
+                    "{}.rs",
+                    line.strip_prefix("mod ")?.strip_suffix(';')?
+                ))
+            })
+            .collect();
+        for known in ["recovery.rs", "threshold.rs", "guard.rs"] {
+            assert!(std_only.iter().any(|f| f == known), "{known}");
+        }
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let file = path.file_name().unwrap().to_str().unwrap().to_string();
-            if !file.ends_with(".rs") || std_only.contains(&file.as_str()) {
+            if !file.ends_with(".rs") || std_only.contains(&file) {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();

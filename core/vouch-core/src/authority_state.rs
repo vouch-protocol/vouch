@@ -35,6 +35,18 @@ pub const STATUS_INCIDENT: &str = "incident";
 pub const STATUS_EXPOSURE_BREACHED: &str = "exposure_breached";
 pub const STATUS_REVOKED: &str = "revoked";
 
+/// The status as a reason shows it: a short status word as it is, anything
+/// else as `other`. A status comes from the caller, who may have pasted a key
+/// there by mistake, and a reason is often logged.
+fn shown_status(status: &str) -> &str {
+    let word = status.len() <= 32 && status.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    if word {
+        status
+    } else {
+        "other"
+    }
+}
+
 // Refusal reasons of the authority-state-by-reference rules, the same text in
 // every language binding.
 pub const AUTHORITY_STATE_MISSING: &str = "authority_state_missing";
@@ -461,55 +473,11 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
             d.deserialize_any(Visit).map(NoDup)
         }
     }
-    if let Some(literal) = integer_out_of_range(text) {
-        return Err(CoreError::Json(format!(
-            "the whole number {literal} is outside the 64-bit range, so it has no exact \
-             JSON reading"
-        )));
-    }
+    crate::jcs::check_whole_numbers(text)?;
     crate::nesting::check_text(text.as_bytes())?;
     serde_json::from_str::<NoDup>(text)
         .map(|NoDup(v)| v)
         .map_err(|e| CoreError::Json(e.to_string()))
-}
-
-/// The first number literal with no fraction and no exponent that does not
-/// fit a 64-bit integer (signed or unsigned), outside strings. Such a number
-/// is read as the nearest double, so several texts would read the same and
-/// verify under one signature.
-fn integer_out_of_range(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    if bytes[i] == b'\\' {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                i += 1;
-            }
-            b'-' | b'0'..=b'9' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len()
-                    && matches!(bytes[i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
-                {
-                    i += 1;
-                }
-                let literal = &text[start..i];
-                let integer = !literal.contains(['.', 'e', 'E']);
-                if integer && literal.parse::<i64>().is_err() && literal.parse::<u64>().is_err() {
-                    return Some(literal.chars().take(40).collect());
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    None
 }
 
 /// Parse an AuthorityState sent as JSON text: duplicate keys refused (see
@@ -1079,7 +1047,10 @@ pub fn evaluate_authority_freshness_with(
         if status != STATUS_ACTIVE {
             return Ok(mk(
                 false,
-                format!("authority_status_not_active:status={status}"),
+                format!(
+                    "authority_status_not_active:status={}",
+                    shown_status(status)
+                ),
             ));
         }
     }
@@ -1831,6 +1802,40 @@ mod tests {
         .unwrap();
         assert!(!v.allow);
         assert_eq!(v.reason, "authority_status_not_active:status=suspended");
+    }
+
+    #[test]
+    fn a_status_that_is_no_status_word_is_not_repeated() {
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let jwk = r#"{"crv":"Ed25519","d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"}"#;
+        let multikey = "z3u2en7t5LR2WtQH5PfsqxkYrcWDRmS1iqbVJm9u5dMzpxsJ";
+        let long = "a".repeat(33);
+        for status in [seed, jwk, multikey, "Suspended", long.as_str()] {
+            let v = evaluate_authority_freshness(
+                CONSEQUENCE_SENSITIVE,
+                Some(9),
+                Some(9),
+                Some(status),
+                None,
+            )
+            .unwrap();
+            assert!(!v.allow);
+            assert_eq!(v.reason, "authority_status_not_active:status=other");
+        }
+        for status in ["", "paused", "exposure_breached"] {
+            let v = evaluate_authority_freshness(
+                CONSEQUENCE_SENSITIVE,
+                Some(9),
+                Some(9),
+                Some(status),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                v.reason,
+                format!("authority_status_not_active:status={status}")
+            );
+        }
     }
 
     #[test]

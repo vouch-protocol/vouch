@@ -187,7 +187,7 @@ func checkCounts(threshold, shares int) error {
 // the request (wiped after the call) and decodes its answer. A refusal comes
 // back with the core's text.
 func recoveryRules(request map[string]any, secrets map[string][]byte) (map[string]any, error) {
-	if err := checkUTF8(request); err != nil {
+	if err := core.CheckExactJSON(request); err != nil {
 		return nil, err
 	}
 	out, err := core.RecoveryRules(request, secrets)

@@ -75,6 +75,19 @@ def _validator(clock, did=VA, **kw):
 def test_out_of_range_integers_are_refused(agent, clock, field, value):
     req = HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=clock())
     setattr(req, field, value)
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 2**64:
+        # A whole number past 64 bits cannot be signed at all. Put it into a
+        # signed request afterwards: the validator still refuses it, without
+        # an exception.
+        with pytest.raises(ValueError, match="outside the 64-bit range"):
+            req.to_dict(resign=agent)
+        setattr(req, field, 7)
+        signed = req.to_dict(resign=agent)
+        signed["authorityEpoch"] = value
+        result = _validator(clock).validate(signed)
+        assert result.ok is False
+        assert result.reasons[0].startswith(("schema_invalid:", "malformed"))
+        return
     result = _validator(clock).validate(req.to_dict(resign=agent))
     assert result.ok is False
     assert result.reasons[0].startswith("schema_invalid:")

@@ -1,11 +1,44 @@
 /** Reading a file that may be swapped for something else while a program runs. */
 import * as fs from 'fs';
 import * as os from 'os';
-import * as path from 'path';
 
-/** `file` in full, with a leading `~` as the user's home folder. */
-export function fullPath(file: string): string {
-  return path.resolve(file === '~' || file.startsWith('~/') ? os.homedir() + file.slice(1) : file);
+import { inFolder } from './paths';
+
+/**
+ * `file` with a leading `~` read the way Python's `os.path.expanduser` and the
+ * Go SDK read it: `~` and `~/` are the home folder (`home`), and `~name/` is
+ * that user's home folder. What follows the home folder stays inside it, as in
+ * Python: `~//key` is the home folder's `key`. On Windows, `~\key` is the same.
+ * Give the result to `pathAsFound` or `pathAsWritten` from `./paths`. Node can look up
+ * only the user it runs as, so `~name/` for anyone else is refused.
+ *
+ * @param setting what `file` is, for the message, such as `VOUCH_KEY`
+ * @throws Error `file` names the home folder of another user
+ */
+export function expandHome(file: string, home: string = os.homedir(), setting?: string): string {
+  if (!file.startsWith('~')) return file;
+  // Windows also takes a backslash between folders.
+  const between = process.platform === 'win32' ? /[/\\]+/ : /\/+/;
+  const at = file.search(between);
+  const name = at < 0 ? file.slice(1) : file.slice(1, at);
+  const rest = at < 0 ? '' : file.slice(at).replace(between, '');
+  let base = home;
+  if (name) {
+    let me: os.UserInfo<string> | undefined;
+    try {
+      me = os.userInfo();
+    } catch {
+      me = undefined;
+    }
+    if (me === undefined || name !== me.username || !me.homedir) {
+      throw new Error(
+        `${setting === undefined ? file : `${setting}=${file}`} names the home folder of ${name}, which this SDK ` +
+          `cannot look up; set ${setting ?? 'it'} to the full path`,
+      );
+    }
+    base = me.homedir;
+  }
+  return rest ? inFolder(base, rest) : base;
 }
 
 /** What `read` gives once it gives the same twice: the owner of a file may be writing it at this moment. */
@@ -39,13 +72,18 @@ export function readRegularFile(file: string, limit: number): Buffer {
   }
 }
 
-/** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
+/**
+ * Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. A leading `~`
+ * is read by {@link expandHome}.
+ *
+ * @throws Error `$VOUCH_DIR` names another user's home folder
+ */
 export function vouchDir(env: Record<string, string | undefined> = process.env): string {
   const value = (env.VOUCH_DIR ?? '').trim();
   // The home folder as Python and Go see it: Windows has it in USERPROFILE.
   const home = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
-  if (!value) return path.join(home, '.vouch');
-  return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
+  if (!value) return inFolder(home, '.vouch');
+  return expandHome(value, home, 'VOUCH_DIR');
 }
 
 /** A file name as a POSIX shell reads it. */

@@ -25,7 +25,7 @@ from vouch.status.list import (
     CONSEQUENCE_SENSITIVE,
 )
 from vouch.guard import AuthorityFacts, Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.heartbeat.trust import compute_trust_at
 from vouch.credential import build_session_voucher, sign_session_voucher
@@ -57,7 +57,7 @@ def check_call(credential, voucher, validator, tier, threshold, last_seen_epoch,
         env={},
     )
     facts = AuthorityFacts(last_seen_epoch=last_seen_epoch, voucher_epoch=5)
-    guard = Guard(policy, replay_store=MemoryNonceTracker(), authority_source=lambda iss, v: facts)
+    guard = Guard(policy, replay_store=MemoryReplayStore(), authority_source=lambda iss, v: facts)
     call = Call(INTENT["action"], INTENT["resource"], tier=tier, session_voucher=voucher)
     return guard.check(credential, call)
 

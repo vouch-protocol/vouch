@@ -27,12 +27,13 @@ replica would allow the full limit.
 from __future__ import annotations
 
 import hashlib
+import math
 import threading
 import time
 from typing import Any, Dict, Optional, Protocol, Tuple
 
 from vouch.crypto import jcs
-from vouch.replay import NonceStoreError, NonceStoreFullError
+from vouch.replay import KEEP_ENDED_SECONDS, NonceStoreError, NonceStoreFullError, check_clock
 
 #: The most uses a task grant's rate may allow.
 MAX_USES = 100
@@ -77,12 +78,22 @@ class MemoryUseCounter:
 
     Holds at most ``max_size`` live counts; when full it first drops expired
     ones, then refuses (``NonceStoreFullError``) rather than forget one.
+
+    Set the clock back to before the end of a count that was dropped, and the
+    counter cannot say how often that grant was used: it raises
+    ``NonceStoreError`` until the clock is past that end. A count that has
+    ended is kept for ``KEEP_ENDED_SECONDS`` first, the same as in the replay
+    stores, so setting the clock back by less than that changes nothing. A
+    count whose window starts again under the same key gives up its old count
+    at once, so the clock set back into the old window raises the same way.
     """
 
     def __init__(self, max_size: int = 100_000) -> None:
         if isinstance(max_size, bool) or not isinstance(max_size, int) or max_size < 1:
             raise ValueError("max_size must be a positive integer")
         self._counts: Dict[str, Tuple[int, float]] = {}
+        # The latest end of any count that is no longer held.
+        self._dropped = -math.inf
         self._max = max_size
         self._lock = threading.Lock()
 
@@ -95,15 +106,38 @@ class MemoryUseCounter:
             if until < moment:
                 return False  # past its end: no use is left
             entry = self._counts.get(key)
-            used, kept = entry if entry is not None and entry[1] >= moment else (0, until)
+            if entry is not None and entry[1] >= moment and entry[0] >= limit:
+                return False  # what it holds, it knows
+            # A count that was dropped or started again may still count at this
+            # moment, whichever key it had, so no use is given while it might.
+            check_clock(moment, self._dropped)
+            if entry is not None and entry[1] < moment:
+                # Its window has ended: the count starts again, and the old end
+                # is remembered in case the clock is set back into it.
+                self._dropped = max(self._dropped, entry[1])
+                entry = None
+            used, kept = entry if entry is not None else (0, until)
             if used >= limit:
                 return False
-            if entry is None and len(self._counts) >= self._max:
-                self._counts = {k: v for k, v in self._counts.items() if v[1] >= moment}
-                if len(self._counts) >= self._max:
-                    raise NonceStoreFullError("the use counter is full of live counts")
+            if key not in self._counts:
+                self._make_room(moment)
             self._counts[key] = (used + 1, max(kept, until))
             return True
+
+    def _make_room(self, moment: float) -> None:
+        """In a full counter, drop the counts that ended a while ago, and only
+        then those that have just ended. Raise when that leaves no room.
+        Counts go by this computer's clock, never by a later moment a caller
+        passes in, so a check at another time cannot drop what the live clock
+        still holds. The caller holds the lock."""
+        at = min(moment, time.time())
+        for ended_by in (at - KEEP_ENDED_SECONDS, at):
+            if len(self._counts) >= self._max:
+                ended = [end for _, end in self._counts.values() if end < ended_by]
+                self._dropped = max([self._dropped, *ended])
+                self._counts = {k: v for k, v in self._counts.items() if v[1] >= ended_by}
+        if len(self._counts) >= self._max:
+            raise NonceStoreFullError("the use counter is full of live counts")
 
 
 class ReplayStoreUseCounter:

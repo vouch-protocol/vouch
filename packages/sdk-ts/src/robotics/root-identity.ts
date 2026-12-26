@@ -83,7 +83,17 @@ export interface VerifyRobotIdentityChainOptions {
   rootCredential?: Record<string, unknown>;
   /** Allow network did:web resolution. Defaults false. */
   allowDidResolution?: boolean;
-  /** Optional map of DID -> public key (JWK JSON or Multikey) for offline pinning. */
+  /**
+   * Keys you already hold: a map of DID -> public key (JWK JSON or Multikey),
+   * so nothing is fetched for those DIDs. Use it for an issuer whose DID is
+   * not a did:key. It goes together with `trustedRoot`, which names the one
+   * root you trust. Python (`pinned_keys`), TypeScript and Go use this name.
+   */
+  pinnedKeys?: Record<string, string>;
+  /**
+   * The earlier name of `pinnedKeys`. It keeps working and means the same.
+   * Give the map under one of the two names, never both.
+   */
   trustedRoots?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
   clockSkewSeconds?: number;
@@ -123,6 +133,23 @@ export async function buildRobotIdentity(
 }
 
 /**
+ * Options for {@link buildRobotIdentityCredential}: the same type as
+ * {@link BuildRobotIdentityOptions}.
+ */
+export type BuildRobotIdentityCredentialOptions = BuildRobotIdentityOptions;
+
+/**
+ * {@link buildRobotIdentity} by its shared name, like
+ * `buildAgentIdentityCredential`. A maker signs it about a robot. It is a
+ * different call from `mintRobotIdentity`, where the robot signs for itself.
+ * The same function under a second name.
+ */
+export const buildRobotIdentityCredential = buildRobotIdentity;
+
+/** The refusal when the keys you hold are given under both names. */
+export const PINNED_KEYS_TWICE = 'give this once, as pinnedKeys or trustedRoots, not both';
+
+/**
  * Verify a robot's identity against a single pinned Vouch root, confirming both
  * provenance and hardware-rooting.
  *
@@ -131,7 +158,8 @@ export async function buildRobotIdentity(
  * 1. The authority chain: the recognized manufacturer must be recognized by the
  *    pinned root for the `issueRobotIdentity` action, and the authority identity
  *    must be signed by that manufacturer (via the shared identity-chain walk;
- *    keys of issuers that are not did:key come from `trustedRoots`).
+ *    keys of issuers that are not did:key come from `pinnedKeys`, or
+ *    `trustedRoots`, its earlier name).
  * 2. The vouched key: the authority identity must carry a hardware key.
  * 3. The robot credential: the robot's own RobotIdentityCredential must verify
  *    under `robotPublicKey` and its secure-element attestation, name the same
@@ -144,6 +172,7 @@ export async function buildRobotIdentity(
  * returns a {@link RobotIdentityChainResult} with a reason code on any failure.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
+ * @throws TypeError `pinnedKeys` and `trustedRoots` are both given.
  */
 export async function verifyRobotIdentityChain(
   authorityIdentity: Record<string, unknown>,
@@ -151,6 +180,12 @@ export async function verifyRobotIdentityChain(
   robotHardwareCredential: Record<string, unknown>,
   opts: VerifyRobotIdentityChainOptions
 ): Promise<RobotIdentityChainResult> {
+  // Checked first, before any credential is read. `trustedRoot` is another
+  // thing (the one root you trust), so it goes together with either name.
+  if (opts?.pinnedKeys !== undefined && opts?.trustedRoots !== undefined) {
+    throw new TypeError(PINNED_KEYS_TWICE);
+  }
+  const pinnedKeys = opts.pinnedKeys !== undefined ? opts.pinnedKeys : opts.trustedRoots;
   const raw = opts.robotPublicKey ? ed25519RawPublicKey(opts.robotPublicKey) : null;
   const now =
     opts.now instanceof Date ? opts.now.toISOString() : typeof opts.now === 'string' ? opts.now : undefined;
@@ -167,7 +202,7 @@ export async function verifyRobotIdentityChain(
       now,
     },
     { recognized: recognizedIssuerCredential, identity: authorityIdentity },
-    opts
+    { trustedRoots: pinnedKeys, isRevoked: opts.isRevoked }
   );
   if (!out.ok) {
     return { ok: false, reason: out.reason ?? undefined, rootDid: opts.trustedRoot, hardwareRooted: false };

@@ -9,12 +9,14 @@ import asyncio
 import json
 import logging
 import os
+import sys
+import threading
 import time
 
 import pytest
 
 import vouch
-from vouch import Agent, KeyPair, Signer, _operator_grant, autosign
+from vouch import Agent, KeyPair, Signer, _operator_grant, autosign, timefmt
 from vouch.autosign import SigningRefusedError, current_credential, reset_default_signer
 from vouch.cli import main as cli_main
 
@@ -58,10 +60,23 @@ class Process:
         self.path.write_text(json.dumps(grant))
         return grant
 
+    def hand_ended(self):
+        """Hand a grant that has ended by the time this returns. A grant's
+        times are whole seconds, the fraction dropped, so a grant of one
+        second can end before the owner gets it back on a slow machine. This
+        one is for two seconds, and the wait is for its own end."""
+        ends = seconds_left(self.hand(valid_seconds=2))
+        time.sleep(max(0.0, ends) + 0.1)
+
 
 @pytest.fixture
 def process(monkeypatch, tmp_path):
     return Process(monkeypatch, tmp_path)
+
+
+def seconds_left(grant):
+    """The seconds until ``grant`` ends, as written in it."""
+    return timefmt.parse_protocol_time_ns(grant["validUntil"]) / 1e9 - time.time()
 
 
 def _links(credential):
@@ -224,8 +239,7 @@ def test_a_grant_that_cannot_be_used_stops_every_call(process, run, tmp_path):
 
 @pytest.mark.parametrize("run", CLIENTS)
 def test_an_expired_grant_stops_the_call(process, run):
-    process.hand(valid_seconds=1)
-    time.sleep(1.1)
+    process.hand_ended()
     assert "expired" in _refused(run, "read")
 
 
@@ -742,8 +756,7 @@ def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process,
         server._check_grant_at_startup()
         process.path.unlink()
         server._check_grant_at_startup()
-        process.hand(valid_seconds=1)
-        time.sleep(1.1)
+        process.hand_ended()
         server._check_grant_at_startup()
         process.hand(to=process.helper.did)
         server._check_grant_at_startup()
@@ -808,3 +821,123 @@ def test_nothing_changes_when_it_is_not_set(process):
     assert _run_signed("write") == ["q3"]
     assert not _links(current_credential())
     assert autosign.signer_grant(None) == _operator_grant.NO_GRANT
+
+
+def _pasted_grant_values():
+    import base64
+    import random
+
+    seed = (
+        random.Random("a made-up key pasted into VOUCH_GRANT").getrandbits(256).to_bytes(32, "big")
+    )
+    d = base64.urlsafe_b64encode(seed).decode().rstrip("=")
+    std = base64.b64encode(seed).decode()
+    return {
+        "bare d": (d, d),
+        "hex seed": (seed.hex(), seed.hex()),
+        "base64 seed": (std, std.rstrip("=")),
+        "jwk": ('{"kty": "OKP", "crv": "Ed25519", "d": "' + d + '"}', d),
+        "seed in a path": ("/tmp/" + seed.hex() + ".json", seed.hex()),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_pasted_grant_values()))
+def test_a_key_pasted_into_the_grant_setting_is_not_logged(name, monkeypatch, caplog):
+    value, secret = _pasted_grant_values()[name]
+    monkeypatch.setenv("VOUCH_GRANT", value)
+    with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
+        with pytest.raises(_operator_grant.OperatorGrantError):
+            _operator_grant.grant_for("did:web:agent.example.com")
+    assert caplog.records
+    for piece in (secret[i : i + 8] for i in range(0, len(secret) - 8, 4)):
+        assert piece not in caplog.text
+
+
+def test_a_plain_grant_path_is_still_logged(monkeypatch, caplog, tmp_path):
+    path = str(tmp_path / "grants" / "agent-a.json")
+    monkeypatch.setenv("VOUCH_GRANT", path)
+    with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
+        with pytest.raises(_operator_grant.OperatorGrantError):
+            _operator_grant.grant_for("did:web:agent.example.com")
+    assert path in caplog.text
+
+
+def _make_room_with_ctrl_c_on(step, said):
+    """Fill a list of three, then take one more, as Ctrl-C lands on the
+    ``step``-th step of making room for it; then take the next one."""
+    making_room = _operator_grant._Given._make_room.__code__
+    seen = [0]
+
+    def each(frame, event, arg):
+        frame.f_trace_opcodes = True
+        # Python 3.12 gives line steps here and no opcode steps, so there
+        # the line steps count; older ones count opcode steps as before.
+        if event == "opcode" or (event == "line" and sys.version_info >= (3, 12)):
+            seen[0] += 1
+            if seen[0] == step:
+                raise KeyboardInterrupt
+        return each
+
+    def trace(frame, event, arg):
+        return each if frame.f_code is making_room else None
+
+    given = said["given"] = _operator_grant._Given(3)
+    for n in range(3):
+        given.take(f"old{n}", n, 10**12, None, 0)
+    sys.settrace(trace)
+    try:
+        given.take("new", 100, 10**12, None, 0)  # the list is full: it makes room
+    except KeyboardInterrupt:
+        said["interrupted"] = True
+    finally:
+        sys.settrace(None)
+    given.take("next", 200, 10**12, None, 0)
+    said["taken"] = True
+
+
+def test_ctrl_c_while_making_room_never_lets_an_old_credential_in_again():
+    """Ctrl-C lands on each step of making room in a full list. No credential
+    that went is taken again, and the next one is still taken. Before: the old
+    ones went first and the floor rose after, so a Ctrl-C between the two let
+    one of them through again."""
+    if "coverage" in sys.modules:
+        # Coverage watches every step too, and on Python 3.12 a Ctrl-C raised
+        # from a step it also watches crashes Python, so run it once more alone.
+        import subprocess
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cov",
+                "-p",
+                "no:cacheprovider",
+                __file__ + "::test_ctrl_c_while_making_room_never_lets_an_old_credential_in_again",
+            ],
+            cwd=os.path.dirname(here),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+        return
+    step = 0
+    while True:
+        step += 1
+        said = {}
+        worker = threading.Thread(target=_make_room_with_ctrl_c_on, args=(step, said), daemon=True)
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), f"after a Ctrl-C on step {step} the next one waits"
+        assert said.get("taken")
+        given = said["given"]
+        for gone in ("old0", "old1", "old2", "next"):
+            with pytest.raises(_operator_grant.NoCredentialError):
+                given.take(gone, 0 if gone.startswith("old") else 200, 10**12, None, 0)
+        if not said.get("interrupted"):
+            break
+    assert step > 5, "the trace never reached the steps"

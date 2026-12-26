@@ -45,7 +45,7 @@ export {
   untrustedRootReason,
   REASON_BUDGET,
 } from './verifier';
-export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions } from './verifier';
+export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions, TrustedRoot } from './verifier';
 
 // Flat delegation chains: a sub-grant names its parent grant by digest, and a
 // delegatee is handed the grant chain (a list of grants, root first).
@@ -154,9 +154,13 @@ export type {
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
-export { Agent } from './agent';
+export { Agent, AgentIdentity } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
+// Help for refusals and errors: what to do next, in plain words. And the fixed
+// codes for a problem with a chain of grants and for a credential used twice.
+export { helpFor, helpForMessage, helpForGroup, codeFor, REFUSAL_CODES } from './help';
+export type { RefusalCode } from './help';
 // The receiving side: one guard engine reading one policy.
 export {
   Guard,
@@ -234,6 +238,7 @@ export {
   resolvePolicy,
   checkSigner,
   signerMaySign,
+  grantTooLong,
   cliPolicyPath,
   vouchDir,
   chainRoots,
@@ -292,6 +297,7 @@ export type {
   VerificationResult,
   CredentialPassport,
   CredentialVerificationResult,
+  VerifyOutcome,
   SignerConfig,
   VerifierConfig,
   JWKKey,
@@ -393,6 +399,8 @@ export {
   PHYSICAL_SCOPE_TYPE,
   buildPhysicalScopeCredential,
   checkPhysicalAction,
+  checkSignedPhysicalAction,
+  SCOPE_NOT_VERIFIED,
   attenuates,
 } from './robotics/capability';
 export type {
@@ -400,6 +408,7 @@ export type {
   CheckResult,
   ShiftWindow,
   BuildPhysicalScopeOptions,
+  CheckSignedPhysicalActionOptions,
 } from './robotics/capability';
 export {
   HELLO,
@@ -466,10 +475,13 @@ export {
   buildStatusListEntry as buildRoboticsStatusListEntry,
   attachCredentialStatus,
   checkCredentialStatus,
+  checkRobotCredentialStatus,
+  KEYS_NEEDED,
 } from './robotics/revocation';
 export type {
   AttachCredentialStatusOptions,
   CheckCredentialStatusOptions,
+  CheckRobotCredentialStatusOptions,
 } from './robotics/revocation';
 export {
   SAFETY_RECORD_TYPE,
@@ -533,6 +545,8 @@ export {
   verifyOwnershipTransfer,
   buildCustodyHead,
   verifyCustodyChain,
+  buildOwnershipHead,
+  verifyOwnershipChain,
   buildKeyRotation,
   verifyKeyRotation,
   verifyKeyHistory,
@@ -543,6 +557,8 @@ export type {
   BuildOwnershipTransferOptions,
   BuildCustodyHeadOptions,
   VerifyCustodyChainOptions,
+  BuildOwnershipHeadOptions,
+  VerifyOwnershipChainOptions,
   BuildKeyRotationOptions,
   BuildDecommissionOptions,
   VerifyDecommissionOptions,
@@ -689,6 +705,10 @@ export {
   verifyPq,
   verifyRobotCredential,
   migrateToPq,
+  signRobotPostQuantum,
+  verifyRobotPostQuantum,
+  isPostQuantum,
+  migrateToPostQuantum,
 } from './robotics/pq';
 export type { VerifyRobotCredentialOptions } from './robotics/pq';
 
@@ -767,6 +787,7 @@ export {
   disableTelemetry,
   telemetryEnabled,
   fixedReason,
+  logDigest,
   showableAction,
   ACTION_STAND_IN,
   ATTR_OPERATION,
@@ -854,6 +875,7 @@ export {
   buildRootOfTrust,
   buildRecognizedIssuer,
   buildAgentIdentity,
+  buildAgentIdentityCredential,
   verifyIdentityChain,
   registerRecognizedIssuer,
 } from './root-of-trust';
@@ -862,6 +884,7 @@ export type {
   BuildRootOfTrustOptions,
   BuildRecognizedIssuerOptions,
   BuildAgentIdentityOptions,
+  BuildAgentIdentityCredentialOptions,
   VerifyIdentityChainOptions,
 } from './root-of-trust';
 
@@ -870,11 +893,14 @@ export type {
 // Python `vouch.robotics.root_identity` module.
 export {
   buildRobotIdentity,
+  buildRobotIdentityCredential,
   verifyRobotIdentityChain,
+  PINNED_KEYS_TWICE,
 } from './robotics/root-identity';
 export type {
   RobotIdentityChainResult,
   BuildRobotIdentityOptions,
+  BuildRobotIdentityCredentialOptions,
   VerifyRobotIdentityChainOptions,
 } from './robotics/root-identity';
 
@@ -926,7 +952,9 @@ export {
 
 export type { RuleDecision, Rule } from './policy/rules';
 
-export const VERSION = '1.1.0';
+// The version of this package, kept equal to package.json (src/version.ts is
+// written from it by scripts/write-version.mjs, first thing in the build).
+export { VERSION } from './version';
 
 // Robotics issuer binding: every robotics verifier binds a credential's proof
 // to its issuer DID through this helper, and threshold predicates count
@@ -1064,3 +1092,7 @@ export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
 // Replica identities: one DID per running copy of an agent.
 export { issueReplicaIdentity } from './replica';
 export type { ReplicaOptions, ReplicaParent } from './replica';
+
+// Policy rules written in code, and one signed call to a guarded MCP server.
+export { Rules, type RuleOptions, type RulesOptions } from './policy/builder';
+export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';

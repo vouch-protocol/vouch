@@ -28,7 +28,7 @@ from vouch.heartbeat.session import HeartbeatSession
 from vouch.heartbeat.validator import HeartbeatValidator
 from vouch.status.list import CONSEQUENCE_ROUTINE, CONSEQUENCE_SENSITIVE
 from vouch.guard import AuthorityFacts, Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.heartbeat.trust import compute_trust_at
 from vouch.credential import sign_session_voucher
@@ -90,7 +90,7 @@ def check_call(credential, voucher, tier, at, facts=None):
     )
     guard = Guard(
         policy,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         clock=lambda: at,
         authority_source=(lambda issuer, v: facts) if facts is not None else None,
     )

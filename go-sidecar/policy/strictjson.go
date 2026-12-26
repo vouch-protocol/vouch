@@ -51,6 +51,9 @@ type jsonReader struct {
 	text     string
 	i        int
 	problems []problem
+	// whole holds, by pointer, the text of each whole number too big for a
+	// float64 to hold exactly, so a message can show it as written.
+	whole map[string]string
 }
 
 func (r *jsonReader) fail(what string) {
@@ -271,6 +274,12 @@ func (r *jsonReader) value(pointer string, depth int) interface{} {
 		if m[2] != "" || m[3] != "" {
 			return decimal(f)
 		}
+		if math.Abs(f) >= 1<<53 {
+			if r.whole == nil {
+				r.whole = map[string]string{}
+			}
+			r.whole[pointer] = m[0]
+		}
 		return f
 	}
 	r.fail("unexpected text")
@@ -286,8 +295,9 @@ type decimal float64
 // type check after the pointer was reported.
 type nanValue struct{}
 
-// parseStrictJSON reads text as strict JSON.
-func parseStrictJSON(text string) (doc interface{}, problems []problem, err error) {
+// parseStrictJSON reads text as strict JSON. whole holds the text of each
+// whole number too big for a float64 to hold exactly, by pointer.
+func parseStrictJSON(text string) (doc interface{}, problems []problem, whole map[string]string, err error) {
 	r := &jsonReader{text: text}
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -310,5 +320,5 @@ func parseStrictJSON(text string) (doc interface{}, problems []problem, err erro
 	if r.i != len(r.text) {
 		r.fail("text after the document")
 	}
-	return doc, r.problems, nil
+	return doc, r.problems, r.whole, nil
 }

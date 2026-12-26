@@ -81,7 +81,7 @@ print("PART 3: n8n Workflow WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-workflow = vouch.Agent(persist=False)
+workflow = vouch.AgentIdentity(persist=False)
 print(f"\n   Workflow Identity: {workflow.did[:50]}...")
 
 
@@ -146,7 +146,7 @@ outcome = vouch.verify(edited, public_key=workflow.public_key_jwk, replay_store=
 print(f"\n   Edit the signed amount to 50000, still valid? {outcome[0]} ({outcome.reason})")
 
 # If the attacker forges a new Webhook credential with $50000 using their own key
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 forged = sign_node(
     attacker,
     "Webhook Trigger",

@@ -258,10 +258,25 @@ describe('the document', () => {
     [{ heartbeat: { validator: { interval: '60s', voucherValidity: '30s' } } }, '/heartbeat/validator/voucherValidity: a voucher must last at least one interval'],
     [{ heartbeat: { validator: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/validator/quorumMembers: must name no validators, or 2 to 16'],
     [{ signing: { defaultValidity: '2h', maxValidity: '1h' } }, '/signing/defaultValidity: default validity is longer than the maximum'],
-    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a "." or ".." part'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'https://h:x/**' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number'],
     [{ rules: [{ did: '*', allow: [{ action: 'a', resource: Array(65).fill('x').join('/') }] }] }, '/rules/0/allow/0/resource: pattern has more than 64 segments'],
     [{ trust: { keys: { [AGENT]: '{"kty": "OKP"}' } } }, `/trust/keys/${AGENT}: is not an Ed25519 Multikey`],
   ])('enforces each rule (%#)', (sections, expected) => {
+    const lines = errorsOf(base(sections as Record<string, unknown>));
+    expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
+  });
+
+  // A policy built in code can hold numbers a file cannot. Each is refused
+  // where a number goes, as in Python and Go.
+  it.each([
+    [{ freshness: { tiers: { sensitive: { trustThreshold: NaN } } } }, '/freshness/tiers/sensitive/trustThreshold: must be a number'],
+    [{ freshness: { tiers: { sensitive: { trustThreshold: Infinity } } } }, '/freshness/tiers/sensitive/trustThreshold: must be between'],
+    [{ heartbeat: { validator: { initialTrust: NaN } } }, '/heartbeat/validator/initialTrust: must be a number'],
+    [{ heartbeat: { validator: { decayLambda: NaN } } }, '/heartbeat/validator/decayLambda: must be a number'],
+    [{ heartbeat: { validator: { maxMissed: NaN } } }, '/heartbeat/validator/maxMissed: must be an integer'],
+    [{ credential: { maxBytes: Infinity } }, '/credential/maxBytes: must be an integer'],
+  ])('refuses a number a file cannot hold in a policy built in code (%#)', (sections, expected) => {
     const lines = errorsOf(base(sections as Record<string, unknown>));
     expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
   });

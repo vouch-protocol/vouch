@@ -153,11 +153,11 @@ def evaluate_trust(
 
     Example:
       ```python
-      from vouch import Agent, evaluate_trust, HeartbeatSession, HeartbeatValidator
+      from vouch import AgentIdentity, evaluate_trust, HeartbeatSession, HeartbeatValidator
       from vouch.credential import sign_session_voucher
 
-      agent = Agent(persist=False)
-      validator_identity = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
+      validator_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
       validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
       result = validator.validate(session.build_request().to_dict())

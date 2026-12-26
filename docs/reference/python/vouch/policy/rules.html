@@ -49,8 +49,20 @@
                         <li>
                                 <a class="variable" href="#RuleDecision.tier">tier</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#RuleDecision.fence">fence</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RuleDecision.not_plain">not_plain</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RuleDecision.plain_problem">plain_problem</a>
+                        </li>
                 </ul>
 
+            </li>
+            <li>
+                    <a class="function" href="#url_text">url_text</a>
             </li>
             <li>
                     <a class="class" href="#Rule">Rule</a>
@@ -74,6 +86,9 @@
                                 <a class="variable" href="#Rule.tier">tier</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Rule.excepts">excepts</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Rule.matches_act">matches_act</a>
                         </li>
                 </ul>
@@ -92,10 +107,28 @@
                                 <a class="variable" href="#RuleSet.malformed_reason">malformed_reason</a>
                         </li>
                         <li>
+                                <a class="variable" href="#RuleSet.written">written</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RuleSet.fences">fences</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RuleSet.fence_map">fence_map</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#RuleSet.ok">ok</a>
                         </li>
                         <li>
+                                <a class="variable" href="#RuleSet.present">present</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RuleSet.has_excepts">has_excepts</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#RuleSet.check">check</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RuleSet.fence_hit">fence_hit</a>
                         </li>
                 </ul>
 
@@ -103,6 +136,12 @@
             <li>
                     <a class="class" href="#RuleError">RuleError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RuleError.__init__">RuleError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RuleError.reason">reason</a>
+                        </li>
                 </ul>
 
             </li>
@@ -185,8 +224,98 @@ has three;</li>
 <li><code>*</code> matches exactly one segment and never crosses a <code>/</code>;</li>
 <li><code>**</code> matches zero or more segments and does cross <code>/</code>;</li>
 <li>everything else is literal, including <code>.</code>;</li>
-<li>matching is case-sensitive.</li>
+<li>matching is case-sensitive;</li>
+<li>a resource or rule longer than 16384 characters is unusable.</li>
 </ul>
+
+<p>A web address has one form: an optional method word and one space, then a
+scheme of two or more characters, <code>://</code> and a host, then an optional path,
+query and fragment (<code>GET https://api.example/items?page=2</code>, as an HTTP
+guard writes a request). A method word is a letter, then letters, digits,
+<code>_</code> and <code>-</code>, such as <code>GET</code> or <code>M-SEARCH</code>; a rule may write <code>*</code> or
+<code>**</code> there for any method. Its host is a name of ASCII letters and digits,
+<code>.</code>, <code>-</code>, <code>_</code>, <code>~</code> and the letters and marks of other scripts that
+Unicode 15.0 has (see <code>scripts/gen_host_letters.py</code>), or an IPv6 address in
+brackets, then an optional <code>:</code> and port number. A rule may also write <code>*</code>
+in the host and port. For the schemes a URL client fetches (http, https, ws,
+wss, ftp and file) that is all, and only <code>file:</code> may leave the host empty.
+Any other scheme may leave the host empty, as in <code>sqlite:///data/app.db</code>,
+or put one plain user name before it, as in <code>ssh://git@github.com/org</code>.
+Its path holds no <code>//</code>, and it does not end with a space. It is read as
+one:</p>
+
+<ul>
+<li>the host is a segment of its own, also when it is empty. A <code>*</code> there
+never stands for an empty host and never reaches across a user name, which
+is compared exactly. A rule's <code>**</code> in the host spot is a <code>*</code> for the
+host, then a <code>**</code>, so a host is never read as a path segment;</li>
+<li>a <code>/</code> at the end of its path counts: <code>/api</code> and <code>/api/</code> are two
+addresses. <code>/api/**</code> covers both, and a <code>*</code> alone never matches the
+empty part after a last <code>/</code>. <code>https://h</code> and <code>https://h/</code> are one;</li>
+<li>its path and its query or fragment, everything from the first <code>?</code> or
+<code>#</code>, are matched apart, so nothing in the path reaches into the query. A
+rule with a query or fragment matches it piece by piece: there <code>*</code> covers
+one value and stops at <code>/</code>, <code>\</code>, <code>&amp;</code>, <code>;</code>, <code>#</code> and their encoded
+forms, an empty piece matches only an empty piece, and a <code>**</code> that ends it
+stands for the rest. A key the rule's query names, with no <code>*</code> in it,
+must come in the call's query as many times as in the rule's, so
+<code>?user=alice&amp;**</code> does not cover <code>?user=alice&amp;user=bob</code>. A rule without
+one allows any query and fragment when its last part is <code>*</code> or <code>**</code>,
+and none otherwise; <code>?**</code> at its end allows any query;</li>
+<li>in its path a <code>*</code> stops at <code>;</code> and <code>%3b</code>, as in a query, so
+<code>docs/*.pdf</code> does not cover <code>docs/a.txt;.pdf</code>. A host name written in
+labels never covers an IPv6 address in brackets; one in brackets covers
+only itself, and a host of <code>*</code> alone covers any one host;</li>
+<li>it is read in one form, a rule and a call alike: the method word in upper
+case, the scheme in lower case and the port without leading zeros, and for
+http, https, ws, wss, ftp and
+file also the host's ASCII letters in lower case, no port when it is the
+scheme's own (80, 443 or 21), and the path, query and fragment as the web
+guards write them (see <code><a href="#url_text">url_text()</a></code>). So ``<a href="https://API.example:443/my">https://API.example:443/my</a>
+file<code>and</code><a href="https://api.example/my%20file%60%60">https://api.example/my%20file``</a> are one address. A port of 0 or
+above 65535, and a host for those schemes with an upper-case letter outside
+ASCII, make it unusable. So does a host for those schemes that ends in a
+number, as a URL reader then reads it as an IPv4 address, unless it is
+four numbers from 0 to 255 with no leading zeros (a rule may write <code>*</code>
+for whole numbers): <code>127.1</code> and <code>0x7f.0.0.1</code> are unusable, as both
+are read as <code>127.0.0.1</code>;</li>
+<li>a <code>.</code> or <code>..</code> part in its host name, user name or path, or as any
+piece of its query or fragment, also when written <code>%2e</code>, <code>%2f</code> or
+<code>%5c</code>, makes it unusable, and so does a control character written as an
+escape, or <code>%252e</code>, <code>%252f</code> or <code>%255c</code>. So does a backslash anywhere, or <code>%2f</code>, <code>%5c</code>, <code>%3f</code> or
+<code>%23</code> in its path. Senders and servers clean a path before a request is
+made, so a real request has none of these.</li>
+</ul>
+
+<p>Text that starts like a web address but is not in that form, such as
+<code>https:/host</code>, <code>https:///x</code>, <code>https:\\host</code>, or a scheme after two
+spaces or a <code>/</code>, is unusable. A single letter before <code>:/</code> is a drive, as
+in <code>C:/reports</code> or <code>C://reports</code>, and stays a name. So is text with any
+other word before the space, such as <code>G.T https://h</code>: it gets a name's
+checks.</p>
+
+<p>Anything else, such as <code>slack/#general</code>, is read as it always was: a <code>?</code>
+or <code>#</code> is an ordinary character there. Such a name is unusable when it has a
+<code>.</code> or <code>..</code> part after its first <code>?</code> or <code>#</code> (plain or written <code>%3f</code>
+or <code>%23</code>), when it hides one anywhere behind percent-encoding or a
+backslash, or when it holds a <code>scheme:/</code> anywhere and a <code>.</code> or <code>..</code> part
+anywhere. It is unusable too when a <code>scheme:/</code> in it is followed by a host
+that holds a <code>?</code>, <code>#</code> or <code>@</code>, a backslash, one of those or a <code>/</code>
+written <code>%3f</code>, <code>%23</code>, <code>%40</code>, <code>%5c</code> or <code>%2f</code>, or a look-alike slash
+or <code>@</code>, before the next <code>/</code>, as in <code>proxy/https://a?b/x</code>. A rule written
+that way does not load, as no name could match it. A scheme there is two or
+more ASCII letters, digits, <code>+</code>, <code>.</code> and <code>-</code>, starting with a letter.</p>
+
+<p>Everywhere, a part counts as <code>.</code> or <code>..</code> when it is one up to its first
+<code>;</code>, <code>?</code> or <code>#</code> (plain or written <code>%3b</code>) once what some tools drop at
+both of its ends is gone: a tab, a space, <code>+</code>, U+00A0, U+1680, U+2000 to
+U+200B, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF and the control
+characters, as in <code>..;</code>, <code>..</code>, <code>..</code> or <code>..%20</code>. It counts too when
+it is one once its escapes are decoded again, as in <code>..%2500</code>. The
+look-alikes U+FF0E, U+2024 and U+FE52 count as <code>.</code>, U+2025 and U+FE30 as
+<code>..</code>, U+FF1B and U+FF1F as <code>;</code> and <code>?</code>, and U+FF0F, U+FF3C, U+2215,
+U+2044, U+29F8, U+2216, U+FE68, U+00A5 and U+20A9 as <code>/</code>, because some
+tools turn them into those characters.</p>
 
 <p>A rule block's <code>did</code> may be <code>"*"</code>: it then applies to any issuer the
 policy's <code>trust</code> section accepted. A rule's <code>action</code> or <code>target</code> may be
@@ -221,7 +350,7 @@ still reads.</p>
                             <div id="RuleDecision.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">RuleDecision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allow</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">RuleDecision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allow</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fence</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">not_plain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">plain_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -276,6 +405,68 @@ still reads.</p>
     
 
                             </div>
+                            <div id="RuleDecision.fence" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fence</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleDecision.fence"></a>
+    
+    
+
+                            </div>
+                            <div id="RuleDecision.not_plain" class="classattr">
+                                <div class="attr variable">
+            <span class="name">not_plain</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleDecision.not_plain"></a>
+    
+    
+
+                            </div>
+                            <div id="RuleDecision.plain_problem" class="classattr">
+                                <div class="attr variable">
+            <span class="name">plain_problem</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleDecision.plain_problem"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="url_text">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">url_text</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">text</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>, </span><span class="param"><span class="n">query</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#url_text"></a>
+    
+            <div class="docstring"><p>A URL's path, or its query or fragment with <code>query</code>, in the one form
+both HTTP guards sign and the rules read a web address in.</p>
+
+<p>Each percent escape is written in upper case, and one that stands for a
+letter, digit, <code>-</code>, <code>.</code>, <code>_</code> or <code>~</code> is written plain. A <code>%</code>
+that starts no escape becomes <code>%25</code>. Any other character than a
+letter, digit, <code>-</code>, <code>.</code>, <code>_</code>, <code>~</code> or one of <code>!$&amp;()*+,;=:@/</code>
+(and <code>?</code> in a query) is written as the escapes of its UTF-8 bytes. So
+<code>/files/café</code>, <code>/files/caf%c3%a9</code> and <code>/%66iles/caf%C3%A9</code> are all
+<code>/files/caf%C3%A9</code>, and <code>q='x y'</code> is <code>q=%27x%20y%27</code>. An escaped
+<code>/</code>, <code>?</code>, <code>#</code> or <code>;</code> stays escaped, so it never reads as a
+break.</p>
+</div>
+
+
                 </section>
                 <section id="Rule">
                     <div class="attr class">
@@ -289,14 +480,16 @@ still reads.</p>
     <a class="headerlink" href="#Rule"></a>
     
             <div class="docstring"><p>One allow entry. <code><a href="#Rule.action">action</a></code> and <code><a href="#Rule.target">target</a></code> match exactly (or <code>*</code>);
-<code><a href="#Rule.resource">resource</a></code> globs.</p>
+<code><a href="#Rule.resource">resource</a></code> globs. <code><a href="#Rule.excepts">excepts</a></code> are the entry's <code>except</code> patterns,
+normalised: what they cover is refused whatever any rule allows (see
+<code><a href="#RuleSet.check">RuleSet.check()</a></code>).</p>
 </div>
 
 
                             <div id="Rule.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Rule</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="nb">id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Rule</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="nb">id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">excepts</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></span>)</span>
 
         
     </div>
@@ -362,6 +555,18 @@ still reads.</p>
     
 
                             </div>
+                            <div id="Rule.excepts" class="classattr">
+                                <div class="attr variable">
+            <span class="name">excepts</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rule.excepts"></a>
+    
+    
+
+                            </div>
                             <div id="Rule.matches_act" class="classattr">
                                 <div class="attr function">
             
@@ -394,7 +599,7 @@ still reads.</p>
                             <div id="RuleSet.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">RuleSet</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">by_did</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#Rule">Rule</a></span><span class="p">]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">malformed_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">RuleSet</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">by_did</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#Rule">Rule</a></span><span class="p">]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">malformed_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">written</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">fences</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#Rule">Rule</a></span><span class="p">]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -426,6 +631,45 @@ still reads.</p>
     
 
                             </div>
+                            <div id="RuleSet.written" class="classattr">
+                                <div class="attr variable">
+            <span class="name">written</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.written"></a>
+    
+    
+
+                            </div>
+                            <div id="RuleSet.fences" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fences</span><span class="annotation">: Dict[str, List[<a href="#Rule">Rule</a>]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.fences"></a>
+    
+    
+
+                            </div>
+                            <div id="RuleSet.fence_map" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">fence_map</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#Rule">Rule</a></span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.fence_map"></a>
+    
+            <div class="docstring"><p>Every entry with an <code>except</code> list, by DID: those kept in
+<code><a href="#RuleSet.fences">fences</a></code> and those in <code><a href="#RuleSet.by_did">by_did</a></code>, each once.</p>
+</div>
+
+
+                            </div>
                             <div id="RuleSet.ok" class="classattr">
                                 <div class="attr variable">
             <span class="name">ok</span><span class="annotation">: bool</span>
@@ -437,18 +681,97 @@ still reads.</p>
     
 
                             </div>
+                            <div id="RuleSet.present" class="classattr">
+                                <div class="attr variable">
+            <span class="name">present</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.present"></a>
+    
+            <div class="docstring"><p>True when there are rules to apply: a <code>rules</code> section was
+written, rules were added in code, or they failed to load (and so
+allow nothing). Only an empty <code><a href="#RuleSet">RuleSet()</a></code> means "no rules".</p>
+</div>
+
+
+                            </div>
+                            <div id="RuleSet.has_excepts" class="classattr">
+                                <div class="attr variable">
+            <span class="name">has_excepts</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.has_excepts"></a>
+    
+            <div class="docstring"><p>Whether any entry has an <code>except</code> list.</p>
+</div>
+
+
+                            </div>
                             <div id="RuleSet.check" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="#RuleDecision">RuleDecision</a></span>:</span></span>
+        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">any_host</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#RuleDecision">RuleDecision</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#RuleSet.check"></a>
     
             <div class="docstring"><p>Decide one call. The caller's own block and the <code>"*"</code> block are
-both consulted; any allow wins.</p>
+both consulted; any allow wins, unless an <code>except</code> covers the call.</p>
+
+<p>An entry's <code>except</code> patterns refuse what they cover, whatever any
+entry allows (see <code><a href="#RuleSet.fence_hit">fence_hit()</a></code>). <code>chain</code> is the DIDs of the
+caller's delegation chain, root first, or <code>()</code> for a caller that has
+none: their blocks add their excepts and nothing else. Left out, the
+chain is not known, and the excepts of every block hold. A fenced call
+gets <code>resource outside scope</code>, as any call outside what is allowed
+does; only <code>fence</code> on the decision names the entry. <code>any_host</code>:
+the caller picked the web address's host, as a web guard reads it
+from the Host header, so an <code>except</code> covers its path on every host.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>chain</code> is one string, not a list of DIDs.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="RuleSet.fence_hit" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">fence_hit</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">under</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">any_host</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.fence_hit"></a>
+    
+            <div class="docstring"><p><code>(entry id, not plain)</code> for an entry whose <code>except</code> covers
+<code>resource</code>, else None. With <code>under</code>, also one that covers
+anything under it, for a grant that would cover all of it. ``not
+plain`` is True when the resource is refused because it is not in
+a strict form (see <code>strict_problem()</code>), which that entry's
+<code>except</code> needs, and False when the <code>except</code> covers it.</p>
+
+<p>An <code>except</code> holds in the caller's block, the <code>"*"</code> block and the
+block of every DID in <code>chain</code> (see <code><a href="#RuleSet.check">check()</a></code>), for a call the
+entry's own action and target cover. Left out, the chain is not known
+and every block's hold, the caller's and <code>"*"</code> first and then the
+rest by DID, so the same entry is named in every language. Where one
+holds, the resource as sent must be in a strict form (see
+<code>strict_problem()</code>); one that is not counts as fenced.
+<code>any_host</code> is as in <code><a href="#RuleSet.check">check()</a></code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>chain</code> is one string, not a list of DIDs.</li>
+</ul>
 </div>
 
 
@@ -464,10 +787,34 @@ both consulted; any allow wins.</p>
     </div>
     <a class="headerlink" href="#RuleError"></a>
     
-            <div class="docstring"><p>Raised when a rules document cannot be loaded.</p>
+            <div class="docstring"><p>Raised when a rules document cannot be loaded. <code><a href="#RuleError.reason">reason</a></code>, set when a
+resource pattern does not load, says why in a few plain words.</p>
 </div>
 
 
+                            <div id="RuleError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RuleError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">message</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleError.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RuleError.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleError.reason"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="ANY">
                     <div class="attr variable">
@@ -498,9 +845,14 @@ is a policy string rather than a path on disk. A server that maps a resource
 onto a real path MUST additionally confine that path to its own root;
 symlinks are outside what this can see.</p>
 
+<p>A web address keeps its query or fragment, from the first <code>?</code> or <code>#</code>,
+as it was written, and the <code>/</code> at the end of its path. Its path has no
+<code>.</code> or <code>..</code> part to resolve.</p>
+
 <p>Returns None (meaning "invalid, deny") for a non-string, an empty string,
-control characters, a path that climbs above its root, or a <code>.</code> or <code>..</code>
-segment written so that only a server that decodes it would see it.</p>
+control characters, a path that climbs above its root, text that starts
+like a web address but is not in its one form, a web address with a <code>.</code>
+or <code>..</code> part, or a name that is unusable as the module docstring says.</p>
 </div>
 
 
@@ -519,7 +871,11 @@ segment written so that only a server that decodes it would see it.</p>
 
 <p>Deliberately stricter than <code><a href="#normalize_resource">normalize_resource()</a></code>: a pattern containing
 <code>.</code> or <code>..</code> segments is a mistake in the rules file, not something to
-silently resolve, because the author's intent is ambiguous.</p>
+silently resolve, because the author's intent is ambiguous. In a web
+address the query or fragment is matched apart from the path, as in a
+resource, so a <code>**</code> may only end it. One that ends in <code>/**</code>, as <code>vouch policy init</code>
+once wrote it, loads without that <code>/**</code>, which allows less, and a
+warning says so once.</p>
 </div>
 
 
@@ -536,7 +892,12 @@ silently resolve, because the author's intent is ambiguous.</p>
     
             <div class="docstring"><p>Does a normalised resource match a normalised pattern?</p>
 
-<p>Both arguments are expected to have been through the relevant normaliser.</p>
+<p>Both arguments are expected to have been through the relevant normaliser.
+A pattern written as a web address matches only web addresses. In a web
+address the path and the query or fragment are matched apart: a pattern
+with a query or fragment matches it by <code>_query_fits()</code>, and one
+without allows any when its last segment is <code>*</code> or <code>**</code>, and none
+otherwise.</p>
 </div>
 
 
@@ -551,8 +912,9 @@ silently resolve, because the author's intent is ambiguous.</p>
     </div>
     <a class="headerlink" href="#segment_matches"></a>
     
-            <div class="docstring"><p>Whether a pattern, where <code>*</code> stands for any text, covers <code>text</code>. Not
-a regular expression: some patterns would take one very long.</p>
+            <div class="docstring"><p>Whether one part of a pattern, where <code>*</code> stands for any text, covers
+one part of a name. Not a regular expression: some patterns would take
+one very long.</p>
 </div>
 
 

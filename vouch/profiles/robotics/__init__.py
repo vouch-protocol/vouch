@@ -40,6 +40,8 @@ from vouch.profiles.robotics.capability import (
     attenuates,
     build_physical_scope_credential,
     check_physical_action,
+    check_signed_physical_action,
+    SCOPE_NOT_VERIFIED,
 )
 from vouch.profiles.robotics.identity import (
     HardwareRootOfTrust,
@@ -99,6 +101,8 @@ from vouch.profiles.robotics.revocation import (
     build_status_list_credential,
     build_status_list_entry,
     check_credential_status,
+    check_robot_credential_status,
+    KEYS_NEEDED,
 )
 from vouch.profiles.robotics.safety_record import (
     EVENT_TYPES,
@@ -212,8 +216,11 @@ from vouch.profiles.robotics.perception_consensus import (
 )
 from vouch.profiles.robotics.bundle import (
     bind_credential_to_bundle,
+    build_bundle_custody_transfer,
     build_custody_transfer,
+    bundle_custody_chain_ok,
     custody_chain_ok,
+    verify_bundle_custody_transfer,
     verify_bundle_trust,
     verify_custody_transfer,
 )
@@ -251,7 +258,9 @@ from vouch.profiles.robotics.lifecycle import (
     build_key_rotation,
     build_ownership_transfer,
     build_custody_head,
+    build_ownership_head,
     verify_custody_chain,
+    verify_ownership_chain,
     verify_decommission,
     verify_key_history,
     verify_key_rotation,
@@ -268,11 +277,15 @@ from vouch.profiles.robotics.conformance import (
 from vouch.profiles.robotics.pq import (
     CLASSICAL_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
+    is_post_quantum,
     is_pq,
+    migrate_to_post_quantum,
     migrate_to_pq,
     sign_pq,
+    sign_robot_post_quantum,
     verify_pq,
     verify_robot_credential,
+    verify_robot_post_quantum,
 )
 from vouch.profiles.robotics.embodiment import (
     build_embodiment,
@@ -365,8 +378,10 @@ from vouch.profiles.robotics.handover import (
 )
 from vouch.profiles.robotics.root_identity import (
     ACTION_ISSUE_ROBOT_IDENTITY,
+    PINNED_KEYS_TWICE,
     RobotIdentityChainResult,
     build_robot_identity,
+    build_robot_identity_credential,
     verify_robot_identity_chain,
 )
 from vouch.profiles.robotics.halos import (
@@ -406,6 +421,8 @@ __all__ = [
     "PhysicalAction",
     "build_physical_scope_credential",
     "check_physical_action",
+    "check_signed_physical_action",
+    "SCOPE_NOT_VERIFIED",
     "attenuates",
     # handshake
     "TrustPolicy",
@@ -443,6 +460,8 @@ __all__ = [
     "RevocationRegistry",
     "attach_credential_status",
     "check_credential_status",
+    "check_robot_credential_status",
+    "KEYS_NEEDED",
     "build_status_list_credential",
     "build_status_list_entry",
     # perception provenance (signed sensor-frame provenance)
@@ -537,6 +556,9 @@ __all__ = [
     "build_custody_transfer",
     "verify_custody_transfer",
     "custody_chain_ok",
+    "build_bundle_custody_transfer",
+    "verify_bundle_custody_transfer",
+    "bundle_custody_chain_ok",
     # hardware-facing seam: sensor Protocols, simulated impls, capture adapters
     "NavigationSource",
     "RangeSensor",
@@ -569,6 +591,8 @@ __all__ = [
     "verify_ownership_transfer",
     "build_custody_head",
     "verify_custody_chain",
+    "build_ownership_head",
+    "verify_ownership_chain",
     "build_key_rotation",
     "verify_key_rotation",
     "verify_key_history",
@@ -589,6 +613,10 @@ __all__ = [
     "verify_pq",
     "verify_robot_credential",
     "migrate_to_pq",
+    "sign_robot_post_quantum",
+    "verify_robot_post_quantum",
+    "is_post_quantum",
+    "migrate_to_post_quantum",
     # embodiment (cross-embodiment identity continuity + fork detection)
     "build_embodiment",
     "verify_embodiment",
@@ -669,8 +697,10 @@ __all__ = [
     "verify_handover_ack",
     # root-of-trust robot identity (hardware-rooted robot bound to a recognized manufacturer)
     "ACTION_ISSUE_ROBOT_IDENTITY",
+    "PINNED_KEYS_TWICE",
     "RobotIdentityChainResult",
     "build_robot_identity",
+    "build_robot_identity_credential",
     "verify_robot_identity_chain",
     # halos safety evidence (signed tamper-evident record for a Halos-certified stack)
     "HALOS_SAFETY_EVIDENCE_TYPE",

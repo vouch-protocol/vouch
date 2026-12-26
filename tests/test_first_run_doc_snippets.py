@@ -41,7 +41,7 @@ KNOWLEDGE = {
 }
 
 KEY_RESOLVER = "# Three did:web identities, checked here with nothing hosted."
-DEVICES = "root = Agent(persist=False)     # your root identity (a did:key)"
+DEVICES = "root = AgentIdentity(persist=False)     # your root identity (a did:key)"
 STATUS_LIST = "issuer = Signer.from_keypair(generate_identity())   # a did:key issuer"
 
 
@@ -205,9 +205,18 @@ def test_every_runnable_cli_example_runs_in_order(tmp_path):
                 timeout=120,
                 stdin=subprocess.DEVNULL,
             )
-            assert result.returncode == 0, f"{example.command}\n{result.stdout}{result.stderr}"
+            # An earlier example wrote the key file key.json here. So the scan
+            # examples find it, name it, and end with status 1.
+            scans_a_key = example.command.startswith("vouch scan") and (work / "key.json").exists()
+            said = f"{example.command}\n{result.stdout}{result.stderr}"
+            assert result.returncode == (1 if scans_a_key else 0), said
+            if scans_a_key:
+                assert "key.json" in result.stdout
+                for method in json.loads((work / "key.json").read_text())["verificationMethod"]:
+                    assert method["secretKeyMultibase"][:12] not in said
             ran += 1
     assert ran >= 20
+    assert (work / "key.json").exists()
 
 
 def test_the_documented_delegate_example_works_end_to_end(tmp_path):

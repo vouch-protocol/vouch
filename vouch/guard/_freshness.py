@@ -93,10 +93,12 @@ def freshness_refusal(
     quorum: int,
     revoked_list: Optional[str] = None,
     authority_source: Optional[AuthoritySource],
-    now: datetime,
+    clock: Callable[[], datetime],
     clock_skew: int,
 ) -> Refusal:
-    """None when the tier's checks pass, else ``(reason, note)``."""
+    """None when the tier's checks pass, else ``(reason, note)``. ``clock``
+    gives the time: read for the session voucher, and again for what the
+    authority source answers."""
     refusal = _session_refusal(
         tier=tier,
         voucher=voucher,
@@ -105,7 +107,7 @@ def freshness_refusal(
         validator_keys=validator_keys,
         quorum=quorum,
         revoked_list=revoked_list,
-        now=now,
+        now=clock(),
         clock_skew=clock_skew,
     )
     if refusal is not None:
@@ -121,7 +123,7 @@ def freshness_refusal(
         passport=passport,
         source=authority_source,
         revoked_list=revoked_list,
-        now=now,
+        clock=clock,
         clock_skew=clock_skew,
     )
 
@@ -270,7 +272,7 @@ def _authority_refusal(
     passport: Any,
     source: AuthoritySource,
     revoked_list: Optional[str],
-    now: datetime,
+    clock: Callable[[], datetime],
     clock_skew: int,
 ) -> Refusal:
     """The authority check: the host's authority source answers, the core
@@ -322,7 +324,7 @@ def _authority_refusal(
                 },
             },
             "revokedList": revoked_list,
-            "now": _micro(now),
+            "now": _micro(clock()),
             "clockSkewSeconds": clock_skew,
         }
         return _refusal(call("guard_authority_refusal", request))

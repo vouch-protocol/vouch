@@ -24,6 +24,18 @@ def _fresh_replay_store():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_limit_store(monkeypatch):
+    """Each test starts with an empty process-wide limit store, so what one
+    test spends is not on the next test's total. Inside one test, two
+    verifiers of one budget still share it."""
+    from vouch import limit_store
+    from vouch.profiles.governor import authority
+
+    monkeypatch.setattr(limit_store, "_default_store", None)
+    monkeypatch.setattr(authority, "_CANCEL_NOT_STORED", {})
+
+
+@pytest.fixture(autouse=True)
 def _fresh_did_webvh_memory(monkeypatch):
     """Each test starts with an empty did:webvh version record and state
     cache. The vector logs come from fixed seeds, so the same DID appears in

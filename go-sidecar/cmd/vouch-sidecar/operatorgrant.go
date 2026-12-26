@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,11 +40,7 @@ func operatorGrant(source, did string) (parent any, err error) {
 	if text := strings.TrimSpace(source); text[0] == '{' || text[0] == '[' {
 		return nil, errors.New(grantEnv + " takes the path of the grant file, not the grant")
 	}
-	path, err := filepath.Abs(expandHome(source))
-	if err != nil {
-		return nil, fmt.Errorf("the grant %s names cannot be used: %w", grantEnv, err)
-	}
-	parent, err = readGrantFile(path)
+	parent, err = readGrantFile(expandHome(source))
 	if err != nil {
 		return nil, fmt.Errorf("the grant %s names cannot be used: %w", grantEnv, err)
 	}

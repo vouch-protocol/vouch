@@ -186,7 +186,9 @@ class TestAttestation:
             secret=secret,
             valid_from=committed_at + timedelta(days=7),
         )
-        ok, _ = verify_attestation(att, kp.public_key_jwk, commitment=cred)
+        ok, _ = verify_attestation(
+            att, kp.public_key_jwk, commitment=cred, committer_public_key=kp.public_key_jwk
+        )
         assert ok is True
 
     def test_tampered_reveal_fails_verification(self):
@@ -434,7 +436,9 @@ def test_m1_revealed_claim_must_equal_public_claim():
     _resign(att2, settler)
     ok, _, why = _verify_att_reasons(att2, s_kp.public_key_jwk, commitment=cred)
     assert not ok and "digest_mismatch" in why
-    assert _verify_att(att, s_kp.public_key_jwk, commitment=cred)[0]
+    assert _verify_att(
+        att, s_kp.public_key_jwk, commitment=cred, committer_public_key=c_kp.public_key_jwk
+    )[0]
 
 
 def test_m2_cited_identity_fields_compared():
@@ -451,7 +455,9 @@ def test_m2_cited_identity_fields_compared():
         valid_from=_dt.now(_tz.utc) - _td(days=1),
     )
     att_a = _attest(settler, commitment=ca, outcome={"result": "team-1"}, matches=True)
-    assert _verify_att(att_a, s_kp.public_key_jwk, commitment=ca)[0]
+    assert _verify_att(
+        att_a, s_kp.public_key_jwk, commitment=ca, committer_public_key=a_kp.public_key_jwk
+    )[0]
     ok, _, why = _verify_att_reasons(
         att_a, s_kp.public_key_jwk, commitment=cb, committer_public_key=b_kp.public_key_jwk
     )

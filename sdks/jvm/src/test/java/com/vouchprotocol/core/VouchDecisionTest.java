@@ -16,6 +16,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +70,22 @@ class VouchDecisionTest {
     }
 
     @Test
+    void aRealCoreRefusalHasItsCode() {
+        Map<String, Object> boss = key();
+        Map<String, Object> agent = key();
+        String grant = Vouch.issueCredential("{\"issuer\":\"" + boss.get("did_key") + "\",\"intent\":{\"action\":\"read\","
+                + "\"target\":\"t\",\"resource\":\"files\",\"delegatee\":\"" + key().get("did_key") + "\"},\"now\":\"" + now()
+                + "\",\"validSeconds\":300,\"ed25519Seed\":\"" + boss.get("seed_b64") + "\"}");
+        String request = "{\"issuer\":\"" + agent.get("did_key") + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\","
+                + "\"resource\":\"files\"},\"now\":\"" + now() + "\",\"validSeconds\":60,\"ed25519Seed\":\""
+                + agent.get("seed_b64") + "\",\"parentCredential\":" + grant + "}";
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential(request));
+        assertTrue(refused.getMessage().startsWith("json error: Delegation refused:"), refused.getMessage());
+        assertEquals("subject_issuer_mismatch", refused.getCode());
+    }
+
+    @Test
     void malformedRequestsThrow() {
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDecision("{\"now\": 1}"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential("not json"));
@@ -116,6 +133,32 @@ class VouchDecisionTest {
         }
     }
 
+    /** A justification is signed only for the action it names. */
+    @Test
+    void signingMatchesTheSharedJustificationVector() throws Exception {
+        Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/justification/vector.json")));
+        for (Object c : (List<Object>) v.get("sign")) {
+            Map<String, Object> cs = (Map<String, Object>) c;
+            String name = (String) cs.get("name");
+            String request = "{\"fn\":\"signReasonedAction\",\"seed\":" + Json.write(v.get("seed_b64"))
+                    + ",\"issuerDid\":" + Json.write(v.get("did"))
+                    + ",\"verificationMethod\":" + Json.write(v.get("verification_method"))
+                    + ",\"validFrom\":" + Json.write(v.get("signed_at")) + ",\"credentialId\":\"urn:uuid:1\""
+                    + ",\"intent\":" + Json.write(cs.get("intent"))
+                    + ",\"justification\":" + Json.write(cs.get("justification")) + "}";
+            String reason = (String) cs.get("expected_reason");
+            if (reason == null) {
+                Map<String, Object> signed = Json.parseObject(Vouch.reasoningRules(request));
+                Map<String, Object> subject = (Map<String, Object>) signed.get("credentialSubject");
+                Map<String, Object> block = (Map<String, Object>) subject.get("justification");
+                assertEquals(cs.get("expected_digest"), ((Map<String, Object>) block.get("commitment")).get("digest"), name);
+            } else {
+                Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.reasoningRules(request), name);
+                assertTrue(refused.getMessage().contains(reason), name);
+            }
+        }
+    }
+
     @Test
     void mldsa44AndTheProofSet() {
         Map<String, Object> k = key();
@@ -132,5 +175,40 @@ class VouchDecisionTest {
         String signed = Vouch.signDual(credential, (String) k.get("seed_b64"), secret, pub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
         assertTrue(Vouch.verifyDual(signed, (String) k.get("public_b64"), pub));
         assertFalse(Vouch.verifyDual(signed.replace("VerifiableCredential", "VerifiableCredentiaX"), (String) k.get("public_b64"), pub));
+    }
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSignedDocumentHoldsOnlyExactWholeNumbers() throws Exception {
+        Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/exact-numbers/vector.json")));
+        String key = (String) v.get("publicKeyB64");
+        for (Object item : (List<Object>) v.get("cases")) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            String name = (String) c.get("name");
+            String document = (String) c.get("document");
+            String unsigned = (String) c.get("unsigned");
+            Supplier<String> sign = () -> Vouch.sign(unsigned, (String) v.get("seedB64"),
+                    (String) v.get("verificationMethod"), "2026-12-24T00:00:00Z");
+            if (Boolean.TRUE.equals(c.get("accepted"))) {
+                assertTrue(Vouch.verifyProof(document, key), name);
+                assertTrue(Vouch.verifyProof(sign.get(), key), name);
+                continue;
+            }
+            String message = (String) c.get("message");
+            assertTrue(assertThrows(Vouch.VouchException.class, () -> Vouch.verifyProof(document, key))
+                    .getMessage().endsWith(message), name);
+            if (!c.containsKey("proofOnly")) {
+                assertTrue(assertThrows(Vouch.VouchException.class, sign::get).getMessage().endsWith(message), name);
+            }
+        }
+        for (Object item : (List<Object>) v.get("passportUris")) {
+            Map<String, Object> p = (Map<String, Object>) item;
+            String uri = (String) p.get("uri");
+            if (Boolean.TRUE.equals(p.get("accepted"))) {
+                assertTrue(VouchRobotics.decodePassport(uri).startsWith("{"), (String) p.get("name"));
+                continue;
+            }
+            assertTrue(assertThrows(Vouch.VouchException.class, () -> VouchRobotics.decodePassport(uri))
+                    .getMessage().endsWith((String) p.get("message")), (String) p.get("name"));
+        }
     }
 }

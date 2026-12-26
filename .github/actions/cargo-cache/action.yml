@@ -1,0 +1,43 @@
+name: Cargo cache
+description: >
+  Cache the cargo registry, git checkouts and the given build folders. Every run
+  restores; only runs on main save, so pull requests cannot fill the cache.
+  Tag runs (releases) always build from scratch. Run it after the Rust toolchain
+  step.
+inputs:
+  name:
+    description: Jobs that build the same crates share a name.
+    required: true
+  path:
+    description: Build folders (and installed cargo tools) to cache, one per line.
+    required: true
+runs:
+  using: composite
+  steps:
+    # The key holds the runner image and the compiler, because build output
+    # from one does not work with another.
+    - id: key
+      shell: bash
+      run: |
+        rust="$(rustc -vV | git hash-object --stdin | cut -c1-12)"
+        echo "prefix=cargo-${{ inputs.name }}-${ImageOS:-$RUNNER_OS}-${RUNNER_ARCH}-${rust}" >> "$GITHUB_OUTPUT"
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          ${{ inputs.path }}
+        key: ${{ steps.key.outputs.prefix }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+        restore-keys: ${{ steps.key.outputs.prefix }}-
+    - if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          ${{ inputs.path }}
+        key: ${{ steps.key.outputs.prefix }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+        restore-keys: ${{ steps.key.outputs.prefix }}-

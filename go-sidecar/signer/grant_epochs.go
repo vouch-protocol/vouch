@@ -34,6 +34,9 @@ const GrantEpochKey = "delegateeEpoch"
 // MaxGrantEpoch is the largest epoch, held exactly by every JSON reader.
 const MaxGrantEpoch int64 = 1<<53 - 1
 
+// grantEpochAhead is the note for a grant ahead of the epoch the guard knows.
+const grantEpochAhead = "grant_epoch_ahead"
+
 // GuardEpochSource answers the epoch a guard knows for a DID: known false
 // when it knows none, an error when it cannot answer.
 type GuardEpochSource interface {
@@ -129,7 +132,7 @@ func grantEpochRefusal(links []DelegationLink, source GuardEpochSource) string {
 			return grantEpochNote("grant_epoch_stale", append(where, state, now)...)
 		}
 		if recorded > current {
-			return grantEpochNote("grant_epoch_ahead", append(where, state, now)...)
+			return grantEpochNote(grantEpochAhead, append(where, state, now)...)
 		}
 	}
 	return ""

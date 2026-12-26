@@ -69,6 +69,7 @@ from vouch.heartbeat.session import (
     _fits,
     _iso,
     _log,
+    _first_heartbeat_problem,
     _parse_iso,
     _shown,
 )
@@ -252,7 +253,8 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
     When `idle_seconds`, `evict_idle_seconds` or `clock` is not given, the
     HeartbeatValidator that uses the store sets them from its own settings:
     the idle time outlasts the lapse, the voucher and any heartbeat that
-    could still be replayed.
+    could still be replayed. When several validators share the store, it
+    keeps each of the two times at the longest any of them asks for.
 
     Args:
       idle_seconds: How long a quiet live session is kept.
@@ -307,6 +309,10 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         self._lock = threading.Lock()
         self._idle = float(idle_seconds) if idle_seconds is not None else None
         self._evict_idle = float(evict_idle_seconds) if evict_idle_seconds is not None else None
+        # The times given here, kept as given; times a validator sets follow
+        # the longest any validator asks for.
+        self._idle_given = self._idle
+        self._evict_idle_given = self._evict_idle
         self._clock = clock
         self._max_total = max_sessions
         self._max_per_agent = max_sessions_per_agent
@@ -332,18 +338,26 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         self._orphans: List[str] = []
 
     def adopt_defaults(self, *, idle_seconds: float, clock: Callable[[], datetime]) -> None:
-        """Set the idle time and clock where the store was given none."""
+        """Set the idle time and clock where the store was given none.
+
+        Several validators may share one store, each with its own settings.
+        The store then keeps a quiet session for the longest idle time any of
+        them asks for, whatever order they were built in, so no session is
+        forgotten while one of them could still accept a heartbeat replayed
+        into it. A time given to the store itself is kept as given.
+        """
         with self._lock:
-            if self._idle is None:
-                self._idle = float(idle_seconds)
+            if self._idle_given is None:
+                self._idle = max(self._idle or 0.0, float(idle_seconds))
             if self._clock is None:
                 self._clock = clock
 
     def adopt_evict_seconds(self, seconds: float) -> None:
-        """Set the fair-share quiet time where the store was given none."""
+        """Set the fair-share quiet time where the store was given none: the
+        longest any validator that shares the store asks for."""
         with self._lock:
-            if self._evict_idle is None:
-                self._evict_idle = float(seconds)
+            if self._evict_idle_given is None:
+                self._evict_idle = max(self._evict_idle or 0.0, float(seconds))
 
     def _now(self) -> float:
         clock = self._clock
@@ -664,11 +678,11 @@ class HeartbeatValidator:
 
     Example:
       ```python
-      from vouch import Agent, HeartbeatSession, HeartbeatValidator
+      from vouch import AgentIdentity, HeartbeatSession, HeartbeatValidator
       from vouch.credential import sign_session_voucher
 
-      agent = Agent(persist=False)
-      validator_identity = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
+      validator_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
       validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
       result = validator.validate(session.build_request().to_dict())
@@ -969,29 +983,31 @@ class HeartbeatValidator:
         """Validate a heartbeat request dict and emit a (possibly empty) result.
 
         With vouch.telemetry on, each call is one ``vouch.heartbeat`` span:
-        the agent, session and interval, the decision with its first fixed
-        reason, and a ``vouch.heartbeat.equivocation`` or
-        ``vouch.voucher.issued`` event when one happened."""
+        the decision with its first fixed reason, the interval, agent and
+        session only for an accepted heartbeat, and a
+        ``vouch.heartbeat.equivocation`` or ``vouch.voucher.issued`` event
+        when one happened."""
         from vouch import telemetry
 
         if not telemetry.enabled():
             return self._validate_once(request)
         body = request if isinstance(request, dict) else {}
-        start = {
-            telemetry.ATTR_VALIDATOR: self.validator_did,
-            telemetry.ATTR_SESSION_ID: telemetry.showable_text(body.get("session_id"), "<session>")
-            if isinstance(body.get("session_id"), str)
-            else None,
-            telemetry.ATTR_INTERVAL: body.get("interval_index")
-            if isinstance(body.get("interval_index"), int)
-            and not isinstance(body.get("interval_index"), bool)
-            else None,
-        }
+        start = {telemetry.ATTR_VALIDATOR: self.validator_did}
         with telemetry.operation("vouch.heartbeat", "heartbeat", **start) as op:
             result = self._validate_once(request)
             op.decision(result.ok, result.reasons[0] if result.reasons else None)
-            if result.ok and isinstance(body.get("subject_did"), str):
-                op.set(telemetry.ATTR_DID, body["subject_did"])
+            # A refused heartbeat's interval, agent and session are only what
+            # it claims, so they stay off the span.
+            if result.ok:
+                interval = body.get("interval_index")
+                if isinstance(interval, int) and not isinstance(interval, bool):
+                    op.set(telemetry.ATTR_INTERVAL, interval)
+                for attr, name, stand_in in (
+                    (telemetry.ATTR_DID, "subject_did", "<did>"),
+                    (telemetry.ATTR_SESSION_ID, "session_id", "<session>"),
+                ):
+                    if isinstance(body.get(name), str):
+                        op.set(attr, telemetry.showable_text(body[name], stand_in))
             if result.equivocation is not None:
                 op.event(telemetry.EVENT_EQUIVOCATION)
             if result.session_voucher is not None:
@@ -1023,6 +1039,9 @@ class HeartbeatValidator:
             return HeartbeatValidationResult(
                 ok=False, reasons=["schema_invalid:the request cannot be canonicalized"]
             )
+        misplaced = _first_heartbeat_problem(req)
+        if misplaced is not None:
+            return HeartbeatValidationResult(ok=False, reasons=[f"schema_invalid:{misplaced}"])
 
         agent_key: Any = None
         if self.require_signature:
@@ -1389,12 +1408,9 @@ class HeartbeatValidator:
         proof = request.get("proof")
         if not isinstance(proof, dict):
             return "signature_missing", None
-        vm = proof.get("verificationMethod")
-        if (
-            proof.get("proofPurpose") != "assertionMethod"
-            or not isinstance(vm, str)
-            or vm.split("#", 1)[0] != subject_did
-        ):
+        # The key's published names, and only those: the same rule everyone
+        # who checks an equivocation proof follows.
+        if not data_integrity._proof_bound_to_issuer(proof, subject_did):
             return "signature_invalid", None
         key = None
         if self.key_resolver is not None:

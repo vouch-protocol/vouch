@@ -41,8 +41,16 @@ of preference:
 2. `HttpTransport` (did:web, DNS, HTTPS), the fallback that works for everyone.
 
 If a transport can't reach a peer, it raises `TransportUnavailable`, and the
-manager moves to the next one. `DeliveryResult.attempts` records the path
-taken, for example `["udna", "http"]`.
+manager moves to the next one. It does the same after any other error in a
+transport, such as an unsafe address or a connection that breaks.
+`DeliveryResult.attempts` records the path taken, for example
+`["udna", "http"]`.
+
+The same message can arrive twice. A timeout can come after the peer already
+took it, and then the manager sends it again through the next transport. So
+check every message you receive with one `vouch.Verifier` that has a replay
+store, and share it between all your inboxes. The first copy passes, and the
+second is refused as a replay.
 
 ## Reaching an agent by DID, today
 

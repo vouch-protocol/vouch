@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -56,8 +57,10 @@ KEYRING_SERVICE = "vouch-protocol"
 BRIDGE_KEYRING_SERVICE = "vouch-protocol"
 BRIDGE_KEYRING_ACCOUNT = "private_key"
 
-_TOP_MEMBERS = {"@context", "id", "verificationMethod"}
-_METHOD_MEMBERS = {"id", "type", "controller", "publicKeyMultibase", "secretKeyMultibase"}
+_TOP_MEMBERS = ("@context", "id", "verificationMethod")
+_METHOD_MEMBERS = ("id", "type", "controller", "publicKeyMultibase", "secretKeyMultibase")
+#: A member name short and plain enough to repeat in an error.
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9_@-]{1,20}")
 
 _OLDER_FORMAT = (
     "this is an older key file (a JWK or an identity file); convert it once with "
@@ -187,9 +190,13 @@ def loads(text: str) -> KeyFile:
         name in data for name in ("kty", "d", "private_key", "public_key", "encrypted")
     ):
         raise KeyFileError(_OLDER_FORMAT)
-    unknown = sorted(set(data) - _TOP_MEMBERS)
+    unknown = sorted(set(data) - set(_TOP_MEMBERS))
     if unknown:
-        raise KeyFileError(f"the key file has an unknown member {unknown[0]!r}")
+        raise KeyFileError(
+            f"the key file has an unknown member {unknown[0]!r}"
+            if _plain_name(unknown[0])
+            else f"the key file has a member it does not know. It takes: {', '.join(_TOP_MEMBERS)}"
+        )
     did = data.get("id")
     if not isinstance(did, str) or not did.startswith("did:"):
         raise KeyFileError('the key file must name its identity: "id" is a DID')
@@ -223,17 +230,41 @@ def _is_slhdsa128_method(method: Any) -> bool:
     return isinstance(secret, str) and secret.startswith("u")
 
 
+def _plain_name(name: str) -> bool:
+    """Whether a member name may be repeated in an error. Any other is not:
+    it may be a key pasted in the wrong place, and errors end up in logs."""
+    return _PLAIN_NAME.fullmatch(name) is not None
+
+
+def _unknown_in_key(name: str) -> str:
+    """The error for a key that holds a member it does not know."""
+    if _plain_name(name):
+        return f"unknown member {name!r}"
+    return f"it has a member it does not know. A key takes: {', '.join(_METHOD_MEMBERS)}"
+
+
+def _named(did: str, slot: Optional[str] = None) -> str:
+    """The key file's DID (with ``#slot``) for an error, or words for it when
+    the DID is long or holds odd characters: errors end up in logs, and a key
+    may have been pasted in the wrong place."""
+    from vouch.verifier import showable_did
+
+    if not showable_did(did):
+        return "the key file's DID" + ("" if slot is None else f" with #{slot} after it")
+    return did if slot is None else f"{did}#{slot}"
+
+
 def _read_slhdsa128_method(did: str, method: Dict[str, Any]) -> Tuple[bytes, bytes]:
-    unknown = sorted(set(method) - _METHOD_MEMBERS)
+    unknown = sorted(set(method) - set(_METHOD_MEMBERS))
     if unknown:
-        raise KeyFileError(f"unknown member {unknown[0]!r}")
+        raise KeyFileError(_unknown_in_key(unknown[0]))
     if method.get("type") != "Multikey":
         raise KeyFileError('its "type" must be "Multikey"')
     if method.get("controller") != did:
-        raise KeyFileError(f"its controller is not {did}")
+        raise KeyFileError(f"its controller is not {_named(did)}")
     _algorithm, secret = decode_secret(method.get("secretKeyMultibase"))
     if method.get("id") != f"{did}#key-3":
-        raise KeyFileError(f"the SLH-DSA key's id must be {did}#key-3")
+        raise KeyFileError(f"the SLH-DSA key's id must be {_named(did, 'key-3')}")
     from vouch.crypto.data_integrity_hybrid import slhdsa128_public_key
 
     try:
@@ -253,27 +284,27 @@ def _read_method(
 ) -> Tuple[Optional[bytes], Optional[Tuple[bytes, bytes]]]:
     if not isinstance(method, dict):
         raise KeyFileError("it is not an object")
-    unknown = sorted(set(method) - _METHOD_MEMBERS)
+    unknown = sorted(set(method) - set(_METHOD_MEMBERS))
     if unknown:
-        raise KeyFileError(f"unknown member {unknown[0]!r}")
+        raise KeyFileError(_unknown_in_key(unknown[0]))
     if method.get("type") != "Multikey":
         raise KeyFileError('its "type" must be "Multikey"')
     if method.get("controller") != did:
-        raise KeyFileError(f"its controller is not {did}")
+        raise KeyFileError(f"its controller is not {_named(did)}")
     algorithm, raw = decode_secret(method.get("secretKeyMultibase"))
     public_text = method.get("publicKeyMultibase")
     if algorithm == "Ed25519":
         if seed is not None:
             raise KeyFileError("the key file holds two Ed25519 keys")
         if method.get("id") != f"{did}#key-1":
-            raise KeyFileError(f"the Ed25519 key's id must be {did}#key-1")
+            raise KeyFileError(f"the Ed25519 key's id must be {_named(did, 'key-1')}")
         if public_text != multikey.encode_ed25519_public(_ed25519_public(raw)):
             raise KeyFileError("its publicKeyMultibase does not match its secret key")
         return raw, pq
     if pq is not None:
         raise KeyFileError("the key file holds two ML-DSA-44 keys")
     if method.get("id") != f"{did}#key-2":
-        raise KeyFileError(f"the ML-DSA-44 key's id must be {did}#key-2")
+        raise KeyFileError(f"the ML-DSA-44 key's id must be {_named(did, 'key-2')}")
     try:
         public = multikey.decode(public_text)[1] if isinstance(public_text, str) else b""
     except ValueError:

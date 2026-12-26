@@ -16,7 +16,11 @@
 <div class="tsd-signature tsd-anchor-link" id="resourcematches"><span class="tsd-kind-call-signature">resourceMatches</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">pattern</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">resource</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#resourcematches" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Does a normalised resource match a normalised pattern?</p>
-<p>Both arguments are expected to have been through the relevant normaliser.</p>
+<p>Both arguments are expected to have been through the relevant normaliser.
+A pattern written as a web address matches only web addresses. In a web
+address the path and the query or fragment are matched apart: a pattern with
+a query or fragment matches it by queryFits, and one without allows any when
+its last segment is <code>*</code> or <code>**</code>, and none otherwise.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

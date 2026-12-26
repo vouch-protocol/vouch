@@ -162,8 +162,7 @@ def verify_decision_record(
             set(proof) - _PROOF_KEYS
             or proof.get("type") != data_integrity.PROOF_TYPE
             or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
-            or proof.get("proofPurpose") != "assertionMethod"
-            or not data_integrity.proof_names_issuer(proof, governor_did)
+            or not data_integrity._proof_bound_to_issuer(proof, governor_did)
         ):
             return False, "bad_proof"
         key = (

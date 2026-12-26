@@ -19,9 +19,9 @@ print("=" * 50)
 # =============================================================================
 
 # Three did:key identities, kept in memory. Nothing is hosted.
-human = vouch.Agent(persist=False)
-orchestrator = vouch.Agent(persist=False)
-worker = vouch.Agent(persist=False)
+human = vouch.AgentIdentity(persist=False)
+orchestrator = vouch.AgentIdentity(persist=False)
+worker = vouch.AgentIdentity(persist=False)
 
 print("Chain Participants:")
 print(f"   Human:        {human.did}")
@@ -79,10 +79,10 @@ print("   Worker signed: read the users table")
 
 print("\nVerifying the credential:")
 
-# trusted_roots names who the verifier trusts to start a chain. Here it is the
+# trusted_root names who the verifier trusts to start a chain. Here it is the
 # human. The signature of every link is checked, and the verifier checks that
 # each link only narrows the one above it.
-is_valid, passport = vouch.verify(credential, trusted_roots=[human.did])
+is_valid, passport = vouch.verify(credential, trusted_root=[human.did])
 
 print(f"   Valid: {is_valid}")
 if passport:
@@ -111,14 +111,14 @@ except ValueError as e:
     print(f"   Wider resource refused: {e}")
 
 # A root nobody trusts: the same credential with a different trusted root.
-outsider = vouch.Agent(persist=False)
+outsider = vouch.AgentIdentity(persist=False)
 second = worker.sign(
     action="read",
     target="database",
     resource="https://db.example.com/users",
     parent_credential=handoff,
 )
-outcome = vouch.verify(second, trusted_roots=[outsider.did])
+outcome = vouch.verify(second, trusted_root=[outsider.did])
 print(f"   Untrusted root valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""

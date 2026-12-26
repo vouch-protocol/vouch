@@ -42,7 +42,7 @@ permissions:
 # on main and on tags are never cancelled or dropped.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:
@@ -64,9 +64,20 @@ jobs:
           go test ./...
 
   vm:
-    name: Kernel tests in a virtual machine
+    name: Kernel tests in a virtual machine (${{ matrix.boot }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - boot: file and connection rules
+            args: -require files,network,protocols,images
+          - boot: without BPF security programs
+            args: -lsm landlock,lockdown,yama -require network,protocols
+          - boot: preempt=full
+            args: -require files,network,protocols,images
+            append: preempt=full
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -107,17 +118,12 @@ jobs:
           mkfs.ext4 -q -F -O encrypt ext4enc.img
           ls -l
           echo "VMTEST_IMG=$RUNNER_TEMP/img" >> "$GITHUB_ENV"
-      - name: Kernel tests with file and connection rules
-        working-directory: ebpf
-        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -require files,network,protocols,images
-      - name: Kernel tests without BPF security programs (fallback)
-        working-directory: ebpf
-        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -lsm landlock,lockdown,yama -require network,protocols
-      - name: Kernel tests on a kernel that preempts kernel code (preempt=full)
+      - name: Kernel tests
         working-directory: ebpf
         env:
-          VMTEST_APPEND: preempt=full
-        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -require files,network,protocols,images
+          VMTEST_APPEND: ${{ matrix.append }}
+          BOOT: ${{ matrix.args }}
+        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G $BOOT
 
   runner:
     name: Kernel tests on the runner (sudo)
@@ -134,6 +140,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Build the helper and the tests
         working-directory: ebpf
         env:
@@ -167,6 +175,12 @@ jobs:
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: ${{ !cancelled() }}
+      - uses: ./.github/actions/cargo-cache
+        if: ${{ !cancelled() }}
+        with:
+          name: py
+          path: |
+            core/python/target
       - name: Install Vouch Protocol for Python
         if: ${{ !cancelled() }}
         run: |

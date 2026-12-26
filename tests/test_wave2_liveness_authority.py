@@ -189,7 +189,15 @@ def test_an_authority_state_epoch_above_the_safe_range_is_refused(authority, epo
     signer, state = authority
     bad = copy.deepcopy(state)
     bad["credentialSubject"]["authorityEpoch"] = epoch
-    bad = _resigned(signer, bad)
+    if epoch >= 2**64:
+        # A whole number past 64 bits cannot be signed. Put it into a signed
+        # state afterwards: the check still refuses it, without an exception.
+        with pytest.raises(ValueError, match="outside the 64-bit range"):
+            _resigned(signer, bad)
+        bad = _resigned(signer, copy.deepcopy(state))
+        bad["credentialSubject"]["authorityEpoch"] = epoch
+    else:
+        bad = _resigned(signer, bad)
     assert verify_authority_state(bad, signer.get_public_key_multikey(), at_time=AT) == (
         False,
         None,

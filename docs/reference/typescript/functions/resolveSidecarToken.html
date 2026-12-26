@@ -17,6 +17,10 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Find the sidecar token: the explicit value, VOUCH_SIDECAR_TOKEN, then
 (Node.js only) ~/.vouch/sidecar-token. undefined when there is none.</p>
+<p>This is the token found, not the token sent. A SidecarClient decides for
+each address whether to send it: the token from the saved file goes only to
+a sidecar on this machine, and <code>token: ''</code> in the client means no token. To
+talk to a sidecar, use SidecarClient rather than building headers from this.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

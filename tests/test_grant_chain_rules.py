@@ -1020,10 +1020,13 @@ def test_cli_sign_refuses_a_header_for_a_sub_grant(p, chain, _home, capsys):
     assert cli.main([*argv, *_who(b)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == (
+    # The refusal is unchanged; a fixed "What to do:" line follows it.
+    refusal, _, advice = captured.err.partition("What to do: ")
+    assert refusal == (
         "Error: --header sends one credential; a sub-grant's output is a grant chain "
         "(a JSON list). Drop --header.\n"
     )
+    assert advice.endswith("\n") and advice.count("\n") == 1
     # A credential signed under the chain still goes in a header.
     argv = ["sign", json.dumps(_ci()), "--json", "--parent", str(handed), "--header"]
     assert cli.main([*argv, *_who(b)]) == 0
@@ -1043,7 +1046,9 @@ def test_cli_sign_names_a_parent_with_no_jcs_form(p, _home, capsys):
     assert (
         cli.main(["sign", json.dumps(_gi(b.did)), "--json", "--parent", str(path), *_who(a)]) == 1
     )
-    assert capsys.readouterr().err == f"Error: {PLAIN_JSON}\n"
+    refusal, _, advice = capsys.readouterr().err.partition("What to do: ")
+    assert refusal == f"Error: {PLAIN_JSON}\n"
+    assert advice.endswith("\n") and advice.count("\n") == 1
 
 
 def test_mcp_verify_on_a_list_says_what_to_pass(chain):
@@ -1055,7 +1060,9 @@ def test_mcp_verify_on_a_list_says_what_to_pass(chain):
         out = server.verify(json.dumps(value))
         assert out == f"REJECTED: the credential must be a JSON object\n  {JSON_LIST_HINT}"
     # Other JSON that is not an object gets no hint.
-    assert server.verify('"x"') == "REJECTED: the credential must be a JSON object"
+    refusal, _, advice = server.verify('"x"').partition("\nWhat to do: ")
+    assert refusal == "REJECTED: the credential must be a JSON object"
+    assert advice and "\n" not in advice
 
 
 def test_mcp_verify_notes_a_sub_grant_with_an_empty_digest(p, monkeypatch):

@@ -110,6 +110,9 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
+	if err := core.CheckExactJSON(request); err != nil {
+		return nil, err
+	}
 	answer, err := core.IssueCredential(request, nil)
 	if err != nil {
 		return nil, coreError(err)

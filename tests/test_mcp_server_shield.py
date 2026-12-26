@@ -172,4 +172,4 @@ def test_check_action_reports_the_decision_and_its_reason(notary_env):
     stranger = notary.check_action(
         action="read_file", target=TARGET, resource="reports/q3.txt", did="did:key:z6MkStranger"
     )
-    assert stranger == "DENY: unknown did"
+    assert stranger == notary.with_help("DENY: unknown did")

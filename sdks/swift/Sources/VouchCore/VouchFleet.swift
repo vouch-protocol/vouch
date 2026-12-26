@@ -47,12 +47,19 @@ public enum VouchFleet {
         public let reason: String?
         public let leaf: VouchCredentials.Credential?
         public let rootDid: String?
+        /// One fixed word for the refusal, such as `scope_exceeds_parent`,
+        /// spelled the same in every language. Nil when the chain was accepted,
+        /// or when the refusal has none. It can say more than `reason` does, so
+        /// it is for your own code and your log. Read `ok` to decide.
+        public let code: String?
 
-        fileprivate static func fail(_ reason: String, leaf: VouchCredentials.Credential? = nil) -> ChainResult {
-            ChainResult(ok: false, reason: reason, leaf: leaf, rootDid: nil)
+        fileprivate static func fail(
+            _ reason: String, leaf: VouchCredentials.Credential? = nil, code: String? = nil
+        ) -> ChainResult {
+            ChainResult(ok: false, reason: reason, leaf: leaf, rootDid: nil, code: code)
         }
         fileprivate static func success(leaf: VouchCredentials.Credential, rootDid: String) -> ChainResult {
-            ChainResult(ok: true, reason: nil, leaf: leaf, rootDid: rootDid)
+            ChainResult(ok: true, reason: nil, leaf: leaf, rootDid: rootDid, code: nil)
         }
     }
 
@@ -115,8 +122,47 @@ public enum VouchFleet {
         if result.ok, let leaf = leaf {
             return .success(leaf: leaf, rootDid: result.rootDid ?? "")
         }
-        return .fail(result.reason ?? "", leaf: leaf)
+        return .fail(result.reason ?? "", leaf: leaf, code: result.code)
     }
+
+    /// `verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol
+    /// SDK shares for who may issue the first credential. A map from DID to
+    /// key is used exactly as `trustedRoots:` is, and gives the same answer.
+    /// One did:key DID, or a list of them, also works, because a did:key
+    /// carries its own key. Any other DID given without its key, or a did:key
+    /// whose key does not read back, is refused, because a fleet root is always
+    /// a key you hold: give its key in the map. An empty
+    /// list trusts nobody, so nothing passes. Each credential is checked with
+    /// one signature (Ed25519).
+    public static func verifyDelegatedChain(
+        _ credentials: [String],
+        trustedRoot: TrustedRoot,
+        revoked: RevocationCheck? = nil,
+        clockSkewSeconds: Int64 = defaultClockSkewSeconds,
+        requireAction: String? = nil,
+        requireTarget: String? = nil,
+        requireResource: String? = nil,
+        checkStatus: Bool = true,
+        statusListsJson: String? = nil
+    ) -> ChainResult {
+        var keys = trustedRoot.keys ?? [:]
+        if trustedRoot.keys == nil {
+            // A did:key carries its own key. Nothing is fetched for any other DID.
+            for did in trustedRoot.dids {
+                guard let key = VouchAgent.publicKeyForIssuer(did) else {
+                    return .fail(trustedRootNeedsKey)
+                }
+                keys[did] = key
+            }
+        }
+        return verifyDelegatedChain(
+            credentials, trustedRoots: keys, revoked: revoked, clockSkewSeconds: clockSkewSeconds,
+            requireAction: requireAction, requireTarget: requireTarget, requireResource: requireResource,
+            checkStatus: checkStatus, statusListsJson: statusListsJson)
+    }
+
+    static let trustedRootNeedsKey =
+        "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold"
 
     /// A small in-memory record of a root's enrolled and revoked devices.
     /// Pass ``isRevoked(_:)`` straight to ``verifyDelegatedChain``, or back

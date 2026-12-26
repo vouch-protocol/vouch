@@ -11,6 +11,21 @@ public enum Vouch {
     /// Library version of the underlying core.
     public static func version() -> String { VouchCore.version() }
 
+    /// Help for a refusal reason (and its detail): one or two plain sentences on
+    /// what to do next, or nil when the core has none. Fixed text from the core's
+    /// table. It never repeats what the caller sent.
+    public static func help(forReason reason: String, detail: String? = nil) -> String? {
+        VouchCore.helpFor(reason: reason, detail: detail)
+    }
+
+    /// The fixed code for a refusal reason (and its detail), such as
+    /// `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in
+    /// every language, or nil when the refusal has none. Use it to show, log or
+    /// test a refusal. The check itself decides whether a call may run.
+    public static func code(forReason reason: String, detail: String? = nil) -> String? {
+        VouchCore.codeFor(reason: reason, detail: detail)
+    }
+
     // MARK: JCS
 
     /// RFC 8785 canonicalization of a JSON string.
@@ -38,7 +53,25 @@ public enum Vouch {
 
     // MARK: Data Integrity (eddsa-jcs-2022)
 
-    /// Sign a credential, returning the credential JSON with a `proof` attached.
+    /// Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a
+    /// finished credential, and return the credential JSON with that `proof`
+    /// on it. A proof that was already there is replaced. Every Vouch Protocol
+    /// SDK that has this call names it `attachProof`.
+    /// `sign(_:seed:verificationMethod:created:)` is the earlier name for the
+    /// same call.
+    public static func attachProof(
+        _ credentialJson: String,
+        seed: Data,
+        verificationMethod: String,
+        created: String
+    ) throws -> String {
+        try sign(credentialJson, seed: seed, verificationMethod: verificationMethod, created: created)
+    }
+
+    /// Sign a finished credential with one signature (Ed25519, the
+    /// eddsa-jcs-2022 cryptosuite), returning the credential JSON with a
+    /// `proof` attached. `attachProof` is the same call under the name every
+    /// SDK shares.
     public static func sign(
         _ credentialJson: String,
         seed: Data,
@@ -88,6 +121,29 @@ public enum Vouch {
         )
     }
 
+    /// `verify` with `trustedRoot`, the name every Vouch Protocol SDK shares
+    /// for who may start a chain of grants: one DID, a list of DIDs, or a map
+    /// from DID to key. A list gives the same answer as `trustedRoots:` does,
+    /// and a map the same answer as `verifyWithRootKeys`. An empty list trusts
+    /// nobody. This call checks one signature (Ed25519): a credential that
+    /// carries a proof set needs `verifyWithKeys`.
+    public static func verify(
+        _ credentialJson: String,
+        publicKey: Data,
+        now: String,
+        clockSkewSeconds: Int64 = 30,
+        trustedRoot: TrustedRoot
+    ) throws -> VerifyResult {
+        if let rootKeys = trustedRoot.keys {
+            return try verifyWithRootKeys(
+                credentialJson, publicKey: publicKey, now: now, clockSkewSeconds: clockSkewSeconds,
+                rootKeys: rootKeys)
+        }
+        return try verify(
+            credentialJson, publicKey: publicKey, now: now, clockSkewSeconds: clockSkewSeconds,
+            trustedRoots: trustedRoot.dids)
+    }
+
     /// `verify` with roots the way a fleet verifier checks each presented
     /// credential: `rootKeys` is the fleet's trusted roots, root DID to its
     /// Ed25519 public key. Its DIDs are the trusted starting points an embedded
@@ -111,8 +167,57 @@ public enum Vouch {
         )
     }
 
-    /// Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (the
-    /// Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both).
+    /// Verify a credential with the keys you hold, with the option names every
+    /// Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`,
+    /// because they take base64 text). It checks the signatures, the dates and
+    /// the chain of grants. The Ed25519 signature is always needed. Every
+    /// other signature on the credential (ML-DSA-44, SLH-DSA) must check out
+    /// too, with its key given here, and giving one of those keys makes that
+    /// signature required. `now` is the current time when left out.
+    /// `trustedRoot` says who may start a chain of grants: one DID, a list of
+    /// DIDs, or a map from DID to key. With none, a credential that carries a
+    /// chain is refused. A map of keys cannot be used together with a
+    /// post-quantum key or `requirePostQuantum`: for that, use
+    /// `verifyCredentialRequest` with `grantKeys`. Status is not checked here
+    /// (see `checkCredentialStatus`) and used credentials are not remembered
+    /// (see `replayKey`). The form with `ed25519PublicKey:` and
+    /// `trustedRoots:` is the earlier one and gives the same answer.
+    public static func verifyWithKeys(
+        _ credentialJson: String,
+        publicKey: Data,
+        mldsa44PublicKey: Data? = nil,
+        slhdsa128PublicKey: Data? = nil,
+        now: String? = nil,
+        clockSkewSeconds: Int64 = 30,
+        trustedRoot: TrustedRoot? = nil,
+        requirePostQuantum: Bool = false
+    ) throws -> VerifyResult {
+        let at = now ?? VouchAgent.iso(Date())
+        if let rootKeys = trustedRoot?.keys {
+            if mldsa44PublicKey != nil || slhdsa128PublicKey != nil || requirePostQuantum {
+                throw VouchError.Core(
+                    message: "a trusted root given as a map of keys cannot be used with mldsa44PublicKey, slhdsa128PublicKey or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys"
+                )
+            }
+            return try verifyWithRootKeys(
+                credentialJson, publicKey: publicKey, now: at, clockSkewSeconds: clockSkewSeconds,
+                rootKeys: rootKeys)
+        }
+        return try verifyWithKeys(
+            credentialJson,
+            ed25519PublicKey: publicKey,
+            mldsa44PublicKey: mldsa44PublicKey,
+            slhdsa128PublicKey: slhdsa128PublicKey,
+            now: at,
+            clockSkewSeconds: clockSkewSeconds,
+            trustedRoots: trustedRoot?.dids ?? [],
+            requirePostQuantum: requirePostQuantum
+        )
+    }
+
+    /// The earlier form of `verifyWithKeys(_:publicKey:...)`. It verifies one
+    /// Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with
+    /// ML-DSA-44, SLH-DSA, or both.
     /// Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key for the proofs
     /// the set carries: a supplied key means that suite's proof is required,
     /// and a set member with no key is refused. The earlier composite proof
@@ -427,5 +532,26 @@ public enum Vouch {
     /// {"fn": "checkReasonedAction" | "recheckIntentFreshness" | ..., ...}.
     public static func reasoningRules(_ requestJson: String) throws -> String {
         try VouchCore.reasoningRules(requestJson: requestJson)
+    }
+}
+
+extension CoreError {
+    /// What to do next, in one or two plain sentences, or nil when there is none.
+    /// Fixed text from the core's table. The error and its message are unchanged.
+    public var help: String? {
+        switch self {
+        case .Core(let message):
+            return Vouch.help(forReason: message)
+        }
+    }
+
+    /// One fixed word when a chain of grants was refused or a credential was
+    /// already used, such as `scope_exceeds_parent`, or nil when there is none.
+    /// It is spelled the same in every language.
+    public var code: String? {
+        switch self {
+        case .Core(let message):
+            return Vouch.code(forReason: message)
+        }
     }
 }

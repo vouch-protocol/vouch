@@ -68,6 +68,10 @@ export const PATHS: VisitorPathData[] = [
     },
     deeper: [
       { label: 'Framework integrations', href: '/help/#integrations' },
+      {
+        label: 'Your first protected MCP server, in ten minutes',
+        href: 'https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md',
+      },
       { label: 'A protected MCP server', href: '/help/#protected-mcp-server' },
       { label: 'The signing sidecar', href: '/help/#sidecar-deployment' },
       { label: 'Delegation chains', href: '/help/#delegation-chains' },

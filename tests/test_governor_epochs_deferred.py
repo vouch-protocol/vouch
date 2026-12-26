@@ -179,8 +179,8 @@ class Tool:
         self.epoch_refusals_counted = 0  # epoch refusals that reached the counter
         self.per_grant: Counter = Counter()
 
-    def take(self, state: Dict[str, Any]) -> None:
-        self.epochs.publish(state)
+    def take(self, state: Dict[str, Any]) -> Any:
+        return self.epochs.publish(state)
 
     def check(self, credential, args, voucher=None):
         before = self.counter.asked
@@ -218,22 +218,24 @@ class Network:
         self.in_flight: Optional[Callable[[Dict[str, Any]], None]] = None
         self.last: Dict[str, Dict[str, Any]] = {}
 
-    def publish(self, state: Dict[str, Any]) -> None:
+    def publish(self, state: Dict[str, Any]) -> List[int]:
         self.last[state["credentialSubject"]["id"]] = state
         missed = []
+        answers = []
         for tool in self.tools:
             if tool.name in self.down:
                 missed.append(tool.name)
             elif tool.name not in self.late:
-                tool.take(state)
+                answers.append(tool.take(state))
         if self.late:
             if self.in_flight is not None:
                 self.in_flight(state)
             for tool in self.tools:
                 if tool.name in self.late and tool.name not in self.down:
-                    tool.take(state)
+                    answers.append(tool.take(state))
         if missed:
             raise ConnectionError(f"not delivered to {sorted(missed)}")
+        return answers
 
 
 def _setup(modes: List[str]):

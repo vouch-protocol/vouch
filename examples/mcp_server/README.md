@@ -109,11 +109,19 @@ Status-list lookups are on by default. To skip them, set `checks.revocation` to 
 One structured line per call, on stderr:
 
 ```
-ALLOW  did:key:z6Mkgym...  read_file  reports/q3.txt
-DENY   did:key:z6Mkgym...  read_file  secrets/keys.txt  resource outside scope
-DENY   did:key:z6Mkgym...  read_file  reports/q4.txt    credential does not match request (intent.resource does not match these arguments)
-DENY   -                   read_file  reports/q3.txt    no credential
+ALLOW  did:key:z6Mkgym...  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
+DENY   did:key:z6Mkgym...  sha256:c9f8123bd2726fc2  sha256:01bfcb1bdc4d00ce args=sha256:4517fe3264c7cc74  resource outside scope
+DENY   did:key:z6Mkgym...  sha256:c9f8123bd2726fc2  sha256:261960d654272769 args=sha256:2ef12a882df5a3fc  credential does not match request (intent.resource does not match these arguments)
+DENY   -  sha256:c9f8123bd2726fc2  sha256:5f896c8de32d4a15 args=sha256:8eaed9be67cd4415  no credential
 ```
+
+On a refused call, the tool name and the resource are the caller's own words,
+so the line shows a short digest of each (`sha256:c9f8123bd2726fc2` is
+`read_file`, `sha256:01bfcb1bdc4d00ce` is `secrets/keys.txt`). The digest of
+the arguments follows the resource's, as on an allowed line. The detail in
+brackets is in fixed words. The same text always gives the same digest. An
+issuer your policy names is shown as written. See
+`docs/observability/opentelemetry.md`.
 
 Refusal reasons are stable strings you can grep and alert on: `no credential`,
 `credential not readable`, `credential did not verify`, `credential revoked`, `untrusted issuer`,
@@ -135,6 +143,17 @@ credential binds. Both servers read the same file:
   ]
 }
 ```
+
+To write rules like these for your own agent, one command does it:
+
+```bash
+vouch policy init --root did:key:z6Mk... --target files --action read_file,list_dir --resource reports
+```
+
+`--root` names whose signature counts (`vouch whoami` prints your DID). The
+rules are an allow-list for every caller, roots included, and a grant can only
+make a permission smaller. The server reads the file when it starts, so restart
+it after a change.
 
 A **segment** is the text between `/` separators. `*` matches exactly one
 segment and never crosses a `/`; `**` matches any number, including zero. So

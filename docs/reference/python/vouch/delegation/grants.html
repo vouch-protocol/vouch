@@ -355,11 +355,11 @@ JSON, so it has no JCS form.</li>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">grant_digest</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">grant_digest</span>
 
-<span class="n">root</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">root</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">grant</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports"</span><span class="p">,</span>
-                      <span class="n">to</span><span class="o">=</span><span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+                      <span class="n">to</span><span class="o">=</span><span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">grant_digest</span><span class="p">(</span><span class="n">grant</span><span class="p">)[:</span><span class="mi">1</span><span class="p">])</span>  <span class="c1"># u</span>
 </code></pre>
   </div>
@@ -405,11 +405,11 @@ chain itself breaks a rule of <code><a href="#check_grant_chain">check_grant_cha
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">grant_chain</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">grant_chain</span>
 
-<span class="n">root</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">manager</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">worker</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">root</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">manager</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">worker</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">reports</span> <span class="o">=</span> <span class="s2">"https://files.example.com/reports"</span>
 <span class="n">grant</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"files"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="n">reports</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="n">manager</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
 <span class="n">sub</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"files"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="n">reports</span> <span class="o">+</span> <span class="s2">"/2026"</span><span class="p">,</span>

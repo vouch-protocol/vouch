@@ -23,12 +23,28 @@ on:
       - "core/uniffi/**"
       - "sdks/cpp/include/vouch_core.h"
       - ".github/workflows/publish-sidecar-binaries.yml"
+      - ".github/actions/**"
+  # On main it checks the same files and fills the build cache pull requests read.
   push:
+    branches: [main]
+    paths:
+      - "go-sidecar/**"
+      - "core/vouch-core/**"
+      - "core/uniffi/**"
+      - "sdks/cpp/include/vouch_core.h"
+      - ".github/workflows/publish-sidecar-binaries.yml"
+      - ".github/actions/**"
     tags: ["sidecar-v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request cancels the older run. Runs on main and
+# on tags each get their own group, so they are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -75,11 +91,17 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
+          cache-dependency-path: go-sidecar/go.sum
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: bin-${{ matrix.platform }}
+          path: |
+            core/uniffi/target
 
       - name: Check the C toolchain
         if: runner.os == 'Windows'

@@ -65,6 +65,35 @@
           },
           "400": {
             "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -75,6 +104,35 @@
           },
           "401": {
             "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -85,6 +143,35 @@
           },
           "403": {
             "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -95,6 +182,35 @@
           },
           "405": {
             "description": "Signing routes take POST only.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -105,6 +221,35 @@
           },
           "413": {
             "description": "The body is larger than 1 MiB.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -115,6 +260,35 @@
           },
           "415": {
             "description": "The Content-Type is not application/json.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -125,6 +299,35 @@
           },
           "500": {
             "description": "Signing failed (for a cloud key, the key service did not sign).",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -278,22 +481,22 @@
           {
             "lang": "Shell",
             "label": "curl: sign an intent",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign"
           },
           {
             "lang": "Shell",
             "label": "curl: sign for one minute",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
           },
           {
             "lang": "Shell",
             "label": "curl: no intent",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
           },
           {
             "lang": "Shell",
             "label": "curl: unknown member",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"lifetime\": 60}' \\\n  http://127.0.0.1:8877/sign"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"lifetime\": 60}' \\\n  http://127.0.0.1:8877/sign"
           }
         ],
         "x-vouch-examples": [
@@ -382,6 +585,35 @@
           },
           "409": {
             "description": "This identity has no post-quantum key. The body says how to add one.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -392,6 +624,35 @@
           },
           "400": {
             "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -402,6 +663,35 @@
           },
           "401": {
             "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -412,6 +702,35 @@
           },
           "403": {
             "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -422,6 +741,35 @@
           },
           "405": {
             "description": "Signing routes take POST only.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -432,6 +780,35 @@
           },
           "413": {
             "description": "The body is larger than 1 MiB.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -442,6 +819,35 @@
           },
           "415": {
             "description": "The Content-Type is not application/json.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -452,6 +858,35 @@
           },
           "500": {
             "description": "Signing failed (for a cloud key, the key service did not sign).",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -577,7 +1012,7 @@
           {
             "lang": "Shell",
             "label": "curl: sign with both proofs",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign/hybrid"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign/hybrid"
           }
         ],
         "x-vouch-examples": [
@@ -613,6 +1048,35 @@
           },
           "404": {
             "description": "The policy does not ask for consent, so content signing is off.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -623,6 +1087,35 @@
           },
           "400": {
             "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -633,6 +1126,35 @@
           },
           "401": {
             "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -643,6 +1165,35 @@
           },
           "403": {
             "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -653,6 +1204,35 @@
           },
           "405": {
             "description": "Signing routes take POST only.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -663,6 +1243,35 @@
           },
           "413": {
             "description": "The body is larger than 1 MiB.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -673,6 +1282,35 @@
           },
           "415": {
             "description": "The Content-Type is not application/json.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -683,6 +1321,35 @@
           },
           "500": {
             "description": "Signing failed (for a cloud key, the key service did not sign).",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -737,12 +1404,12 @@
           {
             "lang": "Shell",
             "label": "curl: sign text",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"I approve the Q3 report.\"}' \\\n  http://127.0.0.1:8877/sign/content"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"I approve the Q3 report.\"}' \\\n  http://127.0.0.1:8877/sign/content"
           },
           {
             "lang": "Shell",
             "label": "curl: empty text",
-            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"\"}' \\\n  http://127.0.0.1:8877/sign/content"
+            "source": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"\"}' \\\n  http://127.0.0.1:8877/sign/content"
           }
         ],
         "x-vouch-examples": [
@@ -908,6 +1575,35 @@
           },
           "500": {
             "description": "The public key is not available.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -950,6 +1646,35 @@
           },
           "500": {
             "description": "The public key is not available.",
+            "headers": {
+              "Vouch-Help": {
+                "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 characters. Fixed text; it never repeats what the request sent. Present only when there is help for this refusal. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {

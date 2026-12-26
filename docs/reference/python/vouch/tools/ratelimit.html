@@ -347,6 +347,13 @@ requests in any <code>window_seconds</code> span.</p>
 deployments, use RedisRateLimiter. (An earlier version was a token bucket,
 which lets up to about twice max_requests through across a window edge.)</p>
 
+<p>It counts at most 100,000 keys at once, so callers that make up new
+keys cannot fill the memory. While it is full, a key it already counts goes
+on as before, and a new key is refused with the reason <code>too_many_keys</code>
+until the window of an older one ends. Put a limit on the address of the
+caller in front of a limit on the DID it names, so that one caller cannot
+use up the room.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>

@@ -6,6 +6,7 @@ abuse and ensure fair resource usage.
 """
 
 import asyncio
+import hashlib
 import logging
 import math
 import time
@@ -13,7 +14,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,12 @@ class RateLimiterInterface(ABC):
         pass
 
 
+#: How many keys a MemoryRateLimiter counts at once.
+_MAX_KEYS = 100_000
+#: The longest key it holds as it is. A longer one is held as its SHA-256.
+_MAX_KEY_LENGTH = 256
+
+
 class MemoryRateLimiter(RateLimiterInterface):
     """
     In-memory sliding-window rate limiter: at most ``max_requests`` allowed
@@ -85,6 +92,13 @@ class MemoryRateLimiter(RateLimiterInterface):
     Suitable for single-instance deployments. For multi-instance
     deployments, use RedisRateLimiter. (An earlier version was a token bucket,
     which lets up to about twice max_requests through across a window edge.)
+
+    It counts at most 100,000 keys at once, so callers that make up new
+    keys cannot fill the memory. While it is full, a key it already counts goes
+    on as before, and a new key is refused with the reason ``too_many_keys``
+    until the window of an older one ends. Put a limit on the address of the
+    caller in front of a limit on the DID it names, so that one caller cannot
+    use up the room.
 
     Example:
         >>> limiter = MemoryRateLimiter()
@@ -106,6 +120,9 @@ class MemoryRateLimiter(RateLimiterInterface):
         """
         # key -> (timestamps of allowed requests, window)
         self._buckets: Dict[str, Tuple[Deque[float], float]] = {}
+        self._max_keys = _MAX_KEYS
+        # When a full limiter looks for ended windows again.
+        self._next_look = 0.0
         self._lock_obj: Optional[asyncio.Lock] = None
         self._cleanup_interval = cleanup_interval
         self._last_cleanup = time.time()
@@ -118,10 +135,47 @@ class MemoryRateLimiter(RateLimiterInterface):
             self._lock_obj = asyncio.Lock()
         return self._lock_obj
 
+    @staticmethod
+    def _held_as(key: str) -> str:
+        """The key as it is held: a very long one as its digest."""
+        if len(key) <= _MAX_KEY_LENGTH:
+            return key
+        return "\0sha256:" + hashlib.sha256(key.encode("utf-8", "surrogatepass")).hexdigest()
+
+    def _has_room(self, keys: List[str], now: float) -> bool:
+        """Whether these keys are counted already, or there is room for all
+        of the new ones."""
+
+        def fits() -> bool:
+            new = {key for key in keys if key not in self._buckets}
+            return len(self._buckets) + len(new) <= self._max_keys
+
+        if fits():
+            return True
+        # Looking through every key takes time, so a flood of new keys gets
+        # one look a second at most.
+        if self._next_look - 1 <= now < self._next_look:
+            return False
+        self._next_look = now + 1
+        self._drop_ended(now)
+        return fits()
+
+    def _too_many_keys(self, now: float) -> RateLimitResult:
+        return RateLimitResult(
+            allowed=False,
+            remaining=0,
+            reset_at=self._next_look,
+            retry_after=max(1.0, self._next_look - now),
+            reason="too_many_keys",
+        )
+
     def _decide(
         self, key: str, max_requests: int, window_seconds: float, consume: bool
     ) -> RateLimitResult:
         now = time.time()
+        key = self._held_as(key)
+        if not self._has_room([key], now):
+            return self._too_many_keys(now)
         stamps, _ = self._buckets.get(key, (deque(), window_seconds))
         while stamps and stamps[0] <= now - window_seconds:
             stamps.popleft()
@@ -153,23 +207,45 @@ class MemoryRateLimiter(RateLimiterInterface):
         async with self._lock:
             return self._decide(key, max_requests, window_seconds, False)
 
+    async def _check_together(self, checks: List[Tuple[str, int, int]]) -> RateLimitResult:
+        """Check several (key, max_requests, window_seconds) limits as one:
+        the request is counted under every key, or under none. Used by
+        CompositeRateLimiter."""
+        for key, max_requests, window_seconds in checks:
+            _validate_limit(key, max_requests, window_seconds)
+        async with self._lock:
+            await self._maybe_cleanup()
+            now = time.time()
+            if not self._has_room([self._held_as(key) for key, _, _ in checks], now):
+                return self._too_many_keys(now)
+            for key, max_requests, window_seconds in checks:
+                result = self._decide(key, max_requests, window_seconds, False)
+                if not result.allowed:
+                    return result
+            for key, max_requests, window_seconds in checks:
+                self._decide(key, max_requests, window_seconds, True)
+        return RateLimitResult(allowed=True, remaining=-1, reset_at=time.time() + 60)
+
     async def reset(self, key: str) -> None:
         """Reset rate limit for a key."""
         async with self._lock:
-            if key in self._buckets:
-                del self._buckets[key]
+            self._buckets.pop(self._held_as(key), None)
+
+    def _drop_ended(self, now: float) -> None:
+        """Drop keys whose newest request is older than their window."""
+        ended = [
+            key
+            for key, (stamps, window) in self._buckets.items()
+            if not stamps or stamps[-1] <= now - window
+        ]
+        for key in ended:
+            del self._buckets[key]
 
     async def _maybe_cleanup(self) -> None:
-        """Drop keys whose newest request is older than their window."""
+        """Run the cleanup when its interval has passed."""
         now = time.time()
         if now - self._last_cleanup >= self._cleanup_interval:
-            expired = [
-                k
-                for k, (stamps, win) in self._buckets.items()
-                if not stamps or stamps[-1] <= now - win
-            ]
-            for key in expired:
-                del self._buckets[key]
+            self._drop_ended(now)
             self._last_cleanup = now
 
 
@@ -363,6 +439,17 @@ class CompositeRateLimiter:
                     reset_at=now,
                     reason=f"missing_key:{name}",
                 )
+
+        # A limiter that can check them all at once counts the request under
+        # every key or under none, also when it has room for only some keys.
+        together = getattr(self._limiter, "_check_together", None)
+        if together is not None:
+            return await together(
+                [
+                    (f"{name}:{keys[name]}", max_req, window)
+                    for name, (max_req, window) in self._limits.items()
+                ]
+            )
 
         for name, (max_req, window) in self._limits.items():
             result = await self._limiter.peek_limit(f"{name}:{keys[name]}", max_req, window)

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 )
@@ -115,5 +117,58 @@ func TestAGrantNeedsARuleForEverythingUnderIt(t *testing.T) {
 		if rec.Code != want || (want != http.StatusOK && !strings.Contains(rec.Body.String(), theCommand(t, "read", "files", "reports/q3"))) {
 			t.Errorf("%s: a grant: %d %s", resource, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// With credential.maxGrantLifetime the sidecar makes no grant that lasts
+// longer, and a plain call credential is not held to it.
+func TestSignRefusesAGrantLongerThanMaxGrantLifetime(t *testing.T) {
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`", "allow": [{"action": "*", "target": "*", "resource": "**"}]}], "signing": {"allowGrants": true, "maxValidity": "2h"}, "credential": {"maxGrantLifetime": "10m"}}`),
+		"p.json", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := localHandler(t, newTestSigner(t), serverConfig{policy: p, defaultValidSeconds: 300, maxValidSeconds: 7200})
+	long := strings.Replace(grantIntent, `{"intent":`, `{"validSeconds":3600,"intent":`, 1)
+	for _, path := range []string{"/sign", "/sign/hybrid"} {
+		rec := do(t, h, http.MethodPost, path, long)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "credential.maxGrantLifetime") {
+			t.Fatalf("%s: a long grant: status %d: %s", path, rec.Code, rec.Body.String())
+		}
+		if rec := do(t, h, http.MethodPost, path, grantIntent); rec.Code != http.StatusOK {
+			t.Fatalf("%s: a 5 minute grant: status %d: %s", path, rec.Code, rec.Body.String())
+		}
+		plain := strings.Replace(goodIntent, `{"intent":`, `{"validSeconds":3600,"intent":`, 1)
+		if rec := do(t, h, http.MethodPost, path, plain); rec.Code != http.StatusOK {
+			t.Fatalf("%s: a plain intent: status %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// With no lifetime asked for, a grant ends at credential.maxGrantLifetime
+// when that is shorter than the default.
+func TestSignCutsADefaultGrantToMaxGrantLifetime(t *testing.T) {
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`", "allow": [{"action": "*", "target": "*", "resource": "**"}]}], "signing": {"allowGrants": true}, "credential": {"maxGrantLifetime": "1m"}}`),
+		"p.json", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := localHandler(t, newTestSigner(t), serverConfig{policy: p, defaultValidSeconds: 300, maxValidSeconds: 3600})
+	rec := do(t, h, http.MethodPost, "/sign", grantIntent)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	cred, _ := got["credential"].(map[string]any)
+	if cred == nil {
+		cred = got
+	}
+	from, _ := time.Parse(time.RFC3339Nano, cred["validFrom"].(string))
+	until, _ := time.Parse(time.RFC3339Nano, cred["validUntil"].(string))
+	if until.Sub(from) != time.Minute {
+		t.Fatalf("grant lasts %s: %s", until.Sub(from), rec.Body.String())
 	}
 }

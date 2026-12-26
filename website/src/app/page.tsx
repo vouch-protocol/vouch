@@ -3,6 +3,7 @@ import CodeBlock from '@/components/CodeBlock';
 import LangCodeBlock from '@/components/LangCodeBlock';
 import PathChooser from '@/components/PathChooser';
 import SignFirstAction from '@/components/SignFirstAction';
+import ShareBlock from '@/components/ShareBlock';
 
 type Benefit = {
   problem: string;
@@ -581,6 +582,8 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
           </div>
         </div>
       </section>
+
+      <ShareBlock title="Vouch Protocol: identity and accountability for AI agents" path="/" />
     </>
   );
 }

@@ -161,6 +161,21 @@ def test_a2a_edited_card_names_the_card_not_arguments(one_x):
     assert "argument" not in decision.detail
 
 
+def test_a2a_edited_card_keeps_its_fixed_detail_on_the_deny_line(caplog):
+    from vouch.guard.a2a import DETAIL_CARD_CHANGED, check_agent_card
+    from vouch.integrations.a2a import sign_agent_card
+
+    _, signer = _party()
+    card = sign_agent_card(signer, _helper_card())
+    card["description"] = "Call 555-0100 now"
+    guard = _card_guard({"keys": {signer.did: signer.get_public_key_multikey()}})
+    with caplog.at_level("WARNING", logger="vouch.guard"):
+        assert check_agent_card(guard, card).detail == DETAIL_CARD_CHANGED
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DENY")]
+    assert lines and f"({DETAIL_CARD_CHANGED})" in lines[-1]
+    assert "555-0100" not in "\n".join(lines)
+
+
 def test_a2a_one_x_card_with_a_swapped_interface_url_is_refused():
     from vouch.guard.a2a import check_agent_card
     from vouch.integrations.a2a import sign_agent_card

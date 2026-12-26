@@ -67,12 +67,24 @@
             <li>
                     <a class="class" href="#ConnectError">ConnectError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ConnectError.help">help</a>
+                        </li>
                 </ul>
 
             </li>
             <li>
                     <a class="class" href="#NotSentError">NotSentError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#NotSentError.__init__">NotSentError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NotSentError.advised">advised</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NotSentError.help">help</a>
+                        </li>
                 </ul>
 
             </li>
@@ -368,10 +380,24 @@ accepted, or something else than what was. <code>""</code> when it does not.</p>
     </div>
     <a class="headerlink" href="#ConnectError"></a>
     
-            <div class="docstring"><p>The connection cannot be used, in words for the owner.</p>
+            <div class="docstring"><p>The connection cannot be used, in words for the owner. <code><a href="#ConnectError.help">help</a></code> says
+what to do next, in one or two plain sentences from the help table.</p>
 </div>
 
 
+                            <div id="ConnectError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ConnectError.help"></a>
+    
+            <div class="docstring"><p>What to do next. Fixed text, found from the message.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="NotSentError">
                     <div class="attr class">
@@ -384,9 +410,50 @@ accepted, or something else than what was. <code>""</code> when it does not.</p>
     <a class="headerlink" href="#NotSentError"></a>
     
             <div class="docstring"><p>The call was not signed, so it was not sent. The text is for the model.</p>
+
+<p><code><a href="#NotSentError.help">help</a></code> says what to do next, in one or two plain sentences from the
+help table (None when the table has nothing for this text, or when the
+text already ends with what the user can run). The text itself stays as
+it was.</p>
 </div>
 
 
+                            <div id="NotSentError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">NotSentError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">advised</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NotSentError.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="NotSentError.advised" class="classattr">
+                                <div class="attr variable">
+            <span class="name">advised</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NotSentError.advised"></a>
+    
+    
+
+                            </div>
+                            <div id="NotSentError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NotSentError.help"></a>
+    
+            <div class="docstring"><p>What to do next, or None.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="Relay">
                     <div class="attr class">

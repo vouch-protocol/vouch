@@ -71,8 +71,9 @@ signs each tool call on the way. The assistant sees ordinary tools: no
 credential argument and no words about signing.
 
 - A call the grant does not cover is not sent. The assistant is told why.
-- The screen says when the grant ends. One made with `vouch delegate` lasts one
-  hour, or as long as its owner said with `--valid-for 30d`.
+- The screen says when the grant ends. In code a grant lasts 5 minutes unless
+  you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give
+  `--valid-for`.
 - A new grant in the same file, or a change in your own rules (`--policy`),
   counts from the next call on.
 - For a server that is a program: `vouch connect -- python3 server.py`. That
@@ -258,6 +259,8 @@ vouch init -y                  # an identity in ~/.vouch
 vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
+
+The MCP signer reads the policy `--policy` names, else `VOUCH_POLICY`, else your own `~/.vouch/policy.json`. It never reads a `vouch-policy.json` only because it is in the folder it starts in, since that folder can be someone else's project. At start it prints which file it read; when it sees a `vouch-policy.json` it did not read, it names it with the `--policy` line that uses it.
 
 For the Antigravity CLI, install the same folder as a plugin:
 

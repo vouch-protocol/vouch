@@ -7,7 +7,7 @@
     webhook = HasuraWebhook(resource="https://api.acme.com/v1/graphql")
     ok, session_vars = webhook.authenticate(request.headers)
 
-The credential comes in the ``Vouch-Credential`` header. It must name the
+The credential comes in the ``Vouch-Credential`` header, sent once. It must name the
 action ``hasura.request`` and the configured ``resource`` (the GraphQL
 endpoint URL the agents sign for). The engine decides; this adapter then maps
 the verified issuer to a Hasura role (:class:`RoleMapping`). To refuse a
@@ -25,15 +25,19 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from vouch.exceptions import PolicyError
 
 from vouch.guard._engine import Call, Guard
+from vouch.guard._headers import joined_value
 
 logger = logging.getLogger("vouch.guard")
 
 __all__ = ["HasuraWebhook", "RoleMapping", "create_webhook_app", "ACTION"]
+
+#: Request headers: a mapping, or (name, value) pairs, one pair per line.
+Headers = Union[Mapping[str, str], Iterable[Tuple[str, str]]]
 
 #: The action every credential for the webhook names.
 ACTION = "hasura.request"
@@ -107,14 +111,17 @@ class HasuraWebhook:
 
     # -- entry points --
 
-    def authenticate(self, headers: Mapping[str, str]) -> Tuple[bool, Dict[str, Any]]:
-        """Decide one request from its headers (synchronous)."""
+    def authenticate(self, headers: Headers) -> Tuple[bool, Dict[str, Any]]:
+        """Decide one request from its headers (synchronous).
+
+        ``headers`` is a mapping, such as ``request.headers``, or a list of
+        (name, value) pairs, one for each header line."""
         decision = self.guard.check(*self._call(headers))
         if not decision.allowed:
             return False, {"error": decision.reason}
         return True, self._session_vars(decision.passport)
 
-    async def authenticate_async(self, headers: Mapping[str, str]) -> Tuple[bool, Dict[str, Any]]:
+    async def authenticate_async(self, headers: Headers) -> Tuple[bool, Dict[str, Any]]:
         """:meth:`authenticate` on the guard's own worker pool, with its
         busy limits."""
         decision = await self.guard.acheck(*self._call(headers))
@@ -124,13 +131,12 @@ class HasuraWebhook:
 
     # -- the parts --
 
-    def _call(self, headers: Mapping[str, str]) -> Tuple[Any, Call]:
-        credential = None
-        for name, value in dict(headers).items():
-            if isinstance(name, str) and name.lower() == self.header:
-                credential = value
-                break
-        return credential, Call(
+    def _call(self, headers: Headers) -> Tuple[Any, Call]:
+        # items() gives every header line, where a name asked for on its own
+        # may give the first one only.
+        lines = headers.items() if hasattr(headers, "items") else headers
+        given = [v for name, v in lines if isinstance(name, str) and name.lower() == self.header]
+        return joined_value(given), Call(
             ACTION, self.resource, transport="hasura", log_resource=self.resource
         )
 
@@ -183,7 +189,7 @@ def create_webhook_app(guard: Optional[Guard] = None, **kwargs: Any) -> Any:
 
     @app.route("/auth", methods=["GET"])
     def auth() -> Any:
-        ok, result = webhook.authenticate(dict(request.headers))
+        ok, result = webhook.authenticate(request.headers)
         return jsonify(result), (200 if ok else 401)
 
     @app.route("/health", methods=["GET"])

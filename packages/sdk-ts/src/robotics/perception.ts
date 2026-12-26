@@ -119,6 +119,15 @@ export class PerceptionLog {
     return body;
   }
 
+  /**
+   * Append one frame-provenance record and return it. The same as
+   * {@link record}, by the name the black-box and safety logs use. It calls
+   * {@link record}, so both give the same entry.
+   */
+  append(opts: RecordFrameOptions): Record<string, unknown> {
+    return this.record(opts);
+  }
+
   head(): string {
     return this._head;
   }
