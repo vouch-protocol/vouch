@@ -64,6 +64,56 @@ string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
 
 There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
 
+## Check a credential with your agent
+
+```csharp
+var agent = VouchAgent.Create("agent.example");
+agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+
+if (agent.Verify(credentialJson))
+{
+    var asked = new VouchCredentials.Credential(credentialJson);
+    // Now check asked.Action, asked.Target and asked.Resource against the call.
+}
+```
+
+`Verify` says yes only when all of this is true:
+
+- The issuer is this agent, or one you named with `Trust`. A did:key counts only once you have named it.
+- The signature is good, and that issuer's key made it.
+- The credential has started and has not ended (30 seconds of slack).
+- If it comes with grants, they start at an issuer you trust and every step allows the next.
+- You see it for the first time. A credential that lasts more than 12 hours can be shown again.
+- It names no status list, or you handed the list over and the credential is not cancelled in it.
+
+`Verify` does not do these things:
+
+- **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
+- **It fetches nothing.** It does not look up a DID document or a status list.
+- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.VerifyDecision` checks those.
+- **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
+
+`VouchAgent.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+
+### Cancelled credentials
+
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+
+```csharp
+// You fetched the list. The URL is in credentialStatus.statusListCredential.
+VerifyOutcome outcome = agent.Verify(credentialJson,
+    StatusCheck.Lists(new Dictionary<string, string> { [url] = listText }));
+
+// Or your own code checks the status.
+VerifyOutcome outcome = agent.Verify(credentialJson, StatusCheck.ByCaller);
+
+if (!outcome.Valid) Console.WriteLine(outcome.Reason);
+```
+
+Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+
+`VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
 ## Interop
 
 The xUnit suite includes a cross-implementation test: .NET verifies the shared

@@ -29,7 +29,9 @@ There are two families of vectors in this directory:
   announced action must answer: the wait, the witness, vetoes and the caller's
   own class rule), `grant-lifetime/` (which grant a policy's
   `credential.maxGrantLifetime` refuses: too long, no end date, or exactly at
-  the limit).
+  the limit), `agent-verify/` (what `load` and `verify` of the agent class in
+  the C++, .NET, Java and Swift SDKs answer, with and without the status lists
+  a credential names).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.

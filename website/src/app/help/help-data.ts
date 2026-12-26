@@ -594,6 +594,12 @@ On an error, the wrapper throws a \`VouchException\` and frees the native memory
 
 Two more rules: a did:key is accepted only after you've named it there, and a short-lived credential is accepted only once.
 
+A credential can name a status list, the signed file where its issuer cancels credentials. \`Verify\` accepts such a credential only when you hand the list over: fetch it and pass \`StatusCheck.Lists(...)\`. If your own code checks the list, pass \`StatusCheck.ByCaller\`. Without one of the two the answer is \`status_unavailable\`. The same option is \`StatusCheck.lists\` and \`StatusCheck.byCaller()\` on the JVM, \`.lists\` and \`.byCaller\` in Swift, and \`StatusCheck::lists\` and \`StatusCheck::by_caller\` in C++.
+
+A grant the credential comes with can name its own status list. Hand that one over too; a refusal over it starts with \`delegation_\`.
+
+\`VouchAgent.Load\` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. Any other DID is not compared with the key.
+
 ## C and C++ {#quickstart-c}
 
 ### What you get

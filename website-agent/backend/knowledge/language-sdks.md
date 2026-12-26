@@ -140,6 +140,23 @@ those issuers with `Trust(did, publicKey)` (`trust` on the JVM,
 
 - A did:key is accepted only once named there.
 - A short-lived credential is accepted once.
+- A credential that names a status list is accepted only when you hand the
+  list over, or say that your own code checks it. Without that the answer is
+  `status_unavailable`.
+
+A status list is the signed file where an issuer cancels credentials. Fetch it
+and pass `StatusCheck.Lists(...)` (`StatusCheck.lists` on the JVM, `.lists` in
+Swift, `StatusCheck::lists` in C++). The agent checks the list and refuses a
+cancelled credential with `revoked`. If your own code checks the list, pass
+`StatusCheck.ByCaller` (`byCaller` on the JVM and in Swift,
+`StatusCheck::by_caller` in C++). With a `StatusCheck` the answer is a
+`VerifyOutcome` with `valid` and `reason`.
+A grant the credential comes with can name its own status list. Hand that
+one over too; a refusal over it starts with `delegation_`.
+
+`Load` (`load`) brings back a saved identity. The public key must be the
+seed's, and a did:key must be that key's own. Any other DID is not compared
+with the key.
 
 The wrappers also expose the core's JSON entry points: the verifier's decision
 (`VerifyDecision`, `VerifyInputsNeeded`), issuance, replay identity, authority

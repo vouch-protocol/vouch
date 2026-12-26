@@ -44,8 +44,9 @@ let package = Package(
             // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json,
             // all-suites.json links test-vectors/proof-set/all-suites.json,
             // proof-set-issuer.json links test-vectors/proof-set/issuer.json,
-            // exact-numbers.json links test-vectors/exact-numbers/vector.json and
-            // names.json links test-vectors/names/names.json.
+            // exact-numbers.json links test-vectors/exact-numbers/vector.json,
+            // names.json links test-vectors/names/names.json and
+            // agent-verify.json links test-vectors/agent-verify/vector.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -55,6 +56,7 @@ let package = Package(
                 .process("Resources/proof-set-issuer.json"),
                 .process("Resources/exact-numbers.json"),
                 .process("Resources/names.json"),
+                .process("Resources/agent-verify.json"),
             ]
         ),
     ]
