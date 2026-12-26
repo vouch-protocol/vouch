@@ -870,8 +870,9 @@ def _make_room_with_ctrl_c_on(step, said):
 
     def each(frame, event, arg):
         frame.f_trace_opcodes = True
-        # Python 3.12 gives line steps here and no opcode steps, so both count.
-        if event in ("line", "opcode"):
+        # Python 3.12 gives line steps here and no opcode steps, so there
+        # the line steps count; older ones count opcode steps as before.
+        if event == "opcode" or (event == "line" and sys.version_info >= (3, 12)):
             seen[0] += 1
             if seen[0] == step:
                 raise KeyboardInterrupt
