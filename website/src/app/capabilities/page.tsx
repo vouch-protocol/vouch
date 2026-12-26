@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { FEATURES } from './features';
+import ShareBlock from '@/components/ShareBlock';
 
 export const metadata: Metadata = {
   title: 'Capabilities',
@@ -43,6 +44,7 @@ export default function CapabilitiesPage() {
           ))}
         </div>
       </div>
+      <ShareBlock title="Vouch Protocol: every capability, in detail" path="/capabilities/" />
     </main>
   );
 }

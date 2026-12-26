@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { STEPS, stepHref } from './path';
+import ShareBlock from '@/components/ShareBlock';
 
 /** Previous and next step links at the foot of a demo page. */
 export default function DemoNav({ current }: { current: string }) {
@@ -8,6 +9,8 @@ export default function DemoNav({ current }: { current: string }) {
   const prev = i > 0 ? STEPS[i - 1] : null;
   const next = i < STEPS.length - 1 ? STEPS[i + 1] : null;
   return (
+    <>
+    <ShareBlock title={STEPS[i].title} path={current} />
     <section className="border-t border-rule">
       <div className="container-wide py-10">
         <div className="eyebrow mb-4">
@@ -32,5 +35,6 @@ export default function DemoNav({ current }: { current: string }) {
         </div>
       </div>
     </section>
+    </>
   );
 }

@@ -27,6 +27,9 @@ const config: Config = {
         'burgundy-light': v('burgundy-light'),
         'rule': v('rule'),
         'rule-light': v('rule-light'),
+        'gold': v('gold'),
+        'card': v('card'),
+        'tool': v('tool'),
       },
       fontFamily: {
         serif: ['"Source Serif 4"', 'Source Serif Pro', 'Georgia', 'serif'],
