@@ -1308,6 +1308,11 @@
       "area": "signing",
       "code": "scope_exceeds_parent"
     },
+    "Cannot sign for <value>: the grant you sign under covers only <value>. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one (Delegation violates resource-narrowing rule: child resource <value> is not a sub-resource of parent <value>)": {
+      "help": "This call's resource is outside what the grant covers. Sign for a resource inside the grant, or ask whoever gave the grant whether it should cover this one.",
+      "area": "signing",
+      "code": "scope_exceeds_parent"
+    },
     "Delegation refused: the parent grant is not a signed credential": {
       "help": "The grant this call would be signed under has no signature. Ask whoever gave the grant for the signed copy.",
       "area": "signing",
@@ -1340,6 +1345,11 @@
     },
     "Delegation violates the non-expansion rule: the child is broader than the parent grant on <dimension>": {
       "help": "This asks for more than the grant gives, and the last word says which part. Ask only for what the grant covers.",
+      "area": "signing",
+      "code": "scope_exceeds_parent"
+    },
+    "Cannot sign this: it asks for more than the grant you sign under allows, on <dimension>. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one (Delegation violates the non-expansion rule: the child is broader than the parent grant on <dimension>)": {
+      "help": "This asks for more than the grant gives, and the quoted word says which part. Ask only for what the grant covers.",
       "area": "signing",
       "code": "scope_exceeds_parent"
     },

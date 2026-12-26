@@ -1608,3 +1608,23 @@ def test_a_policy_written_anew_keeps_its_list_of_who_is_stopped(tmp_path, capsys
     policy.write_text("{")
     assert run(capsys, *again)[0] == 0
     assert load_policy("vouch-policy.json").checks.revoked_list is None
+
+
+@pytest.mark.parametrize(
+    "roots, named",
+    [
+        (["yourcompany.com"], ROOT),
+        ([ISSUER], ISSUER),
+        (["yourcompany.com", ISSUER], "one of the identities above"),
+    ],
+)
+def test_the_grant_step_names_who_signs_for_a_domain_or_a_did(capsys, roots, named):
+    company_did, _ = identity()
+    roots = [company_did if r == ISSUER else r for r in roots]
+    named = company_did if named == ISSUER else named
+    argv = [a for r in roots for a in ("--root", r)]
+    code, out, _ = run(capsys, "policy", "init", *argv)
+    assert code == 0
+    assert f"Then give each agent a grant, signed as {named}:" in out
+    # A did:key is not a company, so no line calls it one.
+    assert "company named above" not in out

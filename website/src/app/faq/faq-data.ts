@@ -257,6 +257,18 @@ New to this and want to learn by doing? [The first lesson](https://github.com/vo
         ],
       },
       {
+        q: 'How do I use the identity I saved, the next time my Python program runs?',
+        a: `One line opens it:
+
+\`\`\`python
+from vouch import AgentIdentity
+
+agent = AgentIdentity.load()  # the identity \`vouch init\` saved on this computer
+\`\`\`
+
+It is the same identity \`sign_tools\` signs as, so you never keep the DID by hand. If you saved several, name one with \`AgentIdentity.load(did="did:key:...")\` or \`VOUCH_DID\`. If yours is locked with a passphrase, set \`VOUCH_KEY_PASSPHRASE\` first. When nothing is saved yet, the error says to run \`vouch init\`.`,
+      },
+      {
         q: 'How do I add it to an agent I already have?',
         a: `Make an identity once with \`vouch init --yes\`, then wrap your tools:
 
@@ -1500,6 +1512,42 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 The same goes for your revoked list, your identity folder (\`VOUCH_DIR\`) and a grant (\`VOUCH_GRANT\`). If your policy names a list this way, run \`vouch revoke\` to see that it shows the list you mean.`,
         helpLinks: [{ label: 'Paths through a link', href: '/help/#linked-paths' }],
+      },
+      {
+        q: 'My guard prints refused calls, but nothing when a call is allowed. Is it working?',
+        a: `Yes. Allowed calls are logged at INFO, and Python shows only warnings until a program sets up logging. So in a Python program that sets up no logging, the guard prints the first allowed call once, with how to see the rest. To see every allowed call, add one line at the start of your program:
+
+\`\`\`python
+import logging
+logging.basicConfig(level=logging.INFO)
+\`\`\`
+
+A program that already sets up its own logging decides for itself what it shows.`,
+      },
+      {
+        q: 'It says "Cannot sign for ...: the grant you sign under covers only ...". What do I do?',
+        a: `Your agent holds a grant, and the call asks for something outside it. The message names both. For example, \`Cannot sign for 'payroll/q3': the grant you sign under covers only 'reports'\`. Sign for something inside the grant, such as \`reports/q3\`. Or ask whoever gave you the grant for a wider one. A call that asks for another action than the grant gives says \`Cannot sign this: it asks for more than the grant you sign under allows, on 'action'\`.
+
+The older sentence, \`Delegation violates resource-narrowing rule\`, is still at the end of the message, and the code is still \`scope_exceeds_parent\`.`,
+      },
+      {
+        q: 'Which policy file do the MCP signer and the sidecar read?',
+        a: `Both read the file \`--policy\` names, else the one \`VOUCH_POLICY\` names. After that they differ:
+
+- **The MCP signer** reads your own policy, \`~/.vouch/policy.json\`. It never reads a \`vouch-policy.json\` only because it sits in the folder it starts in, because an editor can start it in someone else's project.
+- **The sidecar** reads \`vouch-policy.json\` in the folder it starts in.
+
+Each one prints, at start, the file it read and how it found it. To have both read one file, name it with \`VOUCH_POLICY\`.`,
+      },
+      {
+        q: 'The sidecar answers 415. What is wrong?',
+        a: `The request did not say its body is JSON. Add the header \`Content-Type: application/json\`:
+
+\`\`\`bash
+curl -H 'Content-Type: application/json' -d '{"intent": {"action": "read", "target": "files", "resource": "reports/q3"}}' http://127.0.0.1:8877/sign
+\`\`\`
+
+The sidecar asks for that header so a web page cannot post a form to it. The answer's lines after the reason show this same example.`,
       },
       {
         q: 'What does the help field on a refusal mean?',

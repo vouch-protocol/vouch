@@ -1332,7 +1332,7 @@ class Guard:
                 parts.append(_loggable(args))
             # What the credential was verified for. A newline in one of these
             # would forge a log line.
-            logger.info(
+            line = (
                 "%s  %s  %s  %s  %s",
                 "ALLOW",
                 _loggable(decision.issuer) if decision.issuer else "-",
@@ -1340,6 +1340,11 @@ class Guard:
                 " ".join(parts),
                 "",
             )
+            logger.info(*line)
+            if call.transport == "function":
+                # A server (MCP, HTTP) runs under a framework that sets up
+                # logging; a plain function in a script may have none.
+                _first_allowed(line)
             return
         from vouch.telemetry import log_digest
 
@@ -1371,6 +1376,46 @@ class Guard:
             _refused_resource(call),
             detail,
         )
+
+
+#: Said after the first allowed line a program with no logging set up sees.
+FIRST_ALLOWED_NOTE = (
+    "(Vouch Protocol shows only the first allowed call when logging is not set up. "
+    "To see every one, add: logging.basicConfig(level=logging.INFO))"
+)
+
+_first_allowed_lock = threading.Lock()
+_first_allowed_shown = False
+
+
+def _first_allowed(line: Tuple[Any, ...]) -> None:
+    """Show the first allowed call of a guarded function once, on standard
+    error, when the program set up no logging at all.
+
+    Python then shows warnings only, so refused calls print and allowed ones
+    do not, and someone trying the guard for the first time sees nothing when
+    it works. A program that set up logging in any way (a handler anywhere, or
+    no last-resort output) is left to its own settings, and nothing more is
+    ever shown after the first line, so a busy server's output is not filled.
+    """
+    global _first_allowed_shown
+    last_resort = logging.lastResort
+    if _first_allowed_shown or last_resort is None or logger.hasHandlers():
+        return
+    if logger.manager.disable >= logging.INFO or logger.disabled:
+        return
+    with _first_allowed_lock:
+        if _first_allowed_shown:
+            return
+        _first_allowed_shown = True
+    fmt, *args = line
+    record = logger.makeRecord(
+        logger.name, logging.INFO, __file__, 0, fmt + FIRST_ALLOWED_NOTE, tuple(args), None
+    )
+    try:
+        last_resort.handle(record)
+    except Exception:  # noqa: BLE001 - showing a line never changes the decision
+        pass
 
 
 def short_resource(value: Any) -> Optional[str]:

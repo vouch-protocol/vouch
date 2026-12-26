@@ -40,7 +40,9 @@ func TestRefusalHelpHeader(t *testing.T) {
 			t.Errorf("%s: status %d, want a refusal", p.name, rec.Code)
 			continue
 		}
-		body := strings.TrimSuffix(rec.Body.String(), "\n")
+		// The reason is the body's first line; a refusal may say how to
+		// fix it on the lines after it.
+		body, _, _ := strings.Cut(rec.Body.String(), "\n")
 		got := rec.Header().Values("Vouch-Help")
 		want, has := help.For(body, "")
 		if !has {
@@ -88,7 +90,7 @@ func TestRefusalCodeHeader(t *testing.T) {
 		if rec.Code < 400 {
 			t.Fatalf("%s: status %d", tc.name, rec.Code)
 		}
-		text := strings.TrimSuffix(rec.Body.String(), "\n")
+		text, _, _ := strings.Cut(rec.Body.String(), "\n") // the reason is the first line
 		if got := rec.Header().Values("Vouch-Code"); len(got) != 1 || got[0] != tc.code {
 			t.Errorf("%s: code header %q, want %q for %q", tc.name, got, tc.code, text)
 		}
@@ -150,9 +152,22 @@ func TestRefusalBodiesAreUnchanged(t *testing.T) {
 	if rec.Code != http.StatusMethodNotAllowed || rec.Body.String() != "method not allowed\n" {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
-	rec = do(t, h, "POST", "/sign", `{}`, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
-	if rec.Code != http.StatusUnsupportedMediaType || rec.Body.String() != "Content-Type must be application/json\n" {
-		t.Errorf("got %d %q", rec.Code, rec.Body.String())
+	// The reason is still the first line; the lines after it say how to send
+	// the header, with an example.
+	for _, sent := range []string{"text/plain", "", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"} {
+		rec = do(t, h, "POST", "/sign", `{}`, func(r *http.Request) { r.Header.Set("Content-Type", sent) })
+		body := rec.Body.String()
+		first, rest, _ := strings.Cut(body, "\n")
+		if rec.Code != http.StatusUnsupportedMediaType || first != "Content-Type must be application/json" {
+			t.Errorf("%q: got %d %q", sent, rec.Code, body)
+		}
+		if !strings.HasPrefix(rest, "Send the header Content-Type: application/json") ||
+			!strings.Contains(rest, "curl -H 'Content-Type: application/json'") {
+			t.Errorf("%q: no how-to in %q", sent, body)
+		}
+		if rec.Header().Get(helpHeaderName) == "" {
+			t.Errorf("%q: the help header is gone", sent)
+		}
 	}
 }
 

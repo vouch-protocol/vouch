@@ -447,6 +447,26 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	http.Error(w, reason, status)
 }
 
+// contentTypeHow is what a request without the JSON Content-Type header is
+// told after the reason: fixed text, with an example that works.
+const contentTypeHow = "Send the header Content-Type: application/json with the JSON body. For example:\n" +
+	"  curl -H 'Content-Type: application/json' -d '{\"intent\": {\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/q3\"}}' http://127.0.0.1:8877/sign"
+
+// refuseWithHow is refuse, with lines after the reason that say how to send
+// the request. The reason stays the body's first line, the log's refusal and
+// what the Vouch-Help and Vouch-Code headers are found from.
+func (h *handler) refuseWithHow(w http.ResponseWriter, r *http.Request, status int, reason, how string) {
+	infoFrom(r).refusal = reason
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeouts.answer))
+	if text := helpHeader(reason); text != "" {
+		w.Header().Set(helpHeaderName, text)
+	}
+	if code, ok := help.CodeFor(reason, ""); ok {
+		w.Header().Set(codeHeaderName, code)
+	}
+	http.Error(w, reason+"\n"+how, status)
+}
+
 // helpHeaderName is the response header that carries the help for a refusal.
 const helpHeaderName = "Vouch-Help"
 
@@ -577,7 +597,9 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 	// "application/json" in Python, while Go lowers U+0130 to "i").
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if asciiLower(strings.Trim(mediaType, " \t")) != "application/json" {
-		h.refuse(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		// The refusal stays: it keeps a web page's form posts out. The body
+		// says how to send the header, after the reason's own first line.
+		h.refuseWithHow(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json", contentTypeHow)
 		return
 	}
 

@@ -452,7 +452,7 @@ def test_a_server_that_lost_the_list_it_shared_is_told(world, run, tmp_path):
     """Another server reads the list next to this one's policy, and this one
     is put there again from a repository that has neither list nor line."""
     text = world.policy.read_text()
-    assert "This made a new list" in run("revoke", world.agent)[1]
+    assert "This made a new revoked list" in run("revoke", world.agent)[1]
     other = tmp_path / "second"
     other.mkdir()
     named = ("--policy", str(other / "vouch-policy.json"))
@@ -467,8 +467,12 @@ def test_a_server_that_lost_the_list_it_shared_is_told(world, run, tmp_path):
         assert code == 1 and said == "" and "put it back" in note, word
     assert not Path(LIST).exists() and world.policy.read_text() == text
     code, said, _ = run("revoke", world.helper)
-    assert code == 0 and "This made a new list. If there was one before, put it back" in said
-    assert "This made a new list" not in run("revoke", world.company)[1]
+    assert code == 0 and f"This made a new revoked list, {Path(LIST).resolve()}" in said
+    assert (
+        "keep using it instead (this entry moves into it): vouch revoke --list OLD-LIST.json"
+        in said
+    )
+    assert "This made a new revoked list" not in run("revoke", world.company)[1]
 
 
 def test_who_is_let_in_after_a_move_stays_let_in(world, run, tmp_path, caplog):
@@ -1382,3 +1386,28 @@ def test_the_heartbeat_validator_vouches_for_nobody_who_is_revoked(world, run, m
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is True
     Path(LIST).write_text("x")
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is False
+
+
+def test_the_command_a_new_list_prints_keeps_an_older_list_in_use(world, run, tmp_path):
+    """The first `vouch revoke` makes a new list and prints one command for a
+    list made before. Run as printed, with the older list's place, it keeps
+    whoever either list stops stopped."""
+    older = tmp_path / "older"
+    older.mkdir()
+    second = older / "vouch-policy.json"
+    shutil.copy2(world.policy, second)
+    assert run("revoke", world.helper, "--policy", str(second))[0] == 0
+    old_list = older / LIST
+    assert old_list.exists()
+
+    code, said, _ = run("revoke", world.agent)
+    assert code == 0
+    line = next(x for x in said.splitlines() if "keep using it instead" in x)
+    command = line.split("): ", 1)[1].replace("OLD-LIST.json", str(old_list))
+    words = shlex.split(command)
+    assert words[:3] == ["vouch", "revoke", "--list"]
+    assert run(*words[1:])[0] == 0
+
+    guard = world.guard()
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+    assert not guard.check(world.by_helper(), world.call).allowed

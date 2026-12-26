@@ -181,6 +181,8 @@ _aat_gate_cache: dict = {}
 # The policy file (--policy; else VOUCH_POLICY, else $VOUCH_DIR/policy.json).
 # Without one the server holds no authority and signs nothing.
 _POLICY_PATH: Optional[str] = None
+# What --policy said at start (None: not given), for the messages.
+_POLICY_GIVEN: Optional[str] = None
 _policy_cache: dict = {}
 # --allow-caller-time: a tool caller's now_iso stands even when it is far from
 # this server's clock.
@@ -309,6 +311,44 @@ def _startup_policy_path(given: Optional[str], env: Any) -> Optional[str]:
     from vouch.policy import cli_policy_path
 
     return cli_policy_path(env)
+
+
+def _policy_found_by(given: Optional[str], env: Any) -> str:
+    """How the policy file was found, in the words the start line uses."""
+    if given is not None and given.strip():
+        return "named by --policy"
+    if (env.get("VOUCH_POLICY") or "").strip():
+        return "named by VOUCH_POLICY"
+    return "your own policy, as neither --policy nor VOUCH_POLICY names one"
+
+
+def _folder_policy_note(given: Optional[str], env: Any) -> str:
+    """What to say about a vouch-policy.json in the working folder that is not
+    read: nothing when the policy was named, or when there is none."""
+    if (given is not None and given.strip()) or (env.get("VOUCH_POLICY") or "").strip():
+        return ""
+    here = os.path.abspath("vouch-policy.json")
+    if not os.path.isfile(here):
+        return ""
+    return (
+        f" The {here} in this folder is not read, because a folder you open can belong to "
+        f"someone else's project. To use it: --policy {shlex.quote(here)}"
+    )
+
+
+def policy_start_line(path: str, given: Optional[str], env: Any) -> str:
+    """The line the signer prints at start: which policy file it reads, and
+    how it was found.
+
+    The search order is ``--policy``, else ``VOUCH_POLICY``, else your own
+    policy, ``$VOUCH_DIR/policy.json``. The sidecar reads ``--policy``, else
+    ``VOUCH_POLICY``, else ``vouch-policy.json`` in the folder it starts in.
+    To have both read one file, name it with ``VOUCH_POLICY`` or ``--policy``.
+    """
+    return (
+        f"Vouch Protocol MCP signer: reading the policy {path} "
+        f"({_policy_found_by(given, env)}).{_folder_policy_note(given, env)}"
+    )
 
 
 def _policy():
@@ -3113,7 +3153,7 @@ def _check_config_at_startup() -> None:
         raise PolicyError(
             f"it reads what it may sign from {_POLICY_PATH}, and there is no such file. To make "
             f"it: vouch policy init {shlex.quote(_POLICY_PATH)} --signer --action ACTION (what "
-            "it may sign for, such as send_email)"
+            "it may sign for, such as send_email)." + _folder_policy_note(_POLICY_GIVEN, os.environ)
         )
     policy = load_policy(_POLICY_PATH)
     revoked = RevokedList.of(policy)
@@ -3868,7 +3908,13 @@ def _main(argv: Optional[List[str]] = None) -> None:
     then sources its rules from that chain's leaf, once ``--aat-root-key``
     names the root public key it must start at.
     """
-    global _AAT_CHAIN, _AAT_HOLDER_KEY, _AAT_ROOT_KEY, _POLICY_PATH, _ALLOW_CALLER_TIME
+    global \
+        _AAT_CHAIN, \
+        _AAT_HOLDER_KEY, \
+        _AAT_ROOT_KEY, \
+        _POLICY_PATH, \
+        _POLICY_GIVEN, \
+        _ALLOW_CALLER_TIME
     global _STATE_DIR
 
     import argparse
@@ -3923,6 +3969,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
     args, _ = parser.parse_known_args(argv)
 
     _POLICY_PATH = _startup_policy_path(args.policy, os.environ)
+    _POLICY_GIVEN = args.policy
     _ALLOW_CALLER_TIME = bool(args.allow_caller_time)
     _AAT_CHAIN = args.aat_chain
     _AAT_HOLDER_KEY = args.aat_holder_key
@@ -3930,6 +3977,9 @@ def _main(argv: Optional[List[str]] = None) -> None:
     _STATE_DIR = os.path.join(vouch_dir(), "mcp")
     _aat_gate_cache.clear()
     _check_config_at_startup()
+    if _POLICY_PATH and sys.stderr is not None:
+        # On standard error: standard output carries the MCP messages.
+        print(policy_start_line(_POLICY_PATH, args.policy, os.environ), file=sys.stderr)
     _check_state_at_startup()
     _check_grant_at_startup()
 

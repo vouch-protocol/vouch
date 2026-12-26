@@ -271,6 +271,7 @@ func main() {
 		"default_validity", policy.HumanDuration(int64(defaultSeconds)),
 		"max_validity", policy.HumanDuration(int64(maxSeconds)),
 	)
+	logger.Info("reading the policy " + settings.policy.Source + " (" + policyFoundBy(*policyPath, os.Getenv) + ")")
 	if tokenFile != "" {
 		logger.Info("browser callers use the token saved in " + tokenFile)
 	}
