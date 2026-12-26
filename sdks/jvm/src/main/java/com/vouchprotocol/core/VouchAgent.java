@@ -260,6 +260,58 @@ public class VouchAgent {
         return parsed;
     }
 
+    // One rule of the core, its refusal given back rather than thrown.
+    static Map<String, Object> coreRule(String request) {
+        String text = NativeText.check(request);
+        PointerByReference err = new PointerByReference();
+        Pointer result = Holder.CORE.vouch_identity_rules(text, err);
+        if (result == null) {
+            Pointer said = err.getValue();
+            String message = said == null ? "unknown error" : NativeText.read(said);
+            if (said != null) Holder.CORE.vouch_string_free(said);
+            throw new VouchAgentException(message);
+        }
+        String answer = NativeText.read(result);
+        Holder.CORE.vouch_string_free(result);
+        return JsonReader.objectStrict(answer);
+    }
+
+    static Map<String, Object> coreStore(Map<String, Object> request) {
+        return store(request);
+    }
+
+    // The grant to sign under, or null: the one given, else the one
+    // VOUCH_GRANT names.
+    final Object grantUnder(String given) {
+        if (given != null && !given.isEmpty()) return grantOf(given);
+        return store(request("fn", "grant", "did", did)).get("parentCredential");
+    }
+
+    /**
+     * Call {@code tool} on a guarded MCP server: sign exactly what the server
+     * publishes for it, then send it. {@code arguments} is a JSON object. What
+     * comes back is the result of tools/call; a refusal by the server comes
+     * back the same way.
+     *
+     * @throws CallNotSentException the call was not sent
+     */
+    public final String call(McpSession session, String tool, String arguments) {
+        return VouchCalls.call(this, session, tool, arguments, null, null);
+    }
+
+    /**
+     * {@link #call(McpSession, String, String)}, naming the target or the grant.
+     *
+     * @param target the name the server's policy checks calls against, or null
+     *     for the one your grant is for
+     * @param parentCredential the grant, or grant chain, to sign under, as
+     *     JSON, or null for the one VOUCH_GRANT names
+     */
+    public final String call(McpSession session, String tool, String arguments, String target,
+            String parentCredential) {
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential);
+    }
+
     private static Map<String, Object> rules(Map<String, Object> request) {
         return call(Holder.CORE::vouch_identity_rules, request);
     }
@@ -436,7 +488,7 @@ public class VouchAgent {
 
     // Sign what (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
-    private String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+    final String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
             String parentCredential, boolean postQuantum) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);

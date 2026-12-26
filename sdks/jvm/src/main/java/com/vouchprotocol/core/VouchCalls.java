@@ -1,0 +1,154 @@
+package com.vouchprotocol.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+// What VouchAgent.call does: the core says what to sign, this sends it.
+final class VouchCalls {
+    private VouchCalls() {}
+
+    static Map<String, Object> request(Object... pairs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (pairs[i + 1] != null) out.put((String) pairs[i], pairs[i + 1]);
+        }
+        return out;
+    }
+
+    // A request with `json`, which is JSON text, as the member `name`.
+    static String splice(Map<String, Object> request, String name, String json) {
+        String text = GuardNative.write(request);
+        return text.substring(0, text.length() - 1) + ",\"" + name + "\":" + json + "}";
+    }
+
+    // The arguments must be one JSON object. They go to the core as written.
+    static void checkArguments(String arguments) {
+        if (arguments == null) throw new IllegalArgumentException("expected a JSON object");
+        JsonReader.objectStrict(arguments);
+    }
+
+    // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
+    // every credential is made, so only a grant the caller named goes in.
+    @SuppressWarnings("unchecked")
+    static String sign(VouchAgent agent, Object signObject, String parentCredential) {
+        Map<String, Object> sign = (Map<String, Object>) signObject;
+        Map<String, Object> what = new LinkedHashMap<>();
+        for (String name : new String[] {"action", "target", "resource", "amount"}) {
+            if (sign.get(name) != null) what.put(name, sign.get(name));
+        }
+        Number valid = (Number) sign.get("validSeconds");
+        return agent.made(what, valid == null ? null : valid.intValue(), null, parentCredential, false);
+    }
+
+    private static long number(Object value) {
+        return ((Number) value).longValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    static String call(VouchAgent agent, McpSession session, String tool, String arguments, String target,
+            String parentCredential) {
+        java.util.Objects.requireNonNull(session, "session");
+        if (tool == null || tool.isEmpty()) {
+            throw new IllegalArgumentException("call() takes the tool's name as text, such as \"read_customer\"");
+        }
+        String notSent = tool + " was not sent: ";
+        try {
+            checkArguments(arguments);
+        } catch (IllegalArgumentException e) {
+            throw new CallNotSentException(notSent + "an argument has no JSON form (" + e.getMessage() + ")");
+        }
+        Object parent;
+        try {
+            parent = agent.grantUnder(parentCredential);
+        } catch (VouchAgent.VouchAgentException e) {
+            throw new CallNotSentException(notSent + e.getMessage());
+        }
+        boolean named = parentCredential != null && !parentCredential.isEmpty();
+        String under = parent == null ? ""
+                : named ? " under the grant" : " under the grant VOUCH_GRANT names";
+        synchronized (session) {
+            Map<String, Object> answer;
+            for (boolean listed = false;; listed = true) {
+                Map<String, Object> ask = request("fn", "toolCall", "tool", tool, "listed", listed, "seen",
+                        session.seen, "target", target, "parentCredential", parent);
+                try {
+                    answer = VouchAgent.coreRule(splice(ask, "arguments", arguments));
+                } catch (VouchAgent.VouchAgentException e) {
+                    throw new CallNotSentException(notSent + e.getMessage());
+                }
+                if (answer.get("refusal") != null) throw new CallNotSentException((String) answer.get("refusal"));
+                if (listed || answer.get("list") == null) break;
+                readListing(session, tool);
+            }
+            Map<String, Object> rounds = (Map<String, Object>) answer.get("rounds");
+            String sent = GuardNative.write(answer.get("arguments"));
+            String responses = null;
+            String state = null;
+            long withoutAnswers = 0;
+            for (long round = 1;; round++) {
+                if (round > 1 && responses == null) withoutAnswers++;
+                if (round > number(rounds.get("most"))
+                        || withoutAnswers > number(rounds.get("mostWithoutAnswers"))) {
+                    throw new CallNotSentException((String) rounds.get("tooMany"));
+                }
+                String start = round == 1 ? tool + " was not sent" : (String) rounds.get("notSent");
+                String credential;
+                try {
+                    credential = sign(agent, answer.get("sign"), named ? parentCredential : null);
+                } catch (VouchAgent.VouchAgentException e) {
+                    throw new CallNotSentException(start + ": it cannot be signed" + under + " (" + e.getMessage() + ")");
+                }
+                String meta = "{\"com.vouch-protocol/credential\":" + credential + "}";
+                String result = session.callTool.apply(
+                        new McpSession.ToolRequest(tool, sent, meta, responses, state));
+                if (session.answerInput == null) return result;
+                Map<String, Object> said = object(result);
+                if (said == null || !"input_required".equals(said.get("resultType"))) return result;
+                responses = null;
+                Object asked = said.get("inputRequests");
+                if (asked instanceof Map && !((Map<?, ?>) asked).isEmpty()) {
+                    String answered = session.answerInput.apply(GuardNative.write(asked));
+                    if (!answered.trim().equals("{}")) responses = answered;
+                }
+                state = said.get("requestState") instanceof String ? (String) said.get("requestState") : null;
+            }
+        }
+    }
+
+    private static Map<String, Object> object(String text) {
+        try {
+            return JsonReader.objectStrict(text);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static void readListing(McpSession session, String tool) {
+        String listing = null;
+        String cursor = null;
+        while (true) {
+            Map<String, Object> page = object(session.listTools.apply(cursor));
+            if (page == null) throw new CallNotSentException(tool + " was not sent: the tool list cannot be read");
+            Object found = page.get("nextCursor") != null ? page.get("nextCursor") : page.get("next_cursor");
+            String next = found instanceof String && !((String) found).isEmpty() ? (String) found : null;
+            List<?> tools = page.get("tools") instanceof List ? (List<?>) page.get("tools") : new ArrayList<>();
+            Map<String, Object> ask = request("fn", "readListing", "seen", session.seen, "listing", listing,
+                    "tools", tools, "last", next == null, "tool", tool);
+            Map<String, Object> answer;
+            try {
+                answer = VouchAgent.coreRule(GuardNative.write(ask));
+            } catch (VouchAgent.VouchAgentException e) {
+                throw new CallNotSentException(tool + " was not sent: " + e.getMessage());
+            }
+            if (answer.get("refusal") != null) throw new CallNotSentException((String) answer.get("refusal"));
+            if (next == null) {
+                session.seen = (String) answer.get("seen");
+                return;
+            }
+            listing = (String) answer.get("listing");
+            cursor = next;
+        }
+    }
+}

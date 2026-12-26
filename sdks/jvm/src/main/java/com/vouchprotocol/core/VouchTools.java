@@ -1,0 +1,109 @@
+package com.vouchprotocol.core;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
+/** Signs every call an agent's functions make. */
+public final class VouchTools {
+    private VouchTools() {}
+
+    /** What each call is signed for. */
+    public static final class SignToolsOptions {
+        private String target;
+        private String resource;
+        private String amount;
+        private String parentCredential;
+        private Integer validSeconds;
+        private BiConsumer<String, String> onSigned;
+
+        /** A template for the target. Left out, it is the grant's target, else agent:tool-call. */
+        public SignToolsOptions target(String value) {
+            target = value;
+            return this;
+        }
+
+        /** A template for the resource. Left out, it is every argument in canonical JSON. */
+        public SignToolsOptions resource(String value) {
+            resource = value;
+            return this;
+        }
+
+        /** The argument that holds what a call spends. */
+        public SignToolsOptions amount(String value) {
+            amount = value;
+            return this;
+        }
+
+        /** The grant or grant chain to sign under, as JSON. */
+        public SignToolsOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+
+        public SignToolsOptions validSeconds(int value) {
+            validSeconds = value;
+            return this;
+        }
+
+        /** Called with each credential and tool name before the function runs. */
+        public SignToolsOptions onSigned(BiConsumer<String, String> value) {
+            onSigned = value;
+            return this;
+        }
+    }
+
+    /**
+     * Wrap each function so that every call is signed by {@code agent} before it
+     * runs. Each takes its arguments as a JSON object and the credential of the
+     * call. A call that cannot be signed does not run.
+     */
+    public static Map<String, Function<String, String>> signTools(VouchAgent agent,
+            Map<String, BiFunction<String, String, String>> tools, SignToolsOptions options) {
+        java.util.Objects.requireNonNull(agent, "agent");
+        SignToolsOptions opts = options == null ? new SignToolsOptions() : options;
+        Map<String, Function<String, String>> signed = new LinkedHashMap<>();
+        tools.forEach((name, run) -> {
+            if (name == null || name.isEmpty() || run == null) {
+                throw new IllegalArgumentException("signTools cannot sign '" + name + "': it needs a name and a function");
+            }
+            signed.put(name, arguments -> run(agent, name, run, opts, arguments));
+        });
+        return signed;
+    }
+
+    private static String run(VouchAgent agent, String name, BiFunction<String, String, String> run,
+            SignToolsOptions options, String arguments) {
+        String cannot = name + " was not run: ";
+        try {
+            VouchCalls.checkArguments(arguments);
+        } catch (IllegalArgumentException e) {
+            throw new SigningRefusedException(cannot + "an argument has no JSON form (" + e.getMessage() + ")");
+        }
+        boolean named = options.parentCredential != null && !options.parentCredential.isEmpty();
+        Object parent;
+        Map<String, Object> answer;
+        try {
+            parent = agent.grantUnder(options.parentCredential);
+            Map<String, Object> ask = VouchCalls.request("fn", "functionCall", "name", name, "target",
+                    options.target, "resource", options.resource, "amount", options.amount, "parentCredential",
+                    parent, "grantFromEnvironment", parent != null && !named, "validSeconds",
+                    options.validSeconds == null ? null : (long) options.validSeconds);
+            answer = VouchAgent.coreRule(VouchCalls.splice(ask, "arguments", arguments));
+        } catch (VouchAgent.VouchAgentException e) {
+            throw new SigningRefusedException(cannot + e.getMessage());
+        }
+        if (answer.get("refusal") != null) throw new SigningRefusedException((String) answer.get("refusal"));
+        String under = parent == null ? "" : named ? " under the grant" : " under the grant VOUCH_GRANT names";
+        String credential;
+        try {
+            credential = VouchCalls.sign(agent, answer.get("sign"), named ? options.parentCredential : null);
+        } catch (VouchAgent.VouchAgentException e) {
+            throw new SigningRefusedException(cannot + "it cannot be signed" + under + " (" + e.getMessage() + ")");
+        }
+        if (options.onSigned != null) options.onSigned.accept(credential, name);
+        return run.apply(GuardNative.write(answer.get("arguments")), credential);
+    }
+}
