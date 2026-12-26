@@ -79,6 +79,12 @@
             <li>
                     <a class="function" href="#check_credential_status">check_credential_status</a>
             </li>
+            <li>
+                    <a class="function" href="#check_robot_credential_status">check_robot_credential_status</a>
+            </li>
+            <li>
+                    <a class="variable" href="#KEYS_NEEDED">KEYS_NEEDED</a>
+            </li>
     </ul>
 
 
@@ -479,6 +485,10 @@ list), matching the Verifiable Credentials data model.</p>
 purpose, or when every entry for that purpose that references this list
 has its bit clear.</p>
 
+<p>This reads the bit. It checks the list's own signature only when
+<code>key_resolver</code> is given. <code><a href="#check_robot_credential_status">check_robot_credential_status()</a></code> always
+checks it.</p>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
@@ -488,10 +498,75 @@ revoked" would be a guess); the list's issuer is not the
 credential's issuer; or, when <code>key_resolver</code> is given, the list's
 signature does not verify. Without <code>key_resolver</code> the caller MUST
 verify the list's proof first (or use
+<code><a href="#check_robot_credential_status">check_robot_credential_status()</a></code>, or
 <code><a href="../../status/list.html#check_credential_status">vouch.status.list.check_credential_status()</a></code>).</li>
 </ul>
 </div>
 
+
+                </section>
+                <section id="check_robot_credential_status">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_robot_credential_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">status_list_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">status_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'revocation'</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_robot_credential_status"></a>
+    
+            <div class="docstring"><p>Return True if the robot credential's status bit for <code>status_purpose</code> is
+set in the status list, after checking the list's own signature.</p>
+
+<p>This is <code><a href="#check_credential_status">check_credential_status()</a></code> with the signature check always
+on. Use it when the list came from somewhere you do not control. Every
+Vouch Protocol SDK has this function under the same name
+(<code>checkRobotCredentialStatus</code>, <code>CheckRobotCredentialStatus</code>).</p>
+
+<p>The check works on its own copy of both credentials, so another thread
+cannot change the list between the signature check and the bit.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The robot credential that carries a status entry.</li>
+<li><strong>status_list_credential:</strong>  The signed BitstringStatusListCredential.</li>
+<li><strong>key_resolver:</strong>  Finds the key of the list's issuer:
+<code>key_resolver(issuer_did, verification_method)</code> returns the key,
+or None when it has none. Required.</li>
+<li><strong>status_purpose:</strong>  Which bit to read (revocation by default).</li>
+<li><strong>now:</strong>  The verifier's clock for the list's proof dates (default: now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>False when the credential has no status entry for that purpose, or
+  when every matching bit is clear. True when one is set.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>key_resolver</code> is None.</li>
+<li><strong>StatusListError:</strong>  no entry references this list; the list is not from
+the credential's issuer; or the list's signature does not verify.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="KEYS_NEEDED">
+                    <div class="attr variable">
+            <span class="name">KEYS_NEEDED</span>        =
+<input id="KEYS_NEEDED-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="KEYS_NEEDED-view-value"></label><span class="default_value">&#34;check_robot_credential_status always checks the status list&#39;s signature: give key_resolver, the keys of the list&#39;s issuer&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEYS_NEEDED"></a>
+    
+    
 
                 </section>
     </main>

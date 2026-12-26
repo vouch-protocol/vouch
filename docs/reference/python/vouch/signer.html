@@ -315,7 +315,7 @@ size.</li>
                     <div class="decorator decorator-classmethod">@classmethod</div>
 
         <span class="def">def</span>
-        <span class="name">from_backend</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">sign</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n"><a href="#Signer">Signer</a></span>:</span></span>
+        <span class="name">from_backend</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">sign</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n"><a href="#Signer">Signer</a></span>:</span></span>
 
         
     </div>
@@ -334,8 +334,9 @@ the legacy JWS <code><a href="#Signer.sign">sign()</a></code> is not available w
 
 <ul>
 <li><strong>did:</strong>  the agent's DID.</li>
-<li><strong>public_key:</strong>  the agent's public key as a JWK JSON string or a Multikey
-(z-prefixed) string.</li>
+<li><strong>public_key:</strong>  the agent's Ed25519 public key: a JWK (JSON text), a
+Multikey (z-prefixed) or the 32 raw bytes. A JWK that holds the
+private key is refused.</li>
 <li><strong>sign:</strong>  callable that signs the 64-byte signing input and returns the
 64-byte Ed25519 signature.</li>
 <li><strong>default_expiry_seconds:</strong>  token validity period (default 5 minutes).</li>
