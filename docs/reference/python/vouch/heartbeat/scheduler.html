@@ -162,8 +162,16 @@ it missed.</p>
 validator by the next heartbeat, starts on its own only when a validator
 answers that the session lapsed there (<code>session_lapsed</code>,
 <code>missed_heartbeats:...</code> or <code>missed_heartbeats_unverifiable</code>), or when one
-validator has refused more than <code><a href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a></code> heartbeats in a
-row (<code>canary_chain_broken</code> and <code>stale_interval_index</code> are not counted).</p>
+member of a quorum has refused more than <code><a href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a></code>
+heartbeats in a row (<code>canary_chain_broken</code> and <code>stale_interval_index</code> are
+not counted). A lapse counts for one validator too, so an agent recovers
+by itself after its computer slept: the scheduler starts a new session
+that follows the lapsed one. Only a validator that keeps the session
+answers that it lapsed, so it took the session's first heartbeat, and
+the new session links to it.</p>
+
+<p>A validator that takes only heartbeats that name it (<code>audience_missing</code>)
+gets an error that says what to do: set <code>audience</code> on the session.</p>
 
 <p>A broken canary chain (<code>canary_chain_broken</code>) never starts one by
 default. It means a second copy of the agent's key is sending heartbeats
@@ -479,9 +487,12 @@ this agent's key that this session never signed (also when the
 callback raised an HTTP error that carries that answer), and a plain
 HeartbeatError when it cannot be checked. <code>audience_mismatch</code> from a
 learned audience drops that audience, and the next call resends the
-same heartbeat without it. For a quorum, see the class notes: a lapse
-starts a new session, and too few acceptances raise
-HeartbeatQuorumNotMet.</p>
+same heartbeat without it. A lapse starts a new session: the next
+call opens it. For a quorum, see the class notes: too few
+acceptances raise HeartbeatQuorumNotMet.</p>
+
+<p>Raises HeartbeatError in a forked copy of the session's process,
+before anything is sent.</p>
 </div>
 
 

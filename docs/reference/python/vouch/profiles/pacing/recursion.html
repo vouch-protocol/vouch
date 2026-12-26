@@ -536,6 +536,10 @@ gives distance one, since the authorship signature is itself the human
 edge. Otherwise the distance is one more than the minimum over the
 artifact's parents. An artifact with no path to human custody is
 unbounded.</p>
+
+<p>The search goes one hop further at a time, so a chain may be of any
+length, and records that lead back to themselves, or parents listed in
+another order, give the same distance.</p>
 </div>
 
 

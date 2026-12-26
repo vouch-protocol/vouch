@@ -68,6 +68,9 @@
                     <a class="variable" href="#REASON_BAD_PACE_RATE">REASON_BAD_PACE_RATE</a>
             </li>
             <li>
+                    <a class="variable" href="#REASON_NOT_YET_ANCHORED">REASON_NOT_YET_ANCHORED</a>
+            </li>
+            <li>
                     <a class="function" href="#canonical_tensor_digest">canonical_tensor_digest</a>
             </li>
             <li>
@@ -301,6 +304,18 @@ continuing consent rather than a permission granted once and inherited forever.<
         
     </div>
     <a class="headerlink" href="#REASON_BAD_PACE_RATE"></a>
+    
+    
+
+                </section>
+                <section id="REASON_NOT_YET_ANCHORED">
+                    <div class="attr variable">
+            <span class="name">REASON_NOT_YET_ANCHORED</span>        =
+<span class="default_value">&#39;not_yet_anchored&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_NOT_YET_ANCHORED"></a>
     
     
 
@@ -565,6 +580,9 @@ envelope, will have narrowed.</p>
 <code>maxConsequenceClass</code>, and an envelope without one admits nothing. When a
 pace epoch rate is given, the faster of it and the record's own decay rate
 applies, so an epoch can only speed decay up.</p>
+
+<p>Before the record's <code>anchoredAt</code> nothing is admitted, whatever the
+thresholds say: the reason is <code>not_yet_anchored</code>.</p>
 </div>
 
 

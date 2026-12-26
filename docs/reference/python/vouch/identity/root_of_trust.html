@@ -73,6 +73,9 @@
                         <li>
                                 <a class="variable" href="#IdentityChainResult.action">action</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#IdentityChainResult.code">code</a>
+                        </li>
                 </ul>
 
             </li>
@@ -238,6 +241,9 @@ issuers, so the model stays self-sovereign.</p>
 <li><strong>attributes:</strong>  The identity attributes bound to the agent.</li>
 <li><strong>action:</strong>  The verified action passport when an action credential was
 supplied and bound to the agent, else None.</li>
+<li><strong>code:</strong>  The fixed code of the refusal, read-only, such as
+<code>nonce_replay</code> for an action credential that was already used.
+None when <code><a href="#IdentityChainResult.ok">ok</a></code>, or when the refusal has no code.</li>
 </ul>
 </div>
 
@@ -335,6 +341,21 @@ supplied and bound to the agent, else None.</li>
     <a class="headerlink" href="#IdentityChainResult.action"></a>
     
     
+
+                            </div>
+                            <div id="IdentityChainResult.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#IdentityChainResult.code"></a>
+    
+            <div class="docstring"><p>The fixed code of a refusal, one of a short list spelled the same
+in every language. It is for showing, logging and testing: read
+<code><a href="#IdentityChainResult.ok">ok</a></code> to decide.</p>
+</div>
+
 
                             </div>
                 </section>

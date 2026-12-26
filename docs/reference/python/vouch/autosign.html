@@ -40,6 +40,15 @@
             <li>
                     <a class="class" href="#SigningRefusedError">SigningRefusedError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SigningRefusedError.__init__">SigningRefusedError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningRefusedError.help">help</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningRefusedError.code">code</a>
+                        </li>
                 </ul>
 
             </li>
@@ -298,10 +307,57 @@ LangGraph tool call, which runs in a copied context.</p>
 damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
 delegation grant when the call reaches outside the grant (another action,
 target or resource than the grant allows). The message says what to do,
-for example run <code>vouch init</code>.</p>
+for example run <code>vouch init</code>. <code><a href="#SigningRefusedError.help">help</a></code> says what to do next in one or
+two plain sentences (None when the help table has nothing for it); it is
+fixed text, so it never repeats anything from the message. <code><a href="#SigningRefusedError.code">code</a></code> is one
+fixed word when a grant is the reason, for example <code>scope_exceeds_parent</code>
+(None otherwise).</p>
 </div>
 
 
+                            <div id="SigningRefusedError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SigningRefusedError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.__init__"></a>
+    
+            <div class="docstring"><p><code>signer_said</code> is what the signer or the grant check itself said,
+when the message puts words around it. Only those words can give the
+code; words from anywhere else never do.</p>
+</div>
+
+
+                            </div>
+                            <div id="SigningRefusedError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="SigningRefusedError.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.code"></a>
+    
+            <div class="docstring"><p>The fixed code when a grant is the reason, or None. It is spelled
+the same in every language.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="call_arguments">
                     <div class="attr function">
@@ -354,8 +410,8 @@ into an argument's attributes.</p>
 <ul>
 <li><strong>TemplateError:</strong>  an argument is missing or null, is not text, a number or a
 boolean, names a place of its own (an absolute path after a <code>/</code>),
-has a <code>.</code> or <code>..</code> part, or makes one with the text around it, or
-holds the character that ends its field.</li>
+has a <code>.</code> or <code>..</code> part, or makes one with the text around it,
+holds the character that ends its field, or holds <code>*</code>.</li>
 </ul>
 </div>
 

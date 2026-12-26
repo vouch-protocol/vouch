@@ -250,7 +250,16 @@ record, so an identity credential can point at an agent's settled track record.<
     
             <div class="docstring"><p>The binding digest for a claim: SHA-256 over the JCS-canonical claim, with an
 optional salt appended. The same canonicalization the rest of the SDK uses, so
-the digest is reproducible across languages.</p>
+the digest is reproducible across languages. The canonical claim is one JSON
+object, which says where it ends, so the claim and the salt stay apart.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>AccountabilityError:</strong>  <code>claim</code> is not a JSON object.</li>
+<li><strong>TypeError / ValueError:</strong>  it has no canonical JSON form, or holds a whole
+number outside the 64-bit range (write such an amount as text).</li>
+</ul>
 </div>
 
 
@@ -391,7 +400,9 @@ self-asserted by the signed <code>validFrom</code>.</li>
 
 <p>When the cleartext claim is present, the published digest is recomputed and
 checked against it; a public claim next to a salted digest is refused, since
-it cannot be checked. Malformed input returns <code>(False, None)</code>. Returns
+it cannot be checked. The proof must name a key of the credential's
+<code>issuer</code>, and <code>public_key</code> is that issuer's key as you know it. Malformed
+input returns <code>(False, None)</code>. Returns
 <code>(ok, credentialSubject)</code>; use <code><a href="#verify_commitment_reasons">verify_commitment_reasons()</a></code> for the
 reasons.</p>
 
@@ -431,7 +442,9 @@ reasons.</p>
             <div class="docstring"><p>Like <code><a href="#verify_commitment">verify_commitment()</a></code>, plus a list of reasons when it fails.</p>
 
 <p>Never raises on malformed signed input. A credential nested deeper than
-<code>vouch._limits.MAX_NESTING</code> is refused with <code>nesting_too_deep</code>.</p>
+<code>vouch._limits.MAX_NESTING</code> is refused with <code>nesting_too_deep</code>, and one
+whose proof does not name a key of its <code>issuer</code> with
+<code>proof_not_by_issuer</code>.</p>
 </div>
 
 
@@ -452,7 +465,8 @@ reasons.</p>
 committed digest), records the observed <code>outcome</code>, and is signed by the settler
 (who may differ from the committer). The revealed claim is checked against the
 committed digest before signing, so a settler cannot attach a reveal that does
-not match the commitment.</p>
+not match the commitment. The commitment's own proof is the settler's to check
+first, with <code><a href="#verify_commitment">verify_commitment()</a></code> and the committer's key.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -523,8 +537,11 @@ cites. When the original <code>commitment</code> is supplied, additionally check
 the two digests agree, that the subject is the same, that the cited
 credential id, issuer and commit time are the supplied commitment's, that a
 publicly shown claim equals the revealed one, and that settlement did not
-precede the commitment; when <code>committer_public_key</code> is supplied, the
-commitment's own proof is verified too. Malformed signed input returns
+precede the commitment. The commitment must carry a proof by its own issuer.
+Always pass <code>committer_public_key</code>, the committer's key as you know it: the
+commitment's proof is then verified with it. Without it, the proof of a
+did:key committer is checked with the key its DID holds, and nothing here can
+check the proof of any other committer. Malformed signed input returns
 <code>(False, None)</code> and never raises. Returns <code>(ok, credentialSubject)</code>; use
 <code><a href="#verify_attestation_reasons">verify_attestation_reasons()</a></code> to get the reasons.</p>
 

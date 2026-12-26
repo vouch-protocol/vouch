@@ -891,6 +891,15 @@ channel failure.</p>
 
 <p>In ordinal mode the revealed values are differences from the descriptor's
 reference, so ordering and gaps are established without levels.</p>
+
+<p>Equal values share a place. When several participants share the maximum,
+<code>result</code> is None and <code>tied</code> names all of them. An ordering lists equal
+values by name, with a gap of 0.0 between them, and <code>tied</code> holds one list
+of names for each shared place. <code>tied</code> is there only when values are
+equal. The order the reveals arrived in never matters.</p>
+
+<p>Every predicate uses one meaning of equal: two values are equal when they
+agree to 12 decimal places, so <code>0.1 + 0.2</code> and <code>0.3</code> are.</p>
 </div>
 
 

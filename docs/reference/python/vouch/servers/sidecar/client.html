@@ -79,6 +79,12 @@
                         <li>
                                 <a class="variable" href="#SidecarError.reason">reason</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#SidecarError.help">help</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SidecarError.code">code</a>
+                        </li>
                 </ul>
 
             </li>
@@ -335,6 +341,11 @@ public key, the DID, the origin, the time and the content's hash.</p>
 <ul>
 <li><strong>status:</strong>  the HTTP status (0 when the sidecar could not be reached).</li>
 <li><strong>reason:</strong>  the sidecar's reason, in its own words.</li>
+<li><strong>help:</strong>  what to do next, in one or two plain sentences from the help
+table for the reason (None when the table has nothing for it).</li>
+<li><strong>code:</strong>  one fixed word when a grant is the reason, for example
+<code>scope_exceeds_parent</code> (None otherwise). It is spelled the same in
+every language.</li>
 </ul>
 </div>
 
@@ -371,6 +382,33 @@ public key, the DID, the origin, the time and the content's hash.</p>
     <a class="headerlink" href="#SidecarError.reason"></a>
     
     
+
+                            </div>
+                            <div id="SidecarError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SidecarError.help"></a>
+    
+            <div class="docstring"><p>What to do next, or None. Fixed text, found from the reason.</p>
+</div>
+
+
+                            </div>
+                            <div id="SidecarError.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SidecarError.code"></a>
+    
+            <div class="docstring"><p>The fixed code when a grant is the reason, or None. Fixed text,
+found from the reason.</p>
+</div>
+
 
                             </div>
                 </section>

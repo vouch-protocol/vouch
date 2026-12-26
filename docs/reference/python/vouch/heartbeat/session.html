@@ -319,7 +319,7 @@ cryptographically detectable.</li>
    "issued_at": "<ISO-8601 UTC>",
    "actionMerkleRoot": "u<multibase>",
    "canaryCommitment": "u<multibase>",
-   "canaryReveal": "u<multibase>" (optional on first heartbeat),
+   "canaryReveal": "u<multibase>" (not on a session's first heartbeat),
    "canaryEarlierReveals": ["u<multibase>", ...] (optional),
    "behavioralDigest": { ... per §11.3 ... },
    "actionLeafHashes": ["u<multibase>", ...],
@@ -345,7 +345,10 @@ default.</p>
 
 <ul>
 <li><code>subject_did</code> must be a DID (DID syntax), and the request must be signed
-by it;</li>
+by it, under a name its key is published by (for a did:key agent
+<code>did:key:&lt;key&gt;#&lt;key&gt;</code> or <code>did:key:&lt;key&gt;#key-1</code>);</li>
+<li>a session's first heartbeat (<code>interval_index</code> 0) reveals no canary, and only
+that one names a <code>predecessor</code>;</li>
 <li><code>issued_at</code> must be within <code>max_request_age_seconds</code> of the validator's clock
 and no more than <code>max_clock_skew_seconds</code> ahead of it (in quorum mode, no
 more than 15 seconds behind it and no more than 2 seconds ahead);</li>
@@ -396,7 +399,10 @@ same agent's oldest one.</p>
 <p>Agent side: when a send fails or its answer is lost, resend the same
 heartbeat with <code><a href="#HeartbeatSession.retry_request">HeartbeatSession.retry_request()</a></code> at the next tick instead of
 building a new one (not in a tight loop: each resend is dated a second later).
-<code>HeartbeatScheduler</code> does this on its own. A resend is answered once: an
+<code>HeartbeatScheduler</code> does this on its own. A heartbeat carries at most
+10,000 actions, and the rest go into the next one. A session belongs to the
+process that made it: a forked copy of that process makes a session of its
+own. A resend is answered once: an
 exact copy of it is a replay and is refused. A new heartbeat is never dated
 before the one sent last. The session remembers the heartbeats it signed, so
 the scheduler can tell a validator's evidence of a broken chain (a heartbeat
@@ -427,9 +433,10 @@ accepted, resends only when none did, and raises when fewer than its
 (it was down, or the send to it failed) takes the next one: it checks the
 canary chain with the earlier reveals the heartbeat carries, and counts the
 skipped intervals as missed, so missing more than <code>max_missed_intervals</code>
-still lapses the session there. When a member answers that the session
-lapsed, the scheduler starts a new session, and its next heartbeat opens it
-at every member. A broken chain is reported instead: it means a second copy
+still lapses the session there. When a validator answers that the session
+lapsed (one validator, or any member of a quorum), the scheduler starts a new
+session, and its next heartbeat opens it. So an agent recovers by itself
+after its computer slept. A broken chain is reported instead: it means a second copy
 of the agent's key is sending heartbeats in the session. It raises
 HeartbeatChainBroken when the member's evidence holds a heartbeat signed
 with the agent's key that the agent never signed, and a plain HeartbeatError
@@ -1052,6 +1059,11 @@ the DID's lineage lock, so a second process with the same key cannot
 run.</li>
 </ul>
 
+<p>A session belongs to the process that made it. In a forked copy of that
+process every call that uses it (record_action included) raises
+HeartbeatError: make a new session there, or record what the child
+process did in the first process, which reports it.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
@@ -1249,7 +1261,8 @@ run.</li>
 
 <ul>
 <li><strong>HeartbeatError:</strong>  it is not an AuthorityState about this agent, or
-larger than 8 KiB.</li>
+larger than 8 KiB, or this is a forked copy of the session's
+process.</li>
 </ul>
 </div>
 
@@ -1353,7 +1366,7 @@ audience and the signer stay. Returns the new session id.</p>
 
 <p>A validator keeps a lapsed or broken session refused; the agent goes
 on in a new session instead (<code>HeartbeatScheduler</code> does this when a
-quorum member answers that the session lapsed).</p>
+validator answers that the session lapsed).</p>
 
 <p><code><a href="#HeartbeatSession.follow">follow</a></code> names another session as the one the new session follows
 (the chain head a validator showed to an agent that does not know
@@ -1433,7 +1446,20 @@ keeps what it was signed with. Returns True when it was set.</p>
 
 <p>The action is hashed into the actionMerkleRoot when the heartbeat
 is built. Callers serialize each action to a deterministic byte
-string (typically JCS canonical bytes of the action payload).</p>
+string (typically JCS canonical bytes of the action payload).
+Only its leaf hash is kept (32 bytes). A heartbeat reports at most
+10,000 actions, the oldest first, and the rest wait for the next
+one. Every action is kept until a heartbeat reports it. When more
+than 40,000 wait (four heartbeats' worth), a warning is logged once:
+record fewer actions, or send heartbeats more often (a shorter
+<code>interval_seconds</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  <code>action_bytes</code> is not bytes, or this is a forked
+copy of the session's process.</li>
+</ul>
 </div>
 
 
@@ -1455,8 +1481,9 @@ string (typically JCS canonical bytes of the action payload).</p>
 <ul>
 <li>The canary chain advances (a fresh secret is generated, the
 previous one is revealed).</li>
-<li>The behavioral collector and action list are reset, ready for
-the next interval.</li>
+<li>The behavioral collector is reset, ready for the next interval.
+The heartbeat takes the oldest 10,000 waiting actions; the rest
+stay for the next one.</li>
 <li><code><a href="#HeartbeatSession.interval_index">interval_index</a></code> is incremented.</li>
 </ul>
 
@@ -1512,7 +1539,8 @@ next tick.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet.</li>
+<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet, or this is a
+forked copy of the session's process.</li>
 </ul>
 </div>
 

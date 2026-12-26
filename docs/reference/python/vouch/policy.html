@@ -175,6 +175,9 @@
                         <li>
                                 <a class="variable" href="#CredentialPolicy.max_bytes">max_bytes</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_grant_lifetime">max_grant_lifetime</a>
+                        </li>
                 </ul>
 
             </li>
@@ -465,6 +468,9 @@
             </li>
             <li>
                     <a class="variable" href="#DEFAULT_POLICY_FILES">DEFAULT_POLICY_FILES</a>
+            </li>
+            <li>
+                    <a class="function" href="#grant_too_long">grant_too_long</a>
             </li>
     </ul>
 
@@ -854,12 +860,22 @@ of the older guards keeps working.</p>
     <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="TrustPolicy">
                     <div class="attr class">
@@ -1078,7 +1094,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span></span>)</span>
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1155,6 +1171,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
         
     </div>
     <a class="headerlink" href="#CredentialPolicy.max_bytes"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.max_grant_lifetime" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_grant_lifetime</span><span class="annotation">: Optional[float]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_grant_lifetime"></a>
     
     
 
@@ -2307,6 +2335,54 @@ a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, 
     <a class="headerlink" href="#DEFAULT_POLICY_FILES"></a>
     
     
+
+                </section>
+                <section id="grant_too_long">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">grant_too_long</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">windows</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">limit</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#grant_too_long"></a>
+    
+            <div class="docstring"><p>Which grant breaks <code>credential.maxGrantLifetime</code>.</p>
+
+<p><code>windows</code> holds one <code>(validFrom, validUntil)</code> pair per grant, root
+first. A grant breaks the limit when it lasts longer than <code>limit</code>
+seconds, or when its start or end is missing or unreadable, because then
+nobody can say how long it lasts. A grant that lasts exactly <code>limit</code> is
+fine. The test vectors in <code>test-vectors/grant-lifetime</code> hold every
+language to the same answers.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>windows:</strong>  the grants' validity windows, root first.</li>
+<li><strong>limit:</strong>  the policy's <code>max_grant_lifetime</code> in seconds, or None.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The index of the first grant that breaks the limit, or None when every
+  grant keeps it (always None when there is no limit).</p>
+</blockquote>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.policy</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">grant_too_long</span>
+
+<span class="n">windows</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span> <span class="s2">"2026-03-01T00:00:00Z"</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">grant_too_long</span><span class="p">(</span><span class="n">windows</span><span class="p">,</span> <span class="mi">30</span> <span class="o">*</span> <span class="mi">86400</span><span class="p">))</span>  <span class="c1"># 0</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
 
                 </section>
     </main>

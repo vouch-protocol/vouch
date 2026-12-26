@@ -14,7 +14,12 @@
 <div class="tsd-comment tsd-typography"><p>A replay store in this process's memory. When it is full it first drops the
 entries that have expired (in expiry order, so this is cheap), and if it is
 still full it refuses (throws) rather than forget a live entry, since
-forgetting one would let that credential be presented again.</p>
+forgetting one would let that credential be presented again. The verifier
+keeps each entry until its credential's validUntil plus 120 seconds, so size
+<code>maxEntries</code> for the credentials used in that time.</p>
+<p>Set the clock back to before the end of an entry that was dropped, and the
+store cannot say what was used before: it throws until the clock is past that
+end.</p>
 </div></section>
 <section class="tsd-panel">
 <h4>Implements</h4>

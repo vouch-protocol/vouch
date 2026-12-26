@@ -309,6 +309,15 @@ entries (the tree an older Signed Tree Head committed to).</p>
     <a class="headerlink" href="#entry_digest"></a>
     
             <div class="docstring"><p>The 32-byte log entry for an action (SHA-256 over its canonical bytes).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TransparencyError:</strong>  <code>value</code> is not a dict, text or bytes.</li>
+<li><strong>TypeError / ValueError:</strong>  a dict has no canonical JSON form, or holds a
+whole number outside the 64-bit range (write such an amount as
+text).</li>
+</ul>
 </div>
 
 
@@ -354,7 +363,8 @@ entries (the tree an older Signed Tree Head committed to).</p>
     <a class="headerlink" href="#verify_inclusion"></a>
     
             <div class="docstring"><p>Verify an RFC 6962 inclusion proof: that <code>leaf</code> at <code>index</code> is in a tree
-of <code>tree_size</code> with the given <code>root</code>.</p>
+of <code>tree_size</code> with the given <code>root</code>. False when the index or the size is
+not a whole number, or the root or a step is not a 32-byte hash.</p>
 </div>
 
 
@@ -386,7 +396,9 @@ tree over all <code>entries</code>.</p>
     <a class="headerlink" href="#verify_consistency"></a>
     
             <div class="docstring"><p>Verify an RFC 6962 consistency proof: that the tree of <code>old_size</code> with
-<code>old_root</code> is a prefix of the tree of <code>new_size</code> with <code>new_root</code>.</p>
+<code>old_root</code> is a prefix of the tree of <code>new_size</code> with <code>new_root</code>. An
+empty tree has one root, the hash of nothing. False when a size is not a
+whole number, or a root or a step is not a 32-byte hash.</p>
 </div>
 
 
@@ -428,6 +440,10 @@ DID when the key signs for exactly one log.</p>
     <a class="headerlink" href="#verify_tree_head"></a>
     
             <div class="docstring"><p>Verify a Signed Tree Head's proof and structure. Returns (ok, subject).</p>
+
+<p>The proof must name a key of the head's <code>issuer</code> and verify under
+<code>log_public_key</code>; for a did:key issuer that must be the key the DID
+holds. Anything malformed is <code>(False, None)</code>, never an exception.</p>
 </div>
 
 
@@ -443,7 +459,14 @@ DID when the key signs for exactly one log.</p>
     <a class="headerlink" href="#check_inclusion"></a>
     
             <div class="docstring"><p>Confirm an action is in the log a Signed Tree Head commits to. Returns None on
-success or a structured reason. Pass <code>log_public_key</code> to also verify the STH.</p>
+success or a structured reason; a malformed head or proof is a reason, never
+an exception.</p>
+
+<p>Always pass <code>log_public_key</code>, the log's key as you know it. It says that
+this log signed the head. Without it the head must still be a Signed Tree
+Head with a proof by its issuer, and the proof of a did:key issuer is
+checked with the key its DID holds, but for any other issuer an answer of
+None says only that the entry fits the head you were shown.</p>
 </div>
 
 
@@ -460,7 +483,13 @@ success or a structured reason. Pass <code>log_public_key</code> to also verify 
     
             <div class="docstring"><p>Confirm an older Signed Tree Head is a strict prefix of a newer one, so the log
 did not rewrite or delete history. Returns None on success or a structured
-reason. Pass <code>log_public_key</code> to also verify both tree heads.</p>
+reason; a malformed head or proof is a reason, never an exception.</p>
+
+<p>Always pass <code>log_public_key</code>, the log's key as you know it, so both heads
+are checked to be this log's. See <code><a href="#check_inclusion">check_inclusion()</a></code> for what a check
+without it says. The two heads must name one issuer and one <code>logId</code>,
+else the answer is <code>sth_mismatch</code>: one key may sign heads for several
+logs.</p>
 </div>
 
 

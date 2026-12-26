@@ -177,6 +177,12 @@
                                 <a class="variable" href="#Decision.note">note</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Decision.code">code</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Decision.help">help</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Decision.refusal">refusal</a>
                         </li>
                         <li>
@@ -842,12 +848,21 @@
                         <li>
                                 <a class="variable" href="#VerifyOutcome.passport">passport</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.help">help</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.code">code</a>
+                        </li>
                 </ul>
 
             </li>
             <li>
                     <a class="class" href="#VouchError">VouchError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#VouchError.help">help</a>
+                        </li>
                 </ul>
 
             </li>
@@ -1276,8 +1291,8 @@ recent entry and is what a signed export commits to.</p>
 (raising ValueError if it does not verify) and continues from its head. Pass
 <code><a href="#AuditTrail.head">head</a></code> (a document from <code>signed_head</code>) and <code>head_public_key</code> to also
 refuse a file that was truncated. New files are created owner-only (0600),
-appends take an exclusive file lock where the OS has one, and each entry is
-flushed and fsynced.</p>
+appends take an exclusive file lock, on Windows too, and each entry is
+flushed and fsynced. Readers wait for a write to finish.</p>
 
 <p>The path must name a regular file. It is opened without following a
 symbolic link, and every append checks that the file is still the one this
@@ -1388,7 +1403,21 @@ automatically.</p>
     
             <div class="docstring"><p>Add one entry, chained to the one before it, and return it.</p>
 
-<p>With a file, the entry is also written to it before this returns.</p>
+<p>With a file, the entry is also written to it before this returns. The
+trail keeps its own copy of <code>metadata</code>.</p>
+
+<p>An entry a reader would refuse is refused here, before anything is
+written: <code>action</code> is text, <code>actor</code>, <code>resource</code>, <code>decision</code> and
+<code>timestamp</code> are text or left out, and <code>metadata</code> is a dict of JSON
+values that nests at most 124 levels and holds no whole number outside
+the 64-bit range (write such an amount as text).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError / TypeError:</strong>  the entry is refused, or the file is not the
+one this writer knows (see the class).</li>
+</ul>
 </div>
 
 
@@ -1680,16 +1709,32 @@ credential that passed every other check.</li>
                 </section>
                 <section id="Decision">
                     <div class="attr class">
-                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True, init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">Decision</span>:
+    <span class="name">Decision</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
 
         
     </div>
     <a class="headerlink" href="#Decision"></a>
     
             <div class="docstring"><p>The guard's answer. <code><a href="#Decision.reason">reason</a></code> and <code><a href="#Decision.detail">detail</a></code> are fixed strings.</p>
+
+<p>A refusal also has <code><a href="#Decision.help">help</a></code>: what the caller can do next, in one or two
+plain sentences.</p>
+
+<p>A refused chain of grants, or a credential used again, also has <code><a href="#Decision.code">code</a></code>:
+one fixed word that is spelled the same in every language, such as
+<code>scope_exceeds_parent</code> or <code>nonce_replay</code>. It is None for every other
+refusal. <code><a href="#Decision.code">code</a></code> is for this server: its tests and its log. It can say
+more than <code><a href="#Decision.reason">reason</a></code> and <code><a href="#Decision.detail">detail</a></code> do, so do not send it to a caller.
+<code><a href="#Decision.refusal">refusal()</a></code> gives the caller the code that fits the text it is sent.
+Read <code><a href="#Decision.allowed">allowed</a></code> to decide, never the code.</p>
+
+<p>A code given here stays with the reason and detail it was given for.
+<code>copy</code> and <code>pickle</code> keep it. Any copy made with <code>dataclasses.replace</code>
+or <code>Decision(**vars(d))</code>, changed or not, reads its code again from its
+own reason and detail.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -1707,6 +1752,7 @@ credential that passed every other check.</li>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"ledger"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"accounts/7"</span><span class="p">)</span>
 <span class="n">decision</span> <span class="o">=</span> <span class="n">guard</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">Call</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"transfer"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"accounts/7"</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">allowed</span><span class="p">,</span> <span class="n">decision</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># False credential does not match request</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The credential names a different action from the one called. ...</span>
 </code></pre>
   </div>
 </blockquote>
@@ -1716,7 +1762,7 @@ credential that passed every other check.</li>
                             <div id="Decision.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allowed</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">detail</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">passport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allowed</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">detail</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">passport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">code</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1808,6 +1854,37 @@ credential that passed every other check.</li>
     
 
                             </div>
+                            <div id="Decision.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Decision.code"></a>
+    
+            <div class="docstring"><p>The fixed word for this refusal, always one from the list, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="Decision.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Decision.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, for a refusal.</p>
+
+<p>The text comes from the help table for <code><a href="#Decision.reason">reason</a></code> (and <code><a href="#Decision.detail">detail</a></code>,
+when it has a row of its own). It is fixed text, so it never repeats
+anything the caller sent. None when the call was allowed, or when the
+table has no help for this reason.</p>
+</div>
+
+
+                            </div>
                             <div id="Decision.refusal" class="classattr">
                                 <div class="attr function">
             
@@ -1819,8 +1896,11 @@ credential that passed every other check.</li>
     <a class="headerlink" href="#Decision.refusal"></a>
     
             <div class="docstring"><p>The structured refusal a transport sends back:
-<code>{"error": "refused", "reason": ..., "tool": name, "detail": ...}</code>
-(<code><a href="#Decision.detail">detail</a></code> left out when empty).</p>
+``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
+"code": ..., "help": ...}<code>(</code>detail<code>left out when empty,</code>code``
+and <code><a href="#Decision.help">help</a></code> when the table has none for this reason; <code><a href="#Decision.help">help</a></code> is
+always last). The code is the one for the reason and detail sent here,
+so it tells the caller nothing more than they do.</p>
 </div>
 
 
@@ -2084,8 +2164,16 @@ it missed.</p>
 validator by the next heartbeat, starts on its own only when a validator
 answers that the session lapsed there (<code>session_lapsed</code>,
 <code>missed_heartbeats:...</code> or <code>missed_heartbeats_unverifiable</code>), or when one
-validator has refused more than <code><a href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a></code> heartbeats in a
-row (<code>canary_chain_broken</code> and <code>stale_interval_index</code> are not counted).</p>
+member of a quorum has refused more than <code><a href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a></code>
+heartbeats in a row (<code>canary_chain_broken</code> and <code>stale_interval_index</code> are
+not counted). A lapse counts for one validator too, so an agent recovers
+by itself after its computer slept: the scheduler starts a new session
+that follows the lapsed one. Only a validator that keeps the session
+answers that it lapsed, so it took the session's first heartbeat, and
+the new session links to it.</p>
+
+<p>A validator that takes only heartbeats that name it (<code>audience_missing</code>)
+gets an error that says what to do: set <code>audience</code> on the session.</p>
 
 <p>A broken canary chain (<code>canary_chain_broken</code>) never starts one by
 default. It means a second copy of the agent's key is sending heartbeats
@@ -2401,9 +2489,12 @@ this agent's key that this session never signed (also when the
 callback raised an HTTP error that carries that answer), and a plain
 HeartbeatError when it cannot be checked. <code>audience_mismatch</code> from a
 learned audience drops that audience, and the next call resends the
-same heartbeat without it. For a quorum, see the class notes: a lapse
-starts a new session, and too few acceptances raise
-HeartbeatQuorumNotMet.</p>
+same heartbeat without it. A lapse starts a new session: the next
+call opens it. For a quorum, see the class notes: too few
+acceptances raise HeartbeatQuorumNotMet.</p>
+
+<p>Raises HeartbeatError in a forked copy of the session's process,
+before anything is sent.</p>
 </div>
 
 
@@ -2491,6 +2582,11 @@ was made), writes each opening there before it is sent, and holds
 the DID's lineage lock, so a second process with the same key cannot
 run.</li>
 </ul>
+
+<p>A session belongs to the process that made it. In a forked copy of that
+process every call that uses it (record_action included) raises
+HeartbeatError: make a new session there, or record what the child
+process did in the first process, which reports it.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -2689,7 +2785,8 @@ run.</li>
 
 <ul>
 <li><strong>HeartbeatError:</strong>  it is not an AuthorityState about this agent, or
-larger than 8 KiB.</li>
+larger than 8 KiB, or this is a forked copy of the session's
+process.</li>
 </ul>
 </div>
 
@@ -2793,7 +2890,7 @@ audience and the signer stay. Returns the new session id.</p>
 
 <p>A validator keeps a lapsed or broken session refused; the agent goes
 on in a new session instead (<code><a href="#HeartbeatScheduler">HeartbeatScheduler</a></code> does this when a
-quorum member answers that the session lapsed).</p>
+validator answers that the session lapsed).</p>
 
 <p><code><a href="#HeartbeatSession.follow">follow</a></code> names another session as the one the new session follows
 (the chain head a validator showed to an agent that does not know
@@ -2873,7 +2970,20 @@ keeps what it was signed with. Returns True when it was set.</p>
 
 <p>The action is hashed into the actionMerkleRoot when the heartbeat
 is built. Callers serialize each action to a deterministic byte
-string (typically JCS canonical bytes of the action payload).</p>
+string (typically JCS canonical bytes of the action payload).
+Only its leaf hash is kept (32 bytes). A heartbeat reports at most
+10,000 actions, the oldest first, and the rest wait for the next
+one. Every action is kept until a heartbeat reports it. When more
+than 40,000 wait (four heartbeats' worth), a warning is logged once:
+record fewer actions, or send heartbeats more often (a shorter
+<code>interval_seconds</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  <code>action_bytes</code> is not bytes, or this is a forked
+copy of the session's process.</li>
+</ul>
 </div>
 
 
@@ -2895,8 +3005,9 @@ string (typically JCS canonical bytes of the action payload).</p>
 <ul>
 <li>The canary chain advances (a fresh secret is generated, the
 previous one is revealed).</li>
-<li>The behavioral collector and action list are reset, ready for
-the next interval.</li>
+<li>The behavioral collector is reset, ready for the next interval.
+The heartbeat takes the oldest 10,000 waiting actions; the rest
+stay for the next one.</li>
 <li><code><a href="#HeartbeatSession.interval_index">interval_index</a></code> is incremented.</li>
 </ul>
 
@@ -2952,7 +3063,8 @@ next tick.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet.</li>
+<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet, or this is a
+forked copy of the session's process.</li>
 </ul>
 </div>
 
@@ -4316,12 +4428,22 @@ of the older guards keeps working.</p>
     <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#VouchError">VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="RevocationRegistry">
                     <div class="attr class">
@@ -5607,7 +5729,7 @@ trust one. It returns no passport.</p>
                     <div class="decorator decorator-staticmethod">@staticmethod</div>
 
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -5728,6 +5850,9 @@ text is not such a list. <code><a href="#verify">vouch.verify</a>(policy=...)</c
 policy's own.</li>
 <li><strong>fetch_hosts:</strong>  The only hosts to fetch DID documents and status lists
 from, as in a policy's <code>network.fetchHosts</code>. Default: any.</li>
+<li><strong>_list_ends:</strong>  Private, for the chain checks in this package only
+(not a supported option): filled with the last moment each status
+list used still counts, so the caller can judge them again later.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -5847,7 +5972,12 @@ keeps none).</p>
             <div class="docstring"><p>The answer of a verification: unpacks as <code>(is_valid, passport)</code>.</p>
 
 <p>It also carries <code><a href="#VerifyOutcome.reason">reason</a></code>: None when valid, otherwise a short, fixed
-explanation of the first check that failed (it never holds fetched data).</p>
+explanation of the first check that failed (it never holds fetched data).
+Beside it, <code><a href="#VerifyOutcome.help">help</a></code> says what to do next in one or two plain sentences
+(None when valid, or when the help table has nothing for the reason).
+<code><a href="#VerifyOutcome.code">code</a></code> is one fixed word for a refused chain of grants or a credential
+used again, spelled the same in every language, such as <code>nonce_replay</code>
+(None when valid, or when the refusal has no code).</p>
 
 <p>It also carries <code><a href="#VerifyOutcome.issuer_key">issuer_key</a></code>: the issuer's Ed25519 key the signature
 was checked with (an <code>Ed25519PublicKey</code>), when valid.</p>
@@ -5874,6 +6004,10 @@ Otherwise the document may not have been read, and may be there later.</p>
 <span class="n">outcome</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">outcome</span><span class="o">.</span><span class="n">valid</span><span class="p">,</span> <span class="n">outcome</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># True None</span>
 <span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">outcome</span>  <span class="c1"># it also unpacks as a pair</span>
+<span class="n">again</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># this credential was already used</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># This credential was already accepted once, ...</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">code</span><span class="p">)</span>  <span class="c1"># nonce_replay</span>
 </code></pre>
   </div>
 </blockquote>
@@ -5972,6 +6106,42 @@ Otherwise the document may not have been read, and may be there later.</p>
 
 
                             </div>
+                            <div id="VerifyOutcome.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.help"></a>
+    
+            <div class="docstring"><p>What to do next when the credential was refused, in one or two
+plain sentences from the help table for <code><a href="#VerifyOutcome.reason">reason</a></code>.</p>
+
+<p>It is fixed text, so it never repeats anything from the credential.
+None when the credential was accepted, or when the table has no help
+for the reason.</p>
+</div>
+
+
+                            </div>
+                            <div id="VerifyOutcome.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.code"></a>
+    
+            <div class="docstring"><p>The fixed code of a refusal, one of a short list that is spelled the
+same in every language, for example <code>scope_exceeds_parent</code>.</p>
+
+<p>It never holds anything from the credential. It is for showing,
+logging and testing: read <code><a href="#VerifyOutcome.valid">valid</a></code> to decide. None when the
+credential was accepted, or when the refusal has no code.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="VouchError">
                     <div class="attr class">
@@ -5984,6 +6154,10 @@ Otherwise the document may not have been read, and may be there later.</p>
     <a class="headerlink" href="#VouchError"></a>
     
             <div class="docstring"><p>The base of the errors Vouch Protocol raises on purpose.</p>
+
+<p><code><a href="#VouchError.help">help</a></code> says what to do next, in one or two plain sentences (None when
+the help table has nothing for this error). It is fixed text, so it never
+repeats anything from the message.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -6001,6 +6175,19 @@ Otherwise the document may not have been read, and may be there later.</p>
 </div>
 
 
+                            <div id="VouchError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchError.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, or None.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="__version__">
                     <div class="attr variable">
@@ -6030,7 +6217,8 @@ Otherwise the document may not have been read, and may be there later.</p>
 committed digest), records the observed <code>outcome</code>, and is signed by the settler
 (who may differ from the committer). The revealed claim is checked against the
 committed digest before signing, so a settler cannot attach a reveal that does
-not match the commitment.</p>
+not match the commitment. The commitment's own proof is the settler's to check
+first, with <code><a href="#verify_commitment">verify_commitment()</a></code> and the committer's key.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -6908,7 +7096,7 @@ settings (<code>ValueError</code>): sign it once, on the outside.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -6966,12 +7154,25 @@ example <code><a href="vouch/replay.html#RedisNonceTracker">vouch.replay.RedisNo
 <li><strong>max_replay_window, fetch_budget_seconds:</strong>  see <code><a href="#Verifier.verify">Verifier.verify()</a></code>;</li>
 <li>every one is passed through.</li>
 <li><strong>policy:</strong>  a <code><a href="#Policy">vouch.policy.Policy</a></code>, a policy file path or a policy
-dict. Its <code>trust</code>, <code>credential</code>, <code>checks</code> and <code>network</code>
-sections then apply too (see <code>_policy_options()</code>): the issuer
-must be one the policy trusts, the credential must fit its size,
-lifetime, resource and chain rules, and its clock skew, post-quantum,
-status, DID resolution, fetch budget and replay store settings are
-used. Arguments given here still apply where they are stricter.
+dict. Its <code>trust</code>, <code>credential</code>, <code>checks</code>, <code>network</code> and
+<code>rules</code> sections then apply too (see <code>_policy_options()</code>): the
+issuer must be one the policy trusts, the credential must fit its
+size, lifetime, resource and chain rules, and when the policy has
+rules its action, target and resource must be allowed by them, as in
+a guard. Under rules the target must be the policy's own <code>target</code>
+when it names one, and the resource is one name with no <code>*</code>, unless
+it is a tool's whole arguments as canonical JSON. A rules section
+with no rule allows nothing, and so do rules that did not load. The
+rules are checked once the credential has verified. A rule whose
+freshness tier needs a live session, a fresh intent seal or a
+written authority check refuses, as only a guard sees those, and a
+status list older than the tier's <code>statusMaxAge</code> is not used. Its
+clock skew, post-quantum, status, DID resolution, fetch budget and
+replay store settings are used. Arguments given here still apply
+where they are stricter.
+With <code>credential.maxGrantLifetime</code>, every grant the credential
+carries (and the credential itself, with <code>as_grant</code>) must end, and
+last no longer than that; its signature is checked first.
 Without a policy, <code><a href="#verify">verify</a></code> uses only its arguments. A policy that
 names the issuer (or sets <code>allowAnyIssuer</code>) pins a did:key issuer.</li>
 <li><strong>require_pinned_did_key:</strong>  a did:key issuer is accepted only when its key
@@ -6979,12 +7180,23 @@ is passed, or <code>key_resolver</code> or <code>trusted_roots</code> names it (
 True). Anyone can make a did:key, so pass False only when your own
 code decides which issuers to trust after this call.</li>
 <li><strong>as_grant:</strong>  check the credential as a delegation grant on its own (a
-grant may leave <code>intent.target</code> out); see <code><a href="#Verifier.verify">Verifier.verify()</a></code>.</li>
+grant may leave <code>intent.target</code> out); see <code><a href="#Verifier.verify">Verifier.verify()</a></code>.
+With a policy, a grant (a credential whose intent names a
+<code>delegatee</code>) is accepted only this way: a grant is never the
+credential for a call, so without <code>as_grant</code> it is refused. And
+with <code>as_grant</code>, a credential that is not a grant is refused. With
+<code>as_grant</code>, the policy checks who signed the grant and its
+signature. When the policy has rules, the grant must name the
+policy's own <code>target</code> (or no target), and rules that allow
+nothing refuse it. The policy's rules apply to each call made
+under it.</li>
 <li><strong>revoked_list:</strong>  the text of a revoked list (the file <code>vouch revoke</code>
 keeps). What it names is refused, and so is everything when the text
 is not such a list. It counts beside the policy's own.</li>
 <li><strong>fetch_hosts:</strong>  the only hosts to fetch DID documents and status lists
 from. With a policy that names some too, a host must be in both.</li>
+<li><strong>_list_ends:</strong>  private, for the chain checks in this package only (not a
+supported option); see <code><a href="#Verifier.verify">Verifier.verify()</a></code>.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -7037,8 +7249,11 @@ cites. When the original <code>commitment</code> is supplied, additionally check
 the two digests agree, that the subject is the same, that the cited
 credential id, issuer and commit time are the supplied commitment's, that a
 publicly shown claim equals the revealed one, and that settlement did not
-precede the commitment; when <code>committer_public_key</code> is supplied, the
-commitment's own proof is verified too. Malformed signed input returns
+precede the commitment. The commitment must carry a proof by its own issuer.
+Always pass <code>committer_public_key</code>, the committer's key as you know it: the
+commitment's proof is then verified with it. Without it, the proof of a
+did:key committer is checked with the key its DID holds, and nothing here can
+check the proof of any other committer. Malformed signed input returns
 <code>(False, None)</code> and never raises. Returns <code>(ok, credentialSubject)</code>; use
 <code>verify_attestation_reasons()</code> to get the reasons.</p>
 
@@ -7080,7 +7295,9 @@ commitment's own proof is verified too. Malformed signed input returns
 
 <p>When the cleartext claim is present, the published digest is recomputed and
 checked against it; a public claim next to a salted digest is refused, since
-it cannot be checked. Malformed input returns <code>(False, None)</code>. Returns
+it cannot be checked. The proof must name a key of the credential's
+<code>issuer</code>, and <code>public_key</code> is that issuer's key as you know it. Malformed
+input returns <code>(False, None)</code>. Returns
 <code>(ok, credentialSubject)</code>; use <code>verify_commitment_reasons()</code> for the
 reasons.</p>
 

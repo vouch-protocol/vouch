@@ -170,6 +170,9 @@ repeated always produce different roots.</li>
 the leaf up to the root, plus a left/right bit per level.</li>
 <li>The verifier reconstructs the root from the leaf and proof; equality
 with the published root confirms inclusion.</li>
+<li>The sides must be the ones a leaf at the proof's index has. Pass
+<code>tree_size</code> whenever you know it: with it, the check settles exactly which
+leaf of that tree the proof is for.</li>
 </ul>
 </div>
 
@@ -387,7 +390,10 @@ the input leaves changes the root.</p>
     </div>
     <a class="headerlink" href="#InclusionProof.from_dict"></a>
     
-    
+            <div class="docstring"><p>Read a proof. Raises MerkleError unless <code><a href="#InclusionProof.leaf_index">leaf_index</a></code> is a whole
+number of zero or more and <code><a href="#InclusionProof.steps">steps</a></code> is a list of steps.</p>
+</div>
+
 
                             </div>
                 </section>
@@ -464,7 +470,10 @@ the input leaves changes the root.</p>
     </div>
     <a class="headerlink" href="#ProofStep.from_dict"></a>
     
-    
+            <div class="docstring"><p>Read one step. Raises MerkleError unless <code><a href="#ProofStep.sibling">sibling</a></code> is a 32-byte
+hash and <code><a href="#ProofStep.is_right">is_right</a></code> is true or false.</p>
+</div>
+
 
                             </div>
                 </section>
@@ -502,7 +511,7 @@ the input leaves changes the root.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_inclusion</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">leaf</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n"><a href="#InclusionProof">InclusionProof</a></span>,</span><span class="param">	<span class="n">root</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_inclusion</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">leaf</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n"><a href="#InclusionProof">InclusionProof</a></span>,</span><span class="param">	<span class="n">root</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">tree_size</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -511,7 +520,27 @@ the input leaves changes the root.</p>
             <div class="docstring"><p>Verify that <code>leaf</code> is included in the tree with root <code>root</code> at
 position <code>proof.leaf_index</code> using the supplied proof steps.</p>
 
-<p>Returns True if the proof reconstructs to the root, False otherwise.</p>
+<p>Returns True if the proof reconstructs to the root and its steps sit on
+the sides a leaf at that position has, False otherwise.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>leaf:</strong>  The leaf's bytes.</li>
+<li><strong>proof:</strong>  The proof, with the position it is for.</li>
+<li><strong>root:</strong>  The tree's 32-byte root.</li>
+<li><strong>tree_size:</strong>  How many leaves the tree has. Pass it whenever you know
+it: with it, the check settles exactly which leaf of that tree the
+proof is for.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>MerkleError:</strong>  <code>leaf</code> or <code>root</code> is not bytes of the right size,
+<code>tree_size</code> is not a whole number, or a step holds no 32-byte
+hash.</li>
+</ul>
 </div>
 
 

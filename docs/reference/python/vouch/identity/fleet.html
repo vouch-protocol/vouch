@@ -55,6 +55,9 @@
                         <li>
                                 <a class="variable" href="#FleetResult.reason">reason</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#FleetResult.code">code</a>
+                        </li>
                 </ul>
 
             </li>
@@ -257,23 +260,36 @@ not remembered.</li>
                 </section>
                 <section id="FleetResult">
                     <div class="attr class">
-                    <div class="decorator decorator-dataclass">@dataclass</div>
+                    <div class="decorator decorator-dataclass">@dataclass(init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">FleetResult</span>:
+    <span class="name">FleetResult</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
 
         
     </div>
     <a class="headerlink" href="#FleetResult"></a>
     
             <div class="docstring"><p>Outcome of verifying a delegated device chain.</p>
+
+<p><code><a href="#FleetResult.code">code</a></code> is one fixed word for the refusal, such as
+<code>scope_exceeds_parent</code>, spelled the same in every language. It is set
+where the chain is refused, so a long value inside the reason never hides
+it. None when the chain was accepted, or when the refusal has no code. It
+can say more than <code><a href="#FleetResult.reason">reason</a></code> does, so it is for your own code and your
+log. Read <code><a href="#FleetResult.ok">ok</a></code> to decide.</p>
+
+<p>The fields can still be changed. A code given here stays with the reason
+it was given for: after <code><a href="#FleetResult.reason">reason</a></code> or <code><a href="#FleetResult.ok">ok</a></code> changes, <code><a href="#FleetResult.code">code</a></code> is the code
+of the new reason. <code>copy</code> and <code>pickle</code> keep a given code. Any copy made
+with <code>dataclasses.replace</code> or <code>FleetResult(**vars(result))</code>, changed or
+not, reads its code again from its own reason.</p>
 </div>
 
 
                             <div id="FleetResult.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">FleetResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">leaf</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../verifier.html#CredentialPassport">vouch.verifier.CredentialPassport</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">FleetResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">leaf</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../verifier.html#CredentialPassport">vouch.verifier.CredentialPassport</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">code</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -327,6 +343,19 @@ not remembered.</li>
     <a class="headerlink" href="#FleetResult.reason"></a>
     
     
+
+                            </div>
+                            <div id="FleetResult.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FleetResult.code"></a>
+    
+            <div class="docstring"><p>The fixed word for this refusal, or None.</p>
+</div>
+
 
                             </div>
                 </section>

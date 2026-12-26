@@ -32,6 +32,9 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
                     <a class="variable" href="#TEXT_EXTENSIONS">TEXT_EXTENSIONS</a>
             </li>
             <li>
@@ -45,6 +48,9 @@
             </li>
             <li>
                     <a class="variable" href="#TEXT_FILENAME_PREFIXES">TEXT_FILENAME_PREFIXES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#BINARY_EXTENSIONS">BINARY_EXTENSIONS</a>
             </li>
             <li>
                     <a class="variable" href="#MAX_FILE_BYTES">MAX_FILE_BYTES</a>
@@ -128,16 +134,30 @@
 
                         <div class="docstring"><p>File-walking detector that applies VOUCH_PATTERNS across a tree.</p>
 
-<p>The detector is intentionally minimal: pure regex over text, no AST,
-no entropy heuristics, no external services. Findings are structured
-so downstream tooling (Gatekeeper, the Pro hosted monitor, CI gating)
-can serialize them deterministically.</p>
+<p>The detector reads text and nothing else: no AST and no external services.
+Findings are structured so downstream tooling (Gatekeeper, the Pro hosted
+monitor, CI gating) can serialize them deterministically.</p>
+
+<p>A finding names the kind of key, the file, the line and a short hash. It never
+holds a part of the key itself, so a report is safe to print, log and post.</p>
 </div>
 
                 
                 
                 
             </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.tools.scan.detector</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
                 <section id="TEXT_EXTENSIONS">
                     <div class="attr variable">
             <span class="name">TEXT_EXTENSIONS</span>        =
@@ -155,7 +175,7 @@ can serialize them deterministically.</p>
                     <div class="attr variable">
             <span class="name">SKIP_DIRS</span>        =
 <input id="SKIP_DIRS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="SKIP_DIRS-view-value"></label><span class="default_value">{&#39;.mypy_cache&#39;, &#39;env&#39;, &#39;.svn&#39;, &#39;.vscode&#39;, &#39;.ruff_cache&#39;, &#39;.eggs&#39;, &#39;.git&#39;, &#39;.hg&#39;, &#39;*.egg-info&#39;, &#39;.pytest_cache&#39;, &#39;node_modules&#39;, &#39;build&#39;, &#39;.idea&#39;, &#39;target&#39;, &#39;dist&#39;, &#39;out&#39;, &#39;.tox&#39;, &#39;.venv&#39;, &#39;__pycache__&#39;, &#39;venv&#39;, &#39;.turbo&#39;, &#39;.next&#39;, &#39;.env&#39;}</span>
+            <label class="view-value-button pdoc-button" for="SKIP_DIRS-view-value"></label><span class="default_value">{&#39;.mypy_cache&#39;, &#39;.dart_tool&#39;, &#39;.svn&#39;, &#39;.ruff_cache&#39;, &#39;.eggs&#39;, &#39;.cache&#39;, &#39;.hg&#39;, &#39;*.egg-info&#39;, &#39;.pytest_cache&#39;, &#39;.npm&#39;, &#39;.gradle&#39;, &#39;out&#39;, &#39;__pycache__&#39;, &#39;venv&#39;, &#39;.cargo&#39;, &#39;.turbo&#39;, &#39;.nuget&#39;, &#39;.hypothesis&#39;, &#39;.rustup&#39;, &#39;.nox&#39;, &#39;.angular&#39;, &#39;.m2&#39;, &#39;.ipynb_checkpoints&#39;, &#39;.yarn&#39;, &#39;.nvm&#39;, &#39;.git&#39;, &#39;.nuxt&#39;, &#39;node_modules&#39;, &#39;.parcel-cache&#39;, &#39;.pnpm-store&#39;, &#39;.svelte-kit&#39;, &#39;target&#39;, &#39;dist&#39;, &#39;.tox&#39;, &#39;.venv&#39;, &#39;.next&#39;, &#39;build&#39;}</span>
 
         
     </div>
@@ -198,6 +218,19 @@ can serialize them deterministically.</p>
         
     </div>
     <a class="headerlink" href="#TEXT_FILENAME_PREFIXES"></a>
+    
+    
+
+                </section>
+                <section id="BINARY_EXTENSIONS">
+                    <div class="attr variable">
+            <span class="name">BINARY_EXTENSIONS</span>        =
+<input id="BINARY_EXTENSIONS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="BINARY_EXTENSIONS-view-value"></label><span class="default_value">{&#39;.tiff&#39;, &#39;.o&#39;, &#39;.jar&#39;, &#39;.class&#39;, &#39;.avi&#39;, &#39;.bz2&#39;, &#39;.gif&#39;, &#39;.eot&#39;, &#39;.ico&#39;, &#39;.pdf&#39;, &#39;.mp4&#39;, &#39;.zip&#39;, &#39;.wav&#39;, &#39;.whl&#39;, &#39;.bmp&#39;, &#39;.tgz&#39;, &#39;.dll&#39;, &#39;.mov&#39;, &#39;.flac&#39;, &#39;.mp3&#39;, &#39;.jpg&#39;, &#39;.ogg&#39;, &#39;.png&#39;, &#39;.xz&#39;, &#39;.parquet&#39;, &#39;.ttf&#39;, &#39;.otf&#39;, &#39;.7z&#39;, &#39;.webm&#39;, &#39;.pyc&#39;, &#39;.gz&#39;, &#39;.woff2&#39;, &#39;.wasm&#39;, &#39;.tar&#39;, &#39;.woff&#39;, &#39;.jpeg&#39;, &#39;.so&#39;, &#39;.webp&#39;, &#39;.dylib&#39;, &#39;.exe&#39;}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BINARY_EXTENSIONS"></a>
     
     
 
@@ -406,6 +439,11 @@ can serialize them deterministically.</p>
     <a class="headerlink" href="#scan_path"></a>
     
             <div class="docstring"><p>Scan a file or directory. Returns the accumulated findings list.</p>
+
+<p>A folder is walked whole, but for the stores, build output and caches in
+SKIP_DIRS and a Python virtual environment. A file or folder that cannot
+be read is named in a warning on this module's logger. A link to a folder
+outside the scan is not followed, and is named at the info level.</p>
 </div>
 
 
