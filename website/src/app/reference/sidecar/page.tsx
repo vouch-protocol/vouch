@@ -9,7 +9,7 @@ const sidecar = data as unknown as SidecarData;
 export const metadata: Metadata = {
     title: 'Sidecar HTTP API reference',
     description:
-        'Every route of the signing sidecar: what it does, what it takes, what it answers, and a curl command for each, from the OpenAPI 3.1 document generated from its route table.',
+        'Every route of the signing sidecar: what it does, what to send, what comes back, and a curl command to try it. The same list is an OpenAPI 3.1 file.',
 };
 
 export default function SidecarReferencePage() {
@@ -21,15 +21,15 @@ export default function SidecarReferencePage() {
                 current="/reference/sidecar/"
                 lede={
                     <>
-                        The sidecar holds an agent&apos;s key and signs for any language over local HTTP, at{' '}
-                        <code>{sidecar.base}</code> by default. Start it with <code>vouch sidecar --policy vouch-policy.json</code>
-                        . Here are its {sidecar.routes.length} routes with a curl command for each. The same contract is
-                        an{' '}
+                        The sidecar is a small program that holds an agent&apos;s key and signs for it. A program in any
+                        language asks it over HTTP on the same machine, at <code>{sidecar.base}</code> by default. Start
+                        it with <code>vouch sidecar --policy vouch-policy.json</code>. Here are its{' '}
+                        {sidecar.routes.length} routes, each with a curl command to try it. The same list is also an{' '}
                         <a
                             className="prose-link"
                             href="https://github.com/vouch-protocol/vouch/blob/main/go-sidecar/openapi.json"
                         >
-                            OpenAPI 3.1 document
+                            OpenAPI 3.1 file
                         </a>{' '}
                         you can load into any API tool.
                     </>

@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import CodeBlock from '@/components/CodeBlock';
 import RefShell, { matches, useInitialQuery } from '../_components/RefShell';
-import { Facts, Inline, slug } from '../_components/RefParts';
+import { Facts, Inline, NewBadge, slug } from '../_components/RefParts';
 import type { PolicyData, PolicyKey } from '../_components/types';
 
 function show(value: unknown): string {
@@ -41,6 +41,7 @@ function KeyEntry({ entry }: { entry: PolicyKey }) {
             <h3 className="font-mono text-[1.02rem] text-ink break-all">
                 <span className="text-ink-faint">{entry.pointer.split('/').slice(0, -1).join('.').replace(/^\./, '')}{depth > 0 ? '.' : ''}</span>
                 <span className="font-semibold">{entry.pointer.split('/').slice(-1)[0]}</span>
+                <NewBadge version={entry.newIn} />
             </h3>
             <p className="text-ink-soft leading-relaxed my-2 max-w-prose-wide">
                 <Inline text={entry.description} />

@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
@@ -234,7 +234,7 @@ fn link_owner(path: &str) -> Said<()> {
     extern "C" {
         fn geteuid() -> u32;
     }
-    let mut path = PathBuf::from(path);
+    let mut path = std::path::PathBuf::from(path);
     for _ in 0..255 {
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             return Ok(());

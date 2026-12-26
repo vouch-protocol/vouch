@@ -3,6 +3,14 @@
  * written by scripts/reference/*.py; never edit them by hand.
  */
 
+/** The last release, and the number the next one will carry. */
+export interface Released {
+    version: string;
+    next: string;
+    /** Each package's released number, by name (python, typescript, dotnet, swift, jvm). */
+    packages?: Record<string, string>;
+}
+
 export interface PolicyRefusal {
     value: unknown;
     message: string;
@@ -20,6 +28,8 @@ export interface PolicyKey {
     example?: unknown;
     snippet?: unknown;
     refusals: PolicyRefusal[];
+    /** Set when the last release did not have it: the release that will. */
+    newIn?: string;
 }
 
 export interface PolicyData {
@@ -29,6 +39,8 @@ export interface PolicyData {
     sections: { name: string; description: string }[];
     formats: { name: string; description: string }[];
     keys: PolicyKey[];
+    /** Which release the newIn marks compare against (scripts/reference/released.json). */
+    released?: Released;
 }
 
 export interface CliOption {
@@ -42,6 +54,7 @@ export interface CliOption {
     takesValue: boolean;
     default?: unknown;
     choices?: string[];
+    newIn?: string;
 }
 
 export interface CliExample {
@@ -59,6 +72,7 @@ export interface CliCommand {
     source: string;
     options: CliOption[];
     examples: CliExample[];
+    newIn?: string;
 }
 
 export interface CliData {
@@ -67,6 +81,8 @@ export interface CliData {
     usage: string;
     globalOptions: CliOption[];
     commands: CliCommand[];
+    /** Which release the newIn marks compare against (scripts/reference/released.json). */
+    released?: Released;
 }
 
 export interface SidecarRoute {
@@ -100,15 +116,19 @@ export interface RefusalReason {
     /** The fixed code of this reason, when it has one (see refusals/codes.ts). */
     code?: string | null;
     sources: string[];
+    newIn?: string;
 }
 
 export interface RefusalData {
     groups: { id: string; title: string; description: string; reasons: RefusalReason[] }[];
+    /** Which release the newIn marks compare against (scripts/reference/released.json). */
+    released?: Released;
 }
 
 export interface SdkMember {
     signature: string;
     summary: string;
+    newIn?: string;
 }
 
 export interface SdkType {
@@ -117,6 +137,7 @@ export interface SdkType {
     summary: string;
     file: string;
     members: SdkMember[];
+    newIn?: string;
 }
 
 export interface SdkLanguage {
@@ -134,4 +155,6 @@ export interface SdkLanguage {
 
 export interface SdkData {
     languages: SdkLanguage[];
+    /** Which release the newIn marks compare against (scripts/reference/released.json). */
+    released?: Released;
 }

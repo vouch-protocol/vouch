@@ -246,7 +246,7 @@ agent did that nobody can quietly edit.
 Each entry holds the hash (a fingerprint) of the entry before it. So if someone
 changes or removes an entry in the middle, the chain breaks.
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. Writers in every language take turns through a lock file next to the trail, `audit.jsonl.lock`, so a TypeScript writer and a Python writer can share one trail.
+TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. Writers in every language take turns through a lock file next to the trail, `audit.jsonl.lock`, so a TypeScript writer and a Python writer can share one trail. Containers that share a computer name but not process numbers cannot tell whose lock it is, so give each trail one writer process, or keep its writers in one container.
 
 ```python
 import os, tempfile

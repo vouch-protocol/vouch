@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import data from '../_data/sdks.json';
 import type { SdkData } from '../_components/types';
-import { RefHero } from '../_components/RefParts';
+import { NewNote, RefHero } from '../_components/RefParts';
 import SdksClient from './SdksClient';
 
 const sdks = data as unknown as SdkData;
@@ -9,7 +9,7 @@ const sdks = data as unknown as SdkData;
 export const metadata: Metadata = {
     title: '.NET, JVM and Swift reference',
     description:
-        'The public classes and methods of the .NET, JVM and Swift packages of Vouch Protocol, with their doc comments, read from the wrapper source.',
+        'The public classes and methods of the .NET, JVM and Swift packages of Vouch Protocol, each with its doc comment, read from the package source.',
 };
 
 export default function SdksReferencePage() {
@@ -22,9 +22,14 @@ export default function SdksReferencePage() {
                 current="/reference/sdks/"
                 lede={
                     <>
-                        All three call the same Rust core, so a credential signed in one verifies in every other. Here are
-                        their public types and {members} members, with the doc comment of each, read from the wrapper
-                        source. Go and Rust have their own reference sites, linked below.
+                        All three packages call the same Rust core. So a credential signed in one checks out in the
+                        others. Here are their public types and {members} methods and properties, each with its doc
+                        comment, read from the package source.
+                        <NewNote
+                            released={sdks.released}
+                            marked={sdks.languages.some((l) => l.types.some((t) => t.newIn || t.members.some((m) => m.newIn)))}
+                        />{' '}
+                        Go and Rust have their own reference sites, linked below.
                     </>
                 }
             />

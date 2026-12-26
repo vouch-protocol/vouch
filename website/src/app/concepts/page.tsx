@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import CodeBlock from '@/components/CodeBlock';
-import { CONCEPTS, PARTS, REQUEST_PICTURE } from './concepts-data';
+import FlowDiagram from './FlowDiagram';
+import { CONCEPTS, PARTS, REQUEST_FLOW } from './concepts-data';
 
 export const metadata: Metadata = {
   title: 'Concepts explained',
@@ -19,8 +19,9 @@ export default function ConceptsPage() {
             The ideas behind Vouch Protocol, one at a time.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-5">
-            Each page takes one question and answers it straight away. Then it shows what happens, the
-            attack it stops, an everyday picture, and what changes when a million agents show up.
+            Each page asks one question and answers it in the first lines. A diagram then shows who does
+            what, and what passes between them. After that come an example, the attack it stops, and an
+            everyday picture.
           </p>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
             Read them in order for the full picture, or jump to the one you need. For commands and code, the{' '}
@@ -39,8 +40,8 @@ export default function ConceptsPage() {
             The parts, at a glance
           </h2>
           <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
-            Vouch Protocol has a few main parts. Some run on the agent&apos;s side, some on the server&apos;s side,
-            where the tools live. The owner decides who may do what.
+            Vouch Protocol has a few parts. Some run on the agent&apos;s side. Some run on the server&apos;s side,
+            where the tools are. The owner decides who may do what.
           </p>
           <div className="overflow-x-auto max-w-[880px] mb-10">
             <table className="w-full text-left text-[0.95rem] border-collapse">
@@ -66,12 +67,7 @@ export default function ConceptsPage() {
               </tbody>
             </table>
           </div>
-          <h3 className="font-serif font-semibold text-ink text-[1.2rem] tracking-tight mb-3">
-            One request, from the agent, through the guard, to the tool
-          </h3>
-          <div className="max-w-[880px]">
-            <CodeBlock code={REQUEST_PICTURE} />
-          </div>
+          <FlowDiagram steps={REQUEST_FLOW} title="One call, from the agent, through the guard, to the tool" />
         </div>
       </section>
 
