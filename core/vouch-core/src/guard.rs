@@ -2259,6 +2259,10 @@ const FIXED_NOTES: &[&str] = &[
     "the status list has no validFrom, so its age is not known",
     "the status list host is not in network.fetchHosts",
     "the status list is older than this tier accepts",
+    // Whether the signature of a credential refused for its validity window
+    // holds: fixed words, as the Python guard logs them.
+    crate::decision::CAUSE_SIGNATURE_HOLDS,
+    crate::decision::CAUSE_SIGNATURE_DOES_NOT_HOLD,
 ];
 
 /// What a note starts with when the rules refused before the credential was
