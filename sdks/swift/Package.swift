@@ -59,6 +59,11 @@ let package = Package(
                 .process("Resources/names.json"),
                 .process("Resources/agent-verify.json"),
                 .process("Resources/revoked-list-edit.json"),
+                .process("Resources/trust-wrappers.json"),
+                .process("Resources/time.json"),
+                .process("Resources/attenuation.json"),
+                .process("Resources/root-of-trust.json"),
+                .process("Resources/status-list.json"),
             ]
         ),
     ]

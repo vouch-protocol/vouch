@@ -23,7 +23,11 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import logging
 import os
+import re
+import secrets
+import socket
 import stat
 import threading
 import time
@@ -173,6 +177,340 @@ def _locked(fd: int, *, shared: bool = False) -> Iterator[None]:
             _fcntl.flock(fd, _fcntl.LOCK_UN)
         elif held:
             _windows_lock(fd, _msvcrt.LK_UNLCK)
+
+
+#: What a trail lock file holds: the writer's process number and computer.
+_LOCK_OWNER = re.compile(r"([1-9][0-9]{0,9})@([^\x00-\x1f\x7f-\x9f]{1,255})")
+
+
+def _open_lock_windows(path: str) -> int:
+    """Open the lock for reading on Windows so that its owner can still
+    delete it meanwhile (FILE_SHARE_DELETE, which os.open does not ask for),
+    and return a file descriptor for it. A link is opened as itself."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    generic_read, share_all, open_existing = 0x80000000, 0x7, 3
+    open_reparse_point = 0x00200000
+    handle = kernel32.CreateFileW(
+        path, generic_read, share_all, None, open_existing, open_reparse_point, None
+    )
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except BaseException:
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle(handle)
+        raise
+
+
+def _read_lock(path: str) -> Tuple[Optional[str], bool]:
+    """The lock's text, and whether it is there but cannot be read. A lock
+    that is gone, or (on Windows) is being deleted, gives (None, False)."""
+    try:
+        if os.name == "nt":
+            try:
+                fd = _open_lock_windows(path)
+            except (AttributeError, ImportError, ValueError):
+                # No ctypes here: os.open, whose missing delete sharing the
+                # owner's two-second release retry makes up for.
+                fd = os.open(path, os.O_RDONLY | _O_BINARY)
+        else:
+            # Without waiting: a pipe in the lock's place must not hold this up.
+            fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC | _O_BINARY)
+    except FileNotFoundError:
+        return None, False
+    except PermissionError:
+        return None, os.name != "nt"
+    except OSError:
+        return None, True
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, True
+        return os.read(fd, 1024).decode("utf-8", errors="replace"), False
+    except OSError:
+        return None, True
+    finally:
+        os.close(fd)
+
+
+def _lock_text(path: str) -> Optional[str]:
+    """The lock's text, or None when it cannot be read."""
+    return _read_lock(path)[0]
+
+
+#: What link() fails with where a folder takes no hard links.
+_NO_LINKS = {
+    code
+    for code in (
+        getattr(errno, name, None)
+        for name in ("EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS", "EINVAL")
+    )
+    if code is not None
+}
+
+#: A lock this old that holds no owner (empty, unreadable or garbled) is stale.
+_ORPHAN_AGE = 60.0
+#: How long a release keeps trying to delete the lock.
+_RELEASE_WAIT = 2.0
+
+_log = logging.getLogger(__name__)
+
+
+def _windows_process_ended(pid: int) -> bool:
+    """Whether no program on this Windows computer has the number ``pid``,
+    asked with OpenProcess and GetExitCodeProcess."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    process_query_limited_information = 0x1000
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        # ERROR_INVALID_PARAMETER: no process has this number. Any other
+        # error (access denied) means one does.
+        return ctypes.get_last_error() == 87
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value != 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _process_ended(pid: int) -> bool:
+    """Whether no program on this computer has the number ``pid``."""
+    if os.name == "nt":
+        try:
+            return _windows_process_ended(pid)
+        except (OSError, AttributeError, ValueError):
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _older_than(path: str, seconds: float) -> bool:
+    try:
+        return time.time() - os.lstat(path).st_mtime >= seconds
+    except OSError:
+        return False
+
+
+def _clear_stale_lock(lock: str) -> bool:
+    """Clear the lock when it names a program on this computer that has
+    ended, and say whether it did; False means wait. The lock is moved to a
+    name of its own first, and removed only if the moved file still holds the
+    same text: a live writer's lock moved in between is put back, by a link
+    that never replaces a lock that is there. A lock of another computer, or
+    one this user cannot read, is refused at once. A lock with no owner in it
+    (a writer of a folder without links, part way through) is cleared only
+    when it is a minute old."""
+    text, unreadable = _read_lock(lock)
+    if text is None:
+        if not unreadable:
+            return False
+        raise TimeoutError(
+            f"the audit trail's lock file {lock} cannot be read, so another program may "
+            f"hold it. If no program is writing the trail, delete {lock}"
+        )
+    owner = _LOCK_OWNER.fullmatch(text)
+    if owner is None:
+        if not _older_than(lock, _ORPHAN_AGE):
+            return False
+    elif owner.group(2).lower() != socket.gethostname().lower():
+        raise TimeoutError(
+            f"the audit trail is locked by program {owner.group(1)} on {owner.group(2)}. "
+            f"If that program has surely ended, delete {lock}"
+        )
+    elif not _process_ended(int(owner.group(1))):
+        return False
+    moved = f"{lock}.stale.{os.getpid()}.{secrets.token_hex(6)}"
+    try:
+        os.rename(lock, moved)
+    except OSError:
+        # Gone already, or not ours to move (a shared folder): wait.
+        return False
+    try:
+        if _lock_text(moved) == text:
+            return True
+        try:
+            os.link(moved, lock)
+        except OSError:
+            pass
+        return False
+    finally:
+        try:
+            os.unlink(moved)
+        except OSError:
+            pass
+
+
+#: The end of the names writers give their part-made and moved lock files.
+_LEFTOVER = re.compile(r"\.(new|stale)\.[0-9]+\.[0-9a-f]+")
+
+
+def _sweep_leftovers(lock: str) -> None:
+    """Delete this user's ``<lock>.new.*`` and ``<lock>.stale.*`` files left
+    by a writer that stopped part way, once they are a minute old."""
+    folder = os.path.dirname(lock) or "."
+    base = os.path.basename(lock)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    geteuid = getattr(os, "geteuid", None)
+    for name in names:
+        if not (name.startswith(base) and _LEFTOVER.fullmatch(name[len(base) :])):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if geteuid is not None and st.st_uid != geteuid():
+                continue
+            if time.time() - st.st_mtime >= _ORPHAN_AGE:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
+def _busy(error: OSError, lock: str) -> bool:
+    """Whether a failure to make the lock means another writer holds it: it
+    is there, or (on Windows) it is still there while being deleted."""
+    return isinstance(error, FileExistsError) or (
+        isinstance(error, PermissionError) and os.path.lexists(lock)
+    )
+
+
+def _cannot_make(lock: str, error: OSError) -> OSError:
+    """The error for a lock that cannot be made, in the core's words."""
+    reason = (
+        "permission denied"
+        if isinstance(error, PermissionError)
+        else (error.strerror or str(error)).lower()
+    )
+    trail = lock[: -len(".lock")] if lock.endswith(".lock") else lock
+    made = type(error)(f"could not make the lock file of the trail file {trail} ({reason})")
+    made.errno = error.errno
+    return made
+
+
+def _make_lock(lock: str, me: str) -> bool:
+    """Make the lock file holding ``me``, only if there is none, and say
+    whether it did. The text goes to a file of its own first, which is then
+    linked to the lock's name: the link fails if a lock is there, and a lock
+    is never seen empty or half written. Where the folder takes no links, the
+    lock is made with O_EXCL and written."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY
+    own = f"{lock}.new.{os.getpid()}.{secrets.token_hex(6)}"
+    try:
+        fd = os.open(own, flags, 0o600)
+    except OSError as error:
+        raise _cannot_make(lock, error) from error
+    try:
+        try:
+            _write_all(fd, me.encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.link(own, lock)
+        return True
+    except OSError as error:
+        if _busy(error, lock):
+            return False
+        if not isinstance(error, PermissionError) and error.errno not in _NO_LINKS:
+            raise
+    except NotImplementedError:
+        pass
+    finally:
+        try:
+            os.unlink(own)
+        except OSError:
+            pass
+    try:
+        fd = os.open(lock, flags, 0o600)
+    except OSError as error:
+        if _busy(error, lock):
+            return False
+        raise
+    try:
+        _write_all(fd, me.encode("utf-8"))
+    finally:
+        os.close(fd)
+    return True
+
+
+def _release_lock(lock: str, me: str) -> None:
+    """Delete this writer's own lock. On Windows a delete can fail for a
+    moment while another writer reads the lock, so it is tried again for up
+    to two seconds; then a warning names the file to delete by hand."""
+    if _lock_text(lock) != me:
+        return
+    until = time.monotonic() + _RELEASE_WAIT
+    while True:
+        try:
+            os.unlink(lock)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if time.monotonic() >= until:
+                _log.warning(
+                    "the audit trail's lock file %s could not be deleted (%s). "
+                    "Delete it once no program is writing the trail.",
+                    lock,
+                    error,
+                )
+                return
+            time.sleep(_LOCK_PAUSE)
+
+
+@contextmanager
+def _lock_file(path: str) -> Iterator[None]:
+    """Hold ``<trail>.lock``, a file made only when nobody else holds it, as
+    the TypeScript SDK and the core do, around a write. Node has no system
+    file lock, so this file is what makes writers in every language take
+    turns. Waits at most a minute (``_LOCK_WAIT``), then raises TimeoutError."""
+    lock = path + ".lock"
+    me = f"{os.getpid()}@{socket.gethostname()}"
+    until = time.monotonic() + _LOCK_WAIT
+    _sweep_leftovers(lock)
+    while not _make_lock(lock, me):
+        if _clear_stale_lock(lock):
+            continue
+        if time.monotonic() >= until:
+            raise TimeoutError(
+                "the audit trail stays locked by another program. "
+                f"If no program is writing it, delete {lock}"
+            )
+        time.sleep(_LOCK_PAUSE)
+    try:
+        yield
+    finally:
+        _release_lock(lock, me)
 
 
 def _check_owner_and_links(info: os.stat_result) -> None:
@@ -577,31 +915,36 @@ class AuditTrail:
                 entry, _ = self._build(*given)
                 self._entries.append(entry)
                 return entry
-            fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
-            try:
-                with _locked(fd):
-                    info = os.fstat(fd)
-                    self._check_identity(info)
-                    if self._identity is None:
-                        self._identity = _identity(info)
-                    if not self._unchanged_since_last_write(fd, info):
-                        self._resync_from_disk(fd, info.st_size)
-                    entry, text = self._build(*given)
-                    line = (text + "\n").encode("utf-8")
-                    if self._size and not self._ends_newline:
-                        line = b"\n" + line
-                    _write_all(fd, line)
-                    os.fsync(fd)
-                    self._size += len(line)
-                    self._hasher.update(line)
-                    self._ends_newline = True
-                    self._last = line.lstrip(b"\n")
-                    after = os.fstat(fd)
-                    self._seen = _fingerprint(after) if after.st_size == self._size else None
-            finally:
-                os.close(fd)
-            self._entries.append(entry)
-            return entry
+            with _lock_file(self._path):
+                return self._append_to_file(given)
+
+    def _append_to_file(self, given: Tuple[Any, ...]) -> AuditEntry:
+        """The part of append that writes, under the trail's lock file."""
+        fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
+        try:
+            with _locked(fd):
+                info = os.fstat(fd)
+                self._check_identity(info)
+                if self._identity is None:
+                    self._identity = _identity(info)
+                if not self._unchanged_since_last_write(fd, info):
+                    self._resync_from_disk(fd, info.st_size)
+                entry, text = self._build(*given)
+                line = (text + "\n").encode("utf-8")
+                if self._size and not self._ends_newline:
+                    line = b"\n" + line
+                _write_all(fd, line)
+                os.fsync(fd)
+                self._size += len(line)
+                self._hasher.update(line)
+                self._ends_newline = True
+                self._last = line.lstrip(b"\n")
+                after = os.fstat(fd)
+                self._seen = _fingerprint(after) if after.st_size == self._size else None
+        finally:
+            os.close(fd)
+        self._entries.append(entry)
+        return entry
 
     def _build(
         self, action, actor, resource, decision, metadata, timestamp
@@ -801,23 +1144,29 @@ def truncate_torn_tail(path: str) -> int:
     """
     fd, _ = _open_regular(path, os.O_RDWR)
     try:
-        with _locked(fd):
-            data = _read_all(fd)
-            if not data or data.endswith(b"\n"):
-                return 0
-            cut = data.rfind(b"\n") + 1
-            last = data[cut:]
-            try:
-                if last.strip():
-                    AuditEntry.from_dict(json.loads(last.decode("utf-8")))
-                    return 0
-            except (ValueError, RecursionError):
-                pass
-            os.ftruncate(fd, cut)
-            os.fsync(fd)
-            return len(data) - cut
+        with _lock_file(path):
+            return _cut_torn_tail(fd)
     finally:
         os.close(fd)
+
+
+def _cut_torn_tail(fd: int) -> int:
+    """The part of truncate_torn_tail done under the trail's lock file."""
+    with _locked(fd):
+        data = _read_all(fd)
+        if not data or data.endswith(b"\n"):
+            return 0
+        cut = data.rfind(b"\n") + 1
+        last = data[cut:]
+        try:
+            if last.strip():
+                AuditEntry.from_dict(json.loads(last.decode("utf-8")))
+                return 0
+        except (ValueError, RecursionError):
+            pass
+        os.ftruncate(fd, cut)
+        os.fsync(fd)
+        return len(data) - cut
 
 
 # ---------------------------------------------------------------------------

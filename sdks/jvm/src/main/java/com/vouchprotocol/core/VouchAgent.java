@@ -1,13 +1,20 @@
 package com.vouchprotocol.core;
 
+import com.sun.jna.Library;
+import com.sun.jna.Pointer;
+import com.sun.jna.ptr.PointerByReference;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.DoubleSupplier;
+import java.util.function.Function;
 
 /**
  * Ergonomic developer-experience layer over {@link Vouch}.
@@ -56,7 +63,7 @@ public class VouchAgent {
         this(did, seedB64, publicB64, defaultExpirySeconds, false);
     }
 
-    private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds, boolean freshKeys) {
+    VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds, boolean freshKeys) {
         this.did = did;
         this.seedB64 = seedB64;
         this.publicB64 = publicB64;
@@ -75,12 +82,491 @@ public class VouchAgent {
             return false;
         }
         try {
-            String signed = sign("check", "self", "self", DEFAULT_EXPIRY_SECONDS);
+            String signed = signPlain("check", "self", "self", DEFAULT_EXPIRY_SECONDS);
             return verify(signed, StatusCheck.byCaller()).valid()
                     || (!did.startsWith("did:key:") && verifyWith(signed, publicB64));
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** What {@link #sign(String, String, String, SignOptions)} can also say. */
+    public static final class SignOptions {
+        private Number amount;
+        private Integer validSeconds;
+        private Integer reputationScore;
+        private String parentCredential;
+        private boolean postQuantum;
+
+        /** What the action spends. Needed under a grant that caps spending. */
+        public SignOptions amount(Number value) {
+            amount = value;
+            return this;
+        }
+
+        /** How long the credential lasts, in place of the identity's own default. */
+        public SignOptions validSeconds(int value) {
+            validSeconds = value;
+            return this;
+        }
+
+        /** This agent's own score, from 0 to 100. */
+        public SignOptions reputationScore(int value) {
+            reputationScore = value;
+            return this;
+        }
+
+        /** The grant or grant chain you sign under, as JSON. Left out, it is the one VOUCH_GRANT names. */
+        public SignOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+
+        /** A proof for each post-quantum key the identity holds. It never makes a key up. */
+        public SignOptions postQuantum(boolean value) {
+            postQuantum = value;
+            return this;
+        }
+    }
+
+    /** What {@link #delegate(String, String, String, String, DelegateOptions)} can also say. */
+    public static final class DelegateOptions {
+        private Number maxSpend;
+        private Integer validSeconds;
+        private Integer reputationScore;
+        private String parentCredential;
+        private boolean postQuantum;
+
+        /** The most one action under the grant may spend. */
+        public DelegateOptions maxSpend(Number value) {
+            maxSpend = value;
+            return this;
+        }
+
+        public DelegateOptions validSeconds(int value) {
+            validSeconds = value;
+            return this;
+        }
+
+        public DelegateOptions reputationScore(int value) {
+            reputationScore = value;
+            return this;
+        }
+
+        /** The grant you hold, to pass on part of it. */
+        public DelegateOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+
+        public DelegateOptions postQuantum(boolean value) {
+            postQuantum = value;
+            return this;
+        }
+    }
+
+    /** How {@link #verifyWithOptions} judges a credential. */
+    public static final class AgentVerifyOptions {
+        private List<String> trustedRoot = new ArrayList<>();
+        private boolean requirePostQuantum;
+        private List<String> requireSuites = new ArrayList<>();
+        private String expectedResource;
+        private final Map<String, String> documents = new HashMap<>();
+        private final Map<String, String> statusLists = new HashMap<>();
+
+        /** The DIDs that may start a chain of grants. Left out: this identity and the issuers it trusts. */
+        public AgentVerifyOptions trustedRoot(String... dids) {
+            trustedRoot = new ArrayList<>(java.util.Arrays.asList(dids));
+            return this;
+        }
+
+        public AgentVerifyOptions requirePostQuantum(boolean value) {
+            requirePostQuantum = value;
+            return this;
+        }
+
+        public AgentVerifyOptions requireSuites(String... names) {
+            requireSuites = new ArrayList<>(java.util.Arrays.asList(names));
+            return this;
+        }
+
+        public AgentVerifyOptions expectedResource(String value) {
+            expectedResource = value;
+            return this;
+        }
+
+        /** A DID document you fetched, as JSON text. Nothing is fetched for you. */
+        public AgentVerifyOptions document(String did, String json) {
+            documents.put(did, json);
+            return this;
+        }
+
+        /** A status list you fetched, as JSON text. A list not given counts as a failed fetch. */
+        public AgentVerifyOptions statusList(String url, String json) {
+            statusLists.put(url, json);
+            return this;
+        }
+    }
+
+    // The calls of the core this class makes for itself.
+    private interface Core extends Library {
+        void vouch_string_free(Pointer s);
+        Pointer vouch_identity_rules(String requestJson, PointerByReference err);
+        Pointer vouch_identity_store(String requestJson, PointerByReference err);
+        Pointer vouch_grant_chain_rules(String requestJson, PointerByReference err);
+        Pointer vouch_check_structure_only(String requestJson, PointerByReference err);
+    }
+
+    private static final class Holder {
+        static final Core CORE = NativeText.load(Core.class);
+    }
+
+    // The environment the keystore, VOUCH_KEY and VOUCH_GRANT are read from.
+    // Tests set another one.
+    static Function<Void, Map<String, String>> environmentSource = none -> System.getenv();
+
+    private static Map<String, String> environment() {
+        return environmentSource.apply(null);
+    }
+
+    // The post-quantum keys of a saved identity, and the function that signs for
+    // a key held elsewhere.
+    private Map<String, Object> extra = new LinkedHashMap<>();
+    private Function<byte[], byte[]> backend;
+
+    // One call of the core; a refusal is thrown.
+    private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
+            Map<String, Object> request) {
+        return call(run, GuardNative.write(request));
+    }
+
+    private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
+            String request) {
+        String text = NativeText.check(request);
+        PointerByReference err = new PointerByReference();
+        Pointer result = run.apply(text, err);
+        if (result == null) {
+            Pointer said = err.getValue();
+            String message = said == null ? "unknown error" : NativeText.read(said);
+            if (said != null) Holder.CORE.vouch_string_free(said);
+            throw new VouchAgentException(message);
+        }
+        String answer = NativeText.read(result);
+        Holder.CORE.vouch_string_free(result);
+        Map<String, Object> parsed = JsonReader.objectStrict(answer);
+        if (parsed.get("refusal") instanceof String) {
+            throw new VouchAgentException((String) parsed.get("refusal"));
+        }
+        return parsed;
+    }
+
+    private static Map<String, Object> rules(Map<String, Object> request) {
+        return call(Holder.CORE::vouch_identity_rules, request);
+    }
+
+    private static Map<String, Object> store(Map<String, Object> request) {
+        Map<String, Object> env = new LinkedHashMap<>();
+        environment().forEach((name, value) -> {
+            if (name.startsWith("VOUCH_") || name.equals("HOME") || name.equals("USERPROFILE")) {
+                env.put(name, value);
+            }
+        });
+        request.put("env", env);
+        return call(Holder.CORE::vouch_identity_store, request);
+    }
+
+    private static Map<String, Object> request(Object... pairs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            out.put((String) pairs[i], pairs[i + 1]);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> object(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    // The keys of the saved identity, as the core gives them.
+    static Map<String, Object> savedKeys(String did) {
+        return object(store(request("fn", "load", "did", did)).get("keys"));
+    }
+
+    /**
+     * The identity this computer saved, the one {@code vouch init} made: the key
+     * VOUCH_KEY names, else the identity VOUCH_DID names in the keystore, else
+     * the only one saved there. A locked identity opens with
+     * VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws.
+     */
+    public static VouchAgent load() {
+        return load((String) null);
+    }
+
+    /** {@link #load()} for the identity of {@code did}. */
+    public static VouchAgent load(String did) {
+        Map<String, Object> keys = savedKeys(did);
+        VouchAgent agent = new VouchAgent((String) keys.get("did"), (String) keys.get("ed25519Seed"),
+                (String) keys.get("ed25519PublicKey"), DEFAULT_EXPIRY_SECONDS, true);
+        agent.adopt(postQuantumKeys(keys), null);
+        return agent;
+    }
+
+    static Map<String, Object> postQuantumKeys(Map<String, Object> keys) {
+        Map<String, Object> found = new LinkedHashMap<>();
+        for (String name : new String[] {"mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey",
+                "slhdsa128PublicKey", "other"}) {
+            if (keys.get(name) != null) found.put(name, keys.get(name));
+        }
+        return found;
+    }
+
+    final Map<String, Object> heldKeys() {
+        return extra;
+    }
+
+    final void adopt(Map<String, Object> postQuantum, Function<byte[], byte[]> signer) {
+        this.extra = postQuantum;
+        this.backend = signer;
+    }
+
+    // The public key of an identity whose key is held elsewhere, checked.
+    static String publicKeyOfBackend(String publicKey, Function<byte[], byte[]> sign) {
+        if (sign == null) throw new VouchAgentException("fromBackend needs a function that signs");
+        return (String) rules(request("fn", "publicKey", "text", publicKey)).get("publicKey");
+    }
+
+    // The core judges the DID and the key as it will when it signs.
+    final void checkBackend() {
+        prepare(intent("check", "self", "self"));
+    }
+
+    /**
+     * An identity whose Ed25519 key is held elsewhere (a cloud key service, a
+     * hardware key) and never comes here. {@code publicKey} is a Multikey, a JWK
+     * or PEM text. {@code sign} gets the 64 bytes to sign and gives back the
+     * 64-byte signature, which is checked before the credential is handed out.
+     * It signs, delegates and verifies; it cannot sign post-quantum or be saved.
+     */
+    public static VouchAgent fromBackend(String did, String publicKey, Function<byte[], byte[]> sign) {
+        VouchAgent agent = new VouchAgent(did, "", publicKeyOfBackend(publicKey, sign), DEFAULT_EXPIRY_SECONDS, true);
+        agent.adopt(new LinkedHashMap<>(), sign);
+        agent.checkBackend();
+        return agent;
+    }
+
+    /**
+     * Save this identity in the keystore (~/.vouch/keys), locked with
+     * {@code passphrase}. With null the private key is written in the clear.
+     *
+     * @return where it was saved
+     */
+    public final String save(String passphrase) {
+        return save(passphrase, null);
+    }
+
+    /** {@link #save(String)} into another folder. */
+    public final String save(String passphrase, String keyDir) {
+        if (backend != null) {
+            throw new VouchAgentException("the key of " + did + " is held elsewhere, so there is nothing here to save");
+        }
+        return (String) store(request("fn", "save", "keys", keys(), "passphrase", passphrase, "keyDir", keyDir))
+                .get("location");
+    }
+
+    private Map<String, Object> keys() {
+        Map<String, Object> keys = new LinkedHashMap<>(extra);
+        keys.put("did", did);
+        keys.put("ed25519Seed", seedB64);
+        keys.put("ed25519PublicKey", publicB64);
+        return keys;
+    }
+
+    private static Map<String, Object> intent(String action, String target, String resource) {
+        return request("action", action, "target", target, "resource", resource);
+    }
+
+    /** Sign with an amount, under a grant, or with post-quantum proofs. */
+    public final String sign(String action, String target, String resource, SignOptions options) {
+        Map<String, Object> what = intent(action, target, resource);
+        if (options.amount != null) what.put("amount", number(options.amount));
+        return made(what, options.validSeconds, options.reputationScore, options.parentCredential,
+                options.postQuantum);
+    }
+
+    /**
+     * Give another agent ({@code to}, its DID) a permission: this action, at this
+     * service, on this and what is under it. Returns the grant, or under
+     * VOUCH_GRANT the whole chain, ready to hand on.
+     */
+    public final String delegate(String to, String action, String target, String resource) {
+        return delegate(to, action, target, resource, new DelegateOptions());
+    }
+
+    /** {@link #delegate(String, String, String, String)}, and more about it. */
+    public final String delegate(String to, String action, String target, String resource, DelegateOptions options) {
+        Map<String, Object> what = intent(action, target, resource);
+        what.put("delegatee", to);
+        if (options.maxSpend != null) what.put("maxSpend", number(options.maxSpend));
+        return made(what, options.validSeconds, options.reputationScore, options.parentCredential,
+                options.postQuantum);
+    }
+
+    // A whole number as a whole number, so the credential reads the same in every language.
+    private static Object number(Number value) {
+        double d = value.doubleValue();
+        if (!Double.isFinite(d)) throw new VouchAgentException("an amount must be a finite number");
+        return d == Math.rint(d) && Math.abs(d) <= 9007199254740991.0 ? (Object) (long) d : (Object) d;
+    }
+
+    private Map<String, Object> prepare(Map<String, Object> sign) {
+        Map<String, Object> what = new LinkedHashMap<>(sign);
+        what.putIfAbsent("defaultValidSeconds", (long) defaultExpirySeconds);
+        return rules(request("fn", "prepare", "did", did, "publicKey", publicB64, "now", iso(Instant.now()),
+                "sign", what));
+    }
+
+    private static Object grantOf(String text) {
+        try {
+            return JsonReader.parseStrict(text);
+        } catch (IllegalArgumentException e) {
+            throw new VouchAgentException("parent_credential is not valid JSON");
+        }
+    }
+
+    // Sign what (the core's S): under the grant given or the one VOUCH_GRANT
+    // names, with this identity's key or with the function that holds it.
+    private String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+            String parentCredential, boolean postQuantum) {
+        what.put("defaultValidSeconds", (long) defaultExpirySeconds);
+        if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
+        if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
+        boolean grant = what.containsKey("delegatee");
+        boolean given = parentCredential != null && !parentCredential.isEmpty();
+        Object parent = given
+                ? grantOf(parentCredential)
+                : store(request("fn", "grant", "did", did)).get("parentCredential");
+        if (parent != null) what.put("parentCredential", parent);
+        Object credential;
+        if (backend != null) {
+            if (postQuantum) {
+                throw new VouchAgentException("the key of " + did + " is held elsewhere, so this identity signs "
+                        + "with the Ed25519 key alone: a post-quantum proof set needs every key in this process");
+            }
+            Map<String, Object> prepared = prepare(what);
+            byte[] signature;
+            try {
+                signature = backend.apply(Base64.getDecoder().decode((String) prepared.get("signingInput")));
+            } catch (RuntimeException e) {
+                throw new VouchAgentException("the signing backend did not sign");
+            }
+            credential = rules(request("fn", "attach", "prepared", prepared.get("prepared"), "publicKey", publicB64,
+                    "signature", signature == null ? "" : Base64.getEncoder().encodeToString(signature)))
+                    .get("credential");
+            // prepare gives the grant alone; a grant under VOUCH_GRANT goes on as the chain.
+            if (grant && parent != null && !given) {
+                Map<String, Object> chain = call(Holder.CORE::vouch_grant_chain_rules,
+                        request("fn", "grantChain", "parent", parent, "grant", credential));
+                if (chain.get("error") != null) throw new VouchAgentException(String.valueOf(chain.get("error")));
+                return GuardNative.write(chain.get("ok"));
+            }
+        } else {
+            credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
+                    "postQuantum", postQuantum)).get("credential");
+            // With the grant you named, the grant itself comes back, not the chain.
+            if (grant && given && credential instanceof List && !((List<?>) credential).isEmpty()) {
+                List<?> links = (List<?>) credential;
+                return GuardNative.write(links.get(links.size() - 1));
+            }
+        }
+        return GuardNative.write(credential);
+    }
+
+    /**
+     * Verify with whom you trust named: a chain of grants must start at a
+     * {@link AgentVerifyOptions#trustedRoot}. One use, as {@link #verify} is.
+     */
+    public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options) {
+        try {
+            Map<String, Object> own = request("did", did, "ed25519PublicKey", publicB64);
+            for (String name : new String[] {"mldsa44PublicKey", "slhdsa128PublicKey"}) {
+                if (extra.get(name) != null) own.put(name, extra.get(name));
+            }
+            Map<String, Object> roots = new LinkedHashMap<>();
+            for (Map.Entry<String, String> e : trusted.entrySet()) {
+                if (!e.getKey().equals(did)) roots.put(e.getKey(), request("ed25519", e.getValue()));
+            }
+            Map<String, Object> ask = request("fn", "verifyStep", "credential", credentialJson,
+                    "now", iso(Instant.now()), "own", own, "trusted", roots, "checkStatus", true,
+                    "requirePostQuantum", options.requirePostQuantum,
+                    "can", List.of("documents", "statusLists"));
+            if (!options.trustedRoot.isEmpty()) ask.put("trustedRoot", options.trustedRoot);
+            if (!options.requireSuites.isEmpty()) ask.put("requireSuites", options.requireSuites);
+            if (options.expectedResource != null) ask.put("expectedResource", options.expectedResource);
+            Map<String, Object> answers = request("documents", new LinkedHashMap<String, Object>(),
+                    "statusLists", new LinkedHashMap<String, Object>());
+            for (int round = 0; round < 32; round++) {
+                ask.put("answers", answers);
+                Map<String, Object> reply = rules(ask);
+                Object next = reply.get("next");
+                if ("done".equals(next)) return outcome(reply.get("outcome"));
+                if ("mark".equals(next)) {
+                    Map<String, Object> replay = object(reply.get("replay"));
+                    double until = ((Number) replay.get("expiresAt")).doubleValue();
+                    double now = markClock.getAsDouble();
+                    if (until < now) break;
+                    return outcome(reply.get(seen.remember((String) replay.get("key"), until, now)
+                            ? "ifFirst" : "ifUsed"));
+                }
+                if (!"fetch".equals(next)) break;
+                for (Map.Entry<String, Object> wanted : object(reply.get("fetch")).entrySet()) {
+                    Map<String, String> given = "documents".equals(wanted.getKey()) ? options.documents
+                            : "statusLists".equals(wanted.getKey()) ? options.statusLists : Map.of();
+                    Map<String, Object> found = object(answers.computeIfAbsent(wanted.getKey(),
+                            k -> new LinkedHashMap<String, Object>()));
+                    for (Object name : (List<?>) wanted.getValue()) {
+                        found.put((String) name, given.get(name));
+                    }
+                }
+            }
+            return VerifyOutcome.refused(null);
+        } catch (VouchAgentException e) {
+            return VerifyOutcome.refused(e.getMessage());
+        } catch (RuntimeException e) {
+            return VerifyOutcome.refused(null);
+        }
+    }
+
+    /** {@link #checkStructureOnly(String, String)} with no resource to compare. */
+    public static VerifyOutcome checkStructureOnly(String credentialJson) {
+        return checkStructureOnly(credentialJson, null);
+    }
+
+    /**
+     * Check a credential's shape and dates WITHOUT checking any signature. It
+     * never says who made the credential: anyone can write one that passes. Use
+     * it to reject junk early, never to trust one.
+     */
+    public static VerifyOutcome checkStructureOnly(String credentialJson, String expectedResource) {
+        if (!isOneJsonObject(credentialJson)) return VerifyOutcome.refused("the credential is not a JSON object");
+        Map<String, Object> rest = request("now", iso(Instant.now()), "clockSkewSeconds", 30L);
+        if (expectedResource != null) rest.put("expectedResource", expectedResource);
+        // The credential goes in as the text the caller gave.
+        String text = GuardNative.write(rest);
+        text = text.substring(0, text.length() - 1) + ",\"credential\":" + credentialJson + "}";
+        try {
+            Map<String, Object> answer = call(Holder.CORE::vouch_check_structure_only, text);
+            Object problem = answer.get("problem");
+            return problem instanceof String ? VerifyOutcome.refused((String) problem) : VerifyOutcome.GOOD;
+        } catch (RuntimeException e) {
+            return VerifyOutcome.refused("the credential is malformed");
+        }
+    }
+
+    private static VerifyOutcome outcome(Object value) {
+        if (Boolean.TRUE.equals(JsonReader.member(value, "valid"))) return VerifyOutcome.GOOD;
+        String reason = JsonReader.string(value, "reason");
+        return VerifyOutcome.refused(reason == null ? "the credential did not verify" : reason);
     }
 
     /** Mint a fresh identity. With a domain it is did:web, without one did:key. */
@@ -89,13 +575,14 @@ public class VouchAgent {
     }
 
     public static VouchAgent create(String domain, int defaultExpirySeconds) {
-        String kp = Vouch.generateEd25519();
-        String seed = jsonString(kp, "seed_b64");
-        String pub = jsonString(kp, "public_b64");
-        String did = (domain != null && !domain.isEmpty())
-                ? "did:web:" + domain
-                : jsonString(kp, "did_key");
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds, true);
+        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        Map<String, Object> keys = object(rules(request("fn", "create",
+                "postQuantumSuites", List.of("mldsa44-jcs-2024"))).get("keys"));
+        String did = (domain != null && !domain.isEmpty()) ? "did:web:" + domain : (String) keys.get("did");
+        VouchAgent agent = new VouchAgent(did, (String) keys.get("ed25519Seed"),
+                (String) keys.get("ed25519PublicKey"), defaultExpirySeconds, true);
+        agent.adopt(postQuantumKeys(keys), null);
+        return agent;
     }
 
     /**
@@ -127,6 +614,15 @@ public class VouchAgent {
     }
 
     public final String sign(String action, String target, String resource, int validSeconds) {
+        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
+        if (backend != null || environment().get("VOUCH_GRANT") != null) {
+            return sign(action, target, resource, new SignOptions().validSeconds(validSeconds));
+        }
+        return signPlain(action, target, resource, validSeconds);
+    }
+
+    // Signs with no grant: also how load checks that the keys belong together.
+    private String signPlain(String action, String target, String resource, int validSeconds) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         String validFrom = iso(now);
         String validUntil = iso(now.plusSeconds(validSeconds));

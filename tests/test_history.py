@@ -376,6 +376,33 @@ def test_an_equivocation_proof_for_another_key_fails(tmp_path):
     assert record.status == h.FAILED
 
 
+def test_a_line_that_names_a_member_twice_is_unreadable(tmp_path):
+    """Readers differ on which copy of a repeated name wins, so history reads
+    such a line as not JSON, as the core and every SDK do. The copy given
+    first is the one Python's own reader would drop."""
+    w = World(tmp_path)
+    path = w.audit_trail()
+    with open(path) as f:
+        lines = f.read().splitlines()
+    first = json.loads(lines[0])
+    assert "action" in first
+    lines[0] = '{"action": "forged", ' + lines[0].lstrip()[1:]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    records = h.build_history(w.did, audit_trails=[path])
+    assert ("audit-trail", "unreadable entry", h.FAILED) in events(records)
+    assert "forged" not in json.dumps([r.to_dict() for r in records])
+
+
+def test_nan_in_a_revocation_list_is_unreadable(tmp_path):
+    w = World(tmp_path)
+    folder = tmp_path / "validator"
+    folder.mkdir()
+    (folder / "revocations.json").write_text('{"revocations": [], "count": NaN}')
+    records = h.build_history(w.did, validator_dirs=[str(folder)])
+    assert [r.reason for r in records] == ["file_malformed"]
+
+
 def test_a_missing_source_is_one_failed_record(tmp_path):
     w = World(tmp_path)
     records = h.build_history(w.did, audit_trails=[str(tmp_path / "nope.jsonl")])
