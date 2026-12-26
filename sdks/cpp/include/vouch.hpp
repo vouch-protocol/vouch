@@ -637,6 +637,13 @@ struct AgentVerifyOptions {
   std::map<std::string, std::string> status_lists;
 };
 
+// Defined in vouch_call.hpp: calling tools on a guarded MCP server.
+struct McpSession;
+struct CallOptions;
+namespace detail {
+struct CallAccess;
+}
+
 // An identity bundled with its signer.
 class Agent {
   using Json = detail::Json;
@@ -727,6 +734,14 @@ class Agent {
     return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
+
+  // Call `tool` on a guarded MCP server: sign exactly what the server publishes
+  // for it, then send it. arguments is a JSON object. Returns the result of
+  // tools/call; a call that is not sent throws CallNotSent. Include
+  // vouch_call.hpp to use it.
+  std::string call(McpSession& session, const std::string& tool, const std::string& arguments = "{}") const;
+  std::string call(McpSession& session, const std::string& tool, const std::string& arguments,
+                   const CallOptions& options) const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
@@ -959,6 +974,8 @@ class Agent {
   }
 
  private:
+  friend struct detail::CallAccess;
+
   Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),
         seed_b64_(std::move(seed_b64)),
