@@ -768,3 +768,52 @@ func Ed25519Sign(seed, message []byte) ([]byte, error) {
 	out := C.vouch_ed25519_sign(a, b, &cerr)
 	return take(out, cerr)
 }
+
+// LimitsRules runs one rule of a limit (vouch_limits_rules): {"fn":
+// "budget.spend" | "governor.task" | "reputation.score" |
+// "pacing.pace.accept" | ...}. The request text is wiped after the call (see
+// callWiped). An error means no.
+func LimitsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
+}
+
+// MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
+// "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func MediaRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_media_rules), request)
+}
+
+// TransportRules runs one transport rule (vouch_transport_rules): {"fn":
+// "envelopeSeal" | "routeAccept" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func TransportRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_transport_rules), request)
+}
+
+// ToolRules runs one tool rule (vouch_tool_rules): {"fn": "toolCheck" |
+// "trifecta" | "scanText" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func ToolRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
+}
+
+// MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
+// {"fn": "fileDigest" | "pixelDigest" | "manifestStore" | "watermarkEmbed" |
+// "watermarkDetect", ...}, with the raw bytes beside the request.
+// "watermarkEmbed" writes the marked sound over data, and only when the call
+// succeeds. An error means no.
+func MediaBytes(request any, data []byte) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	a, err := cText(b)
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(a))
+	var cerr *C.char
+	out := C.vouch_media_bytes(a, (*C.uint8_t)(unsafe.SliceData(data)), C.uintptr_t(len(data)), &cerr)
+	return take(out, cerr)
+}

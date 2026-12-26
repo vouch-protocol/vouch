@@ -143,6 +143,10 @@ export type RuleEntry =
   | 'reasoningRules'
   | 'statusListRules'
   | 'accountabilityRules'
+  | 'toolRules'
+  | 'transportRules'
+  | 'mediaRules'
+  | 'limitsRules'
   | 'identityRules';
 
 /**

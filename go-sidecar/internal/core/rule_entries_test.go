@@ -14,6 +14,10 @@ var ruleEntries = []struct {
 }{
 	{"accountability", AccountabilityRules},
 	{"trail file", TrailFile},
+	{"tool", ToolRules},
+	{"transport", TransportRules},
+	{"media", MediaRules},
+	{"limits", LimitsRules},
 	{"identity", IdentityRules},
 }
 
@@ -69,6 +73,21 @@ func TestARuleWithNothingToWorkOnNeverSaysYes(t *testing.T) {
 			var answer any
 			if err := json.Unmarshal(out, &answer); err != nil || holdsAYes(answer) {
 				t.Errorf("%s: %s got %s (%v)", entry.name, name, out, err)
+			}
+		}
+	}
+}
+
+func TestARefusedMediaRequestLeavesTheBytesAlone(t *testing.T) {
+	sound := []byte("some bytes that stand for a sound")
+	for _, request := range []any{nil, map[string]any{}, map[string]any{"fn": "no such rule"}, map[string]any{"fn": "watermarkEmbed", "no such member": true}} {
+		for _, data := range [][]byte{nil, {}, sound} {
+			before := string(data)
+			if out, err := MediaBytes(request, data); err == nil || out != nil {
+				t.Errorf("%v got %s", request, out)
+			}
+			if string(data) != before {
+				t.Errorf("%v changed the bytes", request)
 			}
 		}
 	}

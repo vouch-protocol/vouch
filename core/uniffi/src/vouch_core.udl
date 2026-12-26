@@ -739,6 +739,23 @@ namespace vouch_core {
     // one JSON rule entry ({"fn": ...}).
     [Throws=CoreError]
     string identity_rules(string request_json);
+
+    // Budgets, the governor of a task, reputation and pacing, one JSON rule
+    // entry ({"fn": ...}).
+    [Throws=CoreError]
+    string limits_rules(string request_json);
+
+    // Media, transport and tools, each one JSON rule entry ({"fn": ...}).
+    // media_bytes takes a file or a sound beside its request, and gives a marked
+    // sound back in `data`.
+    [Throws=CoreError]
+    string media_rules(string request_json);
+    [Throws=CoreError]
+    string transport_rules(string request_json);
+    [Throws=CoreError]
+    string tool_rules(string request_json);
+    [Throws=CoreError]
+    MediaBytes media_bytes(string request_json, bytes data);
 };
 
 dictionary Ed25519KeyPair {
@@ -783,6 +800,11 @@ dictionary FleetResult {
     string? root_did;
     string? limit;
     string? code = null;
+};
+
+dictionary MediaBytes {
+    string json;
+    bytes? data;
 };
 
 dictionary VerifyResult {

@@ -22,6 +22,14 @@ const ENTRIES: &[(&str, CRule, UniffiRule)] = &[
         uniffi_side::accountability_rules,
     ),
     ("trail file", c::vouch_trail_file, uniffi_side::trail_file),
+    ("tool", c::vouch_tool_rules, uniffi_side::tool_rules),
+    (
+        "transport",
+        c::vouch_transport_rules,
+        uniffi_side::transport_rules,
+    ),
+    ("media", c::vouch_media_rules, uniffi_side::media_rules),
+    ("limits", c::vouch_limits_rules, uniffi_side::limits_rules),
     (
         "identity",
         c::vouch_identity_rules,
@@ -195,4 +203,51 @@ fn a_refused_trail_request_makes_no_file() {
         assert!(!path.exists(), "{request} made a file");
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A rule on raw bytes: a bad request is an error on both sides, and the
+/// caller's bytes stay as they were.
+#[test]
+fn a_refused_media_request_leaves_the_bytes_alone() {
+    let call = |request: &str, data: &mut [u8]| -> Result<String, String> {
+        let request = CString::new(request).unwrap();
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = c::vouch_media_bytes(request.as_ptr(), data.as_mut_ptr(), data.len(), &mut err);
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(take(out))
+        }
+    };
+    let sound: Vec<u8> = (0..4096u32).map(|i| (i * 7) as u8).collect();
+    let refusal = call(r#"{"fn":"no such rule"}"#, &mut sound.clone()).unwrap_err();
+    let (_, listed) = refusal.split_once("must be one of: ").expect("a list");
+    let mut requests: Vec<String> = [
+        "",
+        "null",
+        "{}",
+        "{\"fn\":true}",
+        "{\"fn\":\"a\",\"fn\":\"b\"}",
+    ]
+    .map(String::from)
+    .to_vec();
+    requests.extend(listed.split(", ").flat_map(|name| {
+        [json!(true), json!(-1), json!("x")].map(|odd| {
+            json!({"fn": name, "sampleRate": odd, "width": odd, "no such member": odd}).to_string()
+        })
+    }));
+    for request in requests {
+        let mut data = sound.clone();
+        assert!(call(&request, &mut data).is_err(), "{request}");
+        assert_eq!(data, sound, "{request} changed the bytes");
+        assert!(uniffi_side::media_bytes(request, sound.clone()).is_err());
+    }
+    // No bytes at all, and a length with nothing behind it.
+    let request = CString::new(r#"{"fn":"no such rule"}"#).unwrap();
+    for length in [0usize, 1, usize::MAX] {
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = c::vouch_media_bytes(request.as_ptr(), ptr::null_mut(), length, &mut err);
+        assert!(out.is_null());
+        assert!(!take(err).is_empty());
+    }
 }

@@ -228,6 +228,18 @@ def verify_custody_chain(
     return True, res.get("currentOwner")
 
 
+# The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
+# also names who holds a task (custody.py) and which relay carries a data
+# bundle (bundle.py), so these say "ownership". Each is the same function
+# under a second name: both give the same answer.
+
+#: :func:`build_custody_head` by its shared name (``buildOwnershipHead``).
+build_ownership_head = build_custody_head
+
+#: :func:`verify_custody_chain` by its shared name (``verifyOwnershipChain``).
+verify_ownership_chain = verify_custody_chain
+
+
 # ---------------------------------------------------------------------------
 # Key rotation (key history)
 # ---------------------------------------------------------------------------
@@ -446,6 +458,8 @@ __all__ = [
     "verify_ownership_transfer",
     "build_custody_head",
     "verify_custody_chain",
+    "build_ownership_head",
+    "verify_ownership_chain",
     "build_key_rotation",
     "verify_key_rotation",
     "verify_key_history",

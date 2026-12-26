@@ -434,9 +434,24 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_rules(RustBuffer request_js
 RustBuffer uniffi_vouch_core_uniffi_fn_func_issue_credential(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_limits_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LINEAGE_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LINEAGE_RULES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_lineage_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_BYTES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_media_bytes(RustBuffer request_json, RustBuffer data, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_media_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_SIGN
@@ -1600,9 +1615,19 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(RustBuffer mess
 RustBuffer uniffi_vouch_core_uniffi_fn_func_time_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TOOL_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TOOL_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_tool_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRAIL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRAIL_FILE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_trail_file(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRANSPORT_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRANSPORT_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_transport_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VALIDATE_DELEGATION_CHAIN
@@ -2217,9 +2242,27 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_issue_credential(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_limits_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LINEAGE_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LINEAGE_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_lineage_rules(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MEDIA_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MEDIA_BYTES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_media_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MEDIA_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MEDIA_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_media_rules(void
     
 );
 #endif
@@ -3615,9 +3658,21 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_time_rules(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TOOL_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TOOL_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_tool_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRAIL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRAIL_FILE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_trail_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRANSPORT_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRANSPORT_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_transport_rules(void
     
 );
 #endif

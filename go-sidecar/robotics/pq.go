@@ -160,3 +160,28 @@ func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRo
 func MigrateToPq(credential map[string]any, s *signer.Signer) (map[string]any, error) {
 	return SignPq(credential, s)
 }
+
+// The names every Vouch Protocol SDK shares for a robot credential's
+// post-quantum signatures. Each calls the first name, so both give the same
+// answer. SignRobotPostQuantum always makes two signatures (Ed25519 and
+// ML-DSA-44) on a credential you already built.
+
+// SignRobotPostQuantum is SignPq by its shared name.
+func SignRobotPostQuantum(credential map[string]any, s *signer.Signer) (map[string]any, error) {
+	return SignPq(credential, s)
+}
+
+// VerifyRobotPostQuantum is VerifyPq by its shared name.
+func VerifyRobotPostQuantum(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mldsa44PublicKey any) bool {
+	return VerifyPq(credential, ed25519PublicKey, mldsa44PublicKey)
+}
+
+// IsPostQuantum is IsPq by its shared name.
+func IsPostQuantum(credential map[string]any) bool {
+	return IsPq(credential)
+}
+
+// MigrateToPostQuantum is MigrateToPq by its shared name.
+func MigrateToPostQuantum(credential map[string]any, s *signer.Signer) (map[string]any, error) {
+	return MigrateToPq(credential, s)
+}

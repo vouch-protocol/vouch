@@ -40,15 +40,19 @@ test_names: test_names.cpp ../include/vouch.hpp
 test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -pthread test_agent_verify.cpp -o test_agent_verify $(LDFLAGS)
 
-run: test_agent test_agent_verify test_robotics test_help test_names test_guard
+test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
+
+run: test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard
 	LD_LIBRARY_PATH=../lib ./test_agent
 	LD_LIBRARY_PATH=../lib ./test_help
 	LD_LIBRARY_PATH=../lib ./test_names
 	LD_LIBRARY_PATH=../lib ./test_agent_verify
 	LD_LIBRARY_PATH=../lib ./test_robotics
 	LD_LIBRARY_PATH=../lib ./test_guard
+	LD_LIBRARY_PATH=../lib ./test_robotics_names
 
 clean:
-	rm -f test_agent test_agent_verify test_robotics test_help test_names test_guard test_guard_memory test_guard_threads
+	rm -f test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads
 
 .PHONY: run guard clean

@@ -2383,6 +2383,94 @@ char *vouch_trail_file(const char *request_json, char **err_out);
  */
 char *vouch_identity_rules(const char *request_json, char **err_out);
 
+/**
+ * The rules of every limit (vouch_core::limits::rules_json), one JSON
+ * request with the rule's name in "fn":
+ *
+ * - "limits.reasons": every fixed reason, asked for when an object is made;
+ * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
+ * "budget.spend", "budget.check", "budget.record";
+ * - the governor of a task: "governor.request", "governor.levels",
+ * "governor.compile", "governor.prepareCall", "governor.task",
+ * "governor.epoch", "governor.record", "governor.verifyRecord";
+ * - reputation: "reputation.receipt", "reputation.dispute",
+ * "reputation.resolution", "reputation.snapshot", "reputation.proof",
+ * "reputation.pointer", "reputation.admit", "reputation.score",
+ * "reputation.evaluate", "reputation.verify", "reputation.standing",
+ * "grade.step", "grade.badge";
+ * - pacing: "pacing.<module>.<name>".
+ *
+ * A rule that keeps a total answers {"next": "read" | "swap" | "done",
+ * ...}: the host's store reads and swaps, and the rule does the sums. It
+ * reads no store, clock or network. The library wipes its copy of the
+ * request, which may hold a secret. NULL (with *err_out set) on a request
+ * it cannot read. A caller treats that as a no.
+ */
+char *vouch_limits_rules(const char *request_json, char **err_out);
+
+/**
+ * The media rules (vouch_core::media_rules::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - the record beside a file: "recordSign", "recordFinish", "recordStep",
+ * "suggestClaim", "chain", "badge";
+ * - an identity in a C2PA manifest: "identityBind", "manifest",
+ * "selfCheck", "c2paStep";
+ * - "covenant" and "covenantCheck";
+ * - what made an output: "provenanceSign", "provenanceVerify",
+ * "contextRoot", "outputDigest", "replayCheck";
+ * - who wrote a line: "attributionObserve", "attributionRecord",
+ * "attributionFinalize", "attributionVerify", "attributionBlame".
+ *
+ * It opens no file and no connection. The library wipes its copy of the
+ * request, which may hold a seed. NULL (with *err_out set) on a request it
+ * cannot read. A caller treats that as a no.
+ */
+char *vouch_media_rules(const char *request_json, char **err_out);
+
+/**
+ * The transport rules (vouch_core::transport_rules::rules_json), one JSON
+ * request with the rule's name in "fn": "envelopeSeal", "envelopeOpen",
+ * "routeBuild", "routeFinish", "routeVerify", "routeAccept",
+ * "routeAnnounce", "routeFloor", "fingerprint", "address" and "inbox".
+ *
+ * It connects to nothing. The library wipes its copy of the request, which
+ * may hold a seed. NULL (with *err_out set) on a request it cannot read. A
+ * caller treats that as a no.
+ */
+char *vouch_transport_rules(const char *request_json, char **err_out);
+
+/**
+ * The tool rules (vouch_core::tool_rules::rules_json), one JSON request
+ * with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
+ * "trifecta", "integrationChallenge", "integrationAnswer",
+ * "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
+ * "kernelNarrower" and "scanText".
+ *
+ * The library wipes its copy of the request, which may hold a seed or a
+ * text with a key in it. NULL (with *err_out set) on a request it cannot
+ * read. A caller treats that as a no.
+ */
+char *vouch_tool_rules(const char *request_json, char **err_out);
+
+/**
+ * The media rules that read a whole file or sound
+ * (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
+ * bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
+ * "watermarkEmbed" or "watermarkDetect".
+ *
+ * `data` points to `data_len` bytes (NULL only when that is 0).
+ * "watermarkEmbed" writes the marked sound over them, the same number of
+ * bytes, and only when the call succeeds. No other rule changes them.
+ *
+ * NULL (with *err_out set) on a request it cannot read. A caller treats
+ * that as a no.
+ */
+char *vouch_media_bytes(const char *request_json,
+                        uint8_t *data,
+                        uintptr_t data_len,
+                        char **err_out);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

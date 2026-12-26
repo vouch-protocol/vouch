@@ -243,6 +243,73 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
     return CheckResult(ok=bool(res["ok"]), reasons=list(res["reasons"]))
 
 
+#: The one reason when the scope credential is refused. These are the core's
+#: own words, so every Vouch Protocol SDK gives the same text.
+SCOPE_NOT_VERIFIED = "scope credential does not verify"
+
+
+def check_signed_physical_action(
+    credential: Dict[str, Any],
+    action: PhysicalAction,
+    public_key: Any,
+    *,
+    subject_did: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> CheckResult:
+    """Check a proposed physical action against a signed scope credential.
+
+    Use this at a border, where the scope comes from someone else. It checks
+    the signature first. Only a scope whose credential verifies is used.
+
+    It answers what these two give together: :func:`verify_physical_scope_credential`
+    on the credential, then :func:`check_physical_action` on the scope inside
+    it. The credential is read once, so nothing can change it between the two.
+
+    :func:`check_physical_action` is different: it takes a plain scope and
+    checks no signature. Every Vouch Protocol SDK has this function under
+    the same name (``checkSignedPhysicalAction``, ``CheckSignedPhysicalAction``).
+
+    Args:
+        credential: The signed PhysicalCapabilityScope credential.
+        action: The action the robot wants to take.
+        public_key: The key of the credential's issuer: a ``{did: key}`` map,
+            a resolver, or the bare key of a did:key issuer.
+        subject_did: When given, the credential must be about this robot.
+        now: The verifier's clock (default: now).
+
+    Returns:
+        A CheckResult. An action value that cannot be read gives the same
+        reasons as :func:`check_physical_action`. A credential that does not
+        verify gives ok False and the one reason "scope credential does not
+        verify".
+    """
+    own = check_physical_action({}, action)
+    if not own.ok:
+        return own
+    refused = CheckResult(ok=False, reasons=[SCOPE_NOT_VERIFIED])
+    request = _core.action_json(action)
+    key = _core.issuer_key(credential, public_key)
+    if request is None or key is None:
+        return refused
+    res = _core.check(
+        "check_physical_action",
+        {
+            "scopeCredential": credential,
+            "action": request,
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "robotDid": subject_did,
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not isinstance(res.get("reasons"), list):
+        return refused
+    if res.get("ok") is True:
+        return CheckResult(ok=True, reasons=[])
+    reasons = [r for r in res["reasons"] if isinstance(r, str)]
+    return CheckResult(ok=False, reasons=reasons or [SCOPE_NOT_VERIFIED])
+
+
 def attenuates(parent: Dict[str, Any], child: Dict[str, Any]) -> bool:
     """
     True if `child` is a valid attenuation of `parent`: never broader on any
@@ -271,6 +338,8 @@ __all__ = [
     "CheckResult",
     "build_physical_scope_credential",
     "check_physical_action",
+    "check_signed_physical_action",
+    "SCOPE_NOT_VERIFIED",
     "attenuates",
     "verify_physical_scope_credential",
     "CAP_KEYS",

@@ -37,11 +37,19 @@ mod replay;
 
 // Entry points that later work fills in. Each holds only its doc line now.
 pub mod audit_trail;
+pub mod budget;
 pub mod calls;
+pub mod governor;
 pub mod keystore;
+pub mod limits;
+pub mod media;
 pub mod outcomes;
+pub mod pacing;
+pub mod reputation;
 pub mod sidecar;
+pub mod tools;
 pub mod transparency;
+pub mod transport;
 pub mod trust;
 
 pub use crate::rules::RuleDecision;

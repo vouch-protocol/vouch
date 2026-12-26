@@ -928,6 +928,72 @@ public func FfiConverterTypeFleetResult_lower(_ value: FleetResult) -> RustBuffe
 }
 
 
+public struct MediaBytes {
+    public var json: String
+    public var data: Data?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(json: String, data: Data?) {
+        self.json = json
+        self.data = data
+    }
+}
+
+
+
+extension MediaBytes: Equatable, Hashable {
+    public static func ==(lhs: MediaBytes, rhs: MediaBytes) -> Bool {
+        if lhs.json != rhs.json {
+            return false
+        }
+        if lhs.data != rhs.data {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(json)
+        hasher.combine(data)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaBytes: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaBytes {
+        return
+            try MediaBytes(
+                json: FfiConverterString.read(from: &buf), 
+                data: FfiConverterOptionData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MediaBytes, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.json, into: &buf)
+        FfiConverterOptionData.write(value.data, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaBytes_lift(_ buf: RustBuffer) throws -> MediaBytes {
+    return try FfiConverterTypeMediaBytes.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaBytes_lower(_ value: MediaBytes) -> RustBuffer {
+    return FfiConverterTypeMediaBytes.lower(value)
+}
+
+
 public struct MlDsaKeyPair {
     public var secretKey: Data
     public var publicKey: Data
@@ -1650,9 +1716,31 @@ public func issueCredential(requestJson: String)throws  -> String {
     )
 })
 }
+public func limitsRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_limits_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func lineageRules(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_lineage_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+public func mediaBytes(requestJson: String, data: Data)throws  -> MediaBytes {
+    return try  FfiConverterTypeMediaBytes.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_media_bytes(
+        FfiConverterString.lower(requestJson),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+public func mediaRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_media_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
@@ -3505,9 +3593,23 @@ public func timeRules(requestJson: String)throws  -> String {
     )
 })
 }
+public func toolRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_tool_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func trailFile(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_trail_file(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+public func transportRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_transport_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
@@ -3827,7 +3929,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_limits_rules() != 64197) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_lineage_rules() != 50966) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_media_bytes() != 1836) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_media_rules() != 46648) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 64988) {
@@ -4526,7 +4637,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_tool_rules() != 63449) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_trail_file() != 59736) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_transport_rules() != 44544) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950) {

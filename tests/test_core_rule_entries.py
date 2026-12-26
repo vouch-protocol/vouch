@@ -18,6 +18,10 @@ from vouch import _core
 ENTRIES = [
     ("accountability_rules", _core.call_secret),
     ("identity_rules", _core.call_secret),
+    ("limits_rules", _core.call_secret),
+    ("media_rules", _core.call_secret),
+    ("transport_rules", _core.call_secret),
+    ("tool_rules", _core.call_secret),
 ]
 YES = ("ok", "valid", "allow", "allowed", "accepted", "verified")
 
@@ -63,3 +67,16 @@ def test_a_rule_with_nothing_to_work_on_never_says_yes(name: str, run: Callable[
             assert str(error)
             continue
         assert not says_yes(json.loads(answer)), rule
+
+
+@pytest.mark.skipif(not hasattr(_core, "media_bytes"), reason="an older library has no media_bytes")
+def test_a_refused_media_request_is_an_error() -> None:
+    for text in (
+        "",
+        "null",
+        "{}",
+        '{"fn": "no such rule"}',
+        '{"fn": "fileDigest", "no such member": 1}',
+    ):
+        with pytest.raises(_core.CoreError):
+            _core.media_bytes(text, b"some bytes")

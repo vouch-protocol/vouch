@@ -946,7 +946,7 @@
             },
             {
               "signature": "public static string CheckAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)",
-              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}."
+              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}. Its shared name is `CheckSignedPhysicalAction`."
             },
             {
               "signature": "public static string VerifyPassport(string uri, string publicB64, string nowIso, string? issuerDid = null)",
@@ -1074,7 +1074,7 @@
             },
             {
               "signature": "public static string CheckCredentialStatusSigned(string paramsJson)",
-              "summary": "Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error."
+              "summary": "Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; `CheckRobotCredentialStatus` always checks it."
             },
             {
               "signature": "public static string VerifyPassportSummary(string paramsJson)",
@@ -1230,7 +1230,7 @@
             },
             {
               "signature": "public static string CheckStatus(string credentialJson, string statusListCredentialJson, string statusPurpose)",
-              "summary": "Core robotics_check_status over the C ABI."
+              "summary": "Core robotics_check_status over the C ABI. It reads the status bit alone and checks NO signature on the list. `CheckRobotCredentialStatus` checks the list's signature too."
             },
             {
               "signature": "public static string SafetyAppend(string paramsJson)",
@@ -1747,12 +1747,152 @@
             {
               "signature": "public static string ValidateSafetySummary(string paramsJson)",
               "summary": "Core robotics_validate_safety_summary over the C ABI."
+            },
+            {
+              "signature": "public static string MintRobotIdentity(string robotSeedB64, string paramsJson)",
+              "summary": "`MintIdentity`: the robot signs its own identity credential."
+            },
+            {
+              "signature": "public static string VerifyRobotIdentity(string credentialJson, string publicB64, string? issuerDid = null)",
+              "summary": "`VerifyIdentity`."
+            },
+            {
+              "signature": "public static string BuildRobotIdentityCredential(string seedB64, string paramsJson)",
+              "summary": "`BuildRobotIdentity`: a maker signs a credential about a robot."
+            },
+            {
+              "signature": "public static string BuildRobotHeartbeat(string robotSeedB64, string paramsJson)",
+              "summary": "`BuildHeartbeat`."
+            },
+            {
+              "signature": "public static string VerifyRobotHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)",
+              "summary": "`VerifyHeartbeat`."
+            },
+            {
+              "signature": "public static string BuildKillswitchCredential(string authoritySeedB64, string paramsJson)",
+              "summary": "`BuildKillswitch`."
+            },
+            {
+              "signature": "public static string VerifyKillswitchCredential(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)",
+              "summary": "`VerifyKillswitch`."
+            },
+            {
+              "signature": "public static string BuildDelegationLease(string signerSeedB64, string paramsJson)",
+              "summary": "`BuildLease`."
+            },
+            {
+              "signature": "public static string VerifyDelegationLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)",
+              "summary": "`VerifyLease`."
+            },
+            {
+              "signature": "public static string BuildPerceptionAttestation(string robotSeedB64, string paramsJson)",
+              "summary": "`BuildPerception`."
+            },
+            {
+              "signature": "public static string VerifyPerceptionAttestation(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)",
+              "summary": "`VerifyPerception`."
+            },
+            {
+              "signature": "public static string BuildProvenanceAttestation(string signerSeedB64, string paramsJson)",
+              "summary": "`BuildProvenance`."
+            },
+            {
+              "signature": "public static string VerifyProvenanceAttestation(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)",
+              "summary": "`VerifyProvenance`."
+            },
+            {
+              "signature": "public static string BuildPhysicalScopeCredential(string signerSeedB64, string paramsJson)",
+              "summary": "`BuildScope`."
+            },
+            {
+              "signature": "public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)",
+              "summary": "`CheckAction`: the scope credential's signature is checked first."
+            },
+            {
+              "signature": "public static string CheckPhysicalAction(string scopeJson, string actionJson)",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `CheckSignedPhysicalAction`, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}."
+            },
+            {
+              "signature": "public static string AttachCredentialStatus(string credentialJson, string signerSeedB64, string paramsJson)",
+              "summary": "`AttachStatus`. The credential comes first, then the seed."
+            },
+            {
+              "signature": "public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)",
+              "summary": "`BuildStatusEntry`."
+            },
+            {
+              "signature": "public static bool CheckRobotCredentialStatus(string credentialJson, string statusListCredentialJson, string publicKeysJson, string statusPurpose = \"revocation\", string? nowIso = null)",
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: publicKeysJson maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `VouchException`. False means the bit is clear, or the credential has no entry for that purpose. nowIso is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `CheckStatus` reads the bit alone and checks no signature."
+            },
+            {
+              "signature": "public static string VerifyBlackboxChain(string entriesJson, string? genesisPrevHash)",
+              "summary": "`VerifyChain`: the black-box log's hash chain."
+            },
+            {
+              "signature": "public static string SummarizeEntries(string entriesJson, string? head)",
+              "summary": "`SummarizeSafety`."
+            },
+            {
+              "signature": "public static string BlackboxAppendEntry(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)",
+              "summary": "`BlackboxAppend`."
+            },
+            {
+              "signature": "public static string BlackboxOpenEntry(string entryJson, string keyB64)",
+              "summary": "`BlackboxOpen`."
+            },
+            {
+              "signature": "public static string SafetyAppendEntry(string paramsJson)",
+              "summary": "`SafetyAppend`."
+            },
+            {
+              "signature": "public static string PerceptionRecordEntry(string paramsJson)",
+              "summary": "`PerceptionRecord`."
+            },
+            {
+              "signature": "public static string VerifyOwnershipChain(string paramsJson)",
+              "summary": "`VerifyCustodyChain`: who owns the robot, sale by sale."
+            },
+            {
+              "signature": "public static string BuildCustodyHead(string robotSeedB64, string paramsJson)",
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+            },
+            {
+              "signature": "public static string BuildOwnershipHead(string robotSeedB64, string paramsJson)",
+              "summary": "`BuildCustodyHead`."
+            },
+            {
+              "signature": "public static string BuildBundleCustodyTransfer(string seedB64, string paramsJson)",
+              "summary": "`BuildCustodyTransfer`: a relay takes a data bundle in its care."
+            },
+            {
+              "signature": "public static string VerifyBundleCustodyTransfer(string paramsJson)",
+              "summary": "`VerifyCustodyTransfer`."
+            },
+            {
+              "signature": "public static string BundleCustodyChainOk(string paramsJson)",
+              "summary": "`CustodyChainOk`."
+            },
+            {
+              "signature": "public static string SignRobotPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)",
+              "summary": "`SignPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+            },
+            {
+              "signature": "public static string VerifyRobotPostQuantum(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)",
+              "summary": "`VerifyPq`."
+            },
+            {
+              "signature": "public static string IsPostQuantum(string credentialJson)",
+              "summary": "`IsPq`."
+            },
+            {
+              "signature": "public static string MigrateToPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)",
+              "summary": "`MigrateToPq`."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 390,
+      "memberCount": 425,
       "undocumented": 40
     },
     {
@@ -2726,7 +2866,7 @@
             },
             {
               "signature": "public static String checkAction(String scopeCredentialJson, String actionJson, String publicB64, String issuerDid, String robotDid)",
-              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: `publicB64` trusted for {@code issuerDid}; for `robotDid` when not `null`). Returns JSON {ok, reasons}."
+              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: `publicB64` trusted for {@code issuerDid}; for `robotDid` when not `null`). Returns JSON {ok, reasons}. Its shared name is `#checkSignedPhysicalAction`."
             },
             {
               "signature": "public static String verifyPassport(String uri, String publicB64, String nowIso, String issuerDid)",
@@ -2874,7 +3014,7 @@
             },
             {
               "signature": "public static String checkCredentialStatusSigned(String paramsJson)",
-              "summary": "Check a robot credential's status bit in a signed list. params: &#123;credential, statusList, statusPurpose?, publicKeys?, now?&#125;. Returns &#123;result&#125;; a wrong list, issuer or signature is an error."
+              "summary": "Check a robot credential's status bit in a list. params: &#123;credential, statusList, statusPurpose?, publicKeys?, now?&#125;. Returns &#123;result&#125;; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; `#checkRobotCredentialStatus(String, String, String)` always checks it."
             },
             {
               "signature": "public static String verifyPassportSummary(String paramsJson)",
@@ -3030,7 +3170,7 @@
             },
             {
               "signature": "public static String checkStatus(String credentialJson, String statusListCredentialJson, String statusPurpose)",
-              "summary": "Core `robotics_check_status` over the C ABI."
+              "summary": "Core `robotics_check_status` over the C ABI. It reads the status bit alone and checks NO signature on the list. `#checkRobotCredentialStatus(String, String, String)` checks the list's signature too."
             },
             {
               "signature": "public static String safetyAppend(String paramsJson)",
@@ -3547,12 +3687,156 @@
             {
               "signature": "public static String validateSafetySummary(String paramsJson)",
               "summary": "Core `robotics_validate_safety_summary` over the C ABI."
+            },
+            {
+              "signature": "public static String mintRobotIdentity(String robotSeedB64, String paramsJson)",
+              "summary": "`#mintIdentity`: the robot signs its own identity credential."
+            },
+            {
+              "signature": "public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid)",
+              "summary": "`#verifyIdentity`."
+            },
+            {
+              "signature": "public static String buildRobotIdentityCredential(String seedB64, String paramsJson)",
+              "summary": "`#buildRobotIdentity`: a maker signs a credential about a robot."
+            },
+            {
+              "signature": "public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson)",
+              "summary": "`#buildHeartbeat`."
+            },
+            {
+              "signature": "public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso)",
+              "summary": "`#verifyHeartbeat`."
+            },
+            {
+              "signature": "public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson)",
+              "summary": "`#buildKillswitch`."
+            },
+            {
+              "signature": "public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso)",
+              "summary": "`#verifyKillswitch`."
+            },
+            {
+              "signature": "public static String buildDelegationLease(String signerSeedB64, String paramsJson)",
+              "summary": "`#buildLease`."
+            },
+            {
+              "signature": "public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot)",
+              "summary": "`#verifyLease`."
+            },
+            {
+              "signature": "public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson)",
+              "summary": "`#buildPerception`."
+            },
+            {
+              "signature": "public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso)",
+              "summary": "`#verifyPerception`."
+            },
+            {
+              "signature": "public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson)",
+              "summary": "`#buildProvenance`."
+            },
+            {
+              "signature": "public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso)",
+              "summary": "`#verifyProvenance`."
+            },
+            {
+              "signature": "public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson)",
+              "summary": "`#buildScope`."
+            },
+            {
+              "signature": "public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64, String issuerDid, String robotDid)",
+              "summary": "`#checkAction`: the scope credential's signature is checked first."
+            },
+            {
+              "signature": "public static String checkPhysicalAction(String scopeJson, String actionJson)",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `#checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}."
+            },
+            {
+              "signature": "public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson)",
+              "summary": "`#attachStatus`. The credential comes first, then the seed."
+            },
+            {
+              "signature": "public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId)",
+              "summary": "`#buildStatusEntry`."
+            },
+            {
+              "signature": "public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson)",
+              "summary": "As `#checkRobotCredentialStatus(String, String, String, String, String)` for revocation, at the host clock."
+            },
+            {
+              "signature": "public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson, String statusPurpose, String nowIso)",
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `Vouch.VouchException`. False means the bit is clear, or the credential has no entry for that purpose. `nowIso` is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `#checkStatus` reads the bit alone and checks no signature."
+            },
+            {
+              "signature": "public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash)",
+              "summary": "`#verifyChain`: the black-box log's hash chain."
+            },
+            {
+              "signature": "public static String summarizeEntries(String entriesJson, String head)",
+              "summary": "`#summarizeSafety`."
+            },
+            {
+              "signature": "public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash)",
+              "summary": "`#blackboxAppend`."
+            },
+            {
+              "signature": "public static String blackboxOpenEntry(String entryJson, String keyB64)",
+              "summary": "`#blackboxOpen`."
+            },
+            {
+              "signature": "public static String safetyAppendEntry(String paramsJson)",
+              "summary": "`#safetyAppend`."
+            },
+            {
+              "signature": "public static String perceptionRecordEntry(String paramsJson)",
+              "summary": "`#perceptionRecord`."
+            },
+            {
+              "signature": "public static String verifyOwnershipChain(String paramsJson)",
+              "summary": "`#verifyCustodyChain`: who owns the robot, sale by sale."
+            },
+            {
+              "signature": "public static String buildCustodyHead(String robotSeedB64, String paramsJson)",
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+            },
+            {
+              "signature": "public static String buildOwnershipHead(String robotSeedB64, String paramsJson)",
+              "summary": "`#buildCustodyHead`."
+            },
+            {
+              "signature": "public static String buildBundleCustodyTransfer(String seedB64, String paramsJson)",
+              "summary": "`#buildCustodyTransfer`: a relay takes a data bundle in its care."
+            },
+            {
+              "signature": "public static String verifyBundleCustodyTransfer(String paramsJson)",
+              "summary": "`#verifyCustodyTransfer`."
+            },
+            {
+              "signature": "public static String bundleCustodyChainOk(String paramsJson)",
+              "summary": "`#custodyChainOk`."
+            },
+            {
+              "signature": "public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String createdIso)",
+              "summary": "`#signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+            },
+            {
+              "signature": "public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64)",
+              "summary": "`#verifyPq`."
+            },
+            {
+              "signature": "public static String isPostQuantum(String credentialJson)",
+              "summary": "`#isPq`."
+            },
+            {
+              "signature": "public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created)",
+              "summary": "`#migrateToPq`."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 409,
+      "memberCount": 445,
       "undocumented": 18
     },
     {
@@ -4389,11 +4673,11 @@
             },
             {
               "signature": "public static func checkAction(scopeCredentialJson: String, actionJson: String, publicKey: Data, issuerDid: String?, robotDid: String? = nil, now: String? = nil) throws -> String",
-              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: `publicKey` trusted for `issuerDid`; for `robotDid` when given). Returns JSON `{ok, reasons}`."
+              "summary": "Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: `publicKey` trusted for `issuerDid`; for `robotDid` when given). Returns JSON `{ok, reasons}`. Its shared name is `checkSignedPhysicalAction`."
             },
             {
               "signature": "public static func verifyPassport(uri: String, publicKey: Data, now: String, issuerDid: String?) throws -> String",
-              "summary": "Verify a scannable robot passport URI. Returns the passport summary JSON."
+              "summary": "Verify a scannable robot passport URI. Returns the passport summary JSON. `verifyPassportUri` is the same call under the name the other languages use."
             },
             {
               "signature": "public static func checkConformance(credentialsJson: String, profileId: String) throws -> String",
@@ -4517,7 +4801,7 @@
             },
             {
               "signature": "public static func checkCredentialStatusSigned(paramsJson: String) throws -> String",
-              "summary": "Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error."
+              "summary": "Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; `checkRobotCredentialStatus` always checks it."
             },
             {
               "signature": "public static func verifyPassportSummary(paramsJson: String) throws -> String",
@@ -4661,7 +4945,7 @@
             },
             {
               "signature": "public static func checkStatus(credentialJson: String, statusListCredentialJson: String, statusPurpose: String) throws -> Bool",
-              "summary": "Core `robotics_check_status` through the UniFFI binding."
+              "summary": "Core `robotics_check_status` through the UniFFI binding. It reads the status bit alone and checks NO signature on the list. `checkRobotCredentialStatus` checks the list's signature too."
             },
             {
               "signature": "public static func safetyAppend(paramsJson: String) throws -> String",
@@ -5186,12 +5470,156 @@
             {
               "signature": "public static func validateSafetySummary(paramsJson: String) throws -> String",
               "summary": "Core `robotics_validate_safety_summary` through the UniFFI binding."
+            },
+            {
+              "signature": "public static func mintRobotIdentity(robotSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`mintIdentity`: the robot signs its own identity credential."
+            },
+            {
+              "signature": "public static func verifyRobotIdentity(_ credentialJson: String, robotPublicKey: Data, issuerDid: String?, hardwareRootMb: String? = nil, now: String? = nil) throws -> String",
+              "summary": "`verifyIdentity`."
+            },
+            {
+              "signature": "public static func buildRobotIdentityCredential(seed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildRobotIdentity`: a maker signs a credential about a robot."
+            },
+            {
+              "signature": "public static func buildRobotHeartbeat(robotSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildHeartbeat`."
+            },
+            {
+              "signature": "public static func verifyRobotHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?) throws -> String",
+              "summary": "`verifyHeartbeat`."
+            },
+            {
+              "signature": "public static func buildKillswitchCredential(authoritySeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildKillswitch`."
+            },
+            {
+              "signature": "public static func verifyKillswitchCredential(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?) throws -> String",
+              "summary": "`verifyKillswitch`."
+            },
+            {
+              "signature": "public static func buildDelegationLease(signerSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildLease`."
+            },
+            {
+              "signature": "public static func verifyDelegationLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String) throws -> String",
+              "summary": "`verifyLease`."
+            },
+            {
+              "signature": "public static func buildPerceptionAttestation(robotSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildPerception`."
+            },
+            {
+              "signature": "public static func verifyPerceptionAttestation(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?) throws -> String",
+              "summary": "`verifyPerception`."
+            },
+            {
+              "signature": "public static func buildProvenanceAttestation(signerSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildProvenance`."
+            },
+            {
+              "signature": "public static func verifyProvenanceAttestation(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?) throws -> String",
+              "summary": "`verifyProvenance`."
+            },
+            {
+              "signature": "public static func buildPhysicalScopeCredential(signerSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildScope`."
+            },
+            {
+              "signature": "public static func checkSignedPhysicalAction(scopeCredentialJson: String, actionJson: String, publicKey: Data, issuerDid: String?, robotDid: String? = nil, now: String? = nil) throws -> String",
+              "summary": "`checkAction`: the scope credential's signature is checked first."
+            },
+            {
+              "signature": "public static func checkPhysicalAction(scopeJson: String, actionJson: String) throws -> String",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON `{ok, reasons}`."
+            },
+            {
+              "signature": "public static func verifyPassportUri(uri: String, publicKey: Data, now: String, issuerDid: String?) throws -> String",
+              "summary": "`verifyPassport`: a scannable robot passport URI."
+            },
+            {
+              "signature": "public static func attachCredentialStatus(credentialJson: String, signerSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`attachStatus`. The credential comes first, then the seed."
+            },
+            {
+              "signature": "public static func buildStatusListEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String",
+              "summary": "`buildStatusEntry`."
+            },
+            {
+              "signature": "public static func checkRobotCredentialStatus(credentialJson: String, statusListCredentialJson: String, publicKeysJson: String, statusPurpose: String = \"revocation\", now: String? = nil) throws -> Bool",
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as `{\"did:web:fleet.example.com\": \"...\"}`. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws. False means the bit is clear, or the credential has no entry for that purpose. `now` is the moment to check the list's proof at (RFC 3339 UTC), or nil for the host clock. `checkStatus` reads the bit alone and checks no signature."
+            },
+            {
+              "signature": "public static func verifyBlackboxChain(entriesJson: String, genesisPrevHash: String?) throws -> String",
+              "summary": "`verifyChain`: the black-box log's hash chain."
+            },
+            {
+              "signature": "public static func summarizeEntries(entriesJson: String, head: String?) throws -> String",
+              "summary": "`summarizeSafety`."
+            },
+            {
+              "signature": "public static func blackboxAppendEntry(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String) throws -> String",
+              "summary": "`blackboxAppend`."
+            },
+            {
+              "signature": "public static func blackboxOpenEntry(entryJson: String, key: Data) throws -> String",
+              "summary": "`blackboxOpen`."
+            },
+            {
+              "signature": "public static func safetyAppendEntry(paramsJson: String) throws -> String",
+              "summary": "`safetyAppend`."
+            },
+            {
+              "signature": "public static func perceptionRecordEntry(paramsJson: String) throws -> String",
+              "summary": "`perceptionRecord`."
+            },
+            {
+              "signature": "public static func verifyOwnershipChain(paramsJson: String) throws -> String",
+              "summary": "`verifyCustodyChain`: who owns the robot, sale by sale."
+            },
+            {
+              "signature": "public static func buildCustodyHead(robotSeed: Data, paramsJson: String) throws -> String",
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+            },
+            {
+              "signature": "public static func buildOwnershipHead(robotSeed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildCustodyHead`."
+            },
+            {
+              "signature": "public static func buildBundleCustodyTransfer(seed: Data, paramsJson: String) throws -> String",
+              "summary": "`buildCustodyTransfer`: a relay takes a data bundle in its care."
+            },
+            {
+              "signature": "public static func verifyBundleCustodyTransfer(paramsJson: String) throws -> String",
+              "summary": "`verifyCustodyTransfer`."
+            },
+            {
+              "signature": "public static func bundleCustodyChainOk(paramsJson: String) throws -> String",
+              "summary": "`custodyChainOk`."
+            },
+            {
+              "signature": "public static func signRobotPostQuantum(_ credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String",
+              "summary": "`signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+            },
+            {
+              "signature": "public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool",
+              "summary": "`verifyPq`."
+            },
+            {
+              "signature": "public static func isPostQuantum(credentialJson: String) throws -> Bool",
+              "summary": "`isPq`."
+            },
+            {
+              "signature": "public static func migrateToPostQuantum(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String",
+              "summary": "`migrateToPq`."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 362,
+      "memberCount": 398,
       "undocumented": 54
     }
   ]
