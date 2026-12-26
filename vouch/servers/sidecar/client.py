@@ -64,12 +64,32 @@ class SidecarError(RuntimeError):
     Attributes:
       status: the HTTP status (0 when the sidecar could not be reached).
       reason: the sidecar's reason, in its own words.
+      help: what to do next, in one or two plain sentences from the help
+        table for the reason (None when the table has nothing for it).
+      code: one fixed word when a grant is the reason, for example
+        ``scope_exceeds_parent`` (None otherwise). It is spelled the same in
+        every language.
     """
 
     def __init__(self, status: int, reason: str) -> None:
         super().__init__(f"sidecar answered {status}: {reason}" if status else reason)
         self.status = status
         self.reason = reason
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, or None. Fixed text, found from the reason."""
+        from vouch._help import help_for
+
+        return help_for(self.reason)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code when a grant is the reason, or None. Fixed text,
+        found from the reason."""
+        from vouch._help import code_for
+
+        return code_for(self.reason)
 
 
 def _saved_token() -> Optional[str]:

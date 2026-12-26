@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from vouch import Signer, generate_identity
+from vouch import Signer, generate_identity, timefmt
 from vouch.replay import MemoryNonceTracker, NonceStoreError
 from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
 from vouch.verifier import verify as verify_credential
@@ -53,8 +53,10 @@ from .grants import (
     GRANT_NOT_FOR_THIS_ROBOT,
     GRANT_OPERATOR_NOT_TRUSTED,
     GRANT_SCOPE_FIELD,
+    GRANT_STATUS_INVALID,
     GRANT_TASKS_FIELD,
     OUTSIDE_GRANT,
+    STATUS_CHECKED,
     STATUS_NOT_LISTED,
     StatusListSource,
     check_grant_status,
@@ -72,6 +74,65 @@ from vouch.profiles.robotics import (
 )
 from vouch.crypto.jcs import canonicalize as _canonicalize
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
+
+
+def _earliest_end_ns(held: Any, need_valid_until: bool) -> Optional[int]:
+    """The earliest of a document's ``validUntil`` and every proof's
+    ``expires``, in nanoseconds since the epoch. None when it has neither,
+    which only a document that may leave ``validUntil`` out can have. Raises
+    when a time cannot be read, or when ``validUntil`` is needed and missing.
+    The same rule as the verifier's, kept here so this package runs with
+    every vouch-protocol it supports."""
+    proof = held.get("proof")
+    proofs = proof if isinstance(proof, list) else [proof]
+    times = [held["validUntil"]] if need_valid_until or "validUntil" in held else []
+    times += [p["expires"] for p in proofs if isinstance(p, dict) and "expires" in p]
+    return min(timefmt.parse_protocol_time_ns(t) for t in times) if times else None
+
+
+def _has_ended(credential: Dict[str, Any], now: datetime, clock_skew_seconds: int) -> bool:
+    """Whether a request that has verified has ended by ``now``: its own
+    ``validUntil``, that of any grant in its delegation chain, or the
+    ``expires`` of a proof on one of them, plus the clock skew, is past. One
+    that cannot be read counts as ended. The same rule as the verifier's."""
+    latest = timefmt.datetime_to_ns(now) - timefmt.check_clock_skew(clock_skew_seconds) * 10**9
+    try:
+        subject = credential.get("credentialSubject")
+        chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+        links = chain if isinstance(chain, list) else []
+        for held in (credential, *(link["parentCredential"] for link in links)):
+            end = _earliest_end_ns(held, need_valid_until=True)
+            if end is None or end < latest:
+                return True
+    except (timefmt.ProtocolTimeError, AttributeError, KeyError, TypeError, ValueError):
+        return True
+    return False
+
+
+def _list_end_ns(held: Any, clock_skew_seconds: int) -> Optional[int]:
+    """The last moment a status list still counts, in nanoseconds: its
+    ``validUntil`` or the ``expires`` of a proof on it, the earliest, plus the
+    clock skew. None for a list with neither. One whose time cannot be read
+    counts as ended already (0). The verifier's rule."""
+    skew = int(timefmt.check_clock_skew(clock_skew_seconds) * 10**9)
+    try:
+        end = _earliest_end_ns(held, need_valid_until=False)
+    except (timefmt.ProtocolTimeError, AttributeError, KeyError, TypeError, ValueError):
+        return 0
+    return None if end is None else end + skew
+
+
+class _ReadLists:
+    """A status list source that keeps every list it hands on."""
+
+    def __init__(self, source: Any) -> None:
+        self._source = source
+        self.read: List[Any] = []
+
+    def get(self, url: str) -> Any:
+        found = self._source.get(url)
+        self.read.append(found)
+        return found
 
 
 def _blackbox_entry_hash(entry: Dict[str, Any]) -> str:
@@ -1104,14 +1165,16 @@ class RequestVerifier:
 
         # Revocation: each grant that names a status list, when the list is reachable.
         outcomes: List[str] = []
+        list_ends: List[int] = []
         for link in chain:
             grant = link.get("parentCredential")
             if not isinstance(grant, dict):
                 outcomes.append(STATUS_NOT_LISTED)
                 continue
+            lists = _ReadLists(self.status_source)
             refusal, status = check_grant_status(
                 grant,
-                self.status_source,
+                lists,  # type: ignore[arg-type]
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
             )
@@ -1119,7 +1182,22 @@ class RequestVerifier:
             if refusal:
                 info["grantStatus"] = outcomes
                 return None, [refusal], info
+            if status == STATUS_CHECKED:
+                # Every list this grant was checked with counted: each one
+                # counts only up to its own end.
+                for held in lists.read:
+                    end = _list_end_ns(held, self.clock_skew_seconds)
+                    if end is not None:
+                        list_ends.append(end)
         info["grantStatus"] = outcomes
+        # Reading the lists takes time, and a request ends soon: the same end
+        # rule the verifier uses (the request, its grants and their proofs).
+        # A list read first may also stop counting while a later one is read.
+        moment = self._moment()
+        if _has_ended(credential, moment, self.clock_skew_seconds):
+            return None, ["request refused: the credential expired"], info
+        if any(timefmt.datetime_to_ns(moment) > end for end in list_ends):
+            return None, [GRANT_STATUS_INVALID], info
 
         return self._read_intent(outcome, info)
 

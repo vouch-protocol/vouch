@@ -14,13 +14,17 @@
 #define VOUCH_HPP
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <functional>
+#include <limits>
+#include <locale>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <cstdint>
 #include <cstring>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -41,12 +45,61 @@ inline const char* text_or_null(const std::string& text) noexcept {
   return text.find('\0') == std::string::npos ? text.c_str() : nullptr;
 }
 
+// Defined below VouchError, which it throws.
+const char* cstr(const std::string& text);
+
 }  // namespace detail
 
 class VouchError : public std::runtime_error {
  public:
-  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {}
+  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {
+    // One lookup in the core's help table. The text is fixed and never repeats
+    // what the caller sent. The message itself is unchanged.
+    // The core reads text up to a zero byte. A message holding one gets no
+    // help, as in every other language, so a cut-off prefix is never looked up.
+    if (msg.find('\0') != std::string::npos) return;
+    if (const char* found = vouch_help_for(detail::cstr(msg), nullptr)) {
+      help_ = found;
+      has_help_ = true;
+    }
+    if (const char* found = vouch_code_for(detail::cstr(msg), nullptr)) code_ = found;
+  }
+  // What to do next, in one or two plain sentences. Empty when there is none.
+  const std::string& help() const noexcept { return help_; }
+  bool has_help() const noexcept { return has_help_; }
+  // One fixed word when a chain of grants was refused or a credential was
+  // already used, such as "scope_exceeds_parent", spelled the same in every
+  // language. Empty when there is none.
+  const std::string& code() const noexcept { return code_; }
+  bool has_code() const noexcept { return !code_.empty(); }
+
+ private:
+  std::string help_;
+  bool has_help_ = false;
+  std::string code_;
 };
+
+// Help for a refusal reason (and its detail) from the core's table. Returns an
+// empty string when there is none.
+inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {
+  if (reason.find('\0') != std::string::npos || detail.find('\0') != std::string::npos) {
+    return std::string();
+  }
+  const char* found = vouch_help_for(detail::cstr(reason), detail.empty() ? nullptr : detail::cstr(detail));
+  return found != nullptr ? std::string(found) : std::string();
+}
+
+// The fixed code for a refusal reason (and its detail), such as
+// "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in every
+// language. Returns an empty string when there is none. Use it to show, log or
+// test a refusal. The check itself decides whether a call may run.
+inline std::string code_for(const std::string& reason, const std::string& detail = std::string()) {
+  if (reason.find('\0') != std::string::npos || detail.find('\0') != std::string::npos) {
+    return std::string();
+  }
+  const char* found = vouch_code_for(detail::cstr(reason), detail.empty() ? nullptr : detail::cstr(detail));
+  return found != nullptr ? std::string(found) : std::string();
+}
 
 namespace detail {
 
@@ -224,6 +277,15 @@ inline std::string json_escape(const std::string& v) {
   return out;
 }
 
+// The clock the replay mark reads, in seconds since the epoch, with the
+// part of a second. Tests set another one.
+inline std::function<double()>& mark_clock() {
+  static std::function<double()> clock = [] {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  };
+  return clock;
+}
+
 inline std::string iso_now(int64_t plus_seconds = 0) {
   std::time_t t = std::time(nullptr) + plus_seconds;
   std::tm tm_utc{};
@@ -302,6 +364,54 @@ inline std::string public_b64_for_did_key(const std::string& issuer) {
     return "";
   }
 }
+
+// A JSON number as a double, the same on every computer whatever its region
+// (std::stod reads with the program's C locale, where a region may write a
+// decimal comma).
+inline double json_number(const std::string& text) {
+  std::istringstream in(text);
+  in.imbue(std::locale::classic());
+  double value = 0;
+  in >> value;
+  if (in.fail() || in.peek() != std::char_traits<char>::eof()) throw VouchError("not a number: " + text);
+  return value;
+}
+
+// The short-lived credentials an Agent has accepted (replay key to keep-until,
+// epoch seconds), the same rule as the Python, TypeScript and Go replay stores.
+// An entry is kept two minutes after its end. When the clock is set back to
+// before the end of an entry that was dropped, it cannot say what was used
+// before, so it refuses until the clock is past that end. The caller holds the
+// lock.
+class ReplayMemory {
+ public:
+  // Seconds an entry is kept after its end (the same in every language).
+  static constexpr double keep_ended_seconds = 120;
+
+  // Record key until expires. True for a first use; false for a replay, or
+  // when the clock was set back and it cannot say.
+  bool remember(const std::string& key, double expires, double now) {
+    auto held = seen_.find(key);
+    if (held != seen_.end() && now <= held->second) return false;
+    if (now <= dropped_) return false;
+    for (auto it = seen_.begin(); it != seen_.end();) {
+      if (it->second < now - keep_ended_seconds) {
+        dropped_ = std::max(dropped_, it->second);
+        it = seen_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    held = seen_.find(key);
+    seen_[key] = held == seen_.end() ? expires : std::max(held->second, expires);
+    return true;
+  }
+
+ private:
+  std::map<std::string, double> seen_;
+  // The latest end of any entry that is no longer held.
+  double dropped_ = -std::numeric_limits<double>::infinity();
+};
 
 }  // namespace detail
 
@@ -438,15 +548,15 @@ class Agent {
     if (replay.empty() || replay == "null") return true;
     if (detail::json_member(replay, "singleUse") != "true") return true;
     std::string key = detail::json_member_string(replay, "key");
-    double expires = std::stod(detail::json_member(replay, "expiresAt"));
-    double now_s = static_cast<double>(std::time(nullptr));
+    double expires = detail::json_number(detail::json_member(replay, "expiresAt"));
     std::lock_guard<std::mutex> lock(*mutex_);
-    for (auto it = seen_->begin(); it != seen_->end();) {
-      it = it->second < now_s ? seen_->erase(it) : std::next(it);
-    }
-    if (seen_->count(key)) return false;
-    (*seen_)[key] = expires;
-    return true;
+    // Read once more here: a credential that ended while it was being checked
+    // is refused. The core keeps a key until validUntil plus the largest skew
+    // any verifier may allow (120 s); this agent allows 30 s.
+    double now_s = detail::mark_clock()();
+    constexpr double largest_skew = 120, skew = 30;
+    if (expires - largest_skew + skew < now_s) return false;
+    return seen_->remember(key, expires, now_s);
   }
 
   // Check a credential's signature and validity window under one key, with
@@ -483,7 +593,7 @@ class Agent {
   // Shared by copies of this Agent, so a copy remembers the same replays.
   std::shared_ptr<std::map<std::string, std::string>> trusted_ =
       std::make_shared<std::map<std::string, std::string>>();
-  std::shared_ptr<std::map<std::string, double>> seen_ = std::make_shared<std::map<std::string, double>>();
+  std::shared_ptr<detail::ReplayMemory> seen_ = std::make_shared<detail::ReplayMemory>();
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
 };
 

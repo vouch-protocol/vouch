@@ -63,24 +63,30 @@ public final class VouchFleet {
         public final String reason;
         public final VouchCredentials.Credential leaf;
         public final String rootDid;
+        /**
+         * One fixed word for the refusal, such as {@code scope_exceeds_parent},
+         * spelled the same in every language. Null when the chain was accepted,
+         * or when the refusal has none. It can say more than {@link #reason}
+         * does, so it is for your own code and your log. Read {@link #ok} to
+         * decide.
+         */
+        public final String code;
 
-        private ChainResult(boolean ok, String reason, VouchCredentials.Credential leaf, String rootDid) {
+        private ChainResult(
+                boolean ok, String reason, VouchCredentials.Credential leaf, String rootDid, String code) {
             this.ok = ok;
             this.reason = reason;
             this.leaf = leaf;
             this.rootDid = rootDid;
+            this.code = code;
         }
 
-        private static ChainResult fail(String reason) {
-            return new ChainResult(false, reason, null, null);
-        }
-
-        private static ChainResult fail(String reason, VouchCredentials.Credential leaf) {
-            return new ChainResult(false, reason, leaf, null);
+        private static ChainResult fail(String reason, VouchCredentials.Credential leaf, String code) {
+            return new ChainResult(false, reason, leaf, null, code);
         }
 
         private static ChainResult ok(VouchCredentials.Credential leaf, String rootDid) {
-            return new ChainResult(true, null, leaf, rootDid);
+            return new ChainResult(true, null, leaf, rootDid, null);
         }
     }
 
@@ -180,7 +186,7 @@ public final class VouchFleet {
         if (Boolean.TRUE.equals(JsonReader.member(verdict, "ok"))) {
             return ChainResult.ok(leaf, JsonReader.string(verdict, "rootDid"));
         }
-        return ChainResult.fail(JsonReader.string(verdict, "reason"), leaf);
+        return ChainResult.fail(JsonReader.string(verdict, "reason"), leaf, JsonReader.string(verdict, "code"));
     }
 
     /**

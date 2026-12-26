@@ -143,6 +143,10 @@
     "meaning": "The credential lasts longer than credential.maxLifetime.",
     "fix": "Sign a shorter credential, or raise credential.maxLifetime (at most 12h)."
   },
+  "a grant in the chain lasts longer than this server accepts": {
+    "meaning": "A grant in the credential's delegation chain lasts longer than this server's credential.maxGrantLifetime, or has no end date. Every grant in the chain counts, from the root down to the last one.",
+    "fix": "Ask whoever gave the grant that is too long for a shorter one (vouch delegate --valid-for), then sign the call again under it. Or raise credential.maxGrantLifetime (at most 400d)."
+  },
   "arguments cannot be canonicalized": {
     "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource. An OpenAI tool call gets this too when it names an argument twice, or its arguments are not JSON, or are nested more than 64 levels deep.",
     "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys. Send them as JSON text, name each argument once, and nest them at most 64 levels deep."
@@ -150,6 +154,10 @@
   "an argument does not fit the resource template": {
     "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
     "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`."
+  },
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name": {
+    "meaning": "The tool works out what a call acts on with a function, and the text it gave back holds `*`. A rule reads `*` as a pattern for many names, so the guard refuses it.",
+    "fix": "Make the resource function return one name with no `*`, such as `reports/q3`."
   },
   "not valid JSON": {
     "meaning": "The credential is not valid JSON. A request that sends two credentials gets this too.",

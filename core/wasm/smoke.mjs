@@ -599,6 +599,18 @@ for (const c of decisionVec.cases) {
 }
 ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
   (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+// Whole numbers in a signed document: refused outside the 64-bit range, with
+// one message. The document goes in as text, so JavaScript changes no number.
+const numbers = rd('../../test-vectors/exact-numbers/vector.json');
+const numbersBad = numbers.cases.filter((c) => {
+  let got;
+  try {
+    got = JSON.parse(core.proofRules(`{"op":"verify","publicKey":"${numbers.publicKeyB64}","document":${c.document}}`)).valid;
+  } catch (e) { got = String(e.message || e); }
+  return c.accepted ? got !== true : got !== `json error: ${c.message}`;
+}).map((c) => c.name);
+ok(`a signed document holds only exact whole numbers in ${numbers.cases.length} cases` +
+  (numbersBad.length ? ` (differs: ${numbersBad.join('; ')})` : ''), numbersBad.length === 0);
 const compatVec = rd('../../test-vectors/compat-4.3.0/vector.json');
 const compatBad = compatVec.cases.filter((c) => {
   const got = JSON.parse(core.verifyDecision(JSON.stringify(c.request)));
@@ -840,6 +852,52 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     req.keys.push({ did, vm: answer.ask.vm, publicKey: pk });
   }
   ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
+}
+
+// Refusal help: fixed text from the shared table, shared cases for every language.
+{
+  const cases = rd('../../test-vectors/refusal-help/cases.json');
+  let bad = 0;
+  let badCodes = 0;
+  for (const r of cases.reasons) {
+    // A reason that is not text has no help; JavaScript callers check the type first.
+    const got = typeof r.reason === 'string'
+      ? core.helpFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((got === undefined ? null : got) !== r.help) bad++;
+    const code = typeof r.reason === 'string'
+      ? core.codeFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((code === undefined ? null : code) !== r.code) badCodes++;
+  }
+  for (const m of cases.messages) {
+    const text = typeof m.message === 'string' ? m.message : '';
+    if (core.helpForMessage(text, Number.isInteger(m.exit) ? m.exit : undefined) !== m.help) bad++;
+  }
+  ok('helpFor and helpForMessage match the shared refusal-help cases', bad === 0 && cases.reasons.length > 0);
+  ok('unknown reason has no help', core.helpFor('no such reason anywhere') === undefined);
+  ok('codeFor matches the shared refusal-help cases', badCodes === 0);
+  ok('unknown reason has no code', core.codeFor('no such reason anywhere') === undefined);
+
+  // A refused chain names its code, and a verified one has none.
+  const chains = rd('../../test-vectors/refusal-help/fleet-codes.json').cases;
+  let badChains = 0;
+  for (const c of chains) {
+    const roots = {};
+    for (const [did, multikey] of Object.entries(c.trustedRoots)) {
+      roots[did] = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey }))).publicKey;
+    }
+    const got = JSON.parse(core.verifyDelegatedChain(
+      JSON.stringify(c.credentials.map((x) => JSON.stringify(x))),
+      JSON.stringify(roots),
+      JSON.stringify({ nowIso: '2026-11-10T12:00:00Z', revoked: c.revoked ?? [] })
+    ));
+    // The WASM build runs the Rust core, so a case with coreReason and
+    // coreCode expects the core's answer.
+    const [reason, code] = 'coreReason' in c ? [c.coreReason, c.coreCode] : [c.reason, c.code];
+    if (got.ok !== false || got.reason !== reason || (got.code ?? null) !== code) badChains++;
+  }
+  ok('verifyDelegatedChain matches the shared fleet codes', badChains === 0 && chains.length > 0);
 }
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);

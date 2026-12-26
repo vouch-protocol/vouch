@@ -140,7 +140,13 @@ from vouch.profiles.governor.calls import (
     sign_governed_call,
     tool_policy,
 )
-from vouch.profiles.governor.authority import IssuingEpochs, WorkerEpochs, end_worker_authority
+from vouch.profiles.governor.authority import (
+    EpochNotConfirmed,
+    IssuingEpochs,
+    WorkerEpochs,
+    end_worker_authority,
+    publish_to,
+)
 from vouch.profiles.governor.inputs import (
     INPUT_RESOURCE,
     LEVEL_OWNER,
@@ -196,6 +202,7 @@ __all__ = [
     "SOURCE_VOUCHED",
     "VERDICT_ALLOW",
     "VERDICT_DENY",
+    "EpochNotConfirmed",
     "GovernedCall",
     "IssuingEpochs",
     "WorkerEpochs",
@@ -221,6 +228,7 @@ __all__ = [
     "issue_task_grant",
     "peer_grant",
     "policy_hash",
+    "publish_to",
     "sign_decision_record",
     "sign_governed_call",
     "sign_owner_request",

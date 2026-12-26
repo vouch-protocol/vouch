@@ -11,6 +11,21 @@ public enum Vouch {
     /// Library version of the underlying core.
     public static func version() -> String { VouchCore.version() }
 
+    /// Help for a refusal reason (and its detail): one or two plain sentences on
+    /// what to do next, or nil when the core has none. Fixed text from the core's
+    /// table. It never repeats what the caller sent.
+    public static func help(forReason reason: String, detail: String? = nil) -> String? {
+        VouchCore.helpFor(reason: reason, detail: detail)
+    }
+
+    /// The fixed code for a refusal reason (and its detail), such as
+    /// `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in
+    /// every language, or nil when the refusal has none. Use it to show, log or
+    /// test a refusal. The check itself decides whether a call may run.
+    public static func code(forReason reason: String, detail: String? = nil) -> String? {
+        VouchCore.codeFor(reason: reason, detail: detail)
+    }
+
     // MARK: JCS
 
     /// RFC 8785 canonicalization of a JSON string.
@@ -427,5 +442,26 @@ public enum Vouch {
     /// {"fn": "checkReasonedAction" | "recheckIntentFreshness" | ..., ...}.
     public static func reasoningRules(_ requestJson: String) throws -> String {
         try VouchCore.reasoningRules(requestJson: requestJson)
+    }
+}
+
+extension CoreError {
+    /// What to do next, in one or two plain sentences, or nil when there is none.
+    /// Fixed text from the core's table. The error and its message are unchanged.
+    public var help: String? {
+        switch self {
+        case .Core(let message):
+            return Vouch.help(forReason: message)
+        }
+    }
+
+    /// One fixed word when a chain of grants was refused or a credential was
+    /// already used, such as `scope_exceeds_parent`, or nil when there is none.
+    /// It is spelled the same in every language.
+    public var code: String? {
+        switch self {
+        case .Core(let message):
+            return Vouch.code(forReason: message)
+        }
     }
 }

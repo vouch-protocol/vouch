@@ -29,6 +29,7 @@
  * is for the sidecar on this machine, so it is sent to this machine only.
  */
 
+import { codeFor, helpFor, type RefusalCode } from './help';
 import { throughForeignLink } from './link-owner';
 import { nodeBuiltin } from './node-builtin';
 
@@ -89,12 +90,20 @@ export interface ContentSignature {
 
 /** The sidecar refused a request (status is its HTTP status), or could not be reached (status 0). */
 export class SidecarError extends Error {
+  /** What to do next, in one or two plain sentences, when the help table has an entry for the refusal. */
+  declare readonly help?: string;
+  /** One fixed word for the reason, when the sidecar refused a chain of grants (see `REFUSAL_CODES`). */
+  declare readonly code?: RefusalCode;
   constructor(
     public readonly status: number,
     public readonly reason: string
   ) {
     super(status ? `sidecar answered ${status}: ${reason}` : reason);
     this.name = 'SidecarError';
+    const help = helpFor(this.message);
+    if (help !== undefined) this.help = help;
+    const code = codeFor(reason);
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -150,7 +159,10 @@ function savedSidecarToken(): string | undefined {
     const home = os.homedir();
     // An empty HOME is no folder: the current one is never taken for it.
     if (!home || !path.isAbsolute(home)) return undefined;
-    file = path.join(home, '.vouch', 'sidecar-token');
+    // Joined as text, the way inFolder in ./paths joins: path.join would take
+    // a ".." out before a link is followed. ./paths is not imported here, as
+    // this file loads no Node module until it runs (it also runs in browsers).
+    file = path.sep === '/' ? `${home}/.vouch/sidecar-token` : path.join(home, '.vouch', 'sidecar-token');
   } catch {
     return undefined; // no home folder, so no saved token
   }

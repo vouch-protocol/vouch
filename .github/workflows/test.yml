@@ -213,6 +213,12 @@ jobs:
           tests/test_flat_delegation_vectors.py tests/test_authority_state_vectors.py \
           tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
           tests/test_vector_runners.py tests/test_runtime_vectors.py
+    - name: Write and read audit trail files on this system
+      shell: bash
+      run: |
+        # File locks and line ends differ between Linux, macOS and Windows.
+        cd "$RUNNER_TEMP/vectors"
+        python -m pytest -q -p no:cacheprovider tests/test_trail_files.py
 
   wheels-armv7:
     # 32-bit Arm (armv7l), for example a Raspberry Pi running a 32-bit OS.

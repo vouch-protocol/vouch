@@ -559,7 +559,7 @@ answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
 print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
 ```
 
-`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval and resends when a send fails.
+`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval, resends when a send fails, and starts a new session by itself after a lapse.
 
 ---
 

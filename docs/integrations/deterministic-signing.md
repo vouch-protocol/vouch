@@ -456,6 +456,12 @@ one store per process, shared by every guard in it. With several workers, set
 `VOUCH_REPLAY_STORE=redis://...` (or `network.replayStore` in the policy), or pass
 `replay_store=RedisNonceTracker(...)` from `vouch.replay`.
 
+A refusal also has a fixed `code` when a credential was already used
+(`nonce_replay`), or when a chain of grants is the problem (for example
+`scope_exceeds_parent`). Read it from `refusal.code`. It is spelled the same in
+every language, so your program can match on it. For your own log,
+`refusal.decision.code` has the exact code.
+
 ## Runtime protection for the tools you grant
 
 The old all-in-one wrapper that signed every call, kept a local allow list and wrote

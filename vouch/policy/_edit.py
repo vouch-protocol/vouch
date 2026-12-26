@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_found
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, TrustPolicy
 from vouch.policy import _textedit
@@ -70,7 +71,7 @@ def policy_in_use(
     source = os.environ if env is None else env
     personal = cli_policy_path(source)
     found = find_policy_file(path, source, cli=True) or personal
-    return found, os.path.abspath(found) == os.path.abspath(personal)
+    return found, path_as_found(found) == path_as_found(personal)
 
 
 def callers_without_a_grant(trust: TrustPolicy) -> Tuple[str, ...]:
@@ -226,7 +227,7 @@ def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -
     return RootChange(root, file, True, affected, anyone)
 
 
-def allow_signing(file: str, did: str, entries: List[Dict[str, str]]) -> List[Dict[str, str]]:
+def allow_signing(file: str, did: str, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Let ``did`` sign what ``entries`` say, in the policy in ``file``, and
     return the entries that were not there yet. The file is as it was when
     there are none. Call it inside :func:`one_at_a_time`.

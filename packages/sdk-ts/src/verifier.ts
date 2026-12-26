@@ -29,7 +29,7 @@
 
 import * as crypto from 'crypto';
 
-import { core, coreJson, coreMessage, toJsonText } from './core';
+import { core, coreJson, coreMessage, toJsonText, WholeNumberError } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
 import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
 import { fetchDidWebDocument } from './did-resolve';
@@ -39,8 +39,9 @@ import {
   encodeMLDSA44Public,
   encodeSLHDSA128Public,
 } from './multikey';
+import { parseKeyJson } from './key-json';
 import { nestingTooDeep, parsePyJson } from './pycompat';
-import { MemoryReplayStore, type ReplayStore } from './replay';
+import { MemoryReplayStore, replayExpiryMs, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import {
   MAX_DOCUMENT_VALUES,
@@ -51,7 +52,7 @@ import {
   DEFAULT_FETCH_MAX_BYTES,
 } from './safe-fetch';
 import { MAX_STATUS_LIST_BYTES } from './status-list';
-import { checkClockSkew, resolveNowNs } from './timefmt';
+import { checkClockSkew, parseProtocolTimeNs, resolveNowNs } from './timefmt';
 import { normalizeRoot } from './trusted-roots';
 import {
   ATTR_ACTION,
@@ -64,6 +65,7 @@ import {
   showableText,
   telemetryEnabled,
 } from './telemetry';
+import { codeFor, helpFor } from './help';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 
@@ -280,6 +282,8 @@ const PER_FETCH_MS = 10_000;
 // many times.)
 /** The refusal for a credential presented a second time. */
 export const REASON_REPLAYED = 'this credential was already used';
+/** The refusal for a credential past its end (the core's words). */
+export const REASON_EXPIRED = 'the credential expired';
 /** The refusal when the public key given is not the key a did:key issuer encodes (or the DID does not decode). */
 export const REASON_KEY_NOT_DID_KEY = "the public key given is not the did:key issuer's key";
 
@@ -341,38 +345,145 @@ export function replayIdentity(
   });
 }
 
-/** Mark a key in a store: null when it was the first use, else the refusal. */
-async function markOnce(store: ReplayStore, replay: ReplayIdentity, nowMs: number): Promise<string | null> {
+/**
+ * Milliseconds since the epoch until which a marked credential is kept: the
+ * core's answer, and never before validUntil plus the largest clock skew any
+ * verifier may allow (120 seconds). So the time is the same with every
+ * version of the core this SDK runs on.
+ *
+ * @throws when the credential has no readable validUntil.
+ */
+export function keepUntilMs(replay: ReplayIdentity, credential: Record<string, unknown>): number {
+  const fromCore = Math.floor(replay.expiresAt * 1000) + 1;
+  if (!Number.isFinite(fromCore)) throw new TypeError('the core gave no keep-until time');
+  return Math.max(fromCore, replayExpiryMs(credential.validUntil as string, 0));
+}
+
+/**
+ * Mark a key in a store at `nowMs`: null when it was the first use, else the
+ * refusal. A store keeps a key until its credential ends (plus the largest
+ * skew, {@link keepUntilMs}), so its answer counts only up to then: `ended` is
+ * asked once more after it, and its refusal (or null) is the answer.
+ */
+async function markOnce(
+  store: ReplayStore,
+  replay: ReplayIdentity,
+  credential: Record<string, unknown>,
+  nowMs: number,
+  ended: () => string | null
+): Promise<string | null> {
   if (!replay.singleUse) return null;
   let first: boolean;
   try {
-    first = await store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+    first = await store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
   } catch {
     return 'the replay store could not answer';
   }
-  return first ? null : REASON_REPLAYED;
+  if (!first) return REASON_REPLAYED;
+  return ended();
+}
+
+/**
+ * The earliest of a document's validUntil and every proof's `expires`, in
+ * nanoseconds since the epoch. Null when it has neither, which only a document
+ * that may leave validUntil out can have (`needValidUntil` false). Throws when
+ * a time cannot be read, or when validUntil is needed and missing.
+ */
+function earliestEndNs(held: Record<string, unknown>, needValidUntil: boolean): bigint | null {
+  const proofs = (Array.isArray(held.proof) ? held.proof : [held.proof]) as Array<Record<string, unknown>>;
+  const times = [
+    ...(needValidUntil || 'validUntil' in held ? [held.validUntil] : []),
+    ...proofs.filter((proof) => proof && typeof proof === 'object' && 'expires' in proof).map((proof) => proof.expires),
+  ];
+  if (times.length === 0) return null;
+  return times.map((time) => parseProtocolTimeNs(time)).reduce((a, b) => (b < a ? b : a));
+}
+
+/**
+ * For each status list a decision used (`url -> list`), the last moment it
+ * still counts, in nanoseconds since the epoch: its validUntil or the
+ * `expires` of a proof on it, the earliest, plus the clock skew (the core's
+ * rule). A list with neither is left out. One whose time cannot be read counts
+ * as ended already (0).
+ */
+export function statusEnds(lists: Record<string, unknown>, clockSkewSeconds: number): Map<string, bigint> {
+  const skew = BigInt(checkClockSkew(clockSkewSeconds)) * 1_000_000_000n;
+  const ends = new Map<string, bigint>();
+  for (const [url, list] of Object.entries(lists)) {
+    try {
+      const first = earliestEndNs(list as Record<string, unknown>, false);
+      if (first !== null) ends.set(url, first + skew);
+    } catch {
+      ends.set(url, 0n);
+    }
+  }
+  return ends;
+}
+
+/**
+ * The core's refusal once a status list in `ends` (`url -> last moment it
+ * counts`, in nanoseconds) no longer counts at `nowNs`: `status_unavailable`
+ * for one of the credential's own lists, otherwise
+ * `delegation_status_unavailable` (a grant's list). Null while every one still
+ * counts.
+ */
+export function statusRefusal(credential: Record<string, unknown>, ends: Map<string, bigint>, nowNs: bigint): string | null {
+  const ended = [...ends].filter(([, end]) => nowNs > end).map(([url]) => url);
+  if (ended.length === 0) return null;
+  const status = credential.credentialStatus;
+  const own = (Array.isArray(status) ? status : [status])
+    .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).statusListCredential : undefined))
+    .filter((url): url is string => typeof url === 'string');
+  return ended.some((url) => own.includes(url)) ? 'status_unavailable' : 'delegation_status_unavailable';
+}
+
+/**
+ * Whether a credential that has verified has ended by `nowNs`: its own
+ * validUntil, that of any grant in its delegation chain, or the `expires` of a
+ * proof on one of them, plus the clock skew, is past. One that cannot be read
+ * counts as ended.
+ */
+export function hasEnded(credential: Record<string, unknown>, nowNs: bigint, clockSkewSeconds: number): boolean {
+  const latest = nowNs - BigInt(checkClockSkew(clockSkewSeconds)) * 1_000_000_000n;
+  try {
+    const grants = chainLinks(credential).map((link) => link.parentCredential as Record<string, unknown>);
+    return [credential, ...grants].some((held) => {
+      const end = earliestEndNs(held, true);
+      return end === null || end < latest;
+    });
+  } catch {
+    return true;
+  }
 }
 
 /**
  * Mark a credential that has passed every other check as used, for flows that
  * verify it in several steps (a fleet chain, an identity chain), with the
  * verifier's rules: the same key, and single use only for a window of 12 hours
- * or less. Null when it may be accepted, otherwise the refusal.
+ * or less. The steps before this one take time, so the clock is read again,
+ * before and after the store answers: a credential that has ended meanwhile is
+ * refused, remembered or not (`false` remembers nothing). Its own end, the end
+ * of every grant above it, and the end of every proof count. Null when it may
+ * be accepted, otherwise the refusal.
  */
 export async function rememberOnce(
-  store: ReplayStore,
+  store: ReplayStore | false,
   credential: Record<string, unknown>,
   issuer: string,
   clockSkew: number
 ): Promise<string | null> {
   void issuer; // the core reads the issuer from the credential itself
+  const ended = (): string | null => (hasEnded(credential, resolveNowNs(), clockSkew) ? REASON_EXPIRED : null);
+  if (ended()) return REASON_EXPIRED;
+  if (!store) return null;
   let replay: ReplayIdentity;
+  const nowNs = resolveNowNs();
   try {
-    replay = replayIdentity(credential, BigInt(Date.now()) * 1_000_000n, clockSkew);
+    replay = replayIdentity(credential, nowNs, clockSkew);
   } catch {
     return REASON_WINDOW_MALFORMED;
   }
-  return markOnce(store, replay, Date.now());
+  return markOnce(store, replay, credential, Number(nowNs / 1_000_000n), ended);
 }
 
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
@@ -388,6 +499,11 @@ function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   if (typeof cause === 'string') out.cause = cause;
   // What the server's own revoked list names.
   if (typeof revokedEntry === 'string') out.revokedEntry = revokedEntry;
+  // What to do next: fixed text from the table, never built from the credential.
+  const help = helpFor(error);
+  if (help !== undefined) out.help = help;
+  const code = codeFor(error);
+  if (code !== undefined) out.code = code;
   return out;
 }
 
@@ -782,10 +898,14 @@ function parseCredential(credential: unknown): Obj | null {
  * The credential when it is plain JSON (what the core reads, and what has a
  * JCS form to sign): null when it holds a number that is not finite, text
  * that is not valid Unicode, a value JSON cannot carry, or nests too deeply.
+ * A credential given as an object is null too when it holds a whole number
+ * outside the 64-bit range: JSON.parse kept only a rounded double of it. One
+ * given as text (`fromText`) goes to the core as that text, which reads every
+ * number exactly.
  */
-function plainJson(cred: Obj): Obj | null {
+function plainJson(cred: Obj, fromText = false): Obj | null {
   try {
-    if (nestingTooDeep(toJsonText(cred), MAX_JSON_DEPTH)) return null;
+    if (nestingTooDeep(toJsonText(cred, !fromText), MAX_JSON_DEPTH)) return null;
     return cred;
   } catch {
     return null;
@@ -906,7 +1026,7 @@ export class Verifier {
 
   /** Add a trusted DID (or bare domain) and its public key. */
   addTrustedRoot(did: string, publicKey: string | JWKKey | Record<string, unknown>): void {
-    const jwk = typeof publicKey === 'string' ? JSON.parse(publicKey) : publicKey;
+    const jwk = typeof publicKey === 'string' ? parseKeyJson(publicKey) : publicKey;
     const key = coerceEd25519PublicKey(jwk as Record<string, unknown>);
     if (!key) throw new Error('Invalid trusted root key: not a usable Ed25519 public key');
     this.trustedRootsRaw.set(normalizeRoot(did), key);
@@ -930,7 +1050,8 @@ export class Verifier {
     let problem: string | null;
     try {
       problem = coreJson<{ problem: string | null }>(core().checkStructureOnly, {
-        credential: cred,
+        // Text goes to the core as that text, which reads every number exactly.
+        credential: typeof credential === 'string' ? credential : cred,
         now: nsToProtocolTime(nowNs),
         clockSkewSeconds: skew,
         expectedResource: opts.expectedResource,
@@ -980,7 +1101,7 @@ export class Verifier {
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
   ): Promise<CredentialVerificationResult> {
-    return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options));
+    return verifyOnClock(credential, publicKey, clockSkewSeconds, options);
   }
 
   /**
@@ -994,6 +1115,19 @@ export class Verifier {
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {}
+  ): Promise<CredentialVerificationResult> {
+    return this.checkKeepingListEnds(credential, options);
+  }
+
+  /**
+   * @internal For the identity chain only. What `checkVouchCredential`
+   * answers. `listEnds`, when given, is filled with the last moment each
+   * status list used still counts, so the chain can judge them again later.
+   */
+  async checkKeepingListEnds(
+    credential: VouchCredential | Record<string, unknown> | string,
+    options: VerifyOptions = {},
+    listEnds?: Map<string, bigint>
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
@@ -1024,17 +1158,27 @@ export class Verifier {
       trustedRoots: roots,
       nowNs,
       skew: this.clockSkew,
+      listEnds,
     });
   }
 }
 
-/** The context {@link Verifier.verify} checks a credential in. */
+/**
+ * The context {@link Verifier.verify} checks a credential in. With `clock`,
+ * every date in the check is read from it, and `options.now` is not used: a
+ * guard hands over its own clock this way. `listEnds`, when given, is filled
+ * with the last moment each status list used still counts ({@link
+ * statusEnds}), so a caller with more steps to run (the guard) can judge them
+ * again later.
+ */
 function staticContext(
   publicKey: PublicKeyInput | undefined,
   clockSkewSeconds: number,
-  options: VerifyOptions
+  options: VerifyOptions,
+  clock?: () => bigint,
+  listEnds?: Map<string, bigint>
 ): VerifyContext {
-  const nowNs = resolveNowNs(options.now);
+  const nowNs = clock ? clock() : resolveNowNs(options.now);
   const skew = checkClockSkew(clockSkewSeconds);
   const webvh: WebvhSettings = {
     record: webvhRecord(options.didWebvhRecord),
@@ -1058,12 +1202,29 @@ function staticContext(
     replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
     trustedRoots: options.trustedRoots,
     nowNs,
+    clock,
     skew,
+    listEnds,
   };
 }
 
 /**
- * {@link Verifier.verify} with no `vouch.verify` span, for the guard. The
+ * {@link Verifier.verify}, with an optional `clock` and `listEnds` (see
+ * {@link staticContext}).
+ */
+export async function verifyOnClock(
+  credential: VouchCredential | Record<string, unknown> | string,
+  publicKey: PublicKeyInput | undefined,
+  clockSkewSeconds: number,
+  options: VerifyOptions,
+  clock?: () => bigint,
+  listEnds?: Map<string, bigint>
+): Promise<CredentialVerificationResult> {
+  return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
+}
+
+/**
+ * {@link verifyOnClock} with no `vouch.verify` span, for the guard. The
  * guard's own span reports the outcome, and a call it refuses must not leave
  * a child span that shows the action, credential id or issuer as written.
  * Internal: not exported from the package.
@@ -1072,9 +1233,11 @@ export async function verifyWithoutSpan(
   credential: VouchCredential | Record<string, unknown> | string,
   publicKey: PublicKeyInput | undefined,
   clockSkewSeconds: number,
-  options: VerifyOptions
+  options: VerifyOptions,
+  clock?: () => bigint,
+  listEnds?: Map<string, bigint>
 ): Promise<CredentialVerificationResult> {
-  return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options));
+  return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
 }
 
 interface VerifyContext {
@@ -1085,7 +1248,11 @@ interface VerifyContext {
   replayStore: ReplayStore | false;
   trustedRoots: VerifyOptions['trustedRoots'];
   nowNs: bigint;
+  /** Where every date in the check is read, when the caller gave a clock. */
+  clock?: () => bigint;
   skew: number;
+  /** Filled with the end of each status list used, when given. */
+  listEnds?: Map<string, bigint>;
 }
 
 /** The core's verdict (see `decide_json` in core/vouch-core/src/decision.rs). */
@@ -1109,6 +1276,11 @@ function errorVerdict(error: unknown): string | null {
   const message = coreMessage(error);
   if (message.includes('missing_mldsa44_key')) return MISSING_MLDSA_KEY;
   if (message.startsWith('json:')) return 'the credential is malformed (Error)';
+  // A document read with JSON.parse that holds a whole number outside the
+  // 64-bit range (toJsonText refuses it before the core is asked).
+  if (error instanceof WholeNumberError) {
+    return 'the credential is malformed (Error)';
+  }
   return null;
 }
 
@@ -1214,9 +1386,23 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
 
 async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
   const { options, source, nowNs, skew } = ctx;
+  // Finding keys and lists takes time, so each decision after one, and the mark
+  // in the replay store, reads the time again from the clock. When the caller
+  // fixed the time, every decision and the mark use it. The one exception is
+  // the check right after the replay store answers: a shared store forgets a
+  // key in real time, so there the time this check has taken, rounded up to the
+  // microsecond, is added to the fixed time. A credential that ends while it is
+  // being checked is refused, and so is one whose status list stops counting
+  // meanwhile.
+  const started = performance.now();
+  const fixed = !ctx.clock && options.now !== undefined && options.now !== null;
+  const later = ctx.clock ?? ((): bigint => (fixed ? nowNs : resolveNowNs()));
+  // The core reads a time to the microsecond.
+  const afterStore = (): bigint =>
+    fixed ? (nowNs / 1000n) * 1000n + BigInt(Math.ceil((performance.now() - started) * 1000)) * 1000n : later();
   const parsed = parseCredential(credential);
   if (!parsed) return refuse('the credential is not a JSON object');
-  const cred = plainJson(parsed);
+  const cred = plainJson(parsed, typeof credential === 'string');
   if (!cred) return refuse('the credential is malformed (Error)');
 
   // Caller configuration is checked first, so a bad setting is an error
@@ -1297,6 +1483,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   // for a credential whose signatures and chain have verified.
   let decision = ask<CoreDecision>(core().verifyDecision, {
     ...request,
+    now: nsToProtocolTime(later()),
     checkStatus: false,
     ...(options.revokedList !== undefined && { revokedList: options.revokedList }),
   });
@@ -1315,6 +1502,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   ) {
     return refuse(REASON_UNPINNED_DID_KEY);
   }
+  let ends = new Map<string, bigint>();
   if (request.checkStatus) {
     const lists = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'statusLists' });
     if (typeof lists === 'string') return refuse(lists);
@@ -1334,15 +1522,22 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
       // document is fetched even when the Ed25519 key was pinned or handed
       // over, so a post-quantum key it publishes is required on its lists.
       Object.assign(documents, await source.fetchDocuments([issuer, ...signers], documents));
-      decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });
+      const now = nsToProtocolTime(later());
+      decision = ask<CoreDecision>(core().verifyDecision, { ...request, now, documents, statusLists });
       if (typeof decision === 'string') return refuse(decision);
       if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
+      ends = statusEnds(statusLists, skew);
+      for (const [url, end] of ends) ctx.listEnds?.set(url, end);
     }
   }
 
   // 4. Accept each short-lived credential once.
   if (ctx.replayStore && decision.replay) {
-    const refusal = await markOnce(ctx.replayStore, decision.replay, Number(nowNs / 1_000_000n));
+    // A status list counts only up to its own end, too.
+    const refusal = await markOnce(ctx.replayStore, decision.replay, cred, Number(later() / 1_000_000n), () => {
+      const at = afterStore();
+      return hasEnded(cred, at, skew) ? REASON_EXPIRED : statusRefusal(cred, ends, at);
+    });
     if (refusal !== null) return refuse(refusal);
   }
   return { isValid: true, passport: toPassport(decision.passport!, cred), issuerKey: decision.issuerKey ?? undefined };
@@ -1499,11 +1694,12 @@ export async function verifyDelegationChain(
     fetchLog: logFetcher(options.fetchDidLog),
   };
   const parsed = parseCredential(credential);
-  const cred = parsed ? plainJson(parsed) : null;
+  const cred = parsed ? plainJson(parsed, typeof credential === 'string') : null;
   if (!cred) return 'malformed_delegation';
   const [rootKeys, rootDids] = resolveRoots(options.trustedRoots);
   const request: Obj = {
-    credential: cred,
+    // Text goes to the core as that text, which reads every number exactly.
+    credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
     requirePostQuantum: options.requirePostQuantum === true,

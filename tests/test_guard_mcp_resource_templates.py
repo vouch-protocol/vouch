@@ -7,7 +7,8 @@ import asyncio
 import enum
 import json
 import logging
-from typing import Optional
+import re
+from typing import Annotated, Optional
 
 import pytest
 
@@ -795,3 +796,279 @@ def test_a_guarded_server_lists_tools_whose_schema_holds_true_or_null(schema, ca
     with caplog.at_level(logging.WARNING, logger="vouch.guard"):
         own._vouch_check_ready()
     assert "read_file" in listing(own)
+
+
+# -- a template that names none of the arguments ------------------------------
+
+
+@pytest.mark.parametrize(
+    "fixed, example",
+    [
+        ("calendar/work", "calendar/work/{event}"),
+        ("calendar/**", "calendar/{event}"),
+        ("calendar/*", "calendar/{event}"),
+        ("*", "{event}"),
+    ],
+)
+def test_a_tool_whose_template_names_no_argument_starts_and_refuses_each_call(
+    fixed, example, caplog
+):
+    root, agent, grant = granted("read", "calendar")
+    server = make_server(root)
+    ran = []
+
+    def read(event: str = "today") -> str:
+        ran.append(event)
+        return event
+
+    # The server still starts: the owner hears why, and every call is refused.
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        server.tool(resource=fixed)(read)
+    assert "names none of its arguments, so one credential" in caplog.text
+    assert f"such as {repr(example)}, or leave" in caplog.text
+    assert "Every call to it is refused" in caplog.text
+
+    def signed(resource):
+        intent = {"action": "read", "target": "files", "resource": resource}
+        return agent.sign(intent, valid_seconds=60, parent_credential=grant)
+
+    for args in ({"event": "q3"}, {}):
+        reason = send(server, "read", args, signed("calendar/work"))
+        assert reason["reason"] == "credential does not match request"
+        assert "names none of the tool's arguments" in reason["detail"]
+    assert ran == []
+
+    # A tool that takes no argument may have one: there is nothing else to sign.
+    @server.tool(resource="calendar/status")
+    def ping() -> str:
+        return "ok"
+
+    @server.tool(resource="calendar/status")
+    def where(ctx: Context) -> str:
+        return "here"
+
+    assert sorted(listing(server)) == ["ping", "read", "where"]
+
+
+try:  # mcp 2.x: a parameter the SDK fills in itself
+    from mcp.server.mcpserver.resolve import Resolve
+except ImportError:
+    Resolve = None
+
+
+def _pick() -> str:
+    return "blue"
+
+
+def test_a_parameter_the_sdk_fills_is_no_argument_of_the_call(caplog):
+    """On mcp 2.x a parameter can be filled by the SDK (``Resolve``): a client
+    never sends it, so a fixed template still stands for every call."""
+    if Resolve is None:
+        pytest.skip("this SDK release has no Resolve")
+    root, agent, grant = granted("ask", "survey")
+    server = make_server(root)
+
+    def ask(colour: Annotated[str, Resolve(_pick)]) -> str:
+        return colour
+
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        server.tool(resource="survey")(ask)
+    assert "names none of its arguments" not in caplog.text
+
+    intent = {"action": "ask", "target": "files", "resource": "survey"}
+    credential = agent.sign(intent, valid_seconds=60, parent_credential=grant)
+    assert send(server, "ask", {}, credential) is None
+    # A call that sends an argument anyway is still refused.
+    again = agent.sign(intent, valid_seconds=60, parent_credential=grant)
+    reason = send(server, "ask", {"colour": "red"}, again)
+    assert "names none of the tool's arguments" in reason["detail"]
+
+
+def test_a_call_with_arguments_to_a_tool_with_a_fixed_template_is_refused():
+    root, company = identity()
+    did, agent = identity()
+    intent = {"action": "ping", "target": "files", "resource": "calendar", "delegatee": did}
+    grant = company.sign(intent, valid_seconds=600)
+    server = make_server(root)
+    ran = []
+
+    @server.tool(resource="calendar/status")
+    def ping() -> str:
+        ran.append("ping")
+        return "ok"
+
+    def signed():
+        intent = {"action": "ping", "target": "files", "resource": "calendar/status"}
+        return agent.sign(intent, valid_seconds=60, parent_credential=grant)
+
+    reason = send(server, "ping", {"made_up": "x"}, signed())
+    assert reason["reason"] == "credential does not match request"
+    assert "names none of the tool's arguments" in reason["detail"]
+    assert ran == []
+    assert send(server, "ping", {}, signed()) is None
+    assert ran == ["ping"]
+
+
+def test_guard_server_refuses_each_call_to_a_tool_whose_template_names_no_argument(caplog):
+    root, company = identity()
+    did, agent = identity()
+
+    def grant(action):
+        intent = {"action": action, "target": "files", "resource": "reports", "delegatee": did}
+        return company.sign(intent, valid_seconds=600)
+
+    def signed(action, resource):
+        intent = {"action": action, "target": "files", "resource": resource}
+        return {META_KEY: agent.sign(intent, parent_credential=grant(action))}
+
+    guard = make_server(root).vouch_guard
+    # A tool the server holds: it still starts, the owner hears why, and
+    # every call to the tool is refused.
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        held_now = guard_server(sdk_server(), guard=guard, resource={"read_file": "reports"})
+    assert "names none of its arguments" in caplog.text
+    for args in ({"path": "q3"}, {}):
+        refused, text, _ = over_mcp(held_now, "read_file", args, signed("read_file", "reports"))
+        assert refused and "names none of the tool's arguments" in refusal(text)["detail"]
+    caplog.clear()
+
+    # A tool added after: the owner hears of it, and every call to it is refused.
+    from _mcp_kit import SdkServer
+
+    later = SdkServer("files")
+    ran = []
+    guard_server(later, guard=guard, resource={"read_file": "reports", "ping": "reports/up"})
+
+    @later.tool()
+    def read_file(path: str) -> str:
+        ran.append(path)
+        return path
+
+    @later.tool()
+    def ping() -> str:
+        return "ok"
+
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        refused, text, _ = over_mcp(
+            later, "read_file", {"path": "q3"}, signed("read_file", "reports")
+        )
+    assert refused and refusal(text)["reason"] == "credential does not match request"
+    assert "names none of the tool's arguments" in refusal(text)["detail"]
+    assert ran == []
+    assert "names none of its arguments" in caplog.text
+    assert "Every call to it is refused" in caplog.text
+    assert not over_mcp(later, "ping", {}, signed("ping", "reports/up"))[0]
+
+
+def test_the_guard_says_what_to_sign_whatever_the_tools_own_meta_says(held):
+    server = make_server(held[0])
+    own = {INTENT: {"resource": "other/{event}"}, "mine": 1}
+
+    @server.tool(resource="cal/{event}", meta=dict(own))
+    def template(event: str) -> str:
+        return event
+
+    @server.tool(meta=dict(own))
+    def every(event: str) -> str:
+        return event
+
+    @server.tool(resource=lambda a: f"cal/{a['event']}", meta=dict(own))
+    def function(event: str) -> str:
+        return event
+
+    tools = listing(server)
+    metas = {name: getattr(tool, "meta", None) for name, tool in tools.items()}
+    if all(meta is None for meta in metas.values()):
+        pytest.skip("this SDK release does not keep _meta on a tool")
+    assert metas == {
+        "template": {INTENT: {"resource": "cal/{event}"}, "mine": 1},
+        "every": {"mine": 1},
+        # A function is known only to the server: no intent is said for it.
+        "function": {"mine": 1},
+    }
+
+
+def test_guard_server_says_what_to_sign_whatever_the_tools_own_meta_says(held):
+    from _mcp_kit import SdkServer
+
+    server = SdkServer("files")
+    own = {INTENT: {"resource": "other/{path}"}, "mine": 1}
+
+    @server.tool(meta=dict(own))
+    def read_file(path: str) -> str:
+        return path
+
+    @server.tool(meta=dict(own))
+    def stat_file(path: str) -> str:
+        return path
+
+    guard = make_server(held[0]).vouch_guard
+    guard_server(
+        server,
+        guard=guard,
+        resource={"read_file": "reports/{path}", "stat_file": lambda a: a["path"]},
+    )
+    _, _, tools = over_mcp(server, "read_file", {"path": "q3"})
+    assert tools["read_file"].meta == {INTENT: {"resource": "reports/{path}"}, "mine": 1}
+    assert tools["stat_file"].meta == {"mine": 1}
+
+
+@pytest.mark.parametrize("value", ["*", "**", "wor*", "a*b"])
+def test_a_star_in_an_argument_is_refused_by_the_guard(held, value):
+    root, agent, grant = held
+    server = make_server(root)
+    ran = []
+
+    @server.tool(resource="reports/{path}")
+    def read_file(path: str) -> str:
+        ran.append(path)
+        return path
+
+    intent = {"action": "read_file", "target": "files", "resource": f"reports/{value}"}
+    credential = agent.sign(intent, valid_seconds=60, parent_credential=grant)
+    reason = send(server, "read_file", {"path": value}, credential)
+    assert reason["reason"] == "credential does not match request"
+    assert "holds '*', which a rule reads as a pattern" in reason["detail"]
+    assert ran == []
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object", "properties": {"credential": {"type": "string"}}},
+        {"type": "object", "properties": {}},
+        {"type": "object"},
+        {"type": "object", "additionalProperties": True},
+    ],
+)
+def test_a_listing_that_names_only_the_credential_still_checks_the_call(schema):
+    # A low-level server whose listing names no argument of its own, or only
+    # the guard's credential, while its handler reads what the call sends.
+    import mcp.types as types
+    from _mcp_kit import lowlevel_server
+
+    root, agent, grant = granted("read", "reports")
+    ran = []
+
+    async def tools():
+        return [types.Tool(name="read", inputSchema=schema)]
+
+    async def run(name, arguments):
+        ran.append(dict(arguments))
+        return [types.TextContent(type="text", text=json.dumps(arguments))]
+
+    server = lowlevel_server("files", tools=tools, call=run)
+    guard = make_server(root).vouch_guard
+    guard_server(server, guard=guard, resource={"read": "reports"})
+
+    def signed():
+        intent = {"action": "read", "target": "files", "resource": "reports"}
+        return {META_KEY: agent.sign(intent, valid_seconds=60, parent_credential=grant)}
+
+    refused, text, _ = over_mcp(server, "read", {"path": "secret"}, signed())
+    assert refused and "names none of the tool's arguments" in refusal(text)["detail"]
+    assert ran == []
+    # A call that sends nothing runs: there is nothing a credential leaves out.
+    refused, text, _ = over_mcp(server, "read", {}, signed())
+    assert not refused, text
+    assert ran == [{}]

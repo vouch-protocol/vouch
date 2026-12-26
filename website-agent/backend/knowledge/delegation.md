@@ -27,6 +27,8 @@ The resource is a plain prefix, not a pattern. `--resource orders` covers `order
 
 A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
 ```bash
@@ -277,7 +279,7 @@ vouch verify chain.json
 
 It says in words what each grant lets whom do, and until when. When you don't trust who gave the first one, it prints the command to run if you do.
 
-A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
+A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. With a policy (`policy=`), `vouch.verify` accepts a grant only when you pass `as_grant=True`, whether it names a target or not: a grant is never the credential for a call. The policy then checks who signed the grant. When it has rules and names its `target`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. Its rules apply to each call made under it. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
 
 From the command line, `vouch delegate` writes the grant or the chain to hand on. A resource covers everything under it, so write `--resource reports`. The command refuses `reports/**` and `./reports`, which would cover nothing, and prints what to type instead.
 
@@ -315,9 +317,9 @@ Where the trusted roots come from:
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
 - The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
-- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits for a call, and look-ups only where `network` lets them go. The policy in your home folder sets no limits on a call.
+- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
-A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
+A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root. A credential with no chain needs no roots.
 
 A guard (`vouch.guard.Guard`) applies the same idea from the policy file. With `trust.roots` set:
 
@@ -399,7 +401,7 @@ Then the verifier checks each link:
 
 When the caller requires the post-quantum profile, or a grant issuer's DID document publishes an ML-DSA-44 key, every grant must carry a valid proof set.
 
-If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.).
+If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.). The answer also has a fixed `code` that your program can match on, for example `scope_exceeds_parent`. The list of codes is in the Troubleshooting Reference, under "Reading a refusal".
 
 The same check is available directly as `vouch.verifier.verify_delegation_chain`. The TypeScript SDK, the Go sidecar, and the Rust core apply the same rules.
 
@@ -452,7 +454,7 @@ A caller can set its own budget too, such as `max_depth=`.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
 - **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes a budget the caller set.
-- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. A caller gets a chain from a root the server trusts. A server owner who decides to trust the root passes `trusted_roots=`, or runs `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed verification. Usually a key rotation or a DID Doc cache miss.
 
 ## Common patterns

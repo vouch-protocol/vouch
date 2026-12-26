@@ -45,7 +45,7 @@ def test_reputation_policy_refuses_a_naive_at():
 def test_reputation_snapshot_with_a_loose_valid_from_is_unusable(monkeypatch):
     import vouch.profiles.reputation.policy as rp
 
-    monkeypatch.setattr(rp, "verify_reputation_credential", lambda v, k: (True, {}))
+    monkeypatch.setattr(rp, "_signed_snapshot", lambda v, k: (True, {}))
     from vouch.profiles.reputation.ledger import REPUTATION_CREDENTIAL_TYPE
     from vouch.profiles.reputation.policy import ReputationPolicy, evaluate_reputation
 

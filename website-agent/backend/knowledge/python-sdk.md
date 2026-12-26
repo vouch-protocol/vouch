@@ -170,11 +170,11 @@ A "valid" answer means all of these held:
   - Turn it off for one check with `replay_store=False`.
   - Single use covers credentials valid for 12 hours or less. A longer-lived one, such as a badge, is meant to be shown many times and isn't remembered (`max_replay_window=` moves that line).
 
-The answer also carries `.reason`, a short fixed explanation when it's not valid.
+The answer also carries `.reason`, a short fixed explanation when it's not valid. When a chain of grants is the problem, or the credential was already used, `.code` has one fixed word for it, such as `scope_exceeds_parent` or `nonce_replay`.
 
 To check only a credential's shape and dates, with no signature check, call `Verifier.check_structure_only(credential)`. It never says who made the credential. So use it to reject junk early, never to trust one.
 
-To apply a policy file's `trust`, `credential`, `checks` and `network` sections, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid.
+To apply a policy file's `trust`, `credential`, `checks`, `network` and `rules` sections, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid. When the policy has rules, the credential's action, target and resource must fit them, as they must for a guard. When the policy has rules, the credential must name the policy's `target` (when it names one), and the resource must be one name, with no `*` in it (a tool that signs all its arguments may have `*` in a value, as a guard takes it). A status list older than the `statusMaxAge` of the rule's tier isn't used, as in a guard. A rules document with no rules allows nothing. A call the rules don't allow comes back not valid, with a reason such as "no matching rule". So does a call whose rule names a freshness tier that needs a live session, a fresh intent seal or an authority check, because only a guard sees those. With a policy, check a delegation grant with `as_grant=True`: a grant is never the credential for a call. When the policy has rules and names its `target`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant.
 
 The async form looks up DIDs in parallel and caches them. It takes the same arguments and returns the same answer:
 
@@ -192,7 +192,7 @@ On an instance, `await Verifier(...).acheck_vouch_credential(...)` is the async 
 A guard decides whether a call may run. It sits on the receiving side.
 
 1. `Guard()` reads the policy file `vouch-policy.json`.
-2. `guard.check(credential, Call(action=..., resource=...))` returns a `Decision` (`.allowed`, `.reason`, `.detail`, `.passport`, `.rule_id`).
+2. `guard.check(credential, Call(action=..., resource=...))` returns a `Decision` (`.allowed`, `.reason`, `.detail`, `.code`, `.passport`, `.rule_id`).
 
 The same engine sits behind `vouch.guard.require` for functions, `vouch.guard.mcp`, `vouch.guard.fastapi`, `vouch.guard.hasura`, `vouch.guard.openai` and `vouch.guard.a2a`.
 
@@ -266,6 +266,25 @@ print(score.score, score.tier)  # e.g., 85, "trusted"
 ```
 
 Backends: `MemoryReputationStore`, `RedisReputationStore`, `KafkaReputationStore`.
+
+A read raises `ReputationStoreError` when the store cannot answer. For example,
+Redis is down, or it holds a value the store did not write. You get an error,
+never a neutral score in place of an unknown one. Catch it where you read a
+score, and treat the agent as one you do not know yet:
+
+```python
+from vouch.profiles.reputation.engine import ReputationStoreError
+
+try:
+    score = await engine.get_score(did)
+except ReputationStoreError:
+    score = None  # unknown, so give this agent the least room
+```
+
+A slash or a boost takes a finite number, such as `5` or `2.5`. Infinity or NaN
+(not a number) is refused with a `ValueError`. An amount that is not an int or a
+float, such as `True`, is refused with a `TypeError`. Nothing is saved when an
+amount is refused.
 
 ## DID-level revocation
 
@@ -559,6 +578,7 @@ History can't know a post-quantum proof was expected unless you give the signer'
 | `vouch.policy` | The policy file reader (`load_policy`) and rule matcher |
 | `vouch.profiles.reputation` | Reputation engine and storage |
 | `vouch.profiles.budgets` | Budget credentials and the payment verifier (`check_and_record`) |
+| `vouch.limit_store` | Where spending totals are kept: in memory, in a file, or in a store of your own |
 | `vouch.accountability.audit_trail` | Hash-chained audit trail, signed exports and signed heads |
 | `vouch.accountability.history` | One agent's history from local sources, each record checked (`vouch history`) |
 | `vouch.identity.spiffe` | The SPIFFE bridge: SVID checks, `issue_binding`, `verify_binding`, `SpiffeBindings` |

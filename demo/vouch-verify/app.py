@@ -541,8 +541,8 @@ with tab_verify:
                             results["vouch"]["verified"] = True
                             results["vouch"]["signer"] = sidecar_data.get("display_name", "Unknown")
                             results["vouch"]["did"] = sidecar_data.get("did", "Unknown")
-                        except:
-                            pass
+                        except (ValueError, AttributeError):
+                            results["vouch"]["verified"] = False
                     
                     # Check C2PA
                     progress.progress(66, text="Checking C2PA provenance...")

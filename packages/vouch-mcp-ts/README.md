@@ -102,12 +102,17 @@ server.registerTool(
 for `reports` covers this tool. Clients read the template in the tool's description,
 and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
 works too: it gets them as the client sent them, before the tool's own checks run.
+A client cannot read a function, so `_meta` names no resource for a tool with one.
 Without `resource`, a credential is for exactly one set of arguments.
 
 The signature covers what the template names and nothing else, so name every
 argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
 last. An argument has to be text, a number, or true or false, and a value cannot
 lead out of what you wrote in front of it.
+A value with a `*` in it is refused, because a rule reads `*` as a pattern for
+many names. A tool that takes arguments needs a template that names one: under a
+template with no `{name}`, the server still starts, the log shows a template that
+works, and every call to that tool is refused.
 
 For a tool that spends, `amount: 'amount'` names the argument that holds the
 amount. The credential must then state the same amount, so a spending cap in the
@@ -240,6 +245,10 @@ Reasons are stable strings you can alert on: `no credential`,
 `credential not readable`, `credential did not verify`, `untrusted issuer`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
+
+When a chain of grants is refused, or a credential was already used, the answer can also have a `code`: one fixed word,
+such as `nonce_replay`, spelled the same in every language of Vouch Protocol. For your own log, `.decision.code` holds
+the exact code.
 
 One structured line goes to stderr per decision:
 

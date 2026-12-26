@@ -26,6 +26,12 @@ public struct VouchAgent {
     // copies of this value.
     private let state = VerifierState()
 
+    /// The clock the replay mark reads, for tests in this module.
+    var markClock: () -> Double {
+        get { state.markClock }
+        nonmutating set { state.markClock = newValue }
+    }
+
     /// The raw seed, for same-module ergonomic layers (e.g. ``VouchFleet``).
     var seedData: Data { seed }
 
@@ -117,11 +123,13 @@ public struct VouchAgent {
               let key = replay["key"] as? String,
               let expires = (replay["expiresAt"] as? NSNumber)?.doubleValue
         else { return true }
-        let now = Date().timeIntervalSince1970
-        state.seen = state.seen.filter { $0.value >= now }
-        if state.seen[key] != nil { return false }
-        state.seen[key] = expires
-        return true
+        // Read once more here: a credential that ended while it was being
+        // checked is refused. The core keeps a key until validUntil plus the
+        // largest skew any verifier may allow (120 s); this agent allows 30 s.
+        let now = state.markClock()
+        let largestSkew = 120.0, skew = 30.0
+        if expires - largestSkew + skew < now { return false }
+        return state.seen.remember(key, expires: expires, now: now)
     }
 
     // An Ed25519 key as JWK text, the form trustedKeys takes.
@@ -162,11 +170,13 @@ public struct VouchAgent {
         return "\(did)#key-1"
     }
 
+    /// A date as the protocol writes it, 2026-12-04T13:05:09Z. ISO8601DateFormatter
+    /// has no region: it always counts years the Gregorian way and writes the
+    /// time with colons, whatever the computer's region is.
     static func iso(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
+        let f = ISO8601DateFormatter()
         f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        f.formatOptions = [.withInternetDateTime]
         return f.string(from: date)
     }
 }
@@ -282,5 +292,36 @@ public enum VouchAgentError: Error {
 final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]
-    var seen: [String: Double] = [:]
+    var seen = ReplayMemory()
+    // The clock the replay mark reads, in seconds since the epoch. Tests set
+    // another one.
+    var markClock: () -> Double = { Date().timeIntervalSince1970 }
+}
+
+/// The short-lived credentials a ``VouchAgent`` has accepted (replay key to
+/// keep-until, epoch seconds), the same rule as the Python, TypeScript and Go
+/// replay stores. An entry is kept two minutes after its end. When the clock is
+/// set back to before the end of an entry that was dropped, it cannot say what
+/// was used before, so it refuses until the clock is past that end. The caller
+/// holds the lock.
+struct ReplayMemory {
+    /// Seconds an entry is kept after its end (the same in every language).
+    static let keepEndedSeconds: Double = 120
+
+    private var seen: [String: Double] = [:]
+    // The latest end of any entry that is no longer held.
+    private var dropped = -Double.infinity
+
+    /// Record `key` until `expires`. True for a first use; false for a replay,
+    /// or when the clock was set back and it cannot say.
+    mutating func remember(_ key: String, expires: Double, now: Double) -> Bool {
+        if let until = seen[key], now <= until { return false }
+        if now <= dropped { return false }
+        for (old, end) in seen where end < now - ReplayMemory.keepEndedSeconds {
+            seen.removeValue(forKey: old)
+            dropped = max(dropped, end)
+        }
+        seen[key] = max(seen[key] ?? expires, expires)
+        return true
+    }
 }

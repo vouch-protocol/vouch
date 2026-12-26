@@ -46,7 +46,9 @@ use crate::multikey;
 use crate::pq;
 use crate::revoked_list::{self, RevokedList};
 use crate::status_list;
-use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
+use crate::time::{
+    check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState, MAX_CLOCK_SKEW_SECONDS,
+};
 
 /// The refusal when the issuer's key cannot be established.
 pub const REASON_NO_KEY: &str = "no key to check the signature with";
@@ -235,7 +237,10 @@ pub struct ReplayIdentity {
     /// The replay key ([`crate::credentials::replay_key`]).
     pub key: String,
     /// Seconds since the epoch until which the key is kept: validUntil plus
-    /// the clock skew.
+    /// the largest clock skew any verifier may allow
+    /// ([`MAX_CLOCK_SKEW_SECONDS`]), whatever skew this verifier uses. A
+    /// store shared by verifiers with different skews then keeps the
+    /// credential for as long as any of them could still accept it.
     pub expires_at: f64,
     /// False when the credential is valid longer than the replay window: it
     /// is meant to be shown many times, so the host neither refuses nor
@@ -274,6 +279,18 @@ pub struct Decision {
 }
 
 impl Decision {
+    /// The fixed code of a refusal ([`crate::help::REFUSAL_CODES`]), the same
+    /// in every language, such as `link_signature_invalid`. `None` when the
+    /// credential is valid, or when the refusal has no code. It is for showing,
+    /// logging and testing: read `valid` to decide. [`decide_json`] does not
+    /// carry it.
+    pub fn code(&self) -> Option<&'static str> {
+        if self.valid {
+            return None;
+        }
+        crate::help::code_for(self.reason.as_deref()?, None)
+    }
+
     fn refuse(reason: impl Into<String>) -> Self {
         Self {
             valid: false,
@@ -1265,31 +1282,30 @@ pub fn replay_window_too_long(credential: &Value, max_replay_window_seconds: f64
     Ok(window_seconds(credential)? > check_replay_window(max_replay_window_seconds)?)
 }
 
-fn identity_from(
-    cred: &Value,
-    proofs: &Proofs,
-    skew_seconds: i64,
-    max_window: f64,
-) -> Result<ReplayIdentity> {
+fn identity_from(cred: &Value, proofs: &Proofs, max_window: f64) -> Result<ReplayIdentity> {
     let issuer = issuer_did(cred).unwrap_or_default();
     let key = crate::credentials::replay_key(issuer, &proofs.replay_proof_value())?;
     let until = cred
         .get("validUntil")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::Json("credential missing validUntil".into()))?;
-    // As the reference computes it: validUntil read to the microsecond, as
-    // seconds (micros / 10^6, one correctly rounded division), plus the skew.
+    // validUntil read to the microsecond, as seconds (micros / 10^6, one
+    // correctly rounded division), plus the largest skew any verifier may
+    // allow. Verifiers that share a store may each allow a different skew,
+    // and the one that marks a credential must keep it for all of them.
     let until_micros = parse_protocol_time_ns(until)?.div_euclid(1000);
     Ok(ReplayIdentity {
         key,
-        expires_at: until_micros as f64 / 1e6 + skew_seconds as f64,
+        expires_at: until_micros as f64 / 1e6 + MAX_CLOCK_SKEW_SECONDS as f64,
         single_use: !replay_window_too_long(cred, max_window)?,
     })
 }
 
 /// `(replay key, keep-until)` for a credential that has already verified
 /// (the reference's `vouch.verifier.replay_identity`), with whether it is
-/// single use under `max_replay_window_seconds`.
+/// single use under `max_replay_window_seconds`. The keep-until is
+/// validUntil plus [`MAX_CLOCK_SKEW_SECONDS`] for every skew: the skew given
+/// here is only how the proofs are read.
 ///
 /// Errors: a skew outside 0..120, a malformed `now` or validity window, a
 /// replay window that is not a positive number, or proofs of a shape the
@@ -1307,12 +1323,7 @@ pub fn replay_identity(
     let issuer = issuer_did(credential).unwrap_or_default();
     let proofs =
         read_proofs(credential, issuer, now, skew).map_err(|p| CoreError::Json(p.into()))?;
-    identity_from(
-        credential,
-        &proofs,
-        clock_skew_seconds,
-        max_replay_window_seconds,
-    )
+    identity_from(credential, &proofs, max_replay_window_seconds)
 }
 
 // ---------------------------------------------------------------------------
@@ -1789,7 +1800,6 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         replay: Some(identity_from(
             cred,
             &proofs,
-            input.clock_skew_seconds,
             input.max_replay_window_seconds,
         )?),
         issuer_key: keys.ed25519.clone(),
@@ -2719,6 +2729,16 @@ mod tests {
         assert!(!showable_did("did:web:"));
         assert!(!showable_did("did:web:a b"));
         assert!(!showable_did(&format!("did:web:{}", "a".repeat(201))));
+        assert!(showable_did(&format!("did:{}:x", "a".repeat(51))));
+        // Any plain DID is named, however long its method. A reason past the
+        // lookup limit has no code; the refusal stands.
+        let long = format!("did:{}:x", "a".repeat(9000));
+        assert!(showable_did(&long));
+        let named = untrusted_root_reason(Some(&long), true);
+        assert!(named.contains(&long));
+        assert_eq!(crate::help::code_for(&named, None), None);
+        let fits = format!("did:{}:x", "a".repeat(4000));
+        assert!(untrusted_root_reason(Some(&fits), false).contains(&fits));
         assert_eq!(
             untrusted_root_reason(Some("did:web:root.example"), true),
             "the chain's starting point is not trusted: run `vouch trust did:web:root.example` \

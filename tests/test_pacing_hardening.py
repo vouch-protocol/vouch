@@ -386,6 +386,38 @@ class TestPreRegistrationWindow:
         )
         assert later.admitted is True
 
+    @pytest.mark.parametrize(
+        "bad",
+        [10**20 + 1, 2**64, float("nan"), float("inf"), object()],
+        ids=["wide", "two-to-64", "nan", "inf", "object"],
+    )
+    def test_a_submitted_value_with_no_exact_form_is_a_mismatch(self, bad):
+        operator_kp, operator = identity("operator.example.com")
+        _, peer = identity("institute.example.org")
+        now, registration = self._backdated(operator, peer)
+        execution = issue_execution(operator, registration=registration)
+        decision = decide_admission(
+            execution,
+            registration,
+            {"scale": bad},
+            operator_kp.public_key_jwk,
+            first_seen=now,
+            now=now + timedelta(days=8),
+        )
+        assert decision.admitted is False
+        assert decision.reason == prereg_mod.REASON_CONFIG_MISMATCH
+        assert (
+            check_admission(
+                execution,
+                registration,
+                {"scale": bad},
+                operator_kp.public_key_jwk,
+                first_seen=now,
+                now=now + timedelta(days=8),
+            )
+            == prereg_mod.REASON_CONFIG_MISMATCH
+        )
+
     def test_asserted_dates_never_rest_on_opens_at_alone(self):
         operator_kp, operator = identity("operator.example.com")
         _, peer = identity("institute.example.org")

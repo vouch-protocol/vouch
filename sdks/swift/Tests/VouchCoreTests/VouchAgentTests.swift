@@ -35,6 +35,19 @@ final class VouchAgentTests: XCTestCase {
         XCTAssertFalse(try a.verify(signedByB))
     }
 
+    func testACredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept() throws {
+        let agent = try VouchAgent.create()
+        let signed = try agent.sign(action: "read", target: "t", resource: "https://x/y")
+        // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+        let real = agent.markClock
+        agent.markClock = { Date().timeIntervalSince1970 + 400 }
+        XCTAssertFalse(try agent.verify(signed))
+        agent.markClock = real
+        // It was not kept as used: in time, it is accepted once.
+        XCTAssertTrue(try agent.verify(signed))
+        XCTAssertFalse(try agent.verify(signed))
+    }
+
     func testVerifyRefusesForgedTamperedAndExpired() throws {
         let a = try VouchAgent.create()
         let b = try VouchAgent.create(domain: "b.example")
