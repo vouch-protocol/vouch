@@ -833,9 +833,15 @@ class HeartbeatValidator:
         # lapse time from then; one that had lapsed by then stays lapsed.
         last = head.get("seen") or head.get("at")
         started = self._started or now
-        if self._overdue(last, started):
+        if last is None:
+            # Written before lapses were held, so no time was recorded: count
+            # it as seen when this validator started. Turning the setting on
+            # then does not stop agents that are still beating.
+            since = started
+        elif self._overdue(last, started):
             return "lapsed"
-        since = max(_parse_iso(last), started)
+        else:
+            since = max(_parse_iso(last), started)
         return "lapsed" if (now - since).total_seconds() >= self._lapse_seconds() else None
 
     def _listed(self, did: str) -> bool:

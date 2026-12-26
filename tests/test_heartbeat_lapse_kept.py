@@ -459,6 +459,39 @@ def test_a_session_that_had_lapsed_before_a_restart_stays_lapsed(tmp_path):
     assert follow(again, session, clock) == ["predecessor_lapsed"]
 
 
+@pytest.mark.parametrize("listed", [True, False])
+def test_turning_the_setting_on_keeps_beating_agents_going(tmp_path, listed):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    keys = Keys() if listed else None
+    agent = keys.add(named_signer("did:web:a.example")) if keys else did_key_signer()
+    store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
+    lineage = LineageRegistry(path=path, background_compaction=False)
+    v = validator(clock, store=store, lineage=lineage, keys=keys, requires_reset=False)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(20):
+        clock.advance(v.interval_seconds)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    again = restarted(v, clock, path, keys)  # the setting is now on
+    clock.advance(1)
+    assert again.validate(session.build_request(now=clock()).to_dict()).ok
+    assert follow(again, session, clock) == []
+
+
+def test_after_turning_the_setting_on_a_quiet_session_still_lapses(tmp_path):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    lineage = LineageRegistry(path=path, background_compaction=False)
+    v = validator(clock, lineage=lineage, requires_reset=False)
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    again = restarted(v, clock, path)
+    clock.advance(again._lapse_seconds())
+    assert follow(again, session, clock) == ["predecessor_lapsed"]
+
+
 def test_after_a_restart_a_quiet_session_lapses_a_lapse_time_later(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
