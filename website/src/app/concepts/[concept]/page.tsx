@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ConceptBody from '../ConceptBody';
+import FlowDiagram from '../FlowDiagram';
 import JobCardView from '../JobCardView';
 import { CONCEPTS, getConcept } from '../concepts-data';
 
@@ -41,6 +42,14 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{concept.intro}</p>
         </div>
       </section>
+
+      {concept.flow && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <FlowDiagram steps={concept.flow} title="How it flows, step by step" id={`flow-${concept.id}`} />
+          </div>
+        </section>
+      )}
 
       {concept.card && (
         <section className="border-b border-rule">

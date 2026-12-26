@@ -23,7 +23,8 @@
               "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Call",
@@ -51,7 +52,8 @@
               "summary": "The session voucher that came with the call, as JSON."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Guard.cs"
+          "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Decision",
@@ -103,7 +105,8 @@
               "summary": "The arguments that were checked, for a call `Guard.CheckToolCall` allowed. Run the tool with these. Reading them after a refusal throws."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Guard.cs"
+          "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "RefusedException",
@@ -123,7 +126,8 @@
               "summary": "A fixed code for the refusal, for programs."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Guard.cs"
+          "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "GuardOptions",
@@ -171,7 +175,8 @@
               "summary": "Takes one line for each decision. Leave it out to write them to standard error."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Guard.cs"
+          "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Guard",
@@ -211,7 +216,8 @@
               "summary": "Check a call on another thread, and run body only on a yes."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Guard.cs"
+          "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "GuardReason",
@@ -323,7 +329,8 @@
               "summary": "Every reason a guard can give."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/GuardReason.cs"
+          "file": "sdks/dotnet/VouchCore/GuardReason.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "PolicyException",
@@ -335,14 +342,16 @@
               "summary": "Every problem found, such as vouch-policy.json: /rules/0/did: must be a DID or \"*\"."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Policy.cs"
+          "file": "sdks/dotnet/VouchCore/Policy.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "RuleDecision",
           "kind": "record",
           "summary": "What the rules alone say about a call. A yes here says nothing about who is calling: only `Guard` checks that.",
           "members": [],
-          "file": "sdks/dotnet/VouchCore/Policy.cs"
+          "file": "sdks/dotnet/VouchCore/Policy.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Policy",
@@ -370,14 +379,16 @@
               "summary": "Ask the rules alone. It checks no credential, so never let a call run on this answer. Use it to test your rules, or to show someone what they may do."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Policy.cs"
+          "file": "sdks/dotnet/VouchCore/Policy.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "IReplayStore",
           "kind": "interface",
           "summary": "Remembers used credentials, so that one is good for one call. Write your own over a shared database when more than one server takes the same calls.",
           "members": [],
-          "file": "sdks/dotnet/VouchCore/ReplayStore.cs"
+          "file": "sdks/dotnet/VouchCore/ReplayStore.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "MemoryReplayStore",
@@ -405,7 +416,8 @@
               "summary": "<inheritdoc/>"
             }
           ],
-          "file": "sdks/dotnet/VouchCore/ReplayStore.cs"
+          "file": "sdks/dotnet/VouchCore/ReplayStore.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -429,7 +441,8 @@
               "summary": "The policy document, as vouch-policy.json holds it. Save it when the rules outgrow the code."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Rules.cs"
+          "file": "sdks/dotnet/VouchCore/Rules.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "StatusCheck",
@@ -445,7 +458,8 @@
               "summary": "Your own code checks the status. Verify does not look at it."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -461,7 +475,8 @@
               "summary": "Why it was refused, such as status_unavailable or revoked. Null when it is good."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOptions",
@@ -497,7 +512,8 @@
               "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyDelegatedChainOptions",
@@ -537,7 +553,8 @@
               "summary": "The status lists you fetched: a JSON object from each list URL to its list. Default: none."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchException",
@@ -550,11 +567,13 @@
             },
             {
               "signature": "public string? Help",
-              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent."
+              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public string? Code",
-              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as scope_exceeds_parent, or null when there is none. It is spelled the same in every language."
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as scope_exceeds_parent, or null when there is none. It is spelled the same in every language.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Vouch.cs"
@@ -566,11 +585,13 @@
           "members": [
             {
               "signature": "public static string? HelpFor(string reason, string? detail = null)",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string? CodeFor(string reason, string? detail = null)",
-              "summary": "The fixed code for a refusal reason (and its detail), such as scope_exceeds_parent or nonce_replay: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as scope_exceeds_parent or nonce_replay: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Version()",
@@ -586,7 +607,8 @@
             },
             {
               "signature": "public static string AttachProof(string credentialJson, string seedB64, string verificationMethod, string created)",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `Sign` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `Sign` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Sign(string credentialJson, string seedB64, string verificationMethod, string created)",
@@ -662,7 +684,8 @@
             },
             {
               "signature": "public static string VerifyWithKeys(string credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: for that, use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional VerifyWithKeys, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms of this call and give the same answer."
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: for that, use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional VerifyWithKeys, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms of this call and give the same answer.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = \"[]\", bool requirePostQuantum = false, long clockSkewSeconds = 30, string? slhdsaPublicB64 = null)",
@@ -686,7 +709,8 @@
             },
             {
               "signature": "public static string GenerateSlhdsa128()",
-              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `GenerateEd25519` and `GenerateMldsa44`. `Slhdsa128Generate` is the earlier name for the same call."
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `GenerateEd25519` and `GenerateMldsa44`. `Slhdsa128Generate` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Slhdsa128Generate()",
@@ -854,7 +878,8 @@
             },
             {
               "signature": "public VerifyOutcome Verify(string credentialJson, StatusCheck status)",
-              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static bool VerifyWith(string credentialJson, string publicB64)",
@@ -922,7 +947,8 @@
             },
             {
               "signature": "public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)",
-              "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with named options. `VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential, under the name every Vouch Protocol SDK shares. A map from DID to key is used exactly as the positional trustedRoots is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519)."
+              "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with named options. `VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential, under the name every Vouch Protocol SDK shares. A map from DID to key is used exactly as the positional trustedRoots is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519).",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchFleet.cs"
@@ -1750,143 +1776,178 @@
             },
             {
               "signature": "public static string MintRobotIdentity(string robotSeedB64, string paramsJson)",
-              "summary": "`MintIdentity`: the robot signs its own identity credential."
+              "summary": "`MintIdentity`: the robot signs its own identity credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyRobotIdentity(string credentialJson, string publicB64, string? issuerDid = null)",
-              "summary": "`VerifyIdentity`."
+              "summary": "`VerifyIdentity`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildRobotIdentityCredential(string seedB64, string paramsJson)",
-              "summary": "`BuildRobotIdentity`: a maker signs a credential about a robot."
+              "summary": "`BuildRobotIdentity`: a maker signs a credential about a robot.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildRobotHeartbeat(string robotSeedB64, string paramsJson)",
-              "summary": "`BuildHeartbeat`."
+              "summary": "`BuildHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyRobotHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)",
-              "summary": "`VerifyHeartbeat`."
+              "summary": "`VerifyHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildKillswitchCredential(string authoritySeedB64, string paramsJson)",
-              "summary": "`BuildKillswitch`."
+              "summary": "`BuildKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyKillswitchCredential(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)",
-              "summary": "`VerifyKillswitch`."
+              "summary": "`VerifyKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildDelegationLease(string signerSeedB64, string paramsJson)",
-              "summary": "`BuildLease`."
+              "summary": "`BuildLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyDelegationLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)",
-              "summary": "`VerifyLease`."
+              "summary": "`VerifyLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildPerceptionAttestation(string robotSeedB64, string paramsJson)",
-              "summary": "`BuildPerception`."
+              "summary": "`BuildPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyPerceptionAttestation(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)",
-              "summary": "`VerifyPerception`."
+              "summary": "`VerifyPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildProvenanceAttestation(string signerSeedB64, string paramsJson)",
-              "summary": "`BuildProvenance`."
+              "summary": "`BuildProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyProvenanceAttestation(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)",
-              "summary": "`VerifyProvenance`."
+              "summary": "`VerifyProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildPhysicalScopeCredential(string signerSeedB64, string paramsJson)",
-              "summary": "`BuildScope`."
+              "summary": "`BuildScope`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)",
-              "summary": "`CheckAction`: the scope credential's signature is checked first."
+              "summary": "`CheckAction`: the scope credential's signature is checked first.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string CheckPhysicalAction(string scopeJson, string actionJson)",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `CheckSignedPhysicalAction`, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}."
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `CheckSignedPhysicalAction`, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string AttachCredentialStatus(string credentialJson, string signerSeedB64, string paramsJson)",
-              "summary": "`AttachStatus`. The credential comes first, then the seed."
+              "summary": "`AttachStatus`. The credential comes first, then the seed.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)",
-              "summary": "`BuildStatusEntry`."
+              "summary": "`BuildStatusEntry`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static bool CheckRobotCredentialStatus(string credentialJson, string statusListCredentialJson, string publicKeysJson, string statusPurpose = \"revocation\", string? nowIso = null)",
-              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: publicKeysJson maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `VouchException`. False means the bit is clear, or the credential has no entry for that purpose. nowIso is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `CheckStatus` reads the bit alone and checks no signature."
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: publicKeysJson maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `VouchException`. False means the bit is clear, or the credential has no entry for that purpose. nowIso is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `CheckStatus` reads the bit alone and checks no signature.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyBlackboxChain(string entriesJson, string? genesisPrevHash)",
-              "summary": "`VerifyChain`: the black-box log's hash chain."
+              "summary": "`VerifyChain`: the black-box log's hash chain.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string SummarizeEntries(string entriesJson, string? head)",
-              "summary": "`SummarizeSafety`."
+              "summary": "`SummarizeSafety`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BlackboxAppendEntry(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)",
-              "summary": "`BlackboxAppend`."
+              "summary": "`BlackboxAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BlackboxOpenEntry(string entryJson, string keyB64)",
-              "summary": "`BlackboxOpen`."
+              "summary": "`BlackboxOpen`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string SafetyAppendEntry(string paramsJson)",
-              "summary": "`SafetyAppend`."
+              "summary": "`SafetyAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string PerceptionRecordEntry(string paramsJson)",
-              "summary": "`PerceptionRecord`."
+              "summary": "`PerceptionRecord`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyOwnershipChain(string paramsJson)",
-              "summary": "`VerifyCustodyChain`: who owns the robot, sale by sale."
+              "summary": "`VerifyCustodyChain`: who owns the robot, sale by sale.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildCustodyHead(string robotSeedB64, string paramsJson)",
-              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildOwnershipHead(string robotSeedB64, string paramsJson)",
-              "summary": "`BuildCustodyHead`."
+              "summary": "`BuildCustodyHead`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BuildBundleCustodyTransfer(string seedB64, string paramsJson)",
-              "summary": "`BuildCustodyTransfer`: a relay takes a data bundle in its care."
+              "summary": "`BuildCustodyTransfer`: a relay takes a data bundle in its care.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyBundleCustodyTransfer(string paramsJson)",
-              "summary": "`VerifyCustodyTransfer`."
+              "summary": "`VerifyCustodyTransfer`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string BundleCustodyChainOk(string paramsJson)",
-              "summary": "`CustodyChainOk`."
+              "summary": "`CustodyChainOk`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string SignRobotPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)",
-              "summary": "`SignPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+              "summary": "`SignPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyRobotPostQuantum(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)",
-              "summary": "`VerifyPq`."
+              "summary": "`VerifyPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string IsPostQuantum(string credentialJson)",
-              "summary": "`IsPq`."
+              "summary": "`IsPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string MigrateToPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)",
-              "summary": "`MigrateToPq`."
+              "summary": "`MigrateToPq`.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
@@ -1922,7 +1983,8 @@
               "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Call",
@@ -1954,7 +2016,8 @@
               "summary": "The session voucher that came with the call."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Decision",
@@ -2010,7 +2073,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Decision.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Decision.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Guard",
@@ -2078,7 +2142,8 @@
               "summary": "What `Guard#checkToolCall(String, Tool)` needs to know about a tool. Each part can be left out."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Guard.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Guard.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "GuardReason",
@@ -2190,7 +2255,8 @@
               "summary": "All of them."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/GuardReason.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/GuardReason.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "MemoryReplayStore",
@@ -2222,7 +2288,8 @@
               "summary": "How many keys it holds now."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryReplayStore.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryReplayStore.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Policy",
@@ -2266,7 +2333,8 @@
               "summary": "Where the policy came from."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Policy.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Policy.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "PolicyException",
@@ -2278,7 +2346,8 @@
               "summary": "Every problem that was found."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PolicyException.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PolicyException.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "RefusedException",
@@ -2298,14 +2367,16 @@
               "summary": "The fixed code for the refusal."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RefusedException.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RefusedException.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "ReplayStore",
           "kind": "interface",
           "summary": "Remembers the credentials a `Guard` has accepted, so that each one is good for one call. Servers that share their work must share one store. Write one over a database your servers already use, such as Redis, or use `MemoryReplayStore` for a single process.",
           "members": [],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplayStore.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplayStore.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -2365,7 +2436,8 @@
               "summary": "The rules as `vouch-policy.json` holds them, for when they outgrow the code."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Rules.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Rules.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "StatusCheck",
@@ -2381,7 +2453,8 @@
               "summary": "Your own code checks the status. verify does not look at it."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOptions",
@@ -2425,7 +2498,8 @@
               "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -2441,7 +2515,8 @@
               "summary": "Why it was refused, such as `status_unavailable` or `revoked`."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Vouch",
@@ -2454,11 +2529,13 @@
             },
             {
               "signature": "public static String helpFor(String reason, String detail)",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none. Fixed text; it never repeats what the caller sent."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none. Fixed text; it never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String codeFor(String reason, String detail)",
-              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String version()",
@@ -2474,7 +2551,8 @@
             },
             {
               "signature": "public static String attachProof(String credentialJson, String seedB64, String verificationMethod, String created)",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `#sign` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `#sign` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String sign(String credentialJson, String seedB64, String verificationMethod, String created)",
@@ -2550,7 +2628,8 @@
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional `verifyWithKeys`, `#verifyWithRoots` and `#verifyWithRootKeys` are the earlier forms of this call and give the same answer.\n\nof keys is given together with a post-quantum option"
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional `verifyWithKeys`, `#verifyWithRoots` and `#verifyWithRootKeys` are the earlier forms of this call and give the same answer.\n\nof keys is given together with a post-quantum option",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum)",
@@ -2578,7 +2657,8 @@
             },
             {
               "signature": "public static String generateSlhdsa128()",
-              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `#generateEd25519` and `#generateMldsa44`. `#slhdsa128Generate` is the earlier name for the same call."
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `#generateEd25519` and `#generateMldsa44`. `#slhdsa128Generate` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String slhdsa128Generate()",
@@ -2754,7 +2834,8 @@
             },
             {
               "signature": "public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status)",
-              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64)",
@@ -3690,147 +3771,183 @@
             },
             {
               "signature": "public static String mintRobotIdentity(String robotSeedB64, String paramsJson)",
-              "summary": "`#mintIdentity`: the robot signs its own identity credential."
+              "summary": "`#mintIdentity`: the robot signs its own identity credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid)",
-              "summary": "`#verifyIdentity`."
+              "summary": "`#verifyIdentity`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildRobotIdentityCredential(String seedB64, String paramsJson)",
-              "summary": "`#buildRobotIdentity`: a maker signs a credential about a robot."
+              "summary": "`#buildRobotIdentity`: a maker signs a credential about a robot.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson)",
-              "summary": "`#buildHeartbeat`."
+              "summary": "`#buildHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso)",
-              "summary": "`#verifyHeartbeat`."
+              "summary": "`#verifyHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson)",
-              "summary": "`#buildKillswitch`."
+              "summary": "`#buildKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso)",
-              "summary": "`#verifyKillswitch`."
+              "summary": "`#verifyKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildDelegationLease(String signerSeedB64, String paramsJson)",
-              "summary": "`#buildLease`."
+              "summary": "`#buildLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot)",
-              "summary": "`#verifyLease`."
+              "summary": "`#verifyLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson)",
-              "summary": "`#buildPerception`."
+              "summary": "`#buildPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso)",
-              "summary": "`#verifyPerception`."
+              "summary": "`#verifyPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson)",
-              "summary": "`#buildProvenance`."
+              "summary": "`#buildProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso)",
-              "summary": "`#verifyProvenance`."
+              "summary": "`#verifyProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson)",
-              "summary": "`#buildScope`."
+              "summary": "`#buildScope`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64, String issuerDid, String robotDid)",
-              "summary": "`#checkAction`: the scope credential's signature is checked first."
+              "summary": "`#checkAction`: the scope credential's signature is checked first.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String checkPhysicalAction(String scopeJson, String actionJson)",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `#checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}."
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `#checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson)",
-              "summary": "`#attachStatus`. The credential comes first, then the seed."
+              "summary": "`#attachStatus`. The credential comes first, then the seed.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId)",
-              "summary": "`#buildStatusEntry`."
+              "summary": "`#buildStatusEntry`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson)",
-              "summary": "As `#checkRobotCredentialStatus(String, String, String, String, String)` for revocation, at the host clock."
+              "summary": "As `#checkRobotCredentialStatus(String, String, String, String, String)` for revocation, at the host clock.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson, String statusPurpose, String nowIso)",
-              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `Vouch.VouchException`. False means the bit is clear, or the credential has no entry for that purpose. `nowIso` is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `#checkStatus` reads the bit alone and checks no signature."
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as {\"did:web:fleet.example.com\": \"...\"}. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws `Vouch.VouchException`. False means the bit is clear, or the credential has no entry for that purpose. `nowIso` is the moment to check the list's proof at (RFC 3339 UTC), or null for the host clock. `#checkStatus` reads the bit alone and checks no signature.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash)",
-              "summary": "`#verifyChain`: the black-box log's hash chain."
+              "summary": "`#verifyChain`: the black-box log's hash chain.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String summarizeEntries(String entriesJson, String head)",
-              "summary": "`#summarizeSafety`."
+              "summary": "`#summarizeSafety`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash)",
-              "summary": "`#blackboxAppend`."
+              "summary": "`#blackboxAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String blackboxOpenEntry(String entryJson, String keyB64)",
-              "summary": "`#blackboxOpen`."
+              "summary": "`#blackboxOpen`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String safetyAppendEntry(String paramsJson)",
-              "summary": "`#safetyAppend`."
+              "summary": "`#safetyAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String perceptionRecordEntry(String paramsJson)",
-              "summary": "`#perceptionRecord`."
+              "summary": "`#perceptionRecord`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyOwnershipChain(String paramsJson)",
-              "summary": "`#verifyCustodyChain`: who owns the robot, sale by sale."
+              "summary": "`#verifyCustodyChain`: who owns the robot, sale by sale.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildCustodyHead(String robotSeedB64, String paramsJson)",
-              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildOwnershipHead(String robotSeedB64, String paramsJson)",
-              "summary": "`#buildCustodyHead`."
+              "summary": "`#buildCustodyHead`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String buildBundleCustodyTransfer(String seedB64, String paramsJson)",
-              "summary": "`#buildCustodyTransfer`: a relay takes a data bundle in its care."
+              "summary": "`#buildCustodyTransfer`: a relay takes a data bundle in its care.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyBundleCustodyTransfer(String paramsJson)",
-              "summary": "`#verifyCustodyTransfer`."
+              "summary": "`#verifyCustodyTransfer`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String bundleCustodyChainOk(String paramsJson)",
-              "summary": "`#custodyChainOk`."
+              "summary": "`#custodyChainOk`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String createdIso)",
-              "summary": "`#signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+              "summary": "`#signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64)",
-              "summary": "`#verifyPq`."
+              "summary": "`#verifyPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String isPostQuantum(String credentialJson)",
-              "summary": "`#isPq`."
+              "summary": "`#isPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created)",
-              "summary": "`#migrateToPq`."
+              "summary": "`#migrateToPq`.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
@@ -3886,7 +4003,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Guard.swift"
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Decision",
@@ -3934,7 +4052,8 @@
               "summary": "What the credential says, once verified, as JSON."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Guard.swift"
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "RefusedError",
@@ -3962,7 +4081,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Guard.swift"
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "GuardReason",
@@ -4074,7 +4194,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Guard.swift"
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Guard",
@@ -4110,7 +4231,8 @@
               "summary": "The same check of an MCP `tools/call`, for `async` code."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Guard.swift"
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "PolicyError",
@@ -4130,14 +4252,16 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Policy.swift"
+          "file": "sdks/swift/Sources/VouchCore/Policy.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "PolicySource",
           "kind": "protocol",
           "summary": "Anything a guard can decide by: a `Policy`, or `Rules` written in Swift.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/Policy.swift"
+          "file": "sdks/swift/Sources/VouchCore/Policy.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Policy",
@@ -4165,21 +4289,24 @@
               "summary": "Read a policy from its JSON text."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Policy.swift"
+          "file": "sdks/swift/Sources/VouchCore/Policy.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "ReplayStore",
           "kind": "protocol",
           "summary": "Remembers which credentials were used, so that each one works once.\n\nWrite your own when more than one server checks the same callers, over something they all share. The question and the mark must be one step there (in Redis: `SET key 1 NX EXAT time`), or two servers can both say yes. A guard asks from many threads at once.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift"
+          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "ReplayStoreError",
           "kind": "enum",
           "summary": "Why a `MemoryReplayStore` gave no answer.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift"
+          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "MemoryReplayStore",
@@ -4199,7 +4326,8 @@
               "summary": "True for the first use of a key, false for the next ones. Throws a `ReplayStoreError` when it cannot say."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift"
+          "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -4235,7 +4363,8 @@
               "summary": "The policy document these rules are, as `vouch-policy.json` holds it."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Rules.swift"
+          "file": "sdks/swift/Sources/VouchCore/Rules.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "StatusCheck",
@@ -4251,7 +4380,8 @@
               "summary": "Your own code checks the status. verify does not look at it."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -4267,7 +4397,8 @@
               "summary": "Why it was refused, such as `status_unavailable` or `revoked`. Nil when it is good."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "TrustedRoot",
@@ -4299,14 +4430,16 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchError",
           "kind": "typealias",
           "summary": "The error the core throws for any refusal. `VouchError` is the name the C++ SDK uses too. `CoreError` is the earlier name for the same type, so `catch let error as CoreError` keeps working.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Vouch",
@@ -4319,11 +4452,13 @@
             },
             {
               "signature": "public static func help(forReason reason: String, detail: String? = nil) -> String?",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or nil when the core has none. Fixed text from the core's table. It never repeats what the caller sent."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or nil when the core has none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func code(forReason reason: String, detail: String? = nil) -> String?",
-              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or nil when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or nil when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func canonicalize(_ json: String) throws -> String",
@@ -4351,7 +4486,8 @@
             },
             {
               "signature": "public static func attachProof(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential JSON with that `proof` on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it `attachProof`. `sign(_:seed:verificationMethod:created:)` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential JSON with that `proof` on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it `attachProof`. `sign(_:seed:verificationMethod:created:)` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func sign(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
@@ -4367,7 +4503,8 @@
             },
             {
               "signature": "public static func verify(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot) throws -> VerifyResult",
-              "summary": "`verify` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. A list gives the same answer as `trustedRoots:` does, and a map the same answer as `verifyWithRootKeys`. An empty list trusts nobody. This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`."
+              "summary": "`verify` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. A list gives the same answer as `trustedRoots:` does, and a map the same answer as `verifyWithRootKeys`. An empty list trusts nobody. This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWithRootKeys(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, rootKeys: [String: Data]) throws -> VerifyResult",
@@ -4375,7 +4512,8 @@
             },
             {
               "signature": "public static func verifyWithKeys(_ credentialJson: String, publicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String? = nil, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, requirePostQuantum: Bool = false) throws -> VerifyResult",
-              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`). The form with `ed25519PublicKey:` and `trustedRoots:` is the earlier one and gives the same answer."
+              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`). The form with `ed25519PublicKey:` and `trustedRoots:` is the earlier one and gives the same answer.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWithKeys(_ credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String, clockSkewSeconds: Int64 = 30, trustedRoots: [String] = [], requirePostQuantum: Bool = false) throws -> VerifyResult",
@@ -4531,11 +4669,13 @@
             },
             {
               "signature": "public var help: String?",
-              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged."
+              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public var code: String?",
-              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as `scope_exceeds_parent`, or nil when there is none. It is spelled the same in every language."
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as `scope_exceeds_parent`, or nil when there is none. It is spelled the same in every language.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Vouch.swift"
@@ -4575,7 +4715,8 @@
             },
             {
               "signature": "public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome",
-              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool",
@@ -4597,7 +4738,8 @@
           "kind": "typealias",
           "summary": "Another name for `VouchAgent`, and the clearer one: it holds an identity and signs with it. It is the same type (a type alias), so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`, and code that uses `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchCredentials",
@@ -4649,7 +4791,8 @@
             },
             {
               "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoot: TrustedRoot, revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil) -> ChainResult",
-              "summary": "`verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may issue the first credential. A map from DID to key is used exactly as `trustedRoots:` is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519)."
+              "summary": "`verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may issue the first credential. A map from DID to key is used exactly as `trustedRoots:` is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519).",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchFleet.swift"
@@ -5473,147 +5616,183 @@
             },
             {
               "signature": "public static func mintRobotIdentity(robotSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`mintIdentity`: the robot signs its own identity credential."
+              "summary": "`mintIdentity`: the robot signs its own identity credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyRobotIdentity(_ credentialJson: String, robotPublicKey: Data, issuerDid: String?, hardwareRootMb: String? = nil, now: String? = nil) throws -> String",
-              "summary": "`verifyIdentity`."
+              "summary": "`verifyIdentity`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildRobotIdentityCredential(seed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildRobotIdentity`: a maker signs a credential about a robot."
+              "summary": "`buildRobotIdentity`: a maker signs a credential about a robot.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildRobotHeartbeat(robotSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildHeartbeat`."
+              "summary": "`buildHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyRobotHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?) throws -> String",
-              "summary": "`verifyHeartbeat`."
+              "summary": "`verifyHeartbeat`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildKillswitchCredential(authoritySeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildKillswitch`."
+              "summary": "`buildKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyKillswitchCredential(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?) throws -> String",
-              "summary": "`verifyKillswitch`."
+              "summary": "`verifyKillswitch`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildDelegationLease(signerSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildLease`."
+              "summary": "`buildLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyDelegationLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String) throws -> String",
-              "summary": "`verifyLease`."
+              "summary": "`verifyLease`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildPerceptionAttestation(robotSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildPerception`."
+              "summary": "`buildPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyPerceptionAttestation(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?) throws -> String",
-              "summary": "`verifyPerception`."
+              "summary": "`verifyPerception`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildProvenanceAttestation(signerSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildProvenance`."
+              "summary": "`buildProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyProvenanceAttestation(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?) throws -> String",
-              "summary": "`verifyProvenance`."
+              "summary": "`verifyProvenance`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildPhysicalScopeCredential(signerSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildScope`."
+              "summary": "`buildScope`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func checkSignedPhysicalAction(scopeCredentialJson: String, actionJson: String, publicKey: Data, issuerDid: String?, robotDid: String? = nil, now: String? = nil) throws -> String",
-              "summary": "`checkAction`: the scope credential's signature is checked first."
+              "summary": "`checkAction`: the scope credential's signature is checked first.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func checkPhysicalAction(scopeJson: String, actionJson: String) throws -> String",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON `{ok, reasons}`."
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON `{ok, reasons}`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyPassportUri(uri: String, publicKey: Data, now: String, issuerDid: String?) throws -> String",
-              "summary": "`verifyPassport`: a scannable robot passport URI."
+              "summary": "`verifyPassport`: a scannable robot passport URI.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func attachCredentialStatus(credentialJson: String, signerSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`attachStatus`. The credential comes first, then the seed."
+              "summary": "`attachStatus`. The credential comes first, then the seed.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildStatusListEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String",
-              "summary": "`buildStatusEntry`."
+              "summary": "`buildStatusEntry`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func checkRobotCredentialStatus(credentialJson: String, statusListCredentialJson: String, publicKeysJson: String, statusPurpose: String = \"revocation\", now: String? = nil) throws -> Bool",
-              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as `{\"did:web:fleet.example.com\": \"...\"}`. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws. False means the bit is clear, or the credential has no entry for that purpose. `now` is the moment to check the list's proof at (RFC 3339 UTC), or nil for the host clock. `checkStatus` reads the bit alone and checks no signature."
+              "summary": "Is the robot credential's status bit set in this status list (for example, revoked)? The list's own signature is always checked: `publicKeysJson` maps the list issuer's DID to its Ed25519 key in base64url, as `{\"did:web:fleet.example.com\": \"...\"}`. The list must be one the credential names and come from the credential's issuer. Any of these that fails, and a signature that does not verify, throws. False means the bit is clear, or the credential has no entry for that purpose. `now` is the moment to check the list's proof at (RFC 3339 UTC), or nil for the host clock. `checkStatus` reads the bit alone and checks no signature.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyBlackboxChain(entriesJson: String, genesisPrevHash: String?) throws -> String",
-              "summary": "`verifyChain`: the black-box log's hash chain."
+              "summary": "`verifyChain`: the black-box log's hash chain.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func summarizeEntries(entriesJson: String, head: String?) throws -> String",
-              "summary": "`summarizeSafety`."
+              "summary": "`summarizeSafety`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func blackboxAppendEntry(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String) throws -> String",
-              "summary": "`blackboxAppend`."
+              "summary": "`blackboxAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func blackboxOpenEntry(entryJson: String, key: Data) throws -> String",
-              "summary": "`blackboxOpen`."
+              "summary": "`blackboxOpen`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func safetyAppendEntry(paramsJson: String) throws -> String",
-              "summary": "`safetyAppend`."
+              "summary": "`safetyAppend`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func perceptionRecordEntry(paramsJson: String) throws -> String",
-              "summary": "`perceptionRecord`."
+              "summary": "`perceptionRecord`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyOwnershipChain(paramsJson: String) throws -> String",
-              "summary": "`verifyCustodyChain`: who owns the robot, sale by sale."
+              "summary": "`verifyCustodyChain`: who owns the robot, sale by sale.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildCustodyHead(robotSeed: Data, paramsJson: String) throws -> String",
-              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON."
+              "summary": "The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildOwnershipHead(robotSeed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildCustodyHead`."
+              "summary": "`buildCustodyHead`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func buildBundleCustodyTransfer(seed: Data, paramsJson: String) throws -> String",
-              "summary": "`buildCustodyTransfer`: a relay takes a data bundle in its care."
+              "summary": "`buildCustodyTransfer`: a relay takes a data bundle in its care.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyBundleCustodyTransfer(paramsJson: String) throws -> String",
-              "summary": "`verifyCustodyTransfer`."
+              "summary": "`verifyCustodyTransfer`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func bundleCustodyChainOk(paramsJson: String) throws -> String",
-              "summary": "`custodyChainOk`."
+              "summary": "`custodyChainOk`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func signRobotPostQuantum(_ credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String",
-              "summary": "`signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential."
+              "summary": "`signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool",
-              "summary": "`verifyPq`."
+              "summary": "`verifyPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func isPostQuantum(credentialJson: String) throws -> Bool",
-              "summary": "`isPq`."
+              "summary": "`isPq`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func migrateToPostQuantum(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String",
-              "summary": "`migrateToPq`."
+              "summary": "`migrateToPq`.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
@@ -5622,5 +5801,15 @@
       "memberCount": 398,
       "undocumented": 54
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0",
+    "packages": {
+      "python": "4.4.1",
+      "typescript": "5.4.1",
+      "dotnet": "4.4.0",
+      "swift": "4.4.0"
+    }
+  }
 }

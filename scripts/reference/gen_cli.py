@@ -22,7 +22,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from _common import REPO, main_for
+from _common import REPO, main_for, mark_new
 
 SIDECAR_MAIN = REPO / "go-sidecar" / "cmd" / "vouch-sidecar" / "main.go"
 SIDECAR_DIR = SIDECAR_MAIN.parent
@@ -377,4 +377,4 @@ def build() -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main_for(build, "cli.json"))
+    raise SystemExit(main_for(lambda: mark_new("cli", build()), "cli.json"))
