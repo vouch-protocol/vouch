@@ -114,6 +114,22 @@
 
 <p>Without the ML-DSA-44 key the answer is not valid, with the reason &quot;missing ML-DSA-44 key&quot;. Each <code>Signer</code> built like this makes a new ML-DSA-44 key, so keep the same <code>Signer</code> (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: <code>const agent = await Agent.fromStore(did, store)</code>, then <code>agent.signer.signHybrid(...)</code>. <code>Signer.fromKeypair(await store.load(did))</code> uses the saved keys too. A new <code>Agent</code> holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as <code>mldsa44_public_key=</code>.</p>
 <p>See the full implementation guide at <a href="https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md">docs/hybrid-pq-implementation-guide.md</a>.</p>
+<h2 id="audit-trail-history-and-actions-that-wait" class="tsd-anchor-link">Audit trail, history and actions that wait<a href="#audit-trail-history-and-actions-that-wait" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.</p>
+<pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">AuditTrail</span><span class="hl-1">, </span><span class="hl-4">checkExecution</span><span class="hl-1">, </span><span class="hl-4">verifyCapability</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">trail</span><span class="hl-1"> = </span><span class="hl-5">new</span><span class="hl-1"> </span><span class="hl-0">AuditTrail</span><span class="hl-1">(</span><span class="hl-2">&#39;audit.jsonl&#39;</span><span class="hl-1">);</span><br/><span class="hl-4">trail</span><span class="hl-1">.</span><span class="hl-0">append</span><span class="hl-1">({ </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;pay&#39;</span><span class="hl-1">, </span><span class="hl-4">actor:</span><span class="hl-1"> </span><span class="hl-2">&#39;did:web:agent.example&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;invoice-7&#39;</span><span class="hl-1"> });</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">trail</span><span class="hl-1">.</span><span class="hl-0">verify</span><span class="hl-1">().</span><span class="hl-4">ok</span><span class="hl-1">); </span><span class="hl-7">// true</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Writers take turns: each append holds a lock file next to the trail,
+<code>audit.jsonl.lock</code>, and removes it when done. Python and every other SDK take
+the same file, so writers in different languages can share one trail. A lock
+left by another computer stops the writer at once and says which program holds
+it. Containers that share a computer name but not process numbers cannot tell
+whose lock it is, so give each trail one writer process, or keep its writers in
+one container.
+Node has no system file lock to fall back on, so two Node programs that write
+the same trail should share one writer process.</p>
 <h2 id="one-name-in-every-sdk" class="tsd-anchor-link">One name in every SDK<a href="#one-name-in-every-sdk" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>The same thing has the same name in every Vouch Protocol SDK. This page uses those shared names. Each one stands beside an earlier TypeScript name, which keeps working and gives the same answer:</p>
 <table>
@@ -326,6 +342,7 @@
 <li><a href="#the-spiffe-bridge"><span>The <wbr/>SPIFFE bridge</span></a></li></ul></li>
 <li><a href="#sidecar-client"><span>Sidecar client</span></a></li>
 <li><a href="#hybrid-post-quantum-profile"><span>Hybrid <wbr/>Post-<wbr/>Quantum <wbr/>Profile</span></a></li>
+<li><a href="#audit-trail-history-and-actions-that-wait"><span>Audit trail, history and actions that wait</span></a></li>
 <li><a href="#one-name-in-every-sdk"><span>One name in every <wbr/>SDK</span></a></li>
 <li><a href="#saved-identities"><span>Saved identities</span></a></li>
 <li><a href="#signing-sidecar"><span>Signing sidecar</span></a></li>
