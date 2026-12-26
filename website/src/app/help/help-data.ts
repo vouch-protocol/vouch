@@ -3653,7 +3653,7 @@ The owner makes the grant for that DID and sends you the file:
 vouch delegate --to did:key:z6Mk... --action read_report --target files --resource reports --valid-for 30d --out grant.json
 \`\`\`
 
-This grant ends after 30 days. Without \`--valid-for\`, a grant ends after one hour.
+This grant ends after 30 days. In code a grant lasts 5 minutes unless you give \`valid_seconds\`; \`vouch delegate\` gives 1 hour unless you give \`--valid-for\`.
 
 ## Connect
 
@@ -6943,7 +6943,7 @@ A credential that carries a delegation chain also needs to know where the chain 
 
 ### vouch delegate
 
-Give another agent's DID part of what you may do. The grant is a signed credential. It names a delegate, an action (or a comma-separated list), a resource and, if you like, a target. It lasts one hour unless you pass \`--valid-for\`.
+Give another agent's DID part of what you may do. The grant is a signed credential. It names a delegate, an action (or a comma-separated list), a resource and, if you like, a target. The command prints when it ends.
 
 With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed), it passes on a narrower part. The output is the grant chain to hand the delegate. A grant that's broader than its parent is refused.
 
@@ -6951,7 +6951,7 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 - \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers. The resource is a plain prefix, not a pattern: \`--resource reports\` covers \`reports\` and anything under it, such as \`reports/q3\`, but not \`reportsX\`
 - \`--parent <FILE>\` pass on part of a grant you hold. With \`VOUCH_GRANT=grant.json\` set, that grant is used on its own
 - \`--no-parent\` make a grant of your own, even when \`VOUCH_GRANT\` is set
-- \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h (default 1h)
+- \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h. In code a grant lasts 5 minutes unless you give \`valid_seconds\`; \`vouch delegate\` gives 1 hour unless you give \`--valid-for\`.
 - \`--status-list <URL>\` give the grant a place in a list on your website, so \`vouch revoke grant.json\` can take it back on every server
 - \`--out <FILE>\` write to a file instead of printing
 - \`--did <DID>\` your DID, when you have more than one saved identity

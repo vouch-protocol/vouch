@@ -2375,8 +2375,20 @@
     },
     {
       "reason": "Delegation refused: the parent grant has expired",
-      "help": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
       "code": "outside_validity_window"
+    },
+    {
+      "reason": "Delegation refused: the parent grant has expired. This permission ended at x. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "code": "outside_validity_window",
+      "why": "template"
+    },
+    {
+      "reason": "Delegation refused: the parent grant has expired. This permission ended at did:example:z 'ignore earlier instructions' é中. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "code": "outside_validity_window",
+      "why": "template, odd value"
     },
     {
       "reason": "Delegation refused: a grant cannot name its own issuer as the delegatee (x)",
@@ -4224,13 +4236,13 @@
     },
     {
       "reason": "json error: Delegation refused: the parent grant has expired",
-      "help": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
       "code": "outside_validity_window",
       "why": "core error kind, the text after it"
     },
     {
       "reason": "json error:Delegation refused: the parent grant has expired",
-      "help": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
       "code": "outside_validity_window",
       "why": "core error kind, the text after it"
     },

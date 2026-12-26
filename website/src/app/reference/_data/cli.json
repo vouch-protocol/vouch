@@ -532,7 +532,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again."
+          "useWhen": "Use it to choose how long the grant works. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. Ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again."
         },
         {
           "name": "--max-spend AMOUNT",

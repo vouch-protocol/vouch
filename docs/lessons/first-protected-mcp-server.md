@@ -112,7 +112,7 @@ Wrote vouch-policy.json
    vouch delegate --to AGENT_DID --action read_customer --target customers --resource customers --out grant.json
 ```
 
-You do not need the last line for this lesson. Step 6 shares a permission from Python instead.
+You do not need the last line for this lesson. Step 6 shares a permission from Python instead. To choose how long that grant works, add an option such as `--valid-for 8h` to the command. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`.
 
 Open `vouch-policy.json` to see what it wrote:
 
@@ -283,7 +283,7 @@ How to read it:
 
 ## Step 6: Share a smaller permission
 
-The owner can let a helper agent do part of what the owner may do. This is called a grant. Here the owner shares one thing: reading customer 42. Save this as `helper.py`:
+The owner can let a helper agent do part of what the owner may do. This is called a grant. Here the owner shares one thing: reading customer 42. Each grant here passes `valid_seconds=3600`, one hour, because a grant made in code lasts only 5 minutes, which is short when you read a lesson step by step. Save this as `helper.py`:
 
 ```python
 import asyncio
@@ -300,7 +300,11 @@ helper = Agent(persist=False)  # a second identity, kept in memory only
 
 # The owner shares one thing: reading customer 42.
 grant = owner.delegate(
-    action="read_customer", target="customers", resource="customers/42", to=helper.did
+    action="read_customer",
+    target="customers",
+    resource="customers/42",
+    to=helper.did,
+    valid_seconds=3600,  # one hour
 )
 
 
@@ -337,7 +341,11 @@ async def main():
 
         # The owner shares delete too. The rules still do not allow it.
         wider = owner.delegate(
-            action="delete_customer", target="customers", resource="customers", to=helper.did
+            action="delete_customer",
+            target="customers",
+            resource="customers",
+            to=helper.did,
+            valid_seconds=3600,
         )
         answer = await session.call_tool(
             "delete_customer", {"customer_id": "42"}, meta=signed("delete_customer", "42", wider)
