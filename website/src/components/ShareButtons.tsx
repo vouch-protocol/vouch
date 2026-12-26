@@ -93,7 +93,7 @@ export default function ShareButtons({
     }
 
     const srx =
-        'inline-flex items-center justify-center w-[40px] h-[40px] border border-burgundy bg-parchment text-burgundy hover:bg-burgundy hover:text-parchment transition-colors no-underline [&>svg]:w-[18px] [&>svg]:h-[18px]';
+        'inline-flex items-center justify-center w-[40px] h-[40px] border border-burgundy bg-parchment text-burgundy hover:bg-burgundy hover:text-parchment transition-colors no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burgundy [&>svg]:w-[18px] [&>svg]:h-[18px]';
 
     return (
         <div className="flex flex-wrap items-center gap-2">
@@ -125,11 +125,9 @@ export default function ShareButtons({
                     </svg>
                 </a>
             )}
-            {copied && (
-                <span className="font-mono uppercase text-[0.62rem] tracking-[0.14em] text-burgundy ml-1">
-                    Copied
-                </span>
-            )}
+            <span role="status" aria-live="polite" className="font-mono uppercase text-[0.62rem] tracking-[0.14em] text-burgundy ml-1">
+                {copied ? 'Copied' : ''}
+            </span>
         </div>
     );
 }

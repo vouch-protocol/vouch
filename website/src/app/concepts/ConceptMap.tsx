@@ -172,7 +172,7 @@ function Arrows({ layout, highlight, className }: { layout: Layout; highlight?: 
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className={`w-full h-auto ${className}`} aria-hidden="true" focusable="false">
-      <text x={width / 2} y="10" textAnchor="middle" fontSize="10" letterSpacing="2" className="font-mono font-semibold fill-ink-faint">
+      <text x={width / 2} y="10" textAnchor="middle" fontSize={phone ? 10 : 13} letterSpacing="2" className="font-mono font-semibold fill-ink-faint">
         WHAT MOVES
       </text>
       {MOVES.map((move, i) => {
@@ -202,7 +202,7 @@ function Arrows({ layout, highlight, className }: { layout: Layout; highlight?: 
       })}
       {guardLit && <rect x={gx - bar / 2 - 3} y="13" width={bar + 6} height={height - 28} rx="7" className="fill-gold" />}
       <rect x={gx - bar / 2} y="16" width={bar} height={height - 34} rx="4" className={guardLit ? 'fill-burgundy' : 'fill-tool'} />
-      <text x={gx} y={height - 3} textAnchor="middle" fontSize={phone ? 9 : 10} letterSpacing="1.5" className={`font-mono font-bold ${guardLit ? 'fill-burgundy' : 'fill-tool'}`}>
+      <text x={gx} y={height - 3} textAnchor="middle" fontSize={phone ? 9 : 13} letterSpacing="1.5" className={`font-mono font-bold ${guardLit ? 'fill-burgundy' : 'fill-tool'}`}>
         GUARD
       </text>
     </svg>
@@ -263,7 +263,7 @@ export default function ConceptMap({ highlight }: { highlight?: string }) {
             {MOVES.map((move) => (
               <li key={move.label}>
                 {PARTIES[move.from].name} to {PARTIES[move.to].name}: {move.label}, {move.detail}.
-                {highlight && move.lit.includes(highlight) ? ' You are here.' : ''}
+                {highlight && move.lit.includes(highlight) ? ' Part of this concept.' : ''}
               </li>
             ))}
           </ol>
@@ -271,7 +271,7 @@ export default function ConceptMap({ highlight }: { highlight?: string }) {
 
         <div className="grid grid-cols-3 items-start gap-x-1.5 md:gap-x-[22px]">
           {PARTIES.map((party) => (
-            <ul key={party.name} role="list" aria-label={party.name} className="flex list-none flex-col gap-1.5 md:gap-2">
+            <ul key={party.name} role="list" aria-label={`${party.name}: ${party.line}`} className="flex list-none flex-col gap-1.5 md:gap-2">
               {party.chips.map((chip) => {
                 const lit = highlight === chip.id;
                 return (
@@ -279,15 +279,17 @@ export default function ConceptMap({ highlight }: { highlight?: string }) {
                     <Link
                       href={`/concepts/${chip.id}/`}
                       aria-current={lit ? 'page' : undefined}
-                      className={`block rounded-[10px] border-l-4 px-2 py-[7px] md:px-3 md:py-[9px] no-underline transition-opacity hover:opacity-100 focus-visible:opacity-100 ${
+                      className={`block rounded-[10px] border-l-4 px-2 py-[7px] md:px-3 md:py-[9px] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burgundy ${
                         lit
                           ? 'border-l-gold bg-burgundy text-parchment shadow-lg'
-                          : `${party.edge} bg-card text-ink shadow-sm ${highlight ? 'opacity-40' : ''}`
+                          : highlight
+                            ? 'border-l-rule bg-transparent text-ink-soft hover:bg-card'
+                            : `${party.edge} bg-card text-ink shadow-sm`
                       }`}
                     >
                       {lit && <Here />}
                       <span className="block font-serif font-semibold text-[0.84rem] md:text-base leading-tight">{chip.label}</span>
-                      <span className={`block mt-px text-[0.69rem] md:text-[0.82rem] leading-tight ${lit ? 'text-parchment' : 'text-ink-faint'}`}>
+                      <span className={`block mt-px text-[0.69rem] md:text-[0.82rem] leading-tight ${lit ? 'text-parchment' : highlight ? 'text-ink-soft' : 'text-ink-faint'}`}>
                         {chip.line}
                       </span>
                     </Link>
@@ -299,7 +301,7 @@ export default function ConceptMap({ highlight }: { highlight?: string }) {
         </div>
       </div>
 
-      <p className={`mt-3 text-center text-[0.85rem] text-ink-faint ${highlight && !versionsLit ? 'opacity-60' : ''}`}>
+      <p className={`mt-3 text-center text-[0.85rem] text-ink-faint`}>
         {versionsLit && (
           <span className="block">
             <Here />
