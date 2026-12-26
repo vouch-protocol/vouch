@@ -1,0 +1,6228 @@
+{
+ "description": "The same checks, one round after another: the answers a host has so far, and what verifyStep says. README.md says how to run them.",
+ "version": "1.0",
+ "maxRounds": 64,
+ "cases": [
+  {
+   "case": "its own credential",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, used before",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, the store does not answer",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, ended",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential expired",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, not yet valid",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential is not yet valid",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, a little early within the skew",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, a little early with no skew",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential is not yet valid",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, changed",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, the resource expected",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, another resource expected",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "intent.resource is not the expected resource",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, valid for 13 hours, is not marked",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-02T00:59:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, as the issuer object",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "4f17664af018536c0eeb93e7bbbcc6d5bd6951f244573e420452fb69225bacb8",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "not JSON",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential is not a JSON object",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a list",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential is not a JSON object",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a member named twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential is not a JSON object",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "signed with another key, in its name",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:web nobody named: nothing is fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named, its proof twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named, with a proof of a suite nobody takes",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named, with no proof",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a stranger's credential without a resource: its shape is judged first",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "intent.resource is missing or is not a non-empty string",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "no identity and nobody trusted",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "edeaf9a5c56cf37a62865d701d432f7976d592d21b32d99f9d82c5c989d69407",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:key, another key given for it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no key to check the signature with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:web",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:web whose document cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": null
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:web, documents cannot be asked for",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root named by its DID",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root named in a list",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root with its key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root whose document cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no key to check the signature with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root, documents cannot be asked for",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no key to check the signature with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root whose document names another key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root's document as text",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:root.example\", \"verificationMethod\": [{\"id\": \"did:web:root.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:root.example\", \"publicKeyMultibase\": \"z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\"}], \"assertionMethod\": [\"did:web:root.example#key-1\"]}"
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root outside the hosts allowed",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no key to check the signature with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a root inside the hosts allowed",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a71b75c086db906678896d1e80be06bee123881db5a809f433b99fb5d2d6dc96",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "its own credential, with a root named that is not itself",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_chain_required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from a root",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "cf4107585da15b25a3f22d4e542e0a8a3608e8328d292c30937e7bdec3083824",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "z4gvUCeVeCUT5HhEvfp9nvLM9QnvMCo4nBPjLdpburVF5wh1kVaam9ukBr2Dvd2G"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from a root, the agent unknown to the verifier",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "cf4107585da15b25a3f22d4e542e0a8a3608e8328d292c30937e7bdec3083824",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "z4gvUCeVeCUT5HhEvfp9nvLM9QnvMCo4nBPjLdpburVF5wh1kVaam9ukBr2Dvd2G"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from a trusted key, no root named",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "cf4107585da15b25a3f22d4e542e0a8a3608e8328d292c30937e7bdec3083824",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "z4gvUCeVeCUT5HhEvfp9nvLM9QnvMCo4nBPjLdpburVF5wh1kVaam9ukBr2Dvd2G"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from somebody not trusted",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant, no root and nobody trusted",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the chain's starting point is not trusted: name it in trustedRoot",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from somebody not trusted, no trustedRoot given",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the chain's starting point is not trusted: name it in trustedRoot",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from a did:web root",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "f3000e4446261def7b765d118a30beaa20e5c2d1aed7a76e565b9727c42de014",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:web:root.example",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "z4Z6qVb2JpMaPzo36mnR8aLZVqYboRyrfGDgqL9YFQ1iHTpe8HhW2VmF4gWmGepn"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from a did:web root whose document cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_issuer_key_unresolved",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "two grants, every DID a did:web: one document a round, from the root down",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:mid.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       },
+       "did:web:mid.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:mid.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:mid.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:mid.example",
+          "publicKeyMultibase": "z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:mid.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:stranger.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       },
+       "did:web:mid.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:mid.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:mid.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:mid.example",
+          "publicKeyMultibase": "z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:mid.example#key-1"
+        ]
+       },
+       "did:web:stranger.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:stranger.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:stranger.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:stranger.example",
+          "publicKeyMultibase": "z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:stranger.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "85821f42dd1798e95957e0c13c3da8f7c4ecc2d0e0de97a56f41033dbaf7a99c",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:stranger.example",
+       "passport": {
+        "sub": "did:web:stranger.example",
+        "iss": "did:web:stranger.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:web:root.example",
+          "subject": "did:web:mid.example",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:web:mid.example"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "zuEdobYQjqTkzjhNkDzqz1AyzJD9JU8YfEUDFobwCZjsSmSs2erQiZm9rS7w4fX6"
+         },
+         {
+          "issuer": "did:web:mid.example",
+          "subject": "did:web:stranger.example",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/q3",
+           "delegatee": "did:web:stranger.example"
+          },
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:29:00Z",
+          "parentProofValue": "z4Vx5HJpYxhL3zbFzaji4PPY8V5gE1SgRa1LbW5qDytAuuYnQrbMWWFH4ntWDT9e"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "two grants, the middle document cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:mid.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       },
+       "did:web:mid.example": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_issuer_key_unresolved",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "two grants, the first one changed: nothing below it is fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_parent_mismatch",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list that says active",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2bxLtRwNEQkZwMEiQLGFZyhQT4QZXv5752mUK4eKq1bX5txcj2CJ8QEgQaZTN81E9FXqr59DCPJrHZ5WuhARy2d"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a57873909d6ff37ebd413f206065472565edb7268467aa330b4eea007c3b918c",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list that says active, used before",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2bxLtRwNEQkZwMEiQLGFZyhQT4QZXv5752mUK4eKq1bX5txcj2CJ8QEgQaZTN81E9FXqr59DCPJrHZ5WuhARy2d"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a57873909d6ff37ebd413f206065472565edb7268467aa330b4eea007c3b918c",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list that says revoked",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z4WwYHPAwWg7vmUmWZUHptbT8GcDoADadvHfHy6T86uvGFvzNNrDUGbZSJkSjeEttXi5MsbwVNXCVg4F9G3xW4F77"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "revoked",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list that cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "status_unavailable",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "status lists cannot be asked for",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "status_unavailable",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list signed by somebody else",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2Pg9ZhkYHWyhFEAC7m5xWnvkvU6t7WQiQWjWmNc3Q9MZezBHh5arcQxYa2yMH4Rw6m1F5JB8sVsFTqRB4MQTkShv"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "status_unavailable",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a status list as text",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\"], \"id\": \"https://agent.example/status/1\", \"type\": [\"VerifiableCredential\", \"BitstringStatusListCredential\"], \"issuer\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"validFrom\": \"2026-05-01T10:59:00Z\", \"validUntil\": \"2026-05-31T10:59:00Z\", \"credentialSubject\": {\"id\": \"https://agent.example/status/1#list\", \"type\": \"BitstringStatusList\", \"statusPurpose\": \"revocation\", \"encodedList\": \"uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-05-01T11:59:00Z\", \"verificationMethod\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2bxLtRwNEQkZwMEiQLGFZyhQT4QZXv5752mUK4eKq1bX5txcj2CJ8QEgQaZTN81E9FXqr59DCPJrHZ5WuhARy2d\"}}"
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a57873909d6ff37ebd413f206065472565edb7268467aa330b4eea007c3b918c",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "status not checked",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "a57873909d6ff37ebd413f206065472565edb7268467aa330b4eea007c3b918c",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a changed credential with a status entry: no list is fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a grant and its credential each with a list: both in one round",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1",
+        "https://boss.example/status/2"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2bxLtRwNEQkZwMEiQLGFZyhQT4QZXv5752mUK4eKq1bX5txcj2CJ8QEgQaZTN81E9FXqr59DCPJrHZ5WuhARy2d"
+        }
+       },
+       "https://boss.example/status/2": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://boss.example/status/2",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://boss.example/status/2#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2pWFMkXdJ9J3uFBVBoWP6v7XzST8k4HsaECk4dwSiTFGna1DQpsZZpFkQRp6y5kG1QDRZjiZ6qN8s2f7VeSLnKLN"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "e4194f797a42744b668f349a71a4225f66d87c75bf697b1cffaccae2f099b799",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "z3MUQ6pogDKNWFSafP5jh26Gbv3u7xBgYmWn1APzLjaGPTcUMMQptFbhEHbh1JDh"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": [
+        "https://agent.example/status/1",
+        "https://boss.example/status/2"
+       ]
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1",
+        "https://boss.example/status/2"
+       ]
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1",
+        "https://boss.example/status/2"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "a grant's list cannot be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1",
+        "https://boss.example/status/2"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z2bxLtRwNEQkZwMEiQLGFZyhQT4QZXv5752mUK4eKq1bX5txcj2CJ8QEgQaZTN81E9FXqr59DCPJrHZ5WuhARy2d"
+        }
+       },
+       "https://boss.example/status/2": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_status_unavailable",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a trusted did:web's list: its document is read too",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:root.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:root.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:root.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:root.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:root.example",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:root.example#key-1"
+        ]
+       }
+      },
+      "statusLists": {
+       "https://agent.example/status/1": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://agent.example/status/1",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:root.example",
+        "validFrom": "2026-05-01T10:59:00Z",
+        "validUntil": "2026-05-31T10:59:00Z",
+        "credentialSubject": {
+         "id": "https://agent.example/status/1#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-05-01T11:59:00Z",
+         "verificationMethod": "did:web:root.example#key-1",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z3NsSx4su96cjxySRwyWqhiAMAEnEeiJjuVbo8fhRe8ASj65jLo2pCY3uDdx2gMqtDiRaUVczFnYJZ5JNq4urX2px"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "c59f9fa6b28d818ce8585322ad772d4591a72fed402b234831549e01d74d8c74",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:root.example",
+       "passport": {
+        "sub": "did:web:root.example",
+        "iss": "did:web:root.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": [
+        "https://agent.example/status/1"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds nothing, its credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds nothing, its credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds nothing, its credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds nothing, its credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds SLH-DSA, its credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds SLH-DSA, its credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds SLH-DSA, its credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds SLH-DSA, its credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds both, its credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds both, its credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds both, its credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds both, its credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with nothing, the credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with nothing, the credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with nothing, the credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with nothing, the credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with ML-DSA-44, the credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "a post-quantum proof is required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with ML-DSA-44, the credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with ML-DSA-44, the credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential's proofs do not include a required cryptosuite",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with ML-DSA-44, the credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with SLH-DSA, the credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "a post-quantum proof is required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with SLH-DSA, the credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential's proofs do not include a required cryptosuite",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with SLH-DSA, the credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with SLH-DSA, the credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with both, the credential carries nothing",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "a post-quantum proof is required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with both, the credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential's proofs do not include a required cryptosuite",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with both, the credential carries SLH-DSA",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential's proofs do not include a required cryptosuite",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: trusted with both, the credential carries both",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its credential carries another ML-DSA-44 key's proof",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: required, and its credential has none",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "a post-quantum proof is required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: required, and its credential has one",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: SLH-DSA required, the credential carries ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the credential's proofs do not include a required cryptosuite",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44, its credential has none",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         },
+         {
+          "id": "did:web:agent.example#key-2",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1",
+         "did:web:agent.example#key-2"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "a post-quantum proof is required",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a member named twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has NaN in it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": NaN}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a whole number past 64 bits",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has 130 levels of lists",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has half of a letter in it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": \"\\ud800\"}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has text that is not JSON",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"]"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a list in place of an object",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "[]"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: a trusted document publishes ML-DSA-44 and names a member twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, holding ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "9325bd2c702f777e2e4fc31652c5d013dedacacb4ac10d6932b38b681149b8c5",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "zt8HEURzp5qsDRxHAjpmJNCVyY1pRPMTzBPxgfD9WvTaQiLKraumccPzayZr4bE5"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, holding no ML-DSA-44 key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_signature_invalid",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, its ML-DSA-44 proof changed",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_signature_invalid",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, its ML-DSA-44 proof cut off",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "8b7d6cf75d139875fad8996550de59ecd9efde719e600c3229f9b65ebf357235",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "zt8HEURzp5qsDRxHAjpmJNCVyY1pRPMTzBPxgfD9WvTaQiLKraumccPzayZr4bE5"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "badReplies": [
+  {
+   "name": "no text",
+   "reply": ""
+  },
+  {
+   "name": "not JSON",
+   "reply": "{"
+  },
+  {
+   "name": "the word null",
+   "reply": "null"
+  },
+  {
+   "name": "a list",
+   "reply": "[]"
+  },
+  {
+   "name": "an empty object",
+   "reply": "{}"
+  },
+  {
+   "name": "a next that nobody knows",
+   "reply": "{\"next\":\"accept\"}"
+  },
+  {
+   "name": "done, with no outcome",
+   "reply": "{\"next\":\"done\"}"
+  },
+  {
+   "name": "done, with an outcome that is null",
+   "reply": "{\"next\":\"done\",\"outcome\":null,\"seen\":{}}"
+  },
+  {
+   "name": "an outcome that does not say valid",
+   "reply": "{\"next\":\"done\",\"outcome\":{\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+  },
+  {
+   "name": "valid is the text true",
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":\"true\",\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+  },
+  {
+   "name": "valid is the number 1",
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":1,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+  },
+  {
+   "name": "valid is null",
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":null,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+  },
+  {
+   "name": "mark, with no outcome for the first use",
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79\",\"expiresAt\":1777637160.0},\"seen\":{},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+  },
+  {
+   "name": "mark, with no key",
+   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+  },
+  {
+   "name": "mark, with no time",
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+  },
+  {
+   "name": "mark, with nothing to mark",
+   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+  },
+  {
+   "name": "fetch, with nothing to fetch",
+   "reply": "{\"next\":\"fetch\",\"fetch\":{}}"
+  },
+  {
+   "name": "fetch, of a kind nobody knows",
+   "reply": "{\"next\":\"fetch\",\"fetch\":{\"secrets\":[\"a\"]}}"
+  },
+  {
+   "name": "an error",
+   "reply": "{\"error\":\"the core stopped\"}"
+  }
+ ]
+}

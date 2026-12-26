@@ -38,7 +38,17 @@ std = [
     "dep:flate2",
     "dep:getrandom",
     "dep:frost-ed25519",
+    "dep:scrypt",
+    "dep:chacha20poly1305",
+    "dep:curve25519-dalek",
 ]
+# The Rust SDK (src/sdk): an identity, a guard, a policy file and a replay
+# store. Off by default. It reads files, so the language bindings never turn it
+# on.
+sdk = ["std", "trail-file"]
+# Writing an audit trail to a file (src/trail_file.rs). For native builds. The
+# browser build leaves it off.
+trail-file = ["std"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
@@ -58,6 +68,9 @@ serde_json = { version = "1.0.154", default-features = false, features = ["alloc
 ryu-js = "1"
 # "zeroize" wipes the SigningKey's secret seed from memory on drop.
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "zeroize"] }
+# X25519, for a concern sealed to several people (src/dissent.rs). Already built
+# for ed25519-dalek. Listed here to use it directly.
+curve25519-dalek = { version = "4", default-features = false, features = ["alloc", "zeroize"], optional = true }
 fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
 # SLH-DSA-SHA2-128s (FIPS 205), the stateless hash-based signature behind the
 # `slhdsa128-jcs-2024` cryptosuite (src/slh.rs). Pinned to one exact release:
@@ -80,6 +93,11 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # The aggregated signature is a standard Ed25519 signature; no new verification path is needed.
 frost-ed25519 = { version = "3", optional = true }
 rand_core = { version = "0.6", default-features = false }
+# A saved identity is locked with these two (src/locked_box.rs): scrypt (RFC
+# 7914) makes a key from the passphrase, ChaCha20-Poly1305 (RFC 8439) seals the
+# private keys. Both are RustCrypto packages, as aes-gcm is.
+scrypt = { version = "0.11", default-features = false, optional = true }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 
 [dev-dependencies]
 hex = "0.4"

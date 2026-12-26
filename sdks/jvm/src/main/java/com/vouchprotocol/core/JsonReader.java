@@ -1,7 +1,9 @@
 package com.vouchprotocol.core;
 
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,10 @@ final class JsonReader {
      * text never uses up the thread's stack.
      */
     static final int MAX_NESTING = 1024;
+    /** The deepest nesting {@link #parseStrict} reads. */
+    static final int MAX_DEPTH = 200;
+    /** The longest whole number {@link #parseStrict} reads, in digits. */
+    static final int MAX_DIGITS = 4300;
 
     private JsonReader() {}
 
@@ -32,7 +38,38 @@ final class JsonReader {
      * have, and nesting deeper than {@link #MAX_NESTING} are refused too.
      */
     static Object parse(String s) {
-        Parser p = new Parser(s);
+        return parse(new Parser(s, false));
+    }
+
+    /**
+     * Parse a JSON text that decides something. Beyond what {@link #parse}
+     * refuses, it refuses half of a surrogate pair and nesting deeper than
+     * {@link #MAX_DEPTH}. A whole number becomes a {@link Long}, or a
+     * {@link BigInteger} when it is longer, and any other number a
+     * {@link Double}, so writing the value again gives the same value. What it
+     * returns cannot be changed.
+     *
+     * @throws IllegalArgumentException when the text is not such JSON
+     */
+    static Object parseStrict(String s) {
+        try {
+            return parse(new Parser(s, true));
+        } catch (IndexOutOfBoundsException end) {
+            throw new IllegalArgumentException("unexpected end of JSON");
+        }
+    }
+
+    /** {@link #parseStrict} for a text that must hold an object. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> objectStrict(String s) {
+        Object v = parseStrict(s);
+        if (!(v instanceof Map)) {
+            throw new IllegalArgumentException("expected a JSON object");
+        }
+        return (Map<String, Object>) v;
+    }
+
+    private static Object parse(Parser p) {
         p.ws();
         Object v = p.value();
         p.ws();
@@ -65,12 +102,40 @@ final class JsonReader {
         return m instanceof String ? (String) m : null;
     }
 
+    /** Whether every surrogate in {@code text} has its other half. */
+    static boolean wholeText(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) {
+                i++;
+            } else if (Character.isSurrogate(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static final class Parser {
         private final String s;
+        private final boolean strict;
+        private final int maxNesting;
         private int pos;
 
-        Parser(String s) {
+        Parser(String s, boolean strict) {
             this.s = s;
+            this.strict = strict;
+            this.maxNesting = strict ? MAX_DEPTH : MAX_NESTING;
+        }
+
+        /** A finished object or array, which cannot be changed when strict. */
+        @SuppressWarnings("unchecked")
+        private Object closed(Object v) {
+            if (!strict) {
+                return v;
+            }
+            return v instanceof Map
+                    ? Collections.unmodifiableMap((Map<String, Object>) v)
+                    : Collections.unmodifiableList((List<Object>) v);
         }
 
         boolean done() {
@@ -95,8 +160,8 @@ final class JsonReader {
                 Object v;
                 char c = peek();
                 if (c == '{' || c == '[') {
-                    if (open.size() >= MAX_NESTING) {
-                        throw new IllegalArgumentException("nested more than " + MAX_NESTING + " levels at " + pos);
+                    if (open.size() >= maxNesting) {
+                        throw new IllegalArgumentException("nested more than " + maxNesting + " levels at " + pos);
                     }
                     pos++;
                     ws();
@@ -107,14 +172,14 @@ final class JsonReader {
                             keys.push(key(m));
                             continue;
                         }
-                        v = m;
+                        v = closed(m);
                     } else {
                         List<Object> l = new ArrayList<>();
                         if (peek() != ']') {
                             open.push(l);
                             continue;
                         }
-                        v = l;
+                        v = closed(l);
                     }
                     pos++;
                 } else {
@@ -152,7 +217,7 @@ final class JsonReader {
                         throw new IllegalArgumentException(
                                 "expected ',' or '" + (inObject ? '}' : ']') + "' at " + (pos - 1));
                     }
-                    v = open.pop();
+                    v = closed(open.pop());
                 }
             }
         }
@@ -214,7 +279,11 @@ final class JsonReader {
             while (true) {
                 char c = read();
                 if (c == '"') {
-                    return b.toString();
+                    String text = b.toString();
+                    if (strict && !wholeText(text)) {
+                        throw new IllegalArgumentException("half of a character at " + pos);
+                    }
+                    return text;
                 }
                 if (c == '\\') {
                     char e = read();
@@ -250,21 +319,35 @@ final class JsonReader {
         }
 
         /** A number as JSON writes it: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? */
-        Double number() {
+        Object number() {
             int start = pos;
             if (done() || "-0123456789".indexOf(s.charAt(pos)) < 0) {
                 throw new IllegalArgumentException("unexpected character at " + pos);
             }
             next("-");
+            int first = pos;
             if (!next("0")) {
                 digits(start);
             }
-            if (next(".")) {
+            int whole = pos - first;
+            boolean fraction = next(".");
+            if (fraction) {
                 digits(start);
             }
-            if (next("eE")) {
+            boolean exponent = next("eE");
+            if (exponent) {
                 next("+-");
                 digits(start);
+            }
+            if (strict && !fraction && !exponent) {
+                if (whole > MAX_DIGITS) {
+                    throw new IllegalArgumentException("a number is too long at " + start);
+                }
+                BigInteger w = new BigInteger(s.substring(start, pos));
+                if (w.bitLength() < Long.SIZE) {
+                    return w.longValue();
+                }
+                return w;
             }
             double v = Double.parseDouble(s.substring(start, pos));
             if (Double.isInfinite(v)) {

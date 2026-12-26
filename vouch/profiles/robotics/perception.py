@@ -120,6 +120,28 @@ class PerceptionLog:
         self._head = body["entryHash"]
         return body
 
+    def append(
+        self,
+        *,
+        sensor_id: str,
+        modality: str,
+        frame: Optional[bytes] = None,
+        frame_hash: Optional[str] = None,
+        timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Append one frame-provenance record and return it.
+
+        The same as :meth:`record`, by the name the black-box and safety
+        logs use. It calls :meth:`record`, so both give the same entry.
+        """
+        return self.record(
+            sensor_id=sensor_id,
+            modality=modality,
+            frame=frame,
+            frame_hash=frame_hash,
+            timestamp=timestamp,
+        )
+
     def head(self) -> str:
         return self._head
 

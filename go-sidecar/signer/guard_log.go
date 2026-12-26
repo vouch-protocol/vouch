@@ -32,6 +32,7 @@ var guardFixedDetails = map[string]bool{
 	GuardDetailGrant: true, GuardDetailResource: true, GuardDetailAmount: true,
 	GuardDetailCallAmount: true, GuardDetailGrantEpoch: true, GuardDetailNoWorkspaceCheck: true,
 	GuardDetailRevokedAgent: true, GuardDetailRevokedGrant: true, GuardDetailRevokedList: true,
+	GuardDetailGrantLifetime:                             true,
 	"no SPIFFE ID from the mTLS peer":                    true,
 	"the mTLS peer SPIFFE ID is malformed":               true,
 	"the mTLS peer trust domain is not accepted":         true,

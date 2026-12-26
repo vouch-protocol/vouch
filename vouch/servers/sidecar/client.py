@@ -60,7 +60,19 @@ MAX_ANSWER_BYTES = 4 * 1024 * 1024
 #: It is this very object when ``timeout`` was left out.
 _DEFAULT_TIMEOUT = 10.0
 
+#: How many characters of the sidecar's own words an error repeats.
+SAID_CHARS = 300
+
 logger = logging.getLogger(__name__)
+
+
+def _said(text: str) -> str:
+    """The sidecar's words as an error repeats them: each character that is
+    not plain printable ASCII becomes ``?``, and the text is cut to
+    :data:`SAID_CHARS` characters, with ``...`` at the end when something was
+    cut. So the words cannot move the cursor, turn text around, or fill a log."""
+    plain = "".join(c if " " <= c <= "~" else "?" for c in text)
+    return plain if len(plain) <= SAID_CHARS else plain[: SAID_CHARS - 3] + "..."
 
 
 class SidecarError(RuntimeError):
@@ -395,7 +407,9 @@ class SidecarClient:
                 f"cannot reach the sidecar at {self.url}: it sent a redirect, and redirects are "
                 "not followed: check the sidecar's address",
             )
-        reason = answer.decode("utf-8", "replace").strip() or said or "no reason given"
+        reason = _said(answer.decode("utf-8", "replace").strip() or said.strip()) or (
+            "no reason given"
+        )
         if status == 401 and self.token and not token:
             reason += (
                 " (the token in ~/.vouch/sidecar-token is sent only to a sidecar on this machine: "

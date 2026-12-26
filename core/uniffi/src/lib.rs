@@ -61,6 +61,11 @@ pub struct SlhDsaKeyPair {
     pub public_key: Vec<u8>,
     pub multikey: String,
 }
+/// The answer of [`media_bytes`].
+pub struct MediaBytes {
+    pub json: String,
+    pub data: Option<Vec<u8>>,
+}
 pub struct DecodedKey {
     pub algorithm: String,
     pub raw_key: Vec<u8>,
@@ -2639,6 +2644,189 @@ pub fn recovery_rules(request_json: String) -> Result<String, CoreError> {
 /// The status list rules (see `vouch_status_list_rules`).
 pub fn status_list_rules(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::status_list::rules_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Run one rule of the core over a JSON request.
+fn json_rule(
+    request_json: String,
+    rule: fn(&Value) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(rule(&parse(&request_json)?)?.to_string())
+}
+
+/// [`json_rule`] for a rule whose request or answer may hold a secret.
+fn secret_json_rule(
+    request_json: String,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(vouch_core::jcs::secret_json_text(rule(request_json)?))
+}
+
+/// A credential's shape, dates and proof fields, with no signature checked
+/// (see `vouch_check_structure_only`).
+pub fn check_structure_only(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::structure_only_json)
+}
+
+/// Only the delegation chain of a decision request (see
+/// `vouch_verify_delegation_chain_request`).
+pub fn verify_delegation_chain_request(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, |request| {
+        vouch_core::decision::delegation_chain_json_with_clock(
+            request,
+            vouch_core::did_webvh::LogClock::System,
+        )
+    })
+}
+
+/// A trusted root as a DID (see `vouch_normalize_trusted_root`).
+pub fn normalize_trusted_root(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::normalize_root_json)
+}
+
+/// The guard's session check (see `vouch_guard_session_refusal`).
+pub fn guard_session_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check (see `vouch_guard_authority_refusal`).
+pub fn guard_authority_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (see `vouch_verify_session_voucher`).
+pub fn verify_session_voucher(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's trust at a moment (see `vouch_evaluate_trust`).
+pub fn evaluate_trust(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// The heartbeat lineage rules (see `vouch_lineage_rules`).
+pub fn lineage_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::lineage::rules_json)
+}
+
+/// The delegation links for signing under a parent grant (see
+/// `vouch_delegation_links`).
+pub fn delegation_links(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The grant chain rules (see `vouch_grant_chain_rules`).
+pub fn grant_chain_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules (see `vouch_attenuation_rules`).
+pub fn attenuation_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::attenuation::rules_json)
+}
+
+/// An error when the text is not JSON or names a key twice in one object. Keys
+/// are compared after unescaping.
+pub fn check_json_no_duplicates(text: String) -> Result<(), CoreError> {
+    vouch_core::authority_state::parse_json_no_duplicates(&text)?;
+    Ok(())
+}
+
+/// The 32-byte public key of a saved SLH-DSA-SHA2-128s secret key (64 bytes).
+/// A secret key that does not hold its own public key is an error.
+pub fn slhdsa128_public_key(secret: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let kp = vouch_core::slh::SlhDsa128KeyPair::from_secret(&secret)?;
+    Ok(kp.public_key().to_vec())
+}
+
+/// The policy rules (see `vouch_policy_rules`).
+pub fn policy_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::policy::rules_json)
+}
+
+/// The guard rules (see `vouch_guard_rules`).
+pub fn guard_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules (see `vouch_accountability_rules`).
+pub fn accountability_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (see `vouch_trail_file`).
+pub fn trail_file(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::trail_file::rules_json_text)
+}
+
+/// The identity rules (see `vouch_identity_rules`).
+pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity::rules_json_text)
+}
+
+/// The rules of every limit (see `vouch_limits_rules`).
+pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (see `vouch_media_rules`).
+pub fn media_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules (see `vouch_transport_rules`).
+pub fn transport_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules (see `vouch_tool_rules`).
+pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see `vouch_media_bytes`).
+/// `data` in the answer is the marked sound of "watermarkEmbed", else None.
+pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {
+    let (answer, data) = vouch_core::media_rules::bytes_json_text(&request_json, &data)?;
+    Ok(MediaBytes {
+        json: answer.to_string(),
+        data,
+    })
+}
+
+/// The heartbeat rules (see `vouch_heartbeat_rules`).
+pub fn heartbeat_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret: its text, as bytes the caller can wipe (see
+/// `vouch_canary_secret`).
+pub fn canary_secret() -> Result<Vec<u8>, CoreError> {
+    Ok(vouch_core::canary::new_secret()?.as_bytes().to_vec())
+}
+
+/// The commitment to a canary secret (see `vouch_canary_commitment`).
+pub fn canary_commitment(secret: Vec<u8>) -> Result<String, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let text = std::str::from_utf8(&secret)
+        .map_err(|_| CoreError::Core("the secret is not text".into()))?;
+    Ok(vouch_core::canary::commitment(text)?)
 }
 
 uniffi::include_scaffolding!("vouch_core");

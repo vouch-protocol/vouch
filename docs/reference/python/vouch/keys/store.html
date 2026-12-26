@@ -38,6 +38,9 @@
 
             </li>
             <li>
+                    <a class="function" href="#check_keyring_entry_fits">check_keyring_entry_fits</a>
+            </li>
+            <li>
                     <a class="class" href="#KeyStore">KeyStore</a>
                             <ul class="memberlist">
                         <li>
@@ -186,6 +189,27 @@ identity, not by handing the raw key around.</p>
     <a class="headerlink" href="#KeyringEntryTooLargeError"></a>
     
             <div class="docstring"><p>The OS keyring has no room for an identity's keys in one entry.</p>
+</div>
+
+
+                </section>
+                <section id="check_keyring_entry_fits">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_keyring_entry_fits</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">entry</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">instead</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_keyring_entry_fits"></a>
+    
+            <div class="docstring"><p>Make sure the OS keyring has room for <code>entry</code>, the keys of <code>did</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeyringEntryTooLargeError:</strong>  it has none. The message ends with <code>instead</code>.</li>
+</ul>
 </div>
 
 

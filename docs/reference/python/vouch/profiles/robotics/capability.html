@@ -86,6 +86,12 @@
                     <a class="function" href="#check_physical_action">check_physical_action</a>
             </li>
             <li>
+                    <a class="function" href="#check_signed_physical_action">check_signed_physical_action</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SCOPE_NOT_VERIFIED">SCOPE_NOT_VERIFIED</a>
+            </li>
+            <li>
                     <a class="function" href="#attenuates">attenuates</a>
             </li>
             <li>
@@ -361,6 +367,64 @@ not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
 are violations. An empty zone or shift-window list allows nothing.</p>
 </div>
 
+
+                </section>
+                <section id="check_signed_physical_action">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_signed_physical_action</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n"><a href="#PhysicalAction">PhysicalAction</a></span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#CheckResult">CheckResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_signed_physical_action"></a>
+    
+            <div class="docstring"><p>Check a proposed physical action against a signed scope credential.</p>
+
+<p>Use this at a border, where the scope comes from someone else. It checks
+the signature first. Only a scope whose credential verifies is used.</p>
+
+<p>It answers what these two give together: <code><a href="#verify_physical_scope_credential">verify_physical_scope_credential()</a></code>
+on the credential, then <code><a href="#check_physical_action">check_physical_action()</a></code> on the scope inside
+it. The credential is read once, so nothing can change it between the two.</p>
+
+<p><code><a href="#check_physical_action">check_physical_action()</a></code> is different: it takes a plain scope and
+checks no signature. Every Vouch Protocol SDK has this function under
+the same name (<code>checkSignedPhysicalAction</code>, <code>CheckSignedPhysicalAction</code>).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The signed PhysicalCapabilityScope credential.</li>
+<li><strong>action:</strong>  The action the robot wants to take.</li>
+<li><strong>public_key:</strong>  The key of the credential's issuer: a <code>{did: key}</code> map,
+a resolver, or the bare key of a did:key issuer.</li>
+<li><strong>subject_did:</strong>  When given, the credential must be about this robot.</li>
+<li><strong>now:</strong>  The verifier's clock (default: now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A CheckResult. An action value that cannot be read gives the same
+  reasons as <code><a href="#check_physical_action">check_physical_action()</a></code>. A credential that does not
+  verify gives ok False and the one reason "scope credential does not
+  verify".</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="SCOPE_NOT_VERIFIED">
+                    <div class="attr variable">
+            <span class="name">SCOPE_NOT_VERIFIED</span>        =
+<span class="default_value">&#39;scope credential does not verify&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SCOPE_NOT_VERIFIED"></a>
+    
+    
 
                 </section>
                 <section id="attenuates">

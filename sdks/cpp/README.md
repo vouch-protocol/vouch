@@ -11,6 +11,8 @@ that can call C, including .NET P/Invoke) link against it. Apache-2.0.
 ```
 sdks/cpp/
   include/vouch_core.h     the C header (cbindgen-generated)
+  include/vouch.hpp        the C++ layer: identities, signing, verifying
+  include/vouch_guard.hpp  the C++ guard: may this call run?
   lib/libvouch_core_uniffi.so   prebuilt shared library (linux-x64)
   examples/example.c       a working example + Makefile
   CMakeLists.txt           CMake build of the example
@@ -59,6 +61,26 @@ int main(void) {
     return 0;
 }
 ```
+
+## Guard a call
+
+`vouch_guard.hpp` (C++17) decides if a call may run. The policy says who may call and what they may do. Each credential works once.
+
+```cpp
+#include "vouch_guard.hpp"
+
+vouch::Guard gate(vouch::Policy::load());  // reads vouch-policy.json
+
+// Runs only when the call is allowed. Else it throws vouch::RefusedError.
+std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7"),
+                           [] { return read_customer(7); });
+```
+
+- Rules in code: `vouch::Rules("crm").trusted_root(boss_did).allow("read_customer", "customers/**")`. Give it to `vouch::Guard` in place of the policy.
+- To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
+- For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
+- With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
+- To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
 
 ## Names shared with the other SDKs
 

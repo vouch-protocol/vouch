@@ -23,7 +23,7 @@
  */
 
 import * as crypto from 'crypto';
-import { createRequire } from 'node:module';
+import { packageRequire } from './node-builtin';
 
 import { core, coreJson } from './core';
 import {
@@ -55,20 +55,16 @@ let _mlDsa44: MlDsa44 | undefined;
 
 /**
  * Lazily resolve the ML-DSA-44 implementation from the optional
- * `@noble/post-quantum` peer dependency. Uses `createRequire` so it works in
- * both the CJS and ESM builds (esbuild rewrites a bare `require()` into a
- * throwing shim in ESM output, and empties `import.meta` in CJS output, so the
- * CJS build anchors on `__filename` instead). Throws a clear, actionable error
- * if the optional dependency is not installed.
+ * `@noble/post-quantum` peer dependency, with the package's own require
+ * (`packageRequire`), so it loads the same way in the CJS and ESM builds.
+ * Throws a clear, actionable error if the optional dependency is not
+ * installed.
  */
 export function getMlDsa44(): MlDsa44 {
   if (_mlDsa44) return _mlDsa44;
   let mod: { ml_dsa44?: MlDsa44; default?: { ml_dsa44?: MlDsa44 } };
   try {
-    const req = createRequire(
-      typeof __filename === 'string' ? __filename : import.meta.url
-    );
-    mod = req('@noble/post-quantum/ml-dsa');
+    mod = packageRequire()('@noble/post-quantum/ml-dsa');
   } catch (err) {
     throw new Error(
       'The hybrid post-quantum profile requires the optional peer dependency ' +

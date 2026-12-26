@@ -42,6 +42,9 @@
                                 <a class="function" href="#Agent.from_store">from_store</a>
                         </li>
                         <li>
+                                <a class="function" href="#Agent.from_backend">from_backend</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Agent.did">did</a>
                         </li>
                         <li>
@@ -61,6 +64,12 @@
                         </li>
                         <li>
                                 <a class="function" href="#Agent.delegate">delegate</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.sign_post_quantum">sign_post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.add_post_quantum_key">add_post_quantum_key</a>
                         </li>
                         <li>
                                 <a class="function" href="#Agent.verify">verify</a>
@@ -1073,6 +1082,14 @@ ML-DSA-44 key the identity holds, so verifiers that know the identity can
 check them. A new identity holds one from the start, and it is saved with
 the identity. An identity loaded without one says how to get one.</p>
 
+<p><code><a href="#Agent.sign_post_quantum">sign_post_quantum()</a></code> signs with the Ed25519 key and every
+post-quantum key the identity holds, and never with a key made up on the
+spot. <code><a href="#Agent.add_post_quantum_key">add_post_quantum_key()</a></code> gives the identity such a key, and
+saves it where the identity is saved.</p>
+
+<p><code><a href="#Agent.from_backend">from_backend()</a></code> makes an identity whose Ed25519 key is held
+elsewhere, such as a cloud key service: you give a function that signs.</p>
+
 <p><code><a href="#AgentIdentity">AgentIdentity</a></code> is another name for this class: <code>AgentIdentity is Agent</code>.
 Use either one.</p>
 
@@ -1200,6 +1217,55 @@ Agent can sign, but does not hand the key back.</p>
 
 
                             </div>
+                            <div id="Agent.from_backend" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_backend</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">sign</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n"><a href="#Agent">Agent</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.from_backend"></a>
+    
+            <div class="docstring"><p>An identity whose Ed25519 key is held elsewhere and never comes here:
+a cloud key service, a hardware key, another process.</p>
+
+<p><code><a href="#Agent.sign">sign</a></code> gets the 64 bytes to sign and gives back the 64-byte Ed25519
+signature. Every credential is checked against <code>public_key</code> before
+it is handed out, so a service that signs with another key, or with
+another algorithm, is refused at once.</p>
+
+<p>For example, with a key service that signs Ed25519::</p>
+
+<pre><code>agent = AgentIdentity.from_backend("did:web:agent.example", public_key, service.sign)
+credential = agent.sign(action="read", target="crm", resource="customers/1")
+</code></pre>
+
+<p>Such an identity signs, delegates and verifies like any other. It
+cannot sign post-quantum, save itself or hand out its key, because the
+key is not here.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>did:</strong>  the identity's DID. A did:key must be the key's own.</li>
+<li><strong>public_key:</strong>  the Ed25519 public key: a JWK (JSON text), a Multikey
+(<code>z...</code>), or the 32 raw bytes.</li>
+<li><strong>sign:</strong>  the function that signs.</li>
+<li><strong>default_expiry_seconds:</strong>  how long a credential lasts by default.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the DID is missing or is another key's did:key, the
+public key is not an Ed25519 key, or <code><a href="#Agent.sign">sign</a></code> is not a function.</li>
+</ul>
+</div>
+
+
+                            </div>
                             <div id="Agent.did" class="classattr">
                                 <div class="attr variable">
             <span class="name">did</span><span class="annotation">: str</span>
@@ -1287,6 +1353,9 @@ environment variable <code>VOUCH_GRANT</code> names, when there is one. What
 comes back is checked as the tool helpers check it: a credential for
 this very intent, signed with this agent's key, valid now and never
 given before.</p>
+
+<p>An <code>amount</code> must be a number from 0 to 2**53 - 1, never True or
+False, as a grant that caps spending needs.</p>
 </div>
 
 
@@ -1322,11 +1391,96 @@ the whole chain (a list), ready to hand to the delegatee.</p>
 
 
                             </div>
+                            <div id="Agent.sign_post_quantum" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.sign_post_quantum"></a>
+    
+            <div class="docstring"><p>Sign an intent as <code><a href="#Agent.sign">sign()</a></code> does, with a post-quantum proof set:
+the Ed25519 proof, and one more proof for each post-quantum key this
+identity holds (ML-DSA-44, SLH-DSA-SHA2-128s). A verifier checks every
+proof, so the credential stays safe if one of the algorithms is broken.</p>
+
+<p>It signs only with keys the identity holds, never with one made up
+for the call: nobody could check that one. An identity with none
+refuses and says to add one with <code><a href="#Agent.add_post_quantum_key">add_post_quantum_key()</a></code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>suites:</strong>  the post-quantum proofs to make, by name:
+<code>["mldsa44-jcs-2024"]</code>, <code>["slhdsa128-jcs-2024"]</code> or both.
+Default: one for each post-quantum key held.</li>
+</ul>
+
+<p>The other arguments are those of <code><a href="#Agent.sign">sign()</a></code>, and what comes back is
+checked the same way, every proof included.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>IdentityError:</strong>  the identity holds no post-quantum key, or not the
+one <code>suites</code> names. It is a ValueError.</li>
+<li><strong>ValueError:</strong>  <code>suites</code> names something else; the key is held
+elsewhere; or what <code><a href="#Agent.sign">sign()</a></code> refuses.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.add_post_quantum_key" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">add_post_quantum_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">suite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.add_post_quantum_key"></a>
+    
+            <div class="docstring"><p>Give this identity a post-quantum key, and return its public key
+as a Multikey.</p>
+
+<p><code>suite</code> is <code>"mldsa44-jcs-2024"</code> (ML-DSA-44, the default) or
+<code>"slhdsa128-jcs-2024"</code> (SLH-DSA-SHA2-128s, a second one, added
+after the first). A key is never replaced: an identity that holds
+one for <code>suite</code> refuses.</p>
+
+<p>The key is saved where this identity is saved (its store), before it
+is used, so the next run signs with the same key. When the saved
+identity is no longer the one held here (another key, or other keys
+added or removed since), nothing is changed.</p>
+
+<p>Then make it known. For a did:web, publish it in the DID document,
+and from then on sign everything with <code><a href="#Agent.sign_post_quantum">sign_post_quantum()</a></code>:
+verifiers that read the document refuse a credential without its
+proof. For a did:key, hand it to whoever verifies
+(<code>mldsa44_public_key=</code> or <code>slhdsa128_public_key=</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>suite</code> is not one of the two; the identity already
+holds that key, or holds no ML-DSA-44 key yet for an SLH-DSA one;
+the key is held elsewhere.</li>
+<li><strong>IdentityError:</strong>  the saved identity is not the one held here, or
+cannot be read (locked, damaged).</li>
+<li><strong>OSError:</strong>  the store cannot be written.</li>
+</ul>
+</div>
+
+
+                            </div>
                             <div id="Agent.verify" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#CredentialPassport">CredentialPassport</a></span><span class="p">]]</span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#CredentialPassport">CredentialPassport</a></span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -1345,20 +1499,28 @@ trusts nobody.</p>
 verified offline against this agent's own public key, and a
 post-quantum proof it carries against the post-quantum key this agent
 holds. Otherwise the issuer key is resolved by DID (<code>did:web</code> /
-<code>did:key</code> / trusted roots), exactly like <code><a href="#verify">vouch.verify()</a></code>. An
-explicit <code>public_key</code> always overrides and forces offline
-verification.</p>
+<code>did:key</code> / trusted roots), exactly like <code><a href="#verify">vouch.verify()</a></code>. A
+grant in its chain that this agent issued has its post-quantum proofs
+checked against the keys this agent holds. An explicit <code>public_key</code>
+always overrides and forces offline verification.</p>
 
-<p>Which signatures: the key here is an Ed25519 key, and the Ed25519
-signature is always checked. This call takes no ML-DSA-44 or SLH-DSA
-key. A credential this agent signed is checked with the post-quantum
-key it holds; any other credential that carries one of those
-signatures is checked with the key its issuer's DID document
-publishes. To give that key yourself, use <code><a href="#verify">vouch.verify()</a></code>
-(<code>mldsa44_public_key</code>, <code>slhdsa128_public_key</code>).</p>
+<p>A post-quantum proof the credential carries is checked when its key
+is known. To refuse a credential whose post-quantum proofs were cut
+off, ask for them: <code>require_post_quantum=True</code>, or name them in
+<code>require_suites</code>. A key given here makes its proof required too.</p>
 
-<p>A credential with a post-quantum signature and no key at hand to
-check it is refused: the answer is not valid, and says so.</p>
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>mldsa44_public_key:</strong>  the issuer's ML-DSA-44 public key (raw bytes or
+a Multikey). For this agent's own credentials, the one it holds
+is used when none is given.</li>
+<li><strong>slhdsa128_public_key:</strong>  the same, for SLH-DSA-SHA2-128s.</li>
+<li><strong>require_post_quantum:</strong>  refuse a credential, or a grant above it,
+without a post-quantum proof.</li>
+<li><strong>require_suites:</strong>  the proofs the credential must carry, by name
+(<code>eddsa-jcs-2022</code>, <code>mldsa44-jcs-2024</code>, <code>slhdsa128-jcs-2024</code>).</li>
+</ul>
 
 <h6 id="raises">Raises:</h6>
 
@@ -1424,6 +1586,13 @@ rounds than one call may take.</li>
 <p>Pass a <code><a href="#KeyStore">KeyStore</a></code> to choose the backend. With no store, this saves
 to the on-disk encrypted keystore (<code>~/.vouch/keys</code>); pass a
 <code>password</code> to encrypt the private key at rest (strongly recommended).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the key is held elsewhere (<code><a href="#Agent.from_backend">from_backend()</a></code>), so
+there is nothing here to save.</li>
+</ul>
 </div>
 
 
@@ -5186,7 +5355,7 @@ size.</li>
                     <div class="decorator decorator-classmethod">@classmethod</div>
 
         <span class="def">def</span>
-        <span class="name">from_backend</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">sign</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n"><a href="#Signer">Signer</a></span>:</span></span>
+        <span class="name">from_backend</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">sign</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n"><a href="#Signer">Signer</a></span>:</span></span>
 
         
     </div>
@@ -5205,8 +5374,9 @@ the legacy JWS <code><a href="#Signer.sign">sign()</a></code> is not available w
 
 <ul>
 <li><strong>did:</strong>  the agent's DID.</li>
-<li><strong>public_key:</strong>  the agent's public key as a JWK JSON string or a Multikey
-(z-prefixed) string.</li>
+<li><strong>public_key:</strong>  the agent's Ed25519 public key: a JWK (JSON text), a
+Multikey (z-prefixed) or the 32 raw bytes. A JWK that holds the
+private key is refused.</li>
 <li><strong>sign:</strong>  callable that signs the 64-byte signing input and returns the
 64-byte Ed25519 signature.</li>
 <li><strong>default_expiry_seconds:</strong>  token validity period (default 5 minutes).</li>

@@ -68,7 +68,13 @@
                     <a class="function" href="#build_robot_identity">build_robot_identity</a>
             </li>
             <li>
+                    <a class="function" href="#build_robot_identity_credential">build_robot_identity_credential</a>
+            </li>
+            <li>
                     <a class="function" href="#verify_robot_identity_chain">verify_robot_identity_chain</a>
+            </li>
+            <li>
+                    <a class="variable" href="#PINNED_KEYS_TWICE">PINNED_KEYS_TWICE</a>
             </li>
     </ul>
 
@@ -276,11 +282,36 @@ hardware; without it, the chain verifies but is never marked hardware-rooted.</p
 
 
                 </section>
+                <section id="build_robot_identity_credential">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_robot_identity_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">issuer_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">hardware_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">attributes</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hardware_root_key_multibase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_robot_identity_credential"></a>
+    
+            <div class="docstring"><p>Issue an authority robot identity: a recognized manufacturer binds <code>robot_did</code>,
+its hardware-rooted key (<code>hardware_key_multibase</code>, the robot's Ed25519 key as a
+multikey), and identity <code>attributes</code> (make, model, serial, owner). The manufacturer
+must be a recognized issuer for the <code>issueRobotIdentity</code> action. The credential is
+an AgentIdentityCredential so the shared identity-chain verification applies, with the
+hardware key and a robot marker carried in the bound identity attributes.</p>
+
+<p><code>hardware_root_key_multibase</code> is the public key of the robot's secure element
+(TPM or SE attestation key) as the manufacturer recorded it at production. Bind
+it so a verifier can tell the robot's hardware attestation comes from genuine
+hardware; without it, the chain verifies but is never marked hardware-rooted.</p>
+</div>
+
+
+                </section>
                 <section id="verify_robot_identity_chain">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_robot_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_identity</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">robot_hardware_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">robot_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></span>:</span></span>
+        <span class="name">verify_robot_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_identity</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">robot_hardware_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">robot_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pinned_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></span>:</span></span>
 
         
     </div>
@@ -304,10 +335,34 @@ attestation's hardware key must be exactly that key (else
 <code>hardware_root_mismatch</code>), and only then is <code>hardware_rooted</code> True.</li>
 </ol>
 
+<p><code>pinned_keys</code> gives keys you already hold: a map from a DID to its key, so
+nothing is fetched for that DID. Use it for an issuer whose DID is not a
+did:key. <code>trusted_roots</code> is its earlier name and keeps working. Give the
+map under one of the two names, never both. It is a different thing from
+<code>trusted_root</code>, the one root you trust, so those two go together.</p>
+
 <p>Returns a <code><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></code> with a reason code on any failure,
 matching the anchor-once, reason-code style of the underlying root_of_trust.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>pinned_keys</code> and <code>trusted_roots</code> are both given.</li>
+</ul>
 </div>
 
+
+                </section>
+                <section id="PINNED_KEYS_TWICE">
+                    <div class="attr variable">
+            <span class="name">PINNED_KEYS_TWICE</span>        =
+<span class="default_value">&#39;give this once, as pinned_keys or trusted_roots, not both&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PINNED_KEYS_TWICE"></a>
+    
+    
 
                 </section>
     </main>

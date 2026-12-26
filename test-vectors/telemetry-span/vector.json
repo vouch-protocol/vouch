@@ -1,0 +1,2624 @@
+{
+ "description": "What a Vouch Protocol SDK may put on a trace, and in which words. README.md says what each member is.",
+ "version": "1.0",
+ "reasons": [
+  {
+   "reason": "no credential",
+   "shown": "no credential"
+  },
+  {
+   "reason": "credential not readable",
+   "shown": "credential not readable"
+  },
+  {
+   "reason": "request body too large",
+   "shown": "request body too large"
+  },
+  {
+   "reason": "untrusted issuer",
+   "shown": "untrusted issuer"
+  },
+  {
+   "reason": "credential did not verify",
+   "shown": "credential did not verify"
+  },
+  {
+   "reason": "credential does not match request",
+   "shown": "credential does not match request"
+  },
+  {
+   "reason": "credential already used",
+   "shown": "credential already used"
+  },
+  {
+   "reason": "credential revoked",
+   "shown": "credential revoked"
+  },
+  {
+   "reason": "credential suspended",
+   "shown": "credential suspended"
+  },
+  {
+   "reason": "revocation status unavailable",
+   "shown": "revocation status unavailable"
+  },
+  {
+   "reason": "grant revoked",
+   "shown": "grant revoked"
+  },
+  {
+   "reason": "grant suspended",
+   "shown": "grant suspended"
+  },
+  {
+   "reason": "grant status unavailable",
+   "shown": "grant status unavailable"
+  },
+  {
+   "reason": "tool is not protected",
+   "shown": "tool is not protected"
+  },
+  {
+   "reason": "too many credential checks in progress",
+   "shown": "too many credential checks in progress"
+  },
+  {
+   "reason": "too many credential checks in progress for this issuer",
+   "shown": "too many credential checks in progress for this issuer"
+  },
+  {
+   "reason": "no live session",
+   "shown": "no live session"
+  },
+  {
+   "reason": "trust below threshold",
+   "shown": "trust below threshold"
+  },
+  {
+   "reason": "authority not fresh",
+   "shown": "authority not fresh"
+  },
+  {
+   "reason": "intent not fresh",
+   "shown": "intent not fresh"
+  },
+  {
+   "reason": "unknown did",
+   "shown": "unknown did"
+  },
+  {
+   "reason": "no matching rule",
+   "shown": "no matching rule"
+  },
+  {
+   "reason": "resource outside scope",
+   "shown": "resource outside scope"
+  },
+  {
+   "reason": "invalid resource",
+   "shown": "invalid resource"
+  },
+  {
+   "reason": "malformed rules",
+   "shown": "malformed rules"
+  },
+  {
+   "reason": "this credential was already used",
+   "shown": "this credential was already used"
+  },
+  {
+   "reason": "voucher_unverified:no validator key supplied",
+   "shown": "voucher_unverified"
+  },
+  {
+   "reason": "schema_invalid:a message from did:web:agent.example",
+   "shown": "schema_invalid"
+  },
+  {
+   "reason": "scope_exceeds_parent:time",
+   "shown": "scope_exceeds_parent"
+  },
+  {
+   "reason": "Scope:time",
+   "shown": "Scope:time"
+  },
+  {
+   "reason": "not a code: with more after it",
+   "shown": "not a code: with more after it"
+  },
+  {
+   "reason": ":nothing before the colon",
+   "shown": ":nothing before the colon"
+  },
+  {
+   "reason": "code_only:",
+   "shown": "code_only"
+  },
+  {
+   "reason": "the chain's starting point is not trusted: run `vouch trust did:web:agent.example`",
+   "shown": "the chain's starting point is not trusted: run `vouch trust <did>`"
+  },
+  {
+   "reason": "from did:web:agent.example%3A8443:team, and from did:key:z6Mk",
+   "shown": "from <did> and from <did>"
+  },
+  {
+   "reason": "did:web:agent.example",
+   "shown": "<did>"
+  },
+  {
+   "reason": "a DID in quotes 'did:web:agent.example'",
+   "shown": "a DID in quotes '<did>'"
+  },
+  {
+   "reason": "did: with nothing after it",
+   "shown": "did"
+  },
+  {
+   "reason": "the credential is malformed (validFrom)",
+   "shown": "the credential is malformed"
+  },
+  {
+   "reason": "the credential is malformed(validFrom)",
+   "shown": "the credential is malformed(validFrom)"
+  },
+  {
+   "reason": "  spaces around it  ",
+   "shown": "spaces around it"
+  },
+  {
+   "reason": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+   "shown": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+  },
+  {
+   "reason": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+   "shown": "refused"
+  },
+  {
+   "reason": "with a\nnew line",
+   "shown": "refused"
+  },
+  {
+   "reason": "with a\ttab",
+   "shown": "refused"
+  },
+  {
+   "reason": "with an accent \u00e9",
+   "shown": "refused"
+  },
+  {
+   "reason": "with \u007f in it",
+   "shown": "refused"
+  },
+  {
+   "reason": "malformed (\n)",
+   "shown": "malformed"
+  },
+  {
+   "reason": "(",
+   "shown": "("
+  },
+  {
+   "reason": " (all of it)",
+   "shown": "refused"
+  },
+  {
+   "reason": "",
+   "shown": "refused"
+  },
+  {
+   "reason": " ",
+   "shown": "refused"
+  },
+  {
+   "reason": null,
+   "shown": "refused"
+  },
+  {
+   "reason": 7,
+   "shown": "refused"
+  },
+  {
+   "reason": true,
+   "shown": "refused"
+  },
+  {
+   "reason": [
+    "revoked"
+   ],
+   "shown": "refused"
+  }
+ ],
+ "details": [
+  {
+   "detail": "not valid JSON",
+   "shown": "not valid JSON"
+  },
+  {
+   "detail": "nested too deeply",
+   "shown": "nested too deeply"
+  },
+  {
+   "detail": "credential must be a JSON object",
+   "shown": "credential must be a JSON object"
+  },
+  {
+   "detail": "credential too large",
+   "shown": "credential too large"
+  },
+  {
+   "detail": "no issuer",
+   "shown": "no issuer"
+  },
+  {
+   "detail": "signature, issuer binding, or validity window failed",
+   "shown": "signature, issuer binding, or validity window failed"
+  },
+  {
+   "detail": "delegation chain required",
+   "shown": "delegation chain required"
+  },
+  {
+   "detail": "delegation chain is not trusted",
+   "shown": "delegation chain is not trusted"
+  },
+  {
+   "detail": "scope exceeds the delegating grant",
+   "shown": "scope exceeds the delegating grant"
+  },
+  {
+   "detail": "a delegating grant has expired",
+   "shown": "a delegating grant has expired"
+  },
+  {
+   "detail": "a delegating grant is not valid yet",
+   "shown": "a delegating grant is not valid yet"
+  },
+  {
+   "detail": "validity window reaches outside the delegating grant's",
+   "shown": "validity window reaches outside the delegating grant's"
+  },
+  {
+   "detail": "validity window is longer than this server accepts",
+   "shown": "validity window is longer than this server accepts"
+  },
+  {
+   "detail": "a grant in the chain lasts longer than this server accepts",
+   "shown": "a grant in the chain lasts longer than this server accepts"
+  },
+  {
+   "detail": "replay store unavailable",
+   "shown": "replay store unavailable"
+  },
+  {
+   "detail": "a delegation grant is not a call credential",
+   "shown": "a delegation grant is not a call credential"
+  },
+  {
+   "detail": "arguments cannot be canonicalized",
+   "shown": "arguments cannot be canonicalized"
+  },
+  {
+   "detail": "an argument does not fit the resource template",
+   "shown": "an argument does not fit the resource template"
+  },
+  {
+   "detail": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+   "shown": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name"
+  },
+  {
+   "detail": "intent.resource does not match these arguments",
+   "shown": "intent.resource does not match these arguments"
+  },
+  {
+   "detail": "the policy has no target, the name callers sign for",
+   "shown": "the policy has no target, the name callers sign for"
+  },
+  {
+   "detail": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
+   "shown": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name"
+  },
+  {
+   "detail": "intent.amount does not match the amount this call spends",
+   "shown": "intent.amount does not match the amount this call spends"
+  },
+  {
+   "detail": "the call's amount is not a finite number the guard can compare",
+   "shown": "the call's amount is not a finite number the guard can compare"
+  },
+  {
+   "detail": "this server revoked the agent, or one above it",
+   "shown": "this server revoked the agent, or one above it"
+  },
+  {
+   "detail": "this server revoked it",
+   "shown": "this server revoked it"
+  },
+  {
+   "detail": "this server's revoked list cannot be used",
+   "shown": "this server's revoked list cannot be used"
+  },
+  {
+   "detail": "a delegating grant is not under its delegate's current authority epoch",
+   "shown": "a delegating grant is not under its delegate's current authority epoch"
+  },
+  {
+   "detail": "this server does not check which workspace a call comes from",
+   "shown": "this server does not check which workspace a call comes from"
+  },
+  {
+   "detail": "no SPIFFE ID from the mTLS peer",
+   "shown": "no SPIFFE ID from the mTLS peer"
+  },
+  {
+   "detail": "the mTLS peer SPIFFE ID is malformed",
+   "shown": "the mTLS peer SPIFFE ID is malformed"
+  },
+  {
+   "detail": "the mTLS peer trust domain is not accepted",
+   "shown": "the mTLS peer trust domain is not accepted"
+  },
+  {
+   "detail": "no SPIFFE binding for this issuer",
+   "shown": "no SPIFFE binding for this issuer"
+  },
+  {
+   "detail": "the SPIFFE binding did not verify",
+   "shown": "the SPIFFE binding did not verify"
+  },
+  {
+   "detail": "the mTLS peer SPIFFE ID does not match the binding",
+   "shown": "the mTLS peer SPIFFE ID does not match the binding"
+  },
+  {
+   "detail": "intent.action is 'pay', called 'read'",
+   "shown": null
+  },
+  {
+   "detail": "did:web:agent.example",
+   "shown": null
+  },
+  {
+   "detail": "did:web:agent.example, with no grant from a trusted root",
+   "shown": null
+  },
+  {
+   "detail": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
+   "shown": "the card does not match its credential: it was changed after signing, or the credential was signed for another card"
+  },
+  {
+   "detail": "an argument does not fit the resource template: {path} has a '.' or '..' part",
+   "shown": "an argument does not fit the resource template"
+  },
+  {
+   "detail": "an argument does not fit the resource template ",
+   "shown": null
+  },
+  {
+   "detail": "signature, issuer binding, or validity window failed: more",
+   "shown": null
+  },
+  {
+   "detail": "",
+   "shown": null
+  }
+ ],
+ "texts": [
+  {
+   "text": "read",
+   "action": "read",
+   "other": "read"
+  },
+  {
+   "text": "read_customer",
+   "action": "read_customer",
+   "other": "read_customer"
+  },
+  {
+   "text": "GET /reports/q3?page=2",
+   "action": "GET /reports/q3?page=2",
+   "other": "GET /reports/q3?page=2"
+  },
+  {
+   "text": " !~",
+   "action": " !~",
+   "other": " !~"
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "other": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "read\nALLOW",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "read\n",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "a\ttab",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "a\u007fb",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "caf\u00e9",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "\u8bfb",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": "a\u200bb",
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": null,
+   "action": null,
+   "other": null
+  },
+  {
+   "text": 7,
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": true,
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": {
+    "action": "read"
+   },
+   "action": "<action>",
+   "other": "<session>"
+  },
+  {
+   "text": [
+    "read"
+   ],
+   "action": "<action>",
+   "other": "<session>"
+  }
+ ],
+ "suites": [
+  {
+   "name": "one proof",
+   "credential": {
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022"
+    }
+   },
+   "shown": "eddsa-jcs-2022"
+  },
+  {
+   "name": "two proofs",
+   "credential": {
+    "proof": [
+     {
+      "cryptosuite": "eddsa-jcs-2022"
+     },
+     {
+      "cryptosuite": "mldsa44-jcs-2024"
+     }
+    ]
+   },
+   "shown": "eddsa-jcs-2022+mldsa44-jcs-2024"
+  },
+  {
+   "name": "three proofs",
+   "credential": {
+    "proof": [
+     {
+      "cryptosuite": "eddsa-jcs-2022"
+     },
+     {
+      "cryptosuite": "mldsa44-jcs-2024"
+     },
+     {
+      "cryptosuite": "slhdsa128-jcs-2024"
+     }
+    ]
+   },
+   "shown": "eddsa-jcs-2022+mldsa44-jcs-2024+slhdsa128-jcs-2024"
+  },
+  {
+   "name": "in the order they are in",
+   "credential": {
+    "proof": [
+     {
+      "cryptosuite": "mldsa44-jcs-2024"
+     },
+     {
+      "cryptosuite": "eddsa-jcs-2022"
+     }
+    ]
+   },
+   "shown": "mldsa44-jcs-2024+eddsa-jcs-2022"
+  },
+  {
+   "name": "no proof",
+   "credential": {},
+   "shown": null
+  },
+  {
+   "name": "a proof that is null",
+   "credential": {
+    "proof": null
+   },
+   "shown": null
+  },
+  {
+   "name": "no proofs in the list",
+   "credential": {
+    "proof": []
+   },
+   "shown": null
+  },
+  {
+   "name": "a proof that is a text",
+   "credential": {
+    "proof": "eddsa-jcs-2022"
+   },
+   "shown": null
+  },
+  {
+   "name": "a proof with no suite",
+   "credential": {
+    "proof": {
+     "type": "DataIntegrityProof"
+    }
+   },
+   "shown": null
+  },
+  {
+   "name": "a suite that is a number",
+   "credential": {
+    "proof": {
+     "cryptosuite": 2022
+    }
+   },
+   "shown": null
+  },
+  {
+   "name": "a suite with a new line",
+   "credential": {
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022\n"
+    }
+   },
+   "shown": null
+  },
+  {
+   "name": "one proof of two that can be shown",
+   "credential": {
+    "proof": [
+     {
+      "cryptosuite": "eddsa-jcs-2022"
+     },
+     {
+      "cryptosuite": 1
+     }
+    ]
+   },
+   "shown": "eddsa-jcs-2022"
+  },
+  {
+   "name": "one proof of two that is an object",
+   "credential": {
+    "proof": [
+     {
+      "cryptosuite": "eddsa-jcs-2022"
+     },
+     "x"
+    ]
+   },
+   "shown": "eddsa-jcs-2022"
+  },
+  {
+   "name": "a credential that is no object",
+   "credential": "x",
+   "shown": null
+  }
+ ],
+ "partners": [
+  {
+   "dids": null,
+   "taken": true
+  },
+  {
+   "dids": [],
+   "taken": true
+  },
+  {
+   "dids": [
+    "did:web:partner.example"
+   ],
+   "taken": true
+  },
+  {
+   "dids": [
+    "did:web:partner.example",
+    "did:key:z6Mk"
+   ],
+   "taken": true
+  },
+  {
+   "dids": [
+    "partner.example"
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    "did:web:partner.example\n"
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "taken": true
+  },
+  {
+   "dids": [
+    "did:web:partn\u00e9r.example"
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    ""
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    7
+   ],
+   "taken": false
+  },
+  {
+   "dids": [
+    null
+   ],
+   "taken": false
+  },
+  {
+   "dids": "did:web:partner.example",
+   "taken": false
+  }
+ ],
+ "spans": [
+  {
+   "name": "allowed, over function",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, over http",
+   "kind": "guard",
+   "transport": "http",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "http",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, over mcp",
+   "kind": "guard",
+   "transport": "mcp",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "mcp",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, over openai",
+   "kind": "guard",
+   "transport": "openai",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "openai",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, over hasura",
+   "kind": "guard",
+   "transport": "hasura",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "hasura",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, over a2a",
+   "kind": "guard",
+   "transport": "a2a",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "a2a",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, by a rule with no id",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": null,
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, on a tier the call names",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read",
+    "tier": "sensitive"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.guard.tier": "sensitive",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "allowed, on the policy's own tier",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a credential id with a new line",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:x:1\nALLOW"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "<credential>"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a credential id of 161 letters",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "<credential>"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "no credential id",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": null
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "an action with a new line",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read\nALLOW"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "an action of 161 letters",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "no credential",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "no credential",
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "no credential"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "no credential"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a fixed detail",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "credential did not verify",
+    "detail": "signature, issuer binding, or validity window failed",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "credential did not verify",
+     "vouch.refusal.detail": "signature, issuer binding, or validity window failed"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "credential did not verify",
+       "vouch.refusal.detail": "signature, issuer binding, or validity window failed"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "refused after it verified: who signed it is not shown",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "credential already used",
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": null,
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "credential already used"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "credential already used"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a detail with the caller's words",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "intent.action is 'pay', called 'read'",
+    "code": null,
+    "note": null,
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "credential does not match request"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "credential does not match request"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a detail about a template keeps its start",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "an argument does not fit the resource template: {path} is a list",
+    "code": null,
+    "note": null,
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "credential does not match request",
+     "vouch.refusal.detail": "an argument does not fit the resource template"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "credential does not match request",
+       "vouch.refusal.detail": "an argument does not fit the resource template"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a note is never shown",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "no live session",
+    "detail": null,
+    "code": null,
+    "note": "voucher_expired by did:web:a.example",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "no live session"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "no live session"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "refused, on a tier the call names",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read",
+    "tier": "critical"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.guard.tier": "critical",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a stranger is not named",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a partner is named",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [
+    "did:web:partner.example"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer",
+     "vouch.refusal.issuer": "did:web:partner.example"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "one of two partners is named",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [
+    "did:web:other.example",
+    "did:web:partner.example"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer",
+     "vouch.refusal.issuer": "did:web:partner.example"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "another partner is not this one",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [
+    "did:web:other.example"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "the start of a DID is not the DID",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [
+    "did:web:partner"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "capital letters make another DID",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [
+    "did:web:Partner.example"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "no partners",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": false,
+    "reason": "untrusted issuer",
+    "detail": "did:web:partner.example",
+    "code": null,
+    "note": null,
+    "issuer": "did:web:partner.example",
+    "ruleId": null,
+    "tier": null,
+    "passport": null
+   },
+   "recordRefusedIssuers": [],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "untrusted issuer"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "untrusted issuer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "an allowed partner is only the issuer",
+   "kind": "guard",
+   "transport": "function",
+   "call": {
+    "action": "read"
+   },
+   "decision": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "code": null,
+    "note": null,
+    "issuer": "did:web:agent.example",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "passport": {
+     "iss": "did:web:agent.example",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    }
+   },
+   "recordRefusedIssuers": [
+    "did:web:agent.example"
+   ],
+   "span": {
+    "name": "vouch.guard",
+    "attributes": {
+     "vouch.operation": "guard",
+     "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
+     "vouch.decision": "allow",
+     "vouch.guard.rule_id": "read-reports",
+     "vouch.did": "did:web:agent.example",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "signed",
+   "kind": "sign",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret"
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.sign",
+    "attributes": {
+     "vouch.operation": "sign",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "signed with two proofs",
+   "kind": "sign",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret"
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": [
+     {
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofValue": "z1"
+     },
+     {
+      "cryptosuite": "mldsa44-jcs-2024",
+      "proofValue": "u2"
+     }
+    ]
+   },
+   "span": {
+    "name": "vouch.sign",
+    "attributes": {
+     "vouch.operation": "sign",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022+mldsa44-jcs-2024"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "signed, with an id that cannot be shown",
+   "kind": "sign",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret"
+   },
+   "credential": {
+    "id": "urn:x:1\nALLOW",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.sign",
+    "attributes": {
+     "vouch.operation": "sign",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "<credential>",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "signed for an action that cannot be shown",
+   "kind": "sign",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read\nALLOW",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret"
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.sign",
+    "attributes": {
+     "vouch.operation": "sign",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "<action>",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "signed with an amount",
+   "kind": "sign",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret",
+    "amount": 5
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.sign",
+    "attributes": {
+     "vouch.operation": "sign",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "a grant",
+   "kind": "delegate",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret",
+    "delegatee": "did:web:helper.example"
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.delegate",
+    "attributes": {
+     "vouch.operation": "delegate",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.delegation.delegatee": "did:web:helper.example",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "a grant to a DID that cannot be shown",
+   "kind": "delegate",
+   "did": "did:web:agent.example",
+   "intent": {
+    "action": "read",
+    "target": "files",
+    "resource": "reports/q3?token=a-secret",
+    "delegatee": "did:web:a\nb"
+   },
+   "credential": {
+    "id": "urn:uuid:1",
+    "proof": {
+     "cryptosuite": "eddsa-jcs-2022",
+     "proofValue": "z1"
+    }
+   },
+   "span": {
+    "name": "vouch.delegate",
+    "attributes": {
+     "vouch.operation": "delegate",
+     "vouch.did": "did:web:agent.example",
+     "vouch.intent.action": "read",
+     "vouch.delegation.delegatee": "<did>",
+     "vouch.credential.id": "urn:uuid:1",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": []
+   }
+  },
+  {
+   "name": "verified",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3VMybPEzYFE9iaiZWjdYCATyYPQ7aB8Dm6to21zBCsDS9Ezs4tuzDhEgEoWWYBUXJxUSY6AR1zjMqqo3vYmdcMtr\"}}",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": null,
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "verified, under a grant",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000003\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJ\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000002\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJQW153t1qiLUZqmHKYTYtHHyJh\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zhHJa8sPDSbg3jdaETbNT47DvpjeyZ4ciVe1v6TtRgt87t7sMgN7Foa4RuDyfLWV4FCFJbjK9xFWQemPCKL7e4jB\"}}",
+   "trustedRoots": [
+    "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": null,
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "an id that cannot be shown",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:x:\\n\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z23G8HJo9oAsAZ3eWjwsone87E9ExEQaBDWRh3FVmmwjcdSHbXoRqNpw9s3rb4GK66oLXTyEq8om2aaui98FcfM81\"}}",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": null,
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.intent.action": "read",
+     "vouch.credential.id": "<credential>",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "an action that cannot be shown",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000005\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\\nx\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3YWW4s47y8bNcPhPkNgQUbcgqrVu6h32QekyBpYQYkmKKcKS6GznHPWpWd5qh5fD7g2YEkDosX4V4JKdhFiRvVd3\"}}",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": null,
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.intent.action": "<action>",
+     "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000005",
+     "vouch.proof": "eddsa-jcs-2022"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "changed after it was signed",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"delete\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3VMybPEzYFE9iaiZWjdYCATyYPQ7aB8Dm6to21zBCsDS9Ezs4tuzDhEgEoWWYBUXJxUSY6AR1zjMqqo3vYmdcMtr\"}}",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "the signature does not verify",
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "the signature does not verify"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "the signature does not verify"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "it has ended",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000006\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T09:46:00Z\",\"validUntil\":\"2026-12-01T09:51:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4xvBY2fExyW31afKmXPGhL3rLoaUq815HC72DR6Zs6aytVhJPNKzmoyao6aNnh4Hf97rjVnqE8SvGSDANxDB3tAb\"}}",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "the credential expired",
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "the credential expired"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "the credential expired"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "from a root that is not trusted",
+   "kind": "verify",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000003\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJ\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000002\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJQW153t1qiLUZqmHKYTYtHHyJh\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zhHJa8sPDSbg3jdaETbNT47DvpjeyZ4ciVe1v6TtRgt87t7sMgN7Foa4RuDyfLWV4FCFJbjK9xFWQemPCKL7e4jB\"}}",
+   "trustedRoots": [
+    "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "the chain's starting point is not trusted: run `vouch trust did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX` (it is not one of the trusted roots)",
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "the chain's starting point is not trusted: run `vouch trust <did>`"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "the chain's starting point is not trusted: run `vouch trust <did>`"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "not an object",
+   "kind": "verify",
+   "credential": "[]",
+   "trustedRoots": [
+    "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   ],
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "the credential is not a JSON object",
+   "span": {
+    "name": "vouch.verify",
+    "attributes": {
+     "vouch.operation": "verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "the credential is not a JSON object"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "the credential is not a JSON object"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a session",
+   "kind": "voucher.verify",
+   "voucher": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "SessionVoucher"
+    ],
+    "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+    "validFrom": "2026-12-01T10:00:00Z",
+    "validUntil": "2026-12-01T10:10:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "initialTrust": 1.0,
+     "decayLambda": 0.0001,
+     "sessionId": "urn:uuid:00000000-0000-4000-9000-000000000001"
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-01T10:01:00Z",
+     "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2ZWjzyNftZMwJnBWGNyEFeKP389p6MdjC4iQrPwT2XQAkRMyuYuS3ytzwzDmByDgQjHE76sq8viYDUjgQyRP7zAr"
+    }
+   },
+   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": "voucher_ok",
+   "span": {
+    "name": "vouch.voucher.verify",
+    "attributes": {
+     "vouch.operation": "voucher.verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.heartbeat.session_id": "urn:uuid:00000000-0000-4000-9000-000000000001"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a session with no id",
+   "kind": "voucher.verify",
+   "voucher": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "SessionVoucher"
+    ],
+    "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+    "validFrom": "2026-12-01T10:00:00Z",
+    "validUntil": "2026-12-01T10:10:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "initialTrust": 1.0,
+     "decayLambda": 0.0001
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-01T10:01:00Z",
+     "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+    }
+   },
+   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": "voucher_ok",
+   "span": {
+    "name": "vouch.voucher.verify",
+    "attributes": {
+     "vouch.operation": "voucher.verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a session id with a new line",
+   "kind": "voucher.verify",
+   "voucher": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "SessionVoucher"
+    ],
+    "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+    "validFrom": "2026-12-01T10:00:00Z",
+    "validUntil": "2026-12-01T10:10:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "initialTrust": 1.0,
+     "decayLambda": 0.0001,
+     "sessionId": "s\nx"
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-01T10:01:00Z",
+     "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z4Lbkeu1XRkQMW8hdARrFggrBNKTpaNmN5J5eGFcDz1KXahSp5kJJcLj8R3JHP5MRBUz1vskM6A8nnUofYd5D3GXJ"
+    }
+   },
+   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "now": "2026-12-01T10:01:00Z",
+   "valid": true,
+   "reason": "voucher_ok",
+   "span": {
+    "name": "vouch.voucher.verify",
+    "attributes": {
+     "vouch.operation": "voucher.verify",
+     "vouch.decision": "allow",
+     "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "vouch.heartbeat.session_id": "<session>"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "allow"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a session that has ended",
+   "kind": "voucher.verify",
+   "voucher": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "SessionVoucher"
+    ],
+    "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+    "validFrom": "2026-12-01T07:31:00Z",
+    "validUntil": "2026-12-01T07:41:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "initialTrust": 1.0,
+     "decayLambda": 0.0001,
+     "sessionId": "urn:uuid:00000000-0000-4000-9000-000000000001"
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-01T10:01:00Z",
+     "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z4ULJrM3qmCPRuWz5Z7wqa52eTXAYonNUMxHuDFK8XNHRHuGdP5H4HQPqFivWmFMikzUgJ6rkRZaAfVVJsnmwJgbE"
+    }
+   },
+   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "voucher_expired",
+   "span": {
+    "name": "vouch.voucher.verify",
+    "attributes": {
+     "vouch.operation": "voucher.verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "voucher_expired"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "voucher_expired"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a session from another validator",
+   "kind": "voucher.verify",
+   "voucher": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "SessionVoucher"
+    ],
+    "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+    "validFrom": "2026-12-01T10:00:00Z",
+    "validUntil": "2026-12-01T10:10:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "initialTrust": 1.0,
+     "decayLambda": 0.0001,
+     "sessionId": "urn:uuid:00000000-0000-4000-9000-000000000001"
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-01T10:01:00Z",
+     "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2ZWjzyNftZMwJnBWGNyEFeKP389p6MdjC4iQrPwT2XQAkRMyuYuS3ytzwzDmByDgQjHE76sq8viYDUjgQyRP7zAr"
+    }
+   },
+   "validatorKey": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+   "now": "2026-12-01T10:01:00Z",
+   "valid": false,
+   "reason": "voucher_signature_invalid",
+   "span": {
+    "name": "vouch.voucher.verify",
+    "attributes": {
+     "vouch.operation": "voucher.verify",
+     "vouch.decision": "refuse",
+     "vouch.refusal.reason": "voucher_signature_invalid"
+    },
+    "events": [
+     {
+      "name": "vouch.decision",
+      "attributes": {
+       "vouch.decision": "refuse",
+       "vouch.refusal.reason": "voucher_signature_invalid"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

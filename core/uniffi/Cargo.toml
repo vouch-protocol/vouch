@@ -16,7 +16,7 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [dependencies]
-vouch-core = { path = "../vouch-core", version = "4.4.0" }
+vouch-core = { path = "../vouch-core", version = "4.4.0", features = ["trail-file"] }
 # Wipes the secret arguments of the signing functions when they return.
 zeroize = "1"
 uniffi = { version = "0.28", features = ["cli"] }

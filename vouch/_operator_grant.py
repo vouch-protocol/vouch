@@ -37,6 +37,7 @@ from typing import (
     NamedTuple,
     NoReturn,
     Optional,
+    Sequence,
     Set,
     Tuple,
     Union,
@@ -499,12 +500,20 @@ class Under(NamedTuple):
         _tell_once(f"The grant {GRANT_ENV} names is {self.path}")
         raise ValueError(f"{error}. The grant is the one {GRANT_ENV} names") from error
 
-    def sign(self, signer: Signer, intent: Dict[str, Any], **options: Any) -> Dict[str, Any]:
+    def sign(
+        self,
+        signer: Signer,
+        intent: Dict[str, Any],
+        *,
+        suites: Optional[Sequence[str]] = None,
+        **options: Any,
+    ) -> Dict[str, Any]:
         """Sign the call ``intent`` describes, and check what the signer gives
-        back (:func:`check_credential`)."""
+        back (:func:`check_credential`). With ``suites``, the signer makes a
+        post-quantum proof set with those proofs (``sign_hybrid``)."""
         self.check(intent)
         try:
-            return self._signed(signer, intent, options, hand_on=True)
+            return self._signed(signer, intent, options, hand_on=True, suites=suites)
         except ValueError as e:
             self.refuse(e)
 
@@ -514,16 +523,22 @@ class Under(NamedTuple):
         intent: Dict[str, Any],
         options: Dict[str, Any],
         hand_on: bool = False,
+        suites: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """What ``signer`` signs for ``intent`` under this, once checked. The
         signer gets its own copy of the intent, and the check reads the one
         kept here, read once (:func:`intent_copy`). ``hand_on``: the
         credential goes back to the code that called :meth:`sign` (see
-        :func:`check_credential`)."""
+        :func:`check_credential`). ``suites``: see :meth:`sign`."""
         meant = intent_copy(intent)
         since = checks_so_far()
         request = copy.deepcopy(intent if meant is None else meant)
-        made = signer.sign(request, parent_credential=self.parent, **options)
+        if suites is None:
+            made = signer.sign(request, parent_credential=self.parent, **options)
+        else:
+            made = signer.sign_hybrid(
+                request, parent_credential=self.parent, suites=list(suites), **options
+            )
         return check_credential(
             made,
             meant,
