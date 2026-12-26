@@ -1150,7 +1150,12 @@ def test_every_proof_of_a_set_names_the_issuer_for_the_tools(own):
         said = [
             notary.robot_verify_credential(text, key, issuer_did=boss.did),
             notary.robot_verify_credential(text, key, second, issuer_did=boss.did),
-            notary.robot_check_action(text, '{"forceN": 20}', key, issuer_did=boss.did),
+            notary.robot_check_action(
+                text,
+                '{"forceN": 20, "speedMps": 0.5, "nearHumans": false}',
+                key,
+                issuer_did=boss.did,
+            ),
             notary.verify_authority_state(json.dumps(state), key, issuer_did=boss.did),
         ]
         return [one.split()[0].strip(":") for one in said]
