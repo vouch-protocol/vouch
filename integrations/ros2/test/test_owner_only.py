@@ -13,10 +13,11 @@
 # limitations under the License.
 
 """
-The replay store file and its lock can be changed by their owner only.
+The replay store, its lock and their folder can be changed by their owner only.
 
 The first tests read hand-made Windows access lists, so they run everywhere.
-The rest make real files and run on Windows only.
+Folder modes are tested on Linux and macOS. Tests that make real files and
+folders with access lists run on Windows only.
 """
 
 import os
@@ -112,6 +113,110 @@ def test_a_file_that_is_not_plainly_owner_only_is_refused():
     assert 'does not read' in _winacl.judge(USER, bytes(unread), TRUSTED)
 
 
+def test_a_folder_others_may_only_read_passes():
+    # 0x4 on a folder makes subfolders, which cannot delete or replace the store.
+    acl = _acl(
+        _ace(ALLOWED, _winacl.ALL_ACCESS, USER),
+        _ace(ALLOWED, READ_ONLY | 0x4, EVERYONE),
+        _ace(ALLOWED, _winacl.ALL_ACCESS, OTHER, flags=INHERIT_ONLY),
+    )
+    assert _winacl.judge(USER, acl, TRUSTED, _winacl.FOLDER_RIGHTS) is None
+
+
+def test_a_folder_others_may_add_or_delete_in_is_refused():
+    for right in (0x2, 0x40, 0x10000, 0x40000, 0x80000, 0x10000000, 0x40000000):
+        acl = _acl(
+            _ace(ALLOWED, _winacl.ALL_ACCESS, USER), _ace(ALLOWED, READ_ONLY | right, OTHER)
+        )
+        reason = _winacl.judge(USER, acl, TRUSTED, _winacl.FOLDER_RIGHTS)
+        assert reason is not None and OTHER in reason, hex(right)
+
+
+def test_the_folder_fix_names_who_to_remove():
+    acl = _acl(
+        _ace(ALLOWED, _winacl.ALL_ACCESS, USER),
+        _ace(ALLOWED, _winacl.ALL_ACCESS, _winacl.SYSTEM),
+        _ace(ALLOWED, _winacl.ALL_ACCESS, EVERYONE),
+    )
+    grant = f'icacls "C:\\robot" /inheritance:r /grant:r "*{USER}:(OI)(CI)F"'
+    assert _winacl.folder_fix('C:\\robot', USER, USER, acl) == f'{grant} /remove:g "*{EVERYONE}"'
+    taken = _winacl.folder_fix('C:\\robot', USER, OTHER, None)
+    assert taken.startswith(f'icacls "C:\\robot" /setowner "*{USER}"') and taken.endswith(grant)
+
+
+posix = pytest.mark.skipif(os.name == 'nt', reason='folder modes')
+
+
+def _folder(tmp_path, mode):
+    folder = tmp_path / 'state'
+    folder.mkdir()
+    folder.chmod(mode)
+    return folder
+
+
+@posix
+@pytest.mark.parametrize('mode', [0o700, 0o755, 0o1777, 0o1770])
+def test_a_folder_others_cannot_delete_in_is_used(tmp_path, mode):
+    folder = _folder(tmp_path, mode)
+    FileReplayStore(str(folder / 'replay.jsonl')).close()
+    FileReplayStore(str(folder / 'replay.jsonl')).close()
+
+
+@posix
+@pytest.mark.parametrize('mode', [0o770, 0o775, 0o707, 0o777, 0o2775])
+def test_a_folder_others_can_write_is_refused_with_the_fix(tmp_path, mode):
+    folder = _folder(tmp_path, mode)
+    with pytest.raises(NonceStoreError) as refused:
+        FileReplayStore(str(folder / 'replay.jsonl'))
+    assert f'chmod 700 {os.path.realpath(folder)}' in str(refused.value)
+    assert os.listdir(str(folder)) == []
+    folder.chmod(0o700)
+    FileReplayStore(str(folder / 'replay.jsonl')).close()
+
+
+@posix
+def test_the_folder_owner_must_be_this_user_or_root():
+    check = replaystore._folder_mode_problem
+    assert check('/r', 0o40700, 1000, 1000) is None
+    assert check('/tmp', 0o41777, 0, 1000) is None
+    for mode in (0o40700, 0o41777):
+        assert 'sudo chown 1000 /r && chmod 700 /r' in check('/r', mode, 1001, 1000)
+    assert "chmod 700 '/my robot'" in check('/my robot', 0o40777, 1000, 1000)
+
+
+@posix
+def test_a_folder_or_file_of_another_user_is_refused(tmp_path, monkeypatch):
+    # Not sticky: there Linux itself stops an open of another user's file.
+    folder = _folder(tmp_path, 0o700)
+    path = str(folder / 'replay.jsonl')
+    FileReplayStore(path).close()
+    owner = os.stat(path).st_uid
+    if owner == 0:
+        os.chown(str(folder), 12345, -1)
+        with pytest.raises(NonceStoreError, match='folder .* belongs to another user'):
+            FileReplayStore(path)
+        os.chown(str(folder), 0, -1)
+        os.chown(path + '.lock', 12345, -1)
+    else:
+        monkeypatch.setattr(os, 'geteuid', lambda: owner + 1)
+        with pytest.raises(NonceStoreError, match='folder .* belongs to another user'):
+            FileReplayStore(path)
+        monkeypatch.setattr(replaystore, '_check_folder', lambda folder: None)
+    with pytest.raises(NonceStoreError, match='lock: it belongs to another user'):
+        FileReplayStore(path)
+
+
+@posix
+def test_folders_the_gate_creates_are_for_its_user_alone(tmp_path):
+    previous = os.umask(0)
+    try:
+        FileReplayStore(str(tmp_path / 'ros' / 'vouch_ros2' / 'replay.jsonl')).close()
+    finally:
+        os.umask(previous)
+    for folder in (tmp_path / 'ros', tmp_path / 'ros' / 'vouch_ros2'):
+        assert folder.stat().st_mode & 0o777 == 0o700
+
+
 windows = pytest.mark.skipif(os.name != 'nt', reason='Windows access lists')
 
 
@@ -164,3 +269,25 @@ def test_a_store_that_cannot_be_made_owner_only_does_not_start(tmp_path, monkeyp
     with pytest.raises(NonceStoreError, match='owner-only: a test says so'):
         FileReplayStore(path)
     assert os.listdir(str(tmp_path)) == []
+
+
+@windows
+def test_a_folder_others_can_delete_in_is_refused_and_the_fix_works(tmp_path):
+    folder = tmp_path / 'shared'
+    folder.mkdir()
+    path = str(folder / 'replay.jsonl')
+    FileReplayStore(path).close()
+    _let_everyone_change(str(folder))
+    with pytest.raises(NonceStoreError, match='refusing the replay store folder') as refused:
+        FileReplayStore(path)
+    command = str(refused.value).split('Fix it with: ')[1].split(' (or set ')[0]
+    subprocess.run(command, shell=True, check=True, timeout=60)
+    FileReplayStore(path).close()
+
+
+@windows
+def test_folders_the_gate_creates_are_for_this_user_alone_on_windows(tmp_path):
+    FileReplayStore(str(tmp_path / 'ros' / 'vouch_ros2' / 'replay.jsonl')).close()
+    only_me = [(ALLOWED, 0x03, _winacl.ALL_ACCESS, _winacl.current_user())]
+    for folder in (tmp_path / 'ros', tmp_path / 'ros' / 'vouch_ros2'):
+        assert _winacl.folder_entries(str(folder)) == only_me

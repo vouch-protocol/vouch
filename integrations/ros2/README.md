@@ -333,6 +333,13 @@ they are created with mode `0600`. On Windows they get an access list for that
 user alone, and a store or lock file that other users or groups can change is
 refused; the message gives the `icacls` command that makes it owner-only.
 
+The gate also checks the store's folder, the way `ssh` checks `~/.ssh`. On
+Linux the folder must belong to the gate's user or root, and group and others
+must not be able to write to it, unless it has the sticky bit (like `/tmp`).
+On Windows only the gate's user, SYSTEM and Administrators may add or delete
+files in it. A refused start says how to fix the folder (`chmod 700 <dir>`, or
+an `icacls` command). A folder the gate creates is for its user alone.
+
 A gate on a busy or hostile graph keeps a steady cost per message. It keeps
 running counts and only the newest `blackbox.memory_entries` entries in
 memory, with the full log on disk at `blackbox.log_path`. Denials of messages

@@ -24,6 +24,10 @@ alone, and does not take entries from the folder. :func:`problem` reads the
 access list and owner of an open file and says why someone else could change
 it, or returns None.
 
+A folder is judged the same way, by who can add or delete files in it:
+:func:`folder_problem` reads it, and :func:`create_folder` makes one for the
+current user alone.
+
 The reading of an access list is plain Python over its bytes, so it is tested
 on every platform. Only the calls into Windows itself need Windows.
 """
@@ -51,6 +55,18 @@ WRITE_RIGHTS = (
     | 0x0010  # FILE_WRITE_EA
     | 0x0040  # FILE_DELETE_CHILD
     | 0x0100  # FILE_WRITE_ATTRIBUTES
+    | 0x00010000  # DELETE
+    | 0x00040000  # WRITE_DAC
+    | 0x00080000  # WRITE_OWNER
+    | 0x02000000  # MAXIMUM_ALLOWED
+    | 0x10000000  # GENERIC_ALL
+    | 0x40000000  # GENERIC_WRITE
+)
+#: On a folder, any of these lets the holder add or delete files in it, delete
+#: the folder, or give themselves the right to.
+FOLDER_RIGHTS = (
+    0x0002  # FILE_ADD_FILE
+    | 0x0040  # FILE_DELETE_CHILD
     | 0x00010000  # DELETE
     | 0x00040000  # WRITE_DAC
     | 0x00080000  # WRITE_OWNER
@@ -107,14 +123,17 @@ def acl_entries(acl: bytes) -> List[Tuple[int, int, int, str]]:
     return entries
 
 
-def judge(owner: str, acl: Optional[bytes], trusted: Iterable[str]) -> Optional[str]:
+def judge(
+    owner: str, acl: Optional[bytes], trusted: Iterable[str], rights: int = WRITE_RIGHTS
+) -> Optional[str]:
     """
     Say why someone outside ``trusted`` could change a file, or return None.
 
     ``owner`` is the file owner's SID and ``acl`` its access list, None when the
     file has none (then anyone may do anything). The owner can always rewrite the
     access list, so it has to be trusted too. An entry this code cannot read
-    counts against the file.
+    counts against the file. ``rights`` are the ones only ``trusted`` may hold:
+    :data:`WRITE_RIGHTS` for a file, :data:`FOLDER_RIGHTS` for a folder.
     """
     allowed = set(trusted)
     if owner not in allowed:
@@ -127,16 +146,44 @@ def judge(owner: str, acl: Optional[bytes], trusted: Iterable[str]) -> Optional[
         return f'its access list cannot be read ({exc})'
     allowed.add(OWNER_RIGHTS)
     others = []
-    for kind, flags, rights, sid in entries:
+    for kind, flags, granted, sid in entries:
         if kind in _ACCESS_DENIED_TYPES or flags & _INHERIT_ONLY:
             continue
         if kind != _ACCESS_ALLOWED:
             return f'its access list has an entry of a kind this check does not read ({kind})'
-        if rights & WRITE_RIGHTS and sid not in allowed:
+        if granted & rights and sid not in allowed:
             others.append(sid)
     if others:
         return 'other users or groups can change it: ' + ', '.join(sorted(set(others)))
     return None
+
+
+def folder_fix(folder: str, user: str, owner: str, acl: Optional[bytes]) -> str:
+    """
+    Return the ``icacls`` commands that leave ``folder`` to ``user`` alone.
+
+    They name users by SID, so they work in Command Prompt and PowerShell.
+    ``owner`` and ``acl`` are what the folder has now: an owner this check does
+    not trust is replaced first, and each other user or group is removed.
+    """
+    trusted = (user, SYSTEM, ADMINISTRATORS, OWNER_RIGHTS)
+    try:
+        entries = acl_entries(acl) if acl is not None else []
+    except ValueError:
+        entries = []
+    others = sorted(
+        {
+            sid
+            for kind, _, granted, sid in entries
+            if kind == _ACCESS_ALLOWED and granted & FOLDER_RIGHTS and sid not in trusted
+        }
+    )
+    command = f'icacls "{folder}" /inheritance:r /grant:r "*{user}:(OI)(CI)F"'
+    if others:
+        command += ' /remove:g ' + ' '.join(f'"*{sid}"' for sid in others)
+    if owner not in trusted:
+        command = f'icacls "{folder}" /setowner "*{user}" (as an administrator), then {command}'
+    return command
 
 
 if os.name == 'nt':  # pragma: no cover - the calls into Windows itself
@@ -169,6 +216,11 @@ if os.name == 'nt':  # pragma: no cover - the calls into Windows itself
         wintypes.DWORD,
         wintypes.DWORD,
         wintypes.HANDLE,
+    ]
+    _kernel32.CreateDirectoryW.restype = wintypes.BOOL
+    _kernel32.CreateDirectoryW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.POINTER(_SecurityAttributes),
     ]
     _kernel32.MoveFileExW.restype = wintypes.BOOL
     _kernel32.MoveFileExW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
@@ -219,6 +271,11 @@ if os.name == 'nt':  # pragma: no cover - the calls into Windows itself
     _GENERIC_WRITE = 0x40000000
     _FILE_SHARE_READ = 0x1
     _FILE_SHARE_WRITE = 0x2
+    _FILE_SHARE_DELETE = 0x4
+    _READ_CONTROL = 0x00020000
+    _OPEN_EXISTING = 3
+    #: Needed to open a folder rather than a file.
+    _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
     _CREATE_NEW = 1
     _FILE_ATTRIBUTE_NORMAL = 0x80
     _ERROR_FILE_EXISTS = 80
@@ -303,13 +360,13 @@ if os.name == 'nt':  # pragma: no cover - the calls into Windows itself
             raise
         return fd
 
-    def problem(fd: int) -> Optional[str]:
-        """Say why someone other than this user could change the open file, or None."""
+    def _owner_and_acl(handle: int) -> Tuple[str, Optional[bytes]]:
+        """Return the owner's SID and the access list of an open file or folder."""
         owner = ctypes.c_void_p()
         acl = ctypes.c_void_p()
         descriptor = ctypes.c_void_p()
         error = _advapi32.GetSecurityInfo(
-            msvcrt.get_osfhandle(fd),
+            handle,
             _SE_FILE_OBJECT,
             _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
             ctypes.byref(owner),
@@ -319,15 +376,80 @@ if os.name == 'nt':  # pragma: no cover - the calls into Windows itself
             ctypes.byref(descriptor),
         )
         if error:
-            return f'its access list cannot be read ({ctypes.WinError(error)})'
+            raise ctypes.WinError(error)
         try:
             acl_bytes = None
             if acl.value:
                 (size,) = struct.unpack_from('<H', ctypes.string_at(acl.value, 4), 2)
                 acl_bytes = ctypes.string_at(acl.value, size)
-            return judge(_sid_at(owner.value), acl_bytes, trusted())
+            return _sid_at(owner.value), acl_bytes
         finally:
             _kernel32.LocalFree(descriptor)
+
+    def problem(fd: int) -> Optional[str]:
+        """Say why someone other than this user could change the open file, or None."""
+        try:
+            owner, acl = _owner_and_acl(msvcrt.get_osfhandle(fd))
+        except OSError as exc:
+            return f'its access list cannot be read ({exc})'
+        return judge(owner, acl, trusted())
+
+    def _folder_security(path: str) -> Tuple[str, Optional[bytes]]:
+        handle = _kernel32.CreateFileW(
+            path,
+            _READ_CONTROL,
+            _FILE_SHARE_READ | _FILE_SHARE_WRITE | _FILE_SHARE_DELETE,
+            None,
+            _OPEN_EXISTING,
+            _FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+        if handle in (None, _INVALID_HANDLE):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return _owner_and_acl(handle)
+        finally:
+            _kernel32.CloseHandle(handle)
+
+    def folder_problem(path: str) -> Optional[Tuple[str, str]]:
+        """
+        Say why someone other than this user could add or delete files in ``path``.
+
+        Returns the reason and the commands that fix it, or None. Raises OSError
+        when the folder cannot be read.
+        """
+        owner, acl = _folder_security(path)
+        reason = judge(owner, acl, trusted(), FOLDER_RIGHTS)
+        if reason is None:
+            return None
+        return reason, folder_fix(path, current_user(), owner, acl)
+
+    def folder_entries(path: str) -> List[Tuple[int, int, int, str]]:
+        """Return the access list entries of a folder, for tests."""
+        return acl_entries(_folder_security(path)[1])
+
+    def create_folder(path: str) -> None:
+        """
+        Create the folder ``path`` for the current user alone.
+
+        Files made in it later get the same access list. Raises FileExistsError
+        when it is already there.
+        """
+        # OICI: files and folders inside take this entry too.
+        sddl = f'D:P(A;OICI;FA;;;{current_user()})'
+        descriptor = ctypes.c_void_p()
+        if not _convert_sddl(sddl, 1, ctypes.byref(descriptor), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+            made = _kernel32.CreateDirectoryW(path, ctypes.byref(attributes))
+            error = ctypes.get_last_error()
+        finally:
+            _kernel32.LocalFree(descriptor)
+        if not made:
+            if error == _ERROR_ALREADY_EXISTS:
+                raise FileExistsError(error, 'the folder already exists', path)
+            raise ctypes.WinError(error)
 
     def entries(fd: int) -> List[Tuple[int, int, int, str]]:
         """Return the access list entries of an open file, for tests."""

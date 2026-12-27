@@ -44,6 +44,13 @@ else. On Linux and macOS they are created with mode 0o600. On Windows, where
 modes do nothing, they get an access list for the current user alone, and a
 store or lock file that other users or groups can change is refused.
 
+The folder the store is in is checked first, because whoever can add or delete
+files there can delete or replace the store. On Linux and macOS it must belong
+to this user or root, and not be writable by group or others unless it has the
+sticky bit (as ``/tmp`` does); a store or lock file another user made there is
+refused. On Windows no one but this user, SYSTEM and Administrators may add or
+delete files in it. A folder the gate creates itself is for its user alone.
+
 Plain Python, no ROS, so it is unit testable off-robot.
 """
 
@@ -56,6 +63,8 @@ import json
 import math
 import os
 import secrets
+import shlex
+import stat
 import tempfile
 import threading
 import time
@@ -106,23 +115,86 @@ def _unlock_file(fd: int) -> None:
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
+def _make_folders(folder: str) -> None:
+    """Create ``folder`` and any missing folder above it, for this user alone."""
+    missing: List[str] = []
+    while not os.path.exists(folder) and os.path.dirname(folder) != folder:
+        missing.append(folder)
+        folder = os.path.dirname(folder)
+    for name in reversed(missing):
+        try:
+            if os.name == 'nt':  # pragma: no cover - Windows
+                _winacl.create_folder(name)
+            else:
+                os.mkdir(name, 0o700)
+        except FileExistsError:  # pragma: no cover - made by someone in between
+            pass
+
+
+def _folder_mode_problem(folder: str, mode: int, owner: int, user: int) -> Optional[str]:
+    """
+    Say why a Linux or macOS folder is not safe for the store, and how to fix it.
+
+    ``mode`` and ``owner`` are the folder's, ``user`` is who the gate runs as.
+    """
+    quoted = shlex.quote(folder)
+    if owner not in (user, 0):
+        return (
+            f'it belongs to another user (uid {owner}). Fix it with: '
+            f'sudo chown {user} {quoted} && chmod 700 {quoted}'
+        )
+    if mode & (stat.S_IWGRP | stat.S_IWOTH) and not mode & stat.S_ISVTX:
+        return (
+            f'other users can create or delete files in it (mode {stat.S_IMODE(mode):o}). '
+            f'Fix it with: chmod 700 {quoted}'
+        )
+    return None
+
+
+def _check_folder(folder: str) -> None:
+    """Refuse a folder in which other users could delete or replace the store."""
+    if os.name == 'nt':  # pragma: no cover - Windows
+        found = _winacl.folder_problem(folder)
+        problem = None if found is None else f'{found[0]}. Fix it with: {found[1]}'
+    else:
+        status = os.stat(folder)
+        problem = _folder_mode_problem(folder, status.st_mode, status.st_uid, os.geteuid())
+    if problem is not None:
+        raise NonceStoreError(
+            f'refusing the replay store folder {folder}: {problem} (or set '
+            'request.replay_store_path to a file in a folder of your own)'
+        )
+
+
 def _open_owner_only(path: str, flags: int) -> int:
     """
     Open ``path`` for ``flags``, creating it for this user alone if it is missing.
 
-    On Windows a file that is already there is refused when other users or
-    groups can change it.
+    A file that is already there is refused when it belongs to another user, or
+    on Windows when other users or groups can change it.
     """
     if os.name != 'nt':
-        return os.open(path, flags | os.O_CREAT | _NOFOLLOW, 0o600)
+        return _check_owner(path, os.open(path, flags | os.O_CREAT | _NOFOLLOW, 0o600))
     try:  # pragma: no cover - Windows
         return _winacl.create(path)
     except FileExistsError:  # pragma: no cover - Windows
         return _open_checked(path, flags)
 
 
+def _check_owner(path: str, fd: int) -> int:
+    """Return ``fd``, or close it and refuse a file another user made (not Windows)."""
+    owner = os.fstat(fd).st_uid
+    if owner not in (os.geteuid(), 0):
+        os.close(fd)
+        raise NonceStoreError(
+            f'refusing {path}: it belongs to another user (uid {owner}). Check where it '
+            'came from, then delete it'
+        )
+    return fd
+
+
 def _open_checked(path: str, flags: int) -> int:
-    """Open a file that is there; on Windows, refuse one others can change."""
+    """Open a file that is there; refuse one others made or, on Windows, can change."""
     fd = os.open(path, flags | _NOFOLLOW | _BINARY)
     if os.name == 'nt':  # pragma: no cover - Windows
         try:
@@ -138,7 +210,8 @@ def _open_checked(path: str, flags: int) -> int:
                 f'give it to your user alone: icacls "{path}" /inheritance:r /grant:r '
                 f'"%USERNAME%:F", and remove any other entry that icacls "{path}" lists'
             )
-    return fd
+        return fd
+    return _check_owner(path, fd)
 
 
 def _new_temp(directory: str, base: str) -> Tuple[int, str]:
@@ -206,7 +279,8 @@ class FileReplayStore(NonceTrackerInterface):
 
     ``path`` is created if it does not exist (readable by its owner only); a
     path that is a symbolic link is refused, and so is a file on Windows that
-    other users or groups can change. A line the gate cannot read in
+    other users or groups can change, and a folder in which other users could
+    delete or replace the store (see above). A line the gate cannot read in
     the middle of the file means the file was changed by something else, so
     the store refuses to start rather than guess. A cut-off last line (a
     crash or a full disk during a write) is dropped.
@@ -233,6 +307,10 @@ class FileReplayStore(NonceTrackerInterface):
         if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries < 1:
             raise NonceStoreError('max_entries must be a positive integer')
         self.path = path
+        # The folder with its links resolved, so the folder that is checked is
+        # the one that is used.
+        self._folder = os.path.realpath(os.path.dirname(path) or '.')
+        self._file = os.path.join(self._folder, os.path.basename(path))
         self.max_entries = max_entries
         self._clock = clock or time.time
         self._lock = threading.Lock()
@@ -254,10 +332,10 @@ class FileReplayStore(NonceTrackerInterface):
     # -- startup -------------------------------------------------------------
 
     def _take_lock(self) -> None:
-        directory = os.path.dirname(self.path) or '.'
         try:
-            os.makedirs(directory, exist_ok=True)
-            self._lock_fd = _open_owner_only(f'{self.path}.lock', os.O_RDWR)
+            _make_folders(self._folder)
+            _check_folder(self._folder)
+            self._lock_fd = _open_owner_only(f'{self._file}.lock', os.O_RDWR)
         except OSError as exc:
             raise NonceStoreError(
                 f'cannot open the replay store lock {self.path}.lock: {exc}'
@@ -274,10 +352,10 @@ class FileReplayStore(NonceTrackerInterface):
 
     def _load(self) -> None:
         moment = self._clock()
-        if os.path.islink(self.path):
+        if os.path.islink(self._file):
             raise NonceStoreError(f'the replay store {self.path} is a symbolic link')
         try:
-            fd = _open_checked(self.path, os.O_RDONLY)
+            fd = _open_checked(self._file, os.O_RDONLY)
         except FileNotFoundError:
             lines: List[str] = []
         except OSError as exc:
@@ -313,11 +391,10 @@ class FileReplayStore(NonceTrackerInterface):
 
     def _rewrite(self) -> None:
         """Write the live entries to a fresh file and put it in place."""
-        directory = os.path.dirname(self.path) or '.'
         temp: Optional[str] = None
         closed = False
         try:
-            fd, temp = _new_temp(directory, os.path.basename(self.path))
+            fd, temp = _new_temp(self._folder, os.path.basename(self._file))
             with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
                 if self._dropped > -math.inf:
                     handle.write(json.dumps({'k': _DROPPED, 'u': self._dropped}) + '\n')
@@ -330,7 +407,7 @@ class FileReplayStore(NonceTrackerInterface):
                 os.close(self._fd)
                 self._fd = None
                 closed = True
-            _replace(temp, self.path)
+            _replace(temp, self._file)
             temp = None
         except OSError as exc:
             if closed:  # pragma: no cover - Windows; keep using the old file
@@ -347,7 +424,7 @@ class FileReplayStore(NonceTrackerInterface):
         self._lines = len(self._entries)
         self._reopen()
         try:
-            _sync_folder(directory)
+            _sync_folder(self._folder)
         except OSError as exc:
             raise NonceStoreError(f'cannot write the replay store {self.path}: {exc}') from exc
 
@@ -356,7 +433,7 @@ class FileReplayStore(NonceTrackerInterface):
             os.close(self._fd)
             self._fd = None
         try:
-            self._fd = _open_checked(self.path, os.O_RDWR | os.O_APPEND)
+            self._fd = _open_checked(self._file, os.O_RDWR | os.O_APPEND)
         except OSError as exc:
             raise NonceStoreError(f'cannot open the replay store {self.path}: {exc}') from exc
 
