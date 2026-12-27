@@ -573,7 +573,8 @@
         "swift": "Guard"
       },
       "also": [
-        "guard_authority_refusal"
+        "guard_authority_refusal", "AuthorityEpochs.Facts", "AuthorityEpochs.WithoutRevoked",
+        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts"
       ]
     },
     {

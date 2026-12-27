@@ -632,6 +632,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	for _, opt := range opts {
 		opt(g)
 	}
+	// A source that serves epochs means grant epochs are checked, as in
+	// Python and TypeScript.
+	if epochs, ok := g.authority.(GuardEpochSource); ok && g.epochs == nil {
+		g.epochs = epochs
+	}
 	// The three tiers first, so the same policy always names the same tier.
 	names := []string{"routine", "sensitive", "critical"}
 	for name := range p.Tiers {

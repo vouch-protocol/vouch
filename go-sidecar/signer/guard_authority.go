@@ -36,24 +36,59 @@ type AuthorityFacts struct {
 }
 
 // AuthoritySource answers for a verified issuer and the call's live pass (nil
-// when none came). An error, or no facts, refuses the call.
-type AuthoritySource func(issuer string, livePass any) (*AuthorityFacts, error)
+// when none came). An error, or no facts, refuses the call. An
+// *AuthorityEpochs is one; AuthoritySourceFunc makes one of a function.
+type AuthoritySource interface {
+	Facts(issuer string, livePass any) (*AuthorityFacts, error)
+}
+
+// AuthoritySourceFunc is a function that answers as an AuthoritySource.
+type AuthoritySourceFunc func(issuer string, livePass any) (*AuthorityFacts, error)
+
+// Facts calls f.
+func (f AuthoritySourceFunc) Facts(issuer string, livePass any) (*AuthorityFacts, error) {
+	return f(issuer, livePass)
+}
+
+// RevocableAuthoritySource is an AuthoritySource that can leave out what some
+// authorities said. The guard asks for it without every authority on its own
+// revoked list, so a revoked authority's epochs never count. An
+// *AuthorityEpochs is one. A source of your own that keeps an AuthorityEpochs
+// inside can pass the call on to it.
+type RevocableAuthoritySource interface {
+	AuthoritySource
+	WithoutRevoked(isRevoked func(did string) bool) AuthoritySource
+}
 
 // WithGuardAuthority asks source whether the authority behind each call still
 // stands (new in the next release). A policy tier that checks the authority
 // epoch or asks for a live co-sign needs it. Without WithGuardEpochs, grant
-// epochs are read from the source's LastSeenEpoch when a tier checks the
-// epoch. To leave out what an authority on your revoked list said about an
-// epoch, give WithGuardEpochs your AuthorityEpochs.
+// epochs come from the source: from its Epoch method when it has one (as an
+// *AuthorityEpochs does), else from its LastSeenEpoch when a tier checks the
+// epoch. Either way, what an authority on the guard's revoked list said does
+// not count when the source is an *AuthorityEpochs or a
+// RevocableAuthoritySource.
 func WithGuardAuthority(source AuthoritySource) GuardOption {
 	return func(g *Guard) { g.authority = source }
+}
+
+// authorityThatCounts is source without what an authority on this server's
+// own revoked list said, when source can leave it out.
+func authorityThatCounts(source AuthoritySource, listed revokedReading) AuthoritySource {
+	revocable, ok := source.(RevocableAuthoritySource)
+	if !ok || !listed.there {
+		return source
+	}
+	return revocable.WithoutRevoked(func(did string) bool {
+		return listed.names(map[string]any{"issuer": did})
+	})
 }
 
 // sourceEpochs is the epochs an authority source knows.
 type sourceEpochs struct{ source AuthoritySource }
 
 func (s sourceEpochs) Epoch(did string) (int64, bool, error) {
-	facts, err := s.source(did, nil)
+	facts, err := s.source.Facts(did, nil)
 	if err != nil {
 		return 0, false, err
 	}
@@ -85,7 +120,7 @@ func (g *Guard) authorityRefusal(tier string, call GuardCall, passport *Credenti
 		livePass = list[0]
 	}
 	if answer.facts == nil {
-		facts, err := g.authority(passport.Issuer, livePass)
+		facts, err := authorityThatCounts(g.authority, listed).Facts(passport.Issuer, livePass)
 		if err != nil {
 			return GuardReasonAuthorityNotFresh, fmt.Sprintf("%T", err)
 		}
