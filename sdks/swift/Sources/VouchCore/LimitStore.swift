@@ -224,7 +224,7 @@ enum Limits {
         return try? store.swap(key, old: old.string, new: new, keepUntil: until)
     }
 
-    private static func date(_ text: String) -> Date? {
+    static func date(_ text: String) -> Date? {
         let format = ISO8601DateFormatter()
         if let time = format.date(from: text) { return time }
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

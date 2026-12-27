@@ -4,7 +4,7 @@ import XCTest
 @testable import VouchCore
 
 /// Every member `want` names is in `got`; numbers agree within 1e-12.
-private func holds(_ want: Json, _ got: Json) -> Bool {
+func holds(_ want: Json, _ got: Json) -> Bool {
     switch (want, got) {
     case (.number(let a), .number(let b)):
         return abs((Double(a) ?? .nan) - (Double(b) ?? .nan)) <= 1e-12

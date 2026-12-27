@@ -52,8 +52,9 @@ let package = Package(
             // live-cosign.json links test-vectors/live-cosign/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
-            // budget.json links test-vectors/limits/budget.json and
-            // reputation.json links test-vectors/reputation/vector.json.
+            // budget.json links test-vectors/limits/budget.json,
+            // reputation.json links test-vectors/reputation/vector.json and
+            // governor.json links test-vectors/governor/vector.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -78,6 +79,7 @@ let package = Package(
                 .process("Resources/mt-vec2.json"),
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),
+                .process("Resources/governor.json"),
             ]
         ),
     ]
