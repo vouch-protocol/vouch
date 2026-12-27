@@ -30,18 +30,19 @@ pub enum CoreError {
 /// be read as JSON says so, as "json: ...".
 pub(crate) fn error_words(text: String) -> String {
     const KIND: &str = "json error: ";
-    if let Some(rest) = text
-        .strip_prefix("json: ")
-        .and_then(|t| t.strip_prefix(KIND))
-    {
-        return format!("json: {rest}");
+    let read = text.strip_prefix("json: ");
+    let mut rest = read.unwrap_or(&text);
+    if !rest.starts_with(KIND) {
+        return text;
     }
-    match text.strip_prefix(KIND) {
-        Some(rest) if !rest.starts_with("json: ") && ends_at_a_position(rest) => {
-            format!("json: {rest}")
-        }
-        Some(rest) => rest.to_string(),
-        None => text,
+    // One error wrapped in another names the kind twice.
+    while let Some(inner) = rest.strip_prefix(KIND) {
+        rest = inner;
+    }
+    if !rest.starts_with("json: ") && (read.is_some() || ends_at_a_position(rest)) {
+        format!("json: {rest}")
+    } else {
+        rest.to_string()
     }
 }
 
@@ -2899,6 +2900,10 @@ mod error_words_tests {
             (
                 "json error: json: nested too deeply",
                 "json: nested too deeply",
+            ),
+            (
+                "json error: json error: * means nothing special",
+                "* means nothing special",
             ),
             ("crypto error: bad key", "crypto error: bad key"),
         ] {

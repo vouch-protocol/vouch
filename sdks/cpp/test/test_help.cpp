@@ -98,7 +98,8 @@ int main() {
   try {
     throw vouch::VouchError("something nobody planned for");
   } catch (const vouch::VouchError& e) {
-    check(!e.has_help() && e.help().empty(), "unknown error has no help");
+    check(e.has_help() && e.help() == vouch::help_for("the call was refused"), "unknown error gets the general line");
+    check(!e.has_code(), "and no code");
   }
 
   // A real refusal from the core is its words alone, and has its code.

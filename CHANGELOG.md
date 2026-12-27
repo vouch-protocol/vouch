@@ -321,7 +321,9 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 - **`delegate` stops a grant with a `*` in it, in every language.** In a grant, `*` is an ordinary character, so a grant for `reports/**` would not cover `reports/q3`. Wildcards belong in policy rules. A grant already covers everything under its resource, so `delegate` now refuses and says what to grant instead: `reports`. `vouch delegate` says it in the same words.
 - **A grant with a `*` made some other way now says why it covers nothing below it.** Signing under such a grant still fails, and the refusal now explains that `*` is an ordinary character in a grant.
 - **Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as "* means nothing special in a grant: wildcards belong in policy rules". Text that cannot be read as JSON starts with `json: `. If your code looks for `json error: ` in a message, look for the words instead.
-- **The help guide explains the `*` refusal** and what to grant instead.
+- **The help guide explains the `*` refusal** and what to grant instead. Its `help` now says to leave the star out.
+- **In .NET, Java, Swift and C++, every error still says what to do next.** An error with no advice of its own carries one general line.
+- **A badly formed motion digest or safety summary is refused in plain words,** without `json error: ` in front. The warning that a decision cannot be recorded drops it too.
 - **Java: `RootOfTrust.generateDidKeyIdentity()` now gives an `AgentIdentity`,** like the other languages. Old code that stores it as a `VouchAgent` still compiles.
 - **Rust: `CallOptions` and `CallError` can be imported from `vouch_core::sdk`,** next to the other call types.
 - **An `Agent` can give its copies their own identity.** In Python, `issue_replica_identity(agent, ...)` stopped with a `TypeError` when `agent` was an `Agent`. It worked only with a `Signer`. Now both work, for example `issue_replica_identity(Agent(), action="read", target="crm", resource="customers")`.
