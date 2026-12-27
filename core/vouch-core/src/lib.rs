@@ -167,6 +167,8 @@ pub mod kernel_rules;
 pub mod key_scan;
 pub mod keys;
 #[cfg(feature = "std")]
+#[cfg(feature = "revoked-file")]
+mod limit_file;
 mod limit_record;
 #[cfg(feature = "std")]
 pub mod limits;

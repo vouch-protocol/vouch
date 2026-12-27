@@ -468,7 +468,7 @@ fn lock_place() -> String {
 
 /// The locks on a folder, let go when this is dropped: the operating
 /// system's (`flock`, where there is one) and the lock file.
-struct Locked {
+pub(crate) struct Locked {
     #[allow(dead_code)]
     folder: Option<File>,
     file: Option<(PathBuf, String)>,
@@ -489,7 +489,7 @@ impl Drop for Locked {
 /// folder, as Python's `one_at_a_time` takes it, and then the lock file in
 /// it ([`LOCK_NAME`]), which Python and Node take too. Waits at most
 /// [`LOCK_SECONDS`].
-fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
+pub(crate) fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
     let folder = folder_of(file);
     let until = Instant::now() + Duration::from_secs(LOCK_SECONDS);
     let busy = || {
