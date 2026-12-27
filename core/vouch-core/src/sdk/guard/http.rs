@@ -7,7 +7,6 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 
 use super::{Decision, Guard};
-use crate::help::{code_for, help_for};
 
 /// One HTTP request, as your server received it.
 #[derive(Debug, Clone, Default)]
@@ -145,7 +144,7 @@ impl<'g> HttpGuard<'g> {
                 say_once(self.guard, advice.as_str().unwrap_or_default());
             }
             if asked["next"] == "done" {
-                return Ok(refused_early(route.action, &asked["decision"]));
+                return Ok(Decision::read(asked.get("decision"))?);
             }
             *shown = super::shown_call(&asked["call"]);
             let credential = asked["credential"].as_str().unwrap_or_default();
@@ -166,7 +165,7 @@ impl<'g> HttpGuard<'g> {
                 .collect();
             let asked = (self.guard.core)(&json!({
                 "fn": "httpCall",
-                "policy": self.guard.policy.text,
+                "maxBytes": limit,
                 "action": route.action,
                 "request": {
                     "method": call.method,
@@ -224,26 +223,4 @@ impl<'g> HttpGuard<'g> {
             decision,
         }
     }
-}
-
-/// A refusal made before any check, and its log line.
-fn refused_early(action: &str, made: &Value) -> (Decision, Option<String>) {
-    let text = |name: &str| made[name].as_str().map(str::to_string);
-    let reason = text("reason").unwrap_or_default();
-    let detail = text("detail");
-    let line = format!("DENY   -  -  {action}  {reason}");
-    let decision = Decision {
-        allowed: false,
-        help: help_for(&reason, detail.as_deref()).map(Into::into),
-        code: code_for(&reason, detail.as_deref()).map(Into::into),
-        reason: Some(reason),
-        detail,
-        note: None,
-        issuer: None,
-        rule_id: None,
-        tier: None,
-        passport: None,
-        arguments: None,
-    };
-    (decision, Some(line))
 }

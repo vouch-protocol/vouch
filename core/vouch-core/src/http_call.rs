@@ -530,15 +530,17 @@ fn body_of(value: Option<&Value>) -> Result<Body> {
     })
 }
 
-fn done(reason: &str, detail: Option<&str>, advice: Vec<String>) -> Value {
-    let mut decision = json!({"allowed": false, "reason": reason, "detail": detail});
+fn done(action: &str, reason: &str, detail: Option<&str>) -> Value {
+    // The action is the route's own text. Nothing the caller sent is shown.
+    let log = format!("DENY   -  -  {action}  {reason}");
+    let mut decision = json!({"allowed": false, "reason": reason, "detail": detail, "log": log});
     if let Some(help) = help_for(reason, detail) {
         decision["help"] = help.into();
     }
     if let Some(code) = code_for(reason, detail) {
         decision["code"] = code.into();
     }
-    json!({"next": "done", "decision": decision, "advice": advice})
+    json!({"next": "done", "decision": decision, "advice": []})
 }
 
 /// `{"fn": "httpCall", "policy": text (or "maxBytes": n), "action": ...,
@@ -650,7 +652,7 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     };
     let (url, path) = match address(facts, &seen.headers)? {
         Ok(found) => found,
-        Err(why) => return Ok(done(REASON_INVALID_RESOURCE, Some(why), Vec::new())),
+        Err(why) => return Ok(done(&action, REASON_INVALID_RESOURCE, Some(why))),
     };
     let seen = Request { path, ..seen };
     let method = seen.method.as_str();
@@ -669,19 +671,15 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         };
         if came {
             return Ok(done(
+                &action,
                 REASON_INVALID_RESOURCE,
                 Some(DETAIL_UNSIGNED_BODY),
-                Vec::new(),
             ));
         }
     }
     let credential = seen.joined(header);
     if credential.as_ref().is_some_and(|c| c.len() as u64 > limit) {
-        return Ok(done(
-            REASON_NOT_READABLE,
-            Some(DETAIL_TOO_LARGE),
-            Vec::new(),
-        ));
+        return Ok(done(&action, REASON_NOT_READABLE, Some(DETAIL_TOO_LARGE)));
     }
     let live_pass = seen
         .joined(live_pass_header)
@@ -693,12 +691,12 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     let needs_body_for_amount = spend.is_some() && may_be_json(&seen);
     if needs_body_for_resource || needs_body_for_amount {
         match &body {
-            Body::TooLarge => return Ok(done(REASON_BODY_TOO_LARGE, None, Vec::new())),
+            Body::TooLarge => return Ok(done(&action, REASON_BODY_TOO_LARGE, None)),
             _ if seen.declares_more_than(limit) => {
-                return Ok(done(REASON_BODY_TOO_LARGE, None, Vec::new()))
+                return Ok(done(&action, REASON_BODY_TOO_LARGE, None))
             }
             Body::Bytes(b) if b.len() as u64 > limit => {
-                return Ok(done(REASON_BODY_TOO_LARGE, None, Vec::new()))
+                return Ok(done(&action, REASON_BODY_TOO_LARGE, None))
             }
             Body::Unread => return Ok(ask()),
             _ => {}
@@ -710,9 +708,9 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             matches!(&body, Body::Bytes(b) if b.is_empty()) && seen.announces_body();
         if matches!(body, Body::Gone) || empty_but_announced {
             return Ok(done(
+                &action,
                 REASON_INVALID_RESOURCE,
                 Some(DETAIL_BODY_MISSING),
-                Vec::new(),
             ));
         }
     }

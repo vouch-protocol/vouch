@@ -291,7 +291,7 @@ public sealed class GuardOptions
 /// if (!d.Allowed) return d.Help;
 /// </code>
 /// </example>
-public sealed class Guard
+public sealed partial class Guard
 {
     /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants.</summary>
     private const int MaxRounds = 64;
