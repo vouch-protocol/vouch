@@ -62,23 +62,27 @@ the CI job above. The package is pure `ament_python` and depends only on
 `rclpy`, `std_msgs`, `launch`, `launch_ros` and `ament_index_python`, so it
 needs no message generation.
 
-## Install
+## Install from source with rosdep
 
 The gate needs the `vouch-protocol` Python package in the same Python that ROS
-uses. It comes from PyPI, not from the ROS index:
+uses. rosdep does not install it, so install it with pip:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/jazzy/setup.bash    # or humble
 # Ubuntu 24.04 needs --break-system-packages for a system-wide pip install.
+# Leave that flag out on Ubuntu 22.04.
 python3 -m pip install --break-system-packages vouch-protocol
 ```
 
-Then build the package in a colcon workspace:
+Then get the source, install the ROS dependencies and build:
 
 ```bash
+git clone https://github.com/vouch-protocol/vouch.git ~/vouch
 mkdir -p ~/robot_ws/src
-cp -r integrations/ros2 ~/robot_ws/src/vouch_ros2
+cp -r ~/vouch/integrations/ros2 ~/robot_ws/src/vouch_ros2
 cd ~/robot_ws
+sudo rosdep init    # only once on a new machine
+rosdep update
 rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2
 source install/setup.bash
@@ -471,7 +475,8 @@ There are three layers:
   scope checks, the attestation, the black box, the parameters, the launch
   file and the package files.
 - **`colcon test`** runs [`test/test_gate_graph.py`](test/test_gate_graph.py):
-  the gate and the self-test planner as two nodes on a real graph.
+  the gate and the self-test planner as two nodes on a real graph. It also
+  runs the ament copyright, flake8 and pep257 checks.
 - **The CI job** also starts the gate with `ros2 launch` and drives it from a
   separate process, as described at the top.
 
@@ -493,6 +498,11 @@ if decision.allowed:
 else:
     print(decision.denial_payload()["reasons"])
 ```
+
+## Quality
+
+This package claims **Quality Level 4** under REP-2004. See the
+[quality declaration](QUALITY_DECLARATION.md).
 
 ## License
 
