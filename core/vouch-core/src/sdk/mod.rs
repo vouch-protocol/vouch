@@ -70,8 +70,8 @@ pub use deliberation::{check_execution, commit_intent, execute, verify_intent, v
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
 pub use guard::{
     Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
-    HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
-    ToolOptions,
+    HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused, RevocationRegistry,
+    RevocationStore, SpiffeBindings, ToolOptions,
 };
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,

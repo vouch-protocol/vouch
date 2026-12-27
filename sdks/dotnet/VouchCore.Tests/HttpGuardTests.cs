@@ -99,4 +99,21 @@ public class HttpGuardTests
         Assert.Equal(401, d.Status);
         Assert.Equal(body, d.RequestBody);
     }
+
+    [Fact]
+    public void APostWithNoBodyReaderIsRefused()
+    {
+        AgentIdentity agent = AgentIdentity.Create();
+        HttpGuard http = Gate(agent.Did, new[] { "**" }, "api", 4096);
+        var call = new HttpCall
+        {
+            Method = "POST",
+            Scheme = "https",
+            Target = "/items",
+            Headers = new List<KeyValuePair<string, string>> { new("Host", "api.example") },
+        };
+        HttpDecision d = http.Check(call, "call");
+        Assert.False(d.Allowed);
+        Assert.Equal("the request's body did not reach the guard", d.Decision.Detail);
+    }
 }

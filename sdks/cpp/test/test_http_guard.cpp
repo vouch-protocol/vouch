@@ -6,6 +6,8 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "vouch_http_guard.hpp"
 
@@ -119,6 +121,55 @@ int main(int argc, char** argv) {
     check(got.body.rfind("{\"error\":\"refused\",\"reason\":", 0) == 0, name + ": body " + got.body);
   }
   check(cases >= 60, "the cases are there");
+
+  // Beyond the shared cases: what only a C++ host can hand over, and many threads.
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  Json all_allowed = Json::array();
+  all_allowed.push(Json::text("**"));
+  const vouch::Guard gate = guard_for(agent.did(), all_allowed, target, max_bytes);
+  const vouch::HttpGuard http(gate);
+  vouch::HttpRoute route;
+  route.action = action;
+  {
+    // A byte that is not UTF-8 is not read as a Latin-1 letter.
+    vouch::HttpCall call{"GET", "https", "/caf\xe9", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr};
+    call.headers.emplace_back("Vouch-Credential", agent.sign(action, target, "GET https://api.example/caf%C3%A9"));
+    const vouch::HttpDecision got = http.check(call, route);
+    check(!got.allowed() && got.decision.detail() == "the request target is not a plain path and query",
+          "a target that is not UTF-8: " + got.decision.detail());
+  }
+  {
+    // A POST with no way to read its body is refused, not taken as empty.
+    vouch::HttpCall call{"POST", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr};
+    call.headers.emplace_back(
+        "Vouch-Credential",
+        agent.sign(action, target,
+                   "POST https://api.example/items#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    const vouch::HttpDecision got = http.check(call, route);
+    check(!got.allowed() && got.decision.detail() == "the request's body did not reach the guard",
+          "a POST with no body reader: " + got.decision.detail());
+  }
+  {
+    // One HttpGuard from many threads: each fresh credential once, each replay refused.
+    std::vector<std::string> credentials;
+    for (int i = 0; i < 32; i++) credentials.push_back(agent.sign(action, target, "GET https://api.example/items"));
+    std::vector<int> allowed(credentials.size() * 2, -1);
+    std::vector<std::thread> threads;
+    for (size_t t = 0; t < 8; t++) {
+      threads.emplace_back([&, t] {
+        for (size_t i = t; i < allowed.size(); i += 8) {
+          vouch::HttpCall call{"GET", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt,
+                               [](size_t) { return std::optional<std::vector<uint8_t>>(std::vector<uint8_t>()); }};
+          call.headers.emplace_back("Vouch-Credential", credentials[i / 2]);
+          allowed[i] = http.check(call, route).allowed() ? 1 : 0;
+        }
+      });
+    }
+    for (std::thread& one : threads) one.join();
+    int yes = 0;
+    for (const int one : allowed) yes += one;
+    check(yes == static_cast<int>(credentials.size()), "each credential is let through once across threads");
+  }
   std::printf("%d cases, %d failed\n", cases, failures);
   return failures == 0 ? 0 : 1;
 }

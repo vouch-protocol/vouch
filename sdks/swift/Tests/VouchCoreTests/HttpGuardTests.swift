@@ -72,4 +72,12 @@ final class HttpGuardTests: XCTestCase {
             XCTAssertTrue(got.body.hasPrefix(#"{"error":"refused","reason":"#), name)
         }
     }
+
+    func testAPostWithNoBodyReaderIsRefused() throws {
+        let agent = try VouchAgent.create()
+        let call = HttpCall(method: "POST", scheme: "https", target: "/items", headers: [("Host", "api.example")])
+        let got = try gate(agent.did, ["**"], "api", .number("4096")).check(call, HttpRoute(action: "call"))
+        XCTAssertFalse(got.allowed)
+        XCTAssertEqual(got.decision.detail, "the request's body did not reach the guard")
+    }
 }

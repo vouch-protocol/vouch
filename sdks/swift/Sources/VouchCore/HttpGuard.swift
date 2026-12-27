@@ -15,8 +15,9 @@ public struct HttpCall {
     /// Your server's own host and port, for a request with no `Host` header.
     public var server: (host: String, port: Int)?
     /// Reads the body: give at most `max` bytes, plus one more when there is more,
-    /// or nil when something read the body before the guard. Nil for a request with
-    /// no body.
+    /// empty data when the request has no body, or nil when something read the body
+    /// before the guard. Without it the guard takes the body as gone, so a method
+    /// that binds its body is refused.
     public var readBody: ((Int) -> Data?)?
 
     public init(
@@ -131,7 +132,7 @@ public struct HttpGuard: Sendable {
                     guard case .number(let text)? = asked["limit"], let limit = Int(text) else {
                         throw GuardFailure.badAnswer
                     }
-                    let got: Data? = call.readBody.map { $0(limit) } ?? Data()
+                    let got: Data? = call.readBody?(limit)
                     if let got = got, got.count <= limit {
                         read = got
                         body = .object([Json.Member("b64", .string(got.base64EncodedString()))])

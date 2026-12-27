@@ -103,4 +103,14 @@ class HttpGuardTest {
         assertEquals(401, d.status());
         assertArrayEquals(body, d.requestBody());
     }
+
+    @Test
+    void aPostWithNoBodyReaderIsRefused() {
+        AgentIdentity agent = AgentIdentity.create(null);
+        HttpCall call = new HttpCall("POST", "https", "/items").header("Host", "api.example");
+        HttpDecision d = gate(agent.did(), Collections.singletonList("**"), "api", 4096)
+                .check(call, new HttpRoute("call"));
+        assertEquals(false, d.allowed());
+        assertEquals("the request's body did not reach the guard", d.decision().detail());
+    }
 }

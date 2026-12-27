@@ -60,6 +60,11 @@ type HTTPGuard struct {
 	// Scheme is the client's scheme, "http" or "https", when TLS ends before
 	// this server. Empty reads it from the request.
 	Scheme string
+	// PeerCertificate reads the caller's workload from the request's mTLS
+	// client certificate, such as a *spiffe.PeerReader. Nil reads none.
+	PeerCertificate interface {
+		CallFromRequest(r *http.Request, call GuardCall) GuardCall
+	}
 }
 
 // NewHTTPGuard makes an HTTPGuard over guard.
@@ -117,6 +122,9 @@ func (h *HTTPGuard) Check(r *http.Request, route HTTPRoute) HTTPDecision {
 		logResource:   asked.Call.LogResource,
 		resourceError: asked.Call.ResourceError,
 	}
+	if h.PeerCertificate != nil {
+		call = h.PeerCertificate.CallFromRequest(r, call)
+	}
 	if asked.Call.Amount != nil {
 		amount := math.NaN() // refused: the request does not say it
 		if n, ok := asked.Call.Amount.(json.Number); ok {
@@ -173,6 +181,7 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute) (httpAsked, []byte, er
 	if target == "" {
 		target = r.URL.RequestURI()
 	}
+	target = escapedTarget(target)
 	headers := [][2]string{}
 	if r.Host != "" {
 		headers = append(headers, [2]string{"Host", r.Host})
@@ -257,6 +266,22 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute) (httpAsked, []byte, er
 		}
 	}
 	return asked, read, io.ErrNoProgress
+}
+
+// escapedTarget writes each byte outside ASCII as an escape, as the core
+// writes it. A target that is not UTF-8 then stays what it was, and is refused,
+// instead of reaching the core as U+FFFD and naming another path.
+func escapedTarget(target string) string {
+	const hex = "0123456789ABCDEF"
+	var out strings.Builder
+	for i := 0; i < len(target); i++ {
+		if b := target[i]; b < 0x80 {
+			out.WriteByte(b)
+		} else {
+			out.Write([]byte{'%', hex[b>>4], hex[b&0xf]})
+		}
+	}
+	return out.String()
 }
 
 func orNil(text string) any {

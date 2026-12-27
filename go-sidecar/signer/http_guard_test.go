@@ -163,6 +163,52 @@ func TestProtectHandsTheHandlerTheCheckedBody(t *testing.T) {
 	}
 }
 
+// A reader that says the server read the caller's workload.
+type peerSaid struct{ asked int }
+
+func (p *peerSaid) CallFromRequest(_ *http.Request, call signer.GuardCall) signer.GuardCall {
+	p.asked++
+	call.PeerSpiffeID = "spiffe://example.org/agent"
+	call.PeerRead = true
+	return call
+}
+
+func TestHTTPGuardReadsThePeerCertificate(t *testing.T) {
+	agent := newParty(t)
+	gate := newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now())
+	request := func() *http.Request {
+		r := httptest.NewRequest("GET", "http://api.example/items", nil)
+		text, _ := json.Marshal(credential(t, agent, "read", "GET http://api.example/items"))
+		r.Header.Set("Vouch-Credential", string(text))
+		return r
+	}
+	plain := signer.NewHTTPGuard(gate)
+	if d := plain.Check(request(), signer.HTTPRoute{Action: "read"}); !d.Allowed {
+		t.Fatalf("without a reader: %+v", d.GuardDecision)
+	}
+	// A guard built without a peer check refuses a call whose workload was read.
+	peer := &peerSaid{}
+	read := signer.NewHTTPGuard(gate)
+	read.PeerCertificate = peer
+	if d := read.Check(request(), signer.HTTPRoute{Action: "read"}); d.Allowed || peer.asked != 1 {
+		t.Fatalf("with a reader: asked %d, %+v", peer.asked, d.GuardDecision)
+	}
+}
+
+func TestHTTPGuardEscapesBytesOutsideASCII(t *testing.T) {
+	agent := newParty(t)
+	gate := newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now())
+	r := httptest.NewRequest("GET", "http://api.example/x", nil)
+	r.RequestURI = "/caf\xe9"
+	r.URL.Path = "/caf\xe9"
+	text, _ := json.Marshal(credential(t, agent, "read", "GET http://api.example/caf%EF%BF%BD"))
+	r.Header.Set("Vouch-Credential", string(text))
+	d := signer.NewHTTPGuard(gate).Check(r, signer.HTTPRoute{Action: "read"})
+	if d.Allowed || d.Detail != "the request target is not a plain path and query" {
+		t.Fatalf("a target that is not UTF-8: %+v", d.GuardDecision)
+	}
+}
+
 func now() time.Time { return time.Now() }
 
 func sha256Hex(text string) string {

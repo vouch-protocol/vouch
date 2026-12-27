@@ -207,6 +207,8 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 
 Inside the handler, `signer.HTTPPassport(r.Context())` says who called. To answer yourself, call `h.Check(r, route)`. When TLS ends before your server, set `h.Scheme = "https"`.
 
+To read the caller's workload from its mTLS client certificate, set `h.PeerCertificate` to a `spiffe.PeerReader` and build the guard with `signer.WithGuardPeerCheck`.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent

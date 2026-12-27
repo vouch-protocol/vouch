@@ -28,8 +28,9 @@ public sealed class HttpCall
     public (string Host, int Port)? Server { get; init; }
 
     /// <summary>
-    /// Reads the request body: give it at most the number of bytes asked for, plus one more when there is more.
-    /// Return null when something read the body before the guard. Leave it out when the request has no body.
+    /// Reads the request body: give it at most the number of bytes asked for, plus one more when there is more,
+    /// and an empty array when the request has no body. Return null when something read the body before the guard.
+    /// Without it the guard takes the body as gone, so a method that binds its body is refused.
     /// </summary>
     public Func<int, byte[]?>? ReadBody { get; init; }
 }
@@ -178,7 +179,7 @@ public sealed partial class Guard
                 if (next == "body")
                 {
                     int limit = asked.GetProperty("limit").GetInt32();
-                    byte[]? got = call.ReadBody is null ? Array.Empty<byte>() : call.ReadBody(limit);
+                    byte[]? got = call.ReadBody?.Invoke(limit);
                     if (got is null) sent = "gone";
                     else if (got.Length > limit) sent = "tooLarge";
                     else body = read = got;

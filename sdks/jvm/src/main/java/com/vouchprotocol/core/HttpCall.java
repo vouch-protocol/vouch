@@ -20,8 +20,8 @@ public final class HttpCall {
     public interface Body {
         /**
          * @param max the most bytes wanted
-         * @return at most {@code max} bytes, plus one more when there is more, or null when something read the body
-         *         before the guard
+         * @return at most {@code max} bytes, plus one more when there is more, an empty array when the request has
+         *         no body, or null when something read the body before the guard
          * @throws IOException when the body cannot be read
          */
         byte[] read(int max) throws IOException;
@@ -69,7 +69,10 @@ public final class HttpCall {
         return this;
     }
 
-    /** How to read the body. Leave it out when the request has none. */
+    /**
+     * How to read the body. Give an empty array when the request has none. Without a reader the guard takes the
+     * body as gone, so a method that binds its body is refused.
+     */
     public HttpCall body(Body reader) {
         body = reader;
         return this;

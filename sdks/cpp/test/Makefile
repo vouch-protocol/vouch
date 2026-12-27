@@ -47,6 +47,14 @@ test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
 test_http_guard: test_http_guard.cpp ../include/vouch_http_guard.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_http_guard.cpp -o test_http_guard $(LDFLAGS)
 
+# The same, under the address and undefined-behaviour sanitizers.
+test_http_guard_memory: test_http_guard.cpp ../include/vouch_http_guard.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread \
+	  test_http_guard.cpp -o $@ $(LDFLAGS)
+
+http_guard_memory: test_http_guard_memory
+	LD_LIBRARY_PATH=../lib ./test_http_guard_memory
+
 # Guard::revoke and the script functions, against the real core.
 test_revoke: test_revoke.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_revoke.cpp -o test_revoke $(LDFLAGS)
@@ -109,9 +117,9 @@ run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh 
 	LD_LIBRARY_PATH=../lib ./test_http_guard
 
 clean:
-	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_http_guard
+	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_http_guard test_http_guard_memory
 
-.PHONY: run guard clean replica_cosign_webvh_memory
+.PHONY: run guard clean replica_cosign_webvh_memory http_guard_memory
 
 test_identity: test_identity.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_identity.cpp -o test_identity $(LDFLAGS)

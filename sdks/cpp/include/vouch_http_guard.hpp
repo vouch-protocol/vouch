@@ -39,9 +39,10 @@ struct HttpCall {
   std::vector<std::pair<std::string, std::string>> headers;  // every line, in order
   // Your server's own host and port, for a request with no Host header.
   std::optional<std::pair<std::string, int>> server;
-  // Reads the body: give at most `max` bytes, plus one more when there is more.
-  // Give nothing when something read the body before the guard. Leave the
-  // function empty when the request has no body.
+  // Reads the body: give at most `max` bytes, plus one more when there is more,
+  // and an empty list when the request has no body. Give nothing when something
+  // read the body before the guard. With no function, the guard takes the body
+  // as gone, so a method that binds its body is refused.
   std::function<std::optional<std::vector<uint8_t>>(size_t max)> read_body;
 };
 
@@ -95,7 +96,7 @@ class HttpGuard {
         if (next == "body") {
           const size_t limit = static_cast<size_t>(asked.at("limit").as_number());
           std::optional<std::vector<uint8_t>> got =
-              call.read_body ? call.read_body(limit) : std::optional<std::vector<uint8_t>>(std::vector<uint8_t>());
+              call.read_body ? call.read_body(limit) : std::optional<std::vector<uint8_t>>();
           if (!got) {
             without = "gone";
           } else if (got->size() > limit) {
@@ -139,13 +140,32 @@ class HttpGuard {
     return out;
   }
 
+  // The target with each byte outside ASCII written as an escape, as the core
+  // writes it. A target that is not UTF-8 then stays what it was, and is
+  // refused, instead of being read as other letters.
+  static std::string escaped(const std::string& target) {
+    static const char hex[] = "0123456789ABCDEF";
+    std::string out;
+    for (const char c : target) {
+      const auto b = static_cast<unsigned char>(c);
+      if (b < 0x80) {
+        out += c;
+      } else {
+        out += '%';
+        out += hex[b >> 4];
+        out += hex[b & 0xf];
+      }
+    }
+    return out;
+  }
+
   guard_detail::Json request_of(const HttpCall& call, const HttpRoute& route,
                                        const std::optional<guard_detail::Json>& body, const char* without) const {
     using Json = guard_detail::Json;
     Json request = Json::object();
     request.set("method", Json::text(call.method));
     request.set("scheme", Json::text(call.scheme));
-    request.set("target", Json::text(latin1(call.target)));
+    request.set("target", Json::text(escaped(call.target)));
     request.set("routePath", call.route_path ? Json::text(*call.route_path) : Json());
     Json headers = Json::array();
     for (const auto& line : call.headers) {
