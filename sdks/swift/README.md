@@ -1,6 +1,8 @@
-# VouchCore (Swift SDK)
+# Vouch Protocol Swift SDK (VouchCore)
 
-The Swift SDK for the Vouch Protocol (#32). A thin, idiomatic layer over the
+Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
+
+This is the Swift SDK: a thin, idiomatic layer over the
 UniFFI bindings to the canonical Rust core (`vouch-core`), so iOS and macOS apps
 verify credentials with the exact same bytes as the TypeScript, Python, Go, JVM,
 and .NET SDKs. Apache-2.0.
