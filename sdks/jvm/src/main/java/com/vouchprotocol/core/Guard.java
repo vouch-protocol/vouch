@@ -473,6 +473,36 @@ public final class Guard {
         }, () -> shownTool(seen[0])));
     }
 
+    // -- HTTP requests --------------------------------------------------------
+
+    /** Reads an HTTP request with the core: {@code httpCall}, with this guard's policy. */
+    interface HttpAsk {
+        Map<String, Object> ask(String policy, GuardNative.Core core) throws Exception;
+    }
+
+    /** {@link HttpGuard#check}: read the request, then decide the call the core made of it. */
+    Decision checkHttp(String action, String logResource, HttpAsk ask) {
+        Map<String, Object>[] seen = holder();
+        seen[0] = new LinkedHashMap<>();
+        seen[0].put("action", action);
+        seen[0].put("logResource", logResource);
+        Map<String, Object>[] named = holder();
+        named[0] = seen[0];
+        return spanned("http", named, decided(() -> action, () -> {
+            Map<String, Object> asked = ask.ask(policy, core);
+            if ("done".equals(asked.get("next"))) {
+                return new Decision(asked.get("decision"), null);
+            }
+            Object credential = asked.get("credential");
+            if (credential != null && !(credential instanceof String)) {
+                throw new BadAnswer("the credential is not text");
+            }
+            Map<String, Object> call = GuardNative.object(asked.get("call"));
+            seen[0] = call;
+            return decide((String) credential, call, null, null);
+        }, () -> shownTool(seen[0])));
+    }
+
     // -- the decision ---------------------------------------------------------
 
     /** Work that ends in a decision, or in anything else, which is a refusal. */
