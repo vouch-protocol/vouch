@@ -69,7 +69,7 @@ pub use limits::*;
 pub use pacing::*;
 pub use reputation::*;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
-pub use calls::{sign_tools, McpSession, SignToolsOptions, SignedTool};
+pub use calls::{sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, SignedTool};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};

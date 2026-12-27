@@ -1,6 +1,8 @@
 # Vouch Protocol for VS Code
 
-Sign AI agent actions with verifiable credentials. The Vouch Protocol extension
+Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
+
+The Vouch Protocol extension
 puts a local-first sign + verify quickstart, an identity scaffolder, and a
 one-click link to the Vouch Assistant inside VS Code, so a developer building
 an AI agent never has to leave the editor to figure out the Vouch story.

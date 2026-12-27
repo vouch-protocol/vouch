@@ -1,0 +1,78 @@
+{
+ "description": "delegate with a * in the resource. In a grant * and ** are ordinary characters, so delegate refuses the grant with these words. granted: true means delegate makes the grant.",
+ "version": "1.0",
+ "cases": [
+  {
+   "resource": "reports/**",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "reports/*",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "reports/q*",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "reports/**/q3",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "https://files.example/reports/**",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"https://files.example/reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "./reports/../**",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so grant \"reports\" (for less, name the exact one)"
+   }
+  },
+  {
+   "resource": "**",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so name one: \"reports\" covers reports/q3"
+   }
+  },
+  {
+   "resource": "*",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so name one: \"reports\" covers reports/q3"
+   }
+  },
+  {
+   "resource": "/**",
+   "expect": {
+    "error": "* means nothing special in a grant: wildcards belong in policy rules. A grant covers everything under its resource, so name one: \"reports\" covers reports/q3"
+   }
+  },
+  {
+   "resource": "reports",
+   "expect": {
+    "granted": true
+   }
+  },
+  {
+   "resource": "reports/q3",
+   "expect": {
+    "granted": true
+   }
+  },
+  {
+   "resource": "{\"path\":\"reports/*\"}",
+   "expect": {
+    "granted": true
+   }
+  }
+ ]
+}

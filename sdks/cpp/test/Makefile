@@ -84,7 +84,11 @@ test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
 test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_calls.cpp -o test_calls $(LDFLAGS)
 
-run: test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits
+test_grant_star: test_grant_star.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_grant_star.cpp -o test_grant_star $(LDFLAGS)
+
+run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits
+	LD_LIBRARY_PATH=../lib ./test_grant_star
 	LD_LIBRARY_PATH=../lib ./test_calls
 	LD_LIBRARY_PATH=../lib ./test_fetch
 	LD_LIBRARY_PATH=../lib ./test_audit
@@ -104,7 +108,7 @@ run: test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_
 	LD_LIBRARY_PATH=../lib ./test_limits
 
 clean:
-	rm -f test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits
+	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits
 
 .PHONY: run guard clean replica_cosign_webvh_memory
 

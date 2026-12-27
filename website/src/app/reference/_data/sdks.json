@@ -6802,7 +6802,7 @@
               "summary": ""
             },
             {
-              "signature": "public static VouchAgent generateDidKeyIdentity()",
+              "signature": "public static AgentIdentity generateDidKeyIdentity()",
               "summary": "A fresh did:key identity."
             },
             {

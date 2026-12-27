@@ -343,6 +343,11 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 	if opts.To == "" {
 		return nil, errors.New("a grant needs To, the DID of the agent it is for")
 	}
+	if problem, err := grantResourceProblem(opts.Resource); err != nil {
+		return nil, err
+	} else if problem != "" {
+		return nil, errors.New(problem)
+	}
 	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource, "delegatee": opts.To}
 	if opts.MaxSpend != nil {
 		if most := *opts.MaxSpend; math.IsNaN(most) || most < 0 || most > guardMaxSafeAmount {

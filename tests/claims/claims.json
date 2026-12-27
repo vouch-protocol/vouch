@@ -13075,6 +13075,58 @@
       ]
     },
     {
+      "id": "cl-611-go-pinned-did-scope-says-what-to-pass",
+      "source": "CHANGELOG.md",
+      "line": 318,
+      "text": "Every language refuses this.",
+      "tests": [
+        "go-sidecar/robotics::TestSignedScopeUnderPinnedDIDAloneSaysWhatToPass",
+        "go-sidecar/robotics::TestSharedNameSignedScopeNeedsAUsableKey"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-611-delegate-refuses-a-star-in-a-grant",
+      "source": "CHANGELOG.md",
+      "line": 319,
+      "text": "A grant already covers everything under its resource, so `delegate` now refuses and says what to grant instead: `reports`.",
+      "tests": [
+        "tests/test_grant_star_resource.py::test_delegate_plays_the_vector",
+        "tests/test_grant_star_resource.py::test_the_refusal_names_what_to_grant",
+        "tests/test_grant_star_resource.py::test_a_sub_grant_with_a_star_is_refused_too",
+        "tests/test_cli_verify_words.py::test_a_star_resource_in_a_grant_prints_the_fix",
+        "core/vouch-core/tests/interop_grant_star.rs::delegate_plays_the_vector",
+        "core/vouch-core/tests/interop_grant_star.rs::the_json_entry_point_plays_the_vector",
+        "go-sidecar/signer::TestDelegateGrantStarVector",
+        "packages/sdk-ts/tests/grant-star.test.ts::delegate refuses a star in a grant and grants a plain name",
+        "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
+      "id": "cl-611-a-star-grant-made-by-hand-says-why",
+      "source": "CHANGELOG.md",
+      "line": 320,
+      "text": "**A grant with a `*` made some other way now says why it covers nothing below it.** Signing under such a grant still fails, and the refusal now explains that `*` is an ordinary character in a grant.",
+      "tests": [
+        "tests/test_grant_star_resource.py::test_a_star_grant_made_by_hand_covers_nothing_under_it_and_says_why",
+        "tests/test_grant_star_resource.py::test_a_plain_refusal_says_nothing_about_stars"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-limits-same-words-every-language",
       "source": "CHANGELOG.md",
       "line": 59,
