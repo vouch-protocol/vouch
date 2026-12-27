@@ -47,6 +47,15 @@ public struct VouchAgent {
         }
     }
 
+    /// The Ed25519 signature of `input`, the bytes a heartbeat rule hands back to sign.
+    func signBytes(_ input: Data) throws -> Data {
+        guard let backend = backend else { return try Vouch.sign(seed: seedData, message: input) }
+        guard let signature = try? backend(input), signature.count == 64 else {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        return signature
+    }
+
     private init(did: String, seed: Data, publicKey: Data, defaultExpirySeconds: Int64) {
         self.did = did
         self.seed = seed

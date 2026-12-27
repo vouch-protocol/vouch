@@ -24,6 +24,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Audit.self
         _ = AuditTrail.self
         _ = AuthorityEpochs.self
+        _ = CanaryChain.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
@@ -34,6 +35,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self
+        _ = HeartbeatSession.self
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
@@ -52,6 +54,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = SpiffeBindings.self
         _ = StatusList.self
         _ = TransportManager.self
+        _ = Vitals.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)

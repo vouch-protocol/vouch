@@ -438,6 +438,90 @@ public class VouchAgent {
         return request("action", action, "target", target, "resource", resource);
     }
 
+    /**
+     * One signed heartbeat, as JSON, for the vitals service {@code to} (its
+     * DID). Send it to the service: {@code vitals.check(heartbeat)} gives the
+     * live pass.
+     *
+     * @throws VouchAgentException {@code to} names this agent, or another vitals
+     *     service than the first call named (call {@link #stopHeartbeats} first
+     *     to move)
+     */
+    public final String heartbeat(String to) {
+        return Heartbeats.heartbeat(this, to, false);
+    }
+
+    /** With {@code retry}, the last heartbeat again with a fresh time (after a failed send or a lost answer). */
+    public final String heartbeat(String to, boolean retry) {
+        return Heartbeats.heartbeat(this, to, retry);
+    }
+
+    /** {@link #heartbeat(String)} for the DIDs of several vitals services. */
+    public final String heartbeat(List<String> to) {
+        return Heartbeats.heartbeat(this, to, false);
+    }
+
+    /** {@link #heartbeat(String, boolean)} for the DIDs of several vitals services. */
+    public final String heartbeat(List<String> to, boolean retry) {
+        return Heartbeats.heartbeat(this, to, retry);
+    }
+
+    /** {@link #startHeartbeats(Vitals, double, java.util.function.Consumer)} every 60 seconds. */
+    public final void startHeartbeats(Vitals vitals) {
+        startHeartbeats(vitals, 60, null);
+    }
+
+    /**
+     * Send a heartbeat to {@code vitals} now and then every {@code every}
+     * seconds, until {@link #stopHeartbeats}. {@link #livePass} is the latest
+     * live pass. {@code onProblem} (may be null) hears each refusal or failed
+     * send in plain words.
+     */
+    public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem) {
+        Heartbeats.start(this, vitals.did(), vitals::answer, every, onProblem);
+    }
+
+    /** {@link #startHeartbeats(String, Function, double, java.util.function.Consumer)} every 60 seconds. */
+    public final void startHeartbeats(String did, Function<String, String> send) {
+        startHeartbeats(did, send, 60, null);
+    }
+
+    /**
+     * The same for a vitals service somewhere else: its DID, and your own
+     * {@code send}, which takes the heartbeat and gives back the service's
+     * answer, both as JSON.
+     */
+    public final void startHeartbeats(String did, Function<String, String> send, double every,
+            java.util.function.Consumer<String> onProblem) {
+        Heartbeats.start(this, did, send, every, onProblem);
+    }
+
+    /** Stop the heartbeats. The next session follows the one that ended. */
+    public final void stopHeartbeats() {
+        Heartbeats.stop(this);
+    }
+
+    /** The latest live pass the heartbeat timer got, as JSON, while it is valid, or null. */
+    public final String livePass() {
+        return Heartbeats.livePass(this);
+    }
+
+    // The Ed25519 signature of loose bytes, by the seed or by whoever holds the key.
+    final byte[] signBytes(byte[] input) {
+        byte[] signature;
+        try {
+            signature = backend != null
+                    ? backend.apply(input)
+                    : Base64.getDecoder().decode(Heartbeats.ed25519Sign(seedB64, Base64.getEncoder().encodeToString(input)));
+        } catch (RuntimeException e) {
+            throw new VouchAgentException("the signing backend did not sign");
+        }
+        if (signature == null || signature.length != 64) {
+            throw new VouchAgentException("the signing backend did not sign");
+        }
+        return signature;
+    }
+
     /** Sign with an amount, under a grant, or with post-quantum proofs. */
     public final String sign(String action, String target, String resource, SignOptions options) {
         Map<String, Object> what = intent(action, target, resource);

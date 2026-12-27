@@ -1,0 +1,644 @@
+// Heartbeats (Specification §11): an agent proves every interval that it is
+// still running and still itself, and a vitals service answers with a
+// short-lived live pass the agent sends with each call.
+//
+//   - The agent: agent.Heartbeat(to) makes one signed heartbeat;
+//     agent.StartHeartbeats(vitals, every) sends one every interval and keeps
+//     agent.LivePass fresh; agent.StopHeartbeats() ends it.
+//   - The vitals service: new Vitals(identity), then vitals.Check(heartbeat)
+//     gives the signed live pass, or throws HeartbeatRefused saying why.
+//   - CanaryChain: the chain of secrets that links one heartbeat to the next.
+//
+// Every rule runs in the Rust core, the same code as the Python reference and
+// every other Vouch Protocol SDK. This file keeps the host's jobs: the clock,
+// randomness, signing with the agent's key, and the timer.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+
+namespace VouchProtocol.Core;
+
+/// <summary>The core's heartbeat entry points, and what the host does around them.</summary>
+internal static class HeartbeatCore
+{
+    private const string Lib = "vouch_core_uniffi";
+
+    [DllImport(Lib)] private static extern IntPtr vouch_heartbeat_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_canary_secret(out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_canary_commitment([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string secret, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_ed25519_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string seedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, out IntPtr err);
+    [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
+
+    private static readonly JsonDocumentOptions Reading = new() { MaxDepth = 256 };
+
+    private static string Take(IntPtr result, IntPtr err)
+    {
+        if (result == IntPtr.Zero)
+        {
+            string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
+            if (err != IntPtr.Zero) vouch_string_free(err);
+            if (message.StartsWith("json error: ", StringComparison.Ordinal)) message = message.Substring("json error: ".Length);
+            throw new VouchException(message);
+        }
+        string text = Marshal.PtrToStringUTF8(result) ?? string.Empty;
+        vouch_string_free(result);
+        return text;
+    }
+
+    /// <summary>
+    /// One heartbeat rule of the core. The session and service state stay JSON
+    /// text ("asText"), so no number in them is written back another way.
+    /// </summary>
+    internal static JsonObject Rules(JsonObject request)
+    {
+        string answer = Take(vouch_heartbeat_rules(Write(request), out IntPtr err), err);
+        return (JsonObject)JsonNode.Parse(answer, documentOptions: Reading)!;
+    }
+
+    internal static string Write(JsonNode value) => value.ToJsonString(TrustNative.Writing);
+
+    internal static string CanarySecret() => Take(vouch_canary_secret(out IntPtr err), err);
+
+    internal static string CanaryCommitment(string secret) => Take(vouch_canary_commitment(secret, out IntPtr err), err);
+
+    internal static string Ed25519Sign(string seedB64, byte[] message)
+        => Take(vouch_ed25519_sign(seedB64, Convert.ToBase64String(message), out IntPtr err), err);
+
+    internal static string Now()
+        => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+    internal static string NewSessionId() => "urn:uuid:" + Guid.NewGuid().ToString("D");
+
+    internal static string Multikey(VouchAgent identity)
+    {
+        string key = identity.PublicKeyB64.Replace('-', '+').Replace('_', '/').TrimEnd('=');
+        key = key.PadRight((key.Length + 3) / 4 * 4, '=');
+        return Core.Multikey.EncodeEd25519Public(Convert.FromBase64String(key));
+    }
+
+    internal static JsonNode Addressed(IReadOnlyList<string> to)
+    {
+        if (to.Count == 1) return JsonValue.Create(to[0])!;
+        var list = new JsonArray();
+        foreach (string did in to) list.Add(JsonValue.Create(did));
+        return list;
+    }
+
+    internal static string Text(JsonNode? value) => value!.GetValue<string>();
+
+    internal static bool IsTrue(JsonNode? value) => value?.GetValueKind() == JsonValueKind.True;
+}
+
+/// <summary>
+/// A vitals service refused a heartbeat. The message says why in plain words;
+/// <see cref="Reasons"/> holds the codes, <see cref="Answer"/> the service's
+/// whole answer.
+/// </summary>
+public sealed class HeartbeatRefused : Exception
+{
+    internal HeartbeatRefused(JsonObject answer)
+        : base(answer["words"] is JsonValue words && words.TryGetValue(out string? said)
+            ? said
+            : "The vitals service refused this heartbeat.")
+    {
+        Answer = answer;
+        Reasons = answer["reasons"] is JsonArray list
+            ? list.Select(reason => reason?.ToString() ?? "").ToArray()
+            : Array.Empty<string>();
+    }
+
+    public IReadOnlyList<string> Reasons { get; }
+
+    public JsonObject Answer { get; }
+}
+
+/// <summary>
+/// The agent's side of the canary chain: each heartbeat promises a fresh
+/// secret (its commitment) and shows the secret promised the heartbeat before.
+/// A vitals service checks each shown secret against the last promise, so a
+/// second copy of the agent's key breaks the chain at once.
+/// </summary>
+public sealed class CanaryChain
+{
+    private string? _pending;
+
+    /// <summary>The next step, without moving the chain. <see cref="Keep"/> the fresh secret once it was sent.</summary>
+    public (string Commitment, string? Reveal, string Fresh) Peek()
+    {
+        string fresh = HeartbeatCore.CanarySecret();
+        return (HeartbeatCore.CanaryCommitment(fresh), _pending, fresh);
+    }
+
+    /// <summary>Keep <paramref name="fresh"/> as the secret the next heartbeat shows.</summary>
+    public void Keep(string fresh) => _pending = fresh;
+
+    /// <summary>Move the chain one heartbeat on.</summary>
+    public (string Commitment, string? Reveal) Next()
+    {
+        var (commitment, reveal, fresh) = Peek();
+        Keep(fresh);
+        return (commitment, reveal);
+    }
+
+    /// <summary>True when the next heartbeat shows a secret.</summary>
+    public bool HasPendingReveal => _pending is not null;
+}
+
+/// <summary>
+/// One agent's heartbeat session: it makes each heartbeat, signs it with the
+/// agent's key and keeps the canary chain going. A signer that fails moves
+/// nothing: the next build makes the same heartbeat.
+/// </summary>
+public sealed class HeartbeatSession
+{
+    private readonly object _lock = new();
+    private readonly VouchAgent _identity;
+    private string _state;
+    private CanaryChain _chain = new();
+
+    /// <summary>A session for one vitals service.</summary>
+    public HeartbeatSession(VouchAgent identity, string to, string? follow = null)
+        : this(identity, new[] { to }, follow)
+    {
+    }
+
+    /// <summary>
+    /// A session for the vitals services <paramref name="to"/> (several make a
+    /// quorum). <paramref name="follow"/> is the session this one follows, when
+    /// it is known. Throws when <paramref name="to"/> names the agent itself,
+    /// or no vitals service.
+    /// </summary>
+    public HeartbeatSession(VouchAgent identity, IReadOnlyList<string> to, string? follow = null)
+    {
+        _identity = identity;
+        var start = new JsonObject
+        {
+            ["fn"] = "agentStart",
+            ["did"] = identity.Did,
+            ["publicKey"] = HeartbeatCore.Multikey(identity),
+            ["sessionId"] = HeartbeatCore.NewSessionId(),
+            ["to"] = HeartbeatCore.Addressed(to),
+            ["asText"] = true,
+        };
+        if (follow is not null) start["predecessor"] = new JsonObject { ["session"] = follow };
+        _state = HeartbeatCore.Text(HeartbeatCore.Rules(start)["agent"]);
+    }
+
+    private JsonObject Step(JsonObject request)
+        => HeartbeatCore.Rules(new JsonObject { ["fn"] = "agentStep", ["agent"] = _state, ["event"] = request });
+
+    private JsonObject KeepStep(JsonObject request)
+    {
+        JsonObject result = Step(request);
+        _state = HeartbeatCore.Text(result["agent"]);
+        return result;
+    }
+
+    private JsonElement View(string name)
+    {
+        lock (_lock)
+        {
+            using JsonDocument state = JsonDocument.Parse(_state, new JsonDocumentOptions { MaxDepth = 256 });
+            return state.RootElement.GetProperty(name).Clone();
+        }
+    }
+
+    /// <summary>This session's id.</summary>
+    public string SessionId => View("sessionId").GetString()!;
+
+    /// <summary>The number of the next heartbeat in this session, from 0.</summary>
+    public int IntervalIndex => View("intervalIndex").GetInt32();
+
+    /// <summary>Record one action the agent took. The next heartbeat reports it.</summary>
+    public void RecordAction(string action)
+    {
+        lock (_lock) KeepStep(new JsonObject { ["type"] = "record", ["actions"] = new JsonArray(JsonValue.Create(action)) });
+    }
+
+    /// <summary>Record one call the agent made, for the activity summary.</summary>
+    public void RecordApiCall(string endpoint, long tokens = 0, string? resource = null, double? drift = null)
+    {
+        var call = new JsonObject { ["endpoint"] = endpoint, ["tokens"] = tokens, ["resource"] = resource, ["drift"] = drift };
+        lock (_lock) KeepStep(new JsonObject { ["type"] = "record", ["calls"] = new JsonArray(call) });
+    }
+
+    private JsonObject Finish(JsonObject built)
+    {
+        if (built["sign"] is not JsonObject sign) throw new VouchException("no heartbeat waits for a signature");
+        byte[] signature = _identity.SignBytes(Convert.FromBase64String(HeartbeatCore.Text(sign["signingInput"])));
+        JsonObject done = HeartbeatCore.Rules(new JsonObject
+        {
+            ["fn"] = "agentStep",
+            ["agent"] = HeartbeatCore.Text(built["agent"]),
+            ["event"] = new JsonObject { ["type"] = "signed", ["signature"] = Convert.ToBase64String(signature) },
+        });
+        _state = HeartbeatCore.Text(done["agent"]);
+        return (JsonObject)done["request"]!.DeepClone();
+    }
+
+    /// <summary>The next heartbeat, signed. Send it to the vitals service.</summary>
+    public JsonObject Build()
+    {
+        lock (_lock)
+        {
+            var (commitment, reveal, fresh) = _chain.Peek();
+            JsonObject built = Step(new JsonObject
+            {
+                ["type"] = "build",
+                ["now"] = HeartbeatCore.Now(),
+                ["commitment"] = commitment,
+                ["reveal"] = reveal,
+            });
+            JsonObject heartbeat = Finish(built);
+            _chain.Keep(fresh);
+            return heartbeat;
+        }
+    }
+
+    /// <summary>The last heartbeat again, dated at least a second later.</summary>
+    public JsonObject Retry()
+    {
+        lock (_lock) return Finish(Step(new JsonObject { ["type"] = "resend", ["now"] = HeartbeatCore.Now() }));
+    }
+
+    // What the heartbeat timer does about the service's answer to the heartbeat
+    // sent last, decided by the core: confirm it, start a new session, or
+    // report a problem and send the same heartbeat again.
+    internal (string Outcome, bool Resend, string? Problem) ReadAnswer(JsonObject answer)
+    {
+        lock (_lock)
+        {
+            JsonObject result = KeepStep(new JsonObject
+            {
+                ["type"] = "answer",
+                ["answer"] = answer.DeepClone(),
+                ["newSessionId"] = HeartbeatCore.NewSessionId(),
+            });
+            string outcome = HeartbeatCore.Text(result["outcome"]);
+            if (outcome == "newSession") _chain = new CanaryChain();
+            return (outcome, HeartbeatCore.IsTrue(result["resend"]), result["problem"]?.GetValue<string>());
+        }
+    }
+
+    /// <summary>Start a new session that follows this one (or <paramref name="follow"/>). Returns its id.</summary>
+    public string StartNewSession(string? follow = null)
+    {
+        var request = new JsonObject { ["type"] = "newSession", ["sessionId"] = HeartbeatCore.NewSessionId() };
+        if (follow is not null) request["follow"] = follow;
+        lock (_lock)
+        {
+            KeepStep(request);
+            _chain = new CanaryChain();
+            return SessionId;
+        }
+    }
+
+    /// <summary>A vitals service accepted a heartbeat of <paramref name="sessionId"/>.</summary>
+    public void Confirm(string sessionId)
+    {
+        lock (_lock) KeepStep(new JsonObject { ["type"] = "confirm", ["sessionId"] = sessionId });
+    }
+
+    /// <summary>Refuse another vitals service than this session's.</summary>
+    public void CheckTo(string to) => CheckTo(new[] { to });
+
+    /// <summary>Refuse other vitals services than this session's.</summary>
+    public void CheckTo(IReadOnlyList<string> to)
+    {
+        lock (_lock) Step(new JsonObject { ["type"] = "to", ["to"] = HeartbeatCore.Addressed(to) });
+    }
+}
+
+/// <summary>
+/// A vitals service: it checks heartbeats and signs live passes with its own
+/// identity. It never gives a live pass to a heartbeat from its own DID or its
+/// own key, so an agent cannot vouch for itself.
+/// </summary>
+public sealed class Vitals
+{
+    private readonly object _lock = new();
+    private readonly VouchAgent _identity;
+    private string _state;
+
+    /// <summary>
+    /// <paramref name="every"/> is the heartbeat interval in seconds (60 by
+    /// default). <paramref name="settings"/> holds other settings by their JSON
+    /// names: maxMissed, livePassValidity, sessionLineage, agents and the rest.
+    /// Throws when a setting cannot be used.
+    /// </summary>
+    public Vitals(VouchAgent identity, double? every = null, JsonObject? settings = null)
+    {
+        JsonObject all = settings is null ? new JsonObject() : (JsonObject)settings.DeepClone();
+        foreach (string own in new[] { "did", "ownKey", "refuseOwn", "verificationMethod" })
+            if (all.ContainsKey(own))
+                throw new VouchException($"a vitals service takes {own} from its identity: leave it out");
+        if (every is double seconds)
+        {
+            if (!(double.IsFinite(seconds) && seconds > 0))
+                throw new VouchException("every must be a number of seconds above 0");
+            all["interval"] = seconds;
+        }
+        if (!all.ContainsKey("requireAudience")) all["requireAudience"] = true;
+        all["did"] = identity.Did;
+        all["ownKey"] = HeartbeatCore.Multikey(identity);
+        all["refuseOwn"] = true;
+        _identity = identity;
+        _state = HeartbeatCore.Text(HeartbeatCore.Rules(new JsonObject
+        {
+            ["fn"] = "vitalsStart",
+            ["settings"] = all,
+            ["now"] = HeartbeatCore.Now(),
+            ["asText"] = true,
+        })["vitals"]);
+    }
+
+    /// <summary>The service's DID: what agents name in <c>agent.Heartbeat(to)</c>.</summary>
+    public string Did => _identity.Did;
+
+    private JsonObject Step(JsonObject request)
+    {
+        lock (_lock)
+        {
+            JsonObject result = HeartbeatCore.Rules(new JsonObject
+            {
+                ["fn"] = "vitalsStep",
+                ["vitals"] = _state,
+                ["now"] = HeartbeatCore.Now(),
+                ["event"] = request,
+            });
+            _state = HeartbeatCore.Text(result["vitals"]);
+            return (JsonObject)result["answer"]!.DeepClone();
+        }
+    }
+
+    /// <summary>
+    /// The service's answer to one heartbeat: <c>{"ok": true, "livePass"}</c>
+    /// with the signed live pass, or <c>{"ok": false, "reasons", "words"}</c>.
+    /// </summary>
+    public JsonObject Answer(JsonObject heartbeat) => Answer(HeartbeatCore.Write(heartbeat));
+
+    /// <summary>The same, for a heartbeat as JSON text.</summary>
+    public JsonObject Answer(string heartbeat)
+    {
+        JsonObject answer = Step(new JsonObject { ["type"] = "heartbeat", ["request"] = heartbeat });
+        JsonNode? sign = answer["sign"];
+        answer.Remove("sign");
+        if (!HeartbeatCore.IsTrue(answer["ok"]) || sign is null) return answer;
+        byte[] signature = _identity.SignBytes(Convert.FromBase64String(HeartbeatCore.Text(sign["signingInput"])));
+        JsonObject signed = Step(new JsonObject
+        {
+            ["type"] = "signed",
+            ["livePass"] = answer["livePass"]!.DeepClone(),
+            ["proof"] = sign["proof"]!.DeepClone(),
+            ["signature"] = Convert.ToBase64String(signature),
+        });
+        answer["livePass"] = signed["livePass"]!.DeepClone();
+        return answer;
+    }
+
+    /// <summary>
+    /// Check one heartbeat and give back the signed live pass. Throws
+    /// <see cref="HeartbeatRefused"/> when the service refuses it.
+    /// </summary>
+    public JsonObject Check(JsonObject heartbeat) => Check(HeartbeatCore.Write(heartbeat));
+
+    /// <summary>The same, for a heartbeat as JSON text.</summary>
+    public JsonObject Check(string heartbeat)
+    {
+        JsonObject answer = Answer(heartbeat);
+        if (HeartbeatCore.IsTrue(answer["ok"]) && answer["livePass"] is JsonObject pass)
+            return (JsonObject)pass.DeepClone();
+        throw new HeartbeatRefused(answer);
+    }
+
+    /// <summary>Take a newer authority state about an agent. Says whether it was kept, and why.</summary>
+    public (bool Kept, string Reason) PushAuthorityState(JsonObject state)
+    {
+        JsonObject answer = Step(new JsonObject { ["type"] = "authorityState", ["state"] = state.DeepClone() });
+        return (HeartbeatCore.IsTrue(answer["kept"]), answer["reason"]?.GetValue<string>() ?? "");
+    }
+
+    /// <summary>The operator's reset of one session. True when it was latched.</summary>
+    public bool ResetSession(string agentDid, string sessionId)
+        => HeartbeatCore.IsTrue(Step(new JsonObject { ["type"] = "reset", ["did"] = agentDid, ["sessionId"] = sessionId })["wasLatched"]);
+
+    /// <summary>The operator's reset after an agent rotated its key. True when it was frozen.</summary>
+    public bool RotateAgentKey(string agentDid, string newKey)
+    {
+        JsonObject answer = Step(new JsonObject { ["type"] = "reset", ["did"] = agentDid, ["newKey"] = newKey });
+        if (answer["error"] is JsonValue error) throw new VouchException(error.GetValue<string>());
+        return HeartbeatCore.IsTrue(answer["wasFrozen"]);
+    }
+
+    /// <summary>The operator's reset of the authority records kept for an agent. Returns how many went.</summary>
+    public int ResetAuthority(string agentDid, string? issuer = null)
+        => Step(new JsonObject { ["type"] = "reset", ["did"] = agentDid, ["authorityIssuer"] = issuer ?? "*" })["dropped"]!.GetValue<int>();
+
+    /// <summary>What the service keeps of one session, or null.</summary>
+    public JsonObject? SessionState(string agentDid, string sessionId)
+        => Step(new JsonObject { ["type"] = "session", ["did"] = agentDid, ["sessionId"] = sessionId })["session"]?.DeepClone() as JsonObject;
+
+    /// <summary>The sessions the service keeps.</summary>
+    public IReadOnlyList<string> KnownSessions()
+        => ((JsonArray)Step(new JsonObject { ["type"] = "sessions" })["sessions"]!).Select(HeartbeatCore.Text).ToArray();
+
+    /// <summary>An agent's lineage records: its chain head, frozen keys and proofs.</summary>
+    public JsonObject Lineage(string agentDid) => Step(new JsonObject { ["type"] = "lineage", ["did"] = agentDid });
+}
+
+public partial class VouchAgent
+{
+    // One agent's heartbeats, by DID.
+    private sealed class Beats
+    {
+        public required HeartbeatSession Session { get; init; }
+        public JsonObject? LivePass;
+        public Thread? Timer;
+        public ManualResetEventSlim? Stop;
+        public bool Resend;
+    }
+
+    private static readonly object BeatsLock = new();
+    private static readonly Dictionary<string, Beats> BeatsByDid = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> EndedSessions = new(StringComparer.Ordinal);
+
+    // The raw signature of the bytes a heartbeat rule hands back to sign.
+    internal byte[] SignBytes(byte[] input)
+    {
+        if (_backend is null) return Convert.FromBase64String(HeartbeatCore.Ed25519Sign(_seedB64, input));
+        try
+        {
+            return _backend(input) ?? Array.Empty<byte>();
+        }
+        catch (Exception e) when (e is not VouchException)
+        {
+            throw new VouchException("the signing backend did not sign");
+        }
+    }
+
+    // Called with BeatsLock held.
+    private Beats BeatsFor(IReadOnlyList<string> to)
+    {
+        if (BeatsByDid.TryGetValue(_did, out Beats? beats))
+        {
+            beats.Session.CheckTo(to);
+            return beats;
+        }
+        var session = new HeartbeatSession(this, to, EndedSessions.GetValueOrDefault(_did));
+        return BeatsByDid[_did] = new Beats { Session = session };
+    }
+
+    /// <summary>
+    /// One signed heartbeat for the vitals service <paramref name="to"/> (its
+    /// DID). Send it to the service: <c>vitals.Check(heartbeat)</c> gives the
+    /// live pass. With <paramref name="retry"/>, the last heartbeat again with
+    /// a fresh time (after a failed send or a lost answer). Throws when
+    /// <paramref name="to"/> names this agent, or another vitals service than
+    /// the first call named (call <see cref="StopHeartbeats"/> first to move).
+    /// </summary>
+    public JsonObject Heartbeat(string to, bool retry = false) => Heartbeat(new[] { to }, retry);
+
+    /// <summary>The same, for several vitals services (a quorum).</summary>
+    public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false)
+    {
+        Beats beats;
+        lock (BeatsLock)
+        {
+            beats = BeatsFor(to);
+            if (beats.Timer is not null)
+                throw new VouchException("This agent's heartbeats run on a timer. Read agent.LivePass, or call agent.StopHeartbeats() first.");
+        }
+        return retry ? beats.Session.Retry() : beats.Session.Build();
+    }
+
+    /// <summary>
+    /// Send a heartbeat to <paramref name="vitals"/> now and then every
+    /// <paramref name="every"/> seconds, until <see cref="StopHeartbeats"/>.
+    /// <see cref="LivePass"/> is the latest live pass.
+    /// <paramref name="onProblem"/> hears each refusal or failed send in plain
+    /// words. The first heartbeat has been answered when this returns.
+    /// </summary>
+    public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null)
+        => StartHeartbeats(vitals.Did, vitals.Answer, every, onProblem);
+
+    /// <summary>
+    /// The same, for a vitals service elsewhere: <paramref name="did"/> is its
+    /// DID, and <paramref name="send"/> delivers a heartbeat and gives back the
+    /// service's answer.
+    /// </summary>
+    public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)
+    {
+        if (!(double.IsFinite(every) && every > 0))
+            throw new VouchException("every must be a number of seconds above 0");
+        int wait = (int)Math.Clamp(every * 1000, 1, int.MaxValue);
+        var stop = new ManualResetEventSlim();
+        var first = new ManualResetEventSlim();
+        lock (BeatsLock)
+        {
+            Beats beats = BeatsFor(new[] { did });
+            if (beats.Timer is not null) throw new VouchException("This agent's heartbeats already run on a timer");
+            beats.Stop = stop;
+            beats.Timer = new Thread(() =>
+            {
+                try
+                {
+                    Tell(onProblem, Beat(beats, send));
+                }
+                finally
+                {
+                    first.Set();
+                }
+                while (!stop.Wait(wait)) Tell(onProblem, Beat(beats, send));
+            })
+            { IsBackground = true, Name = "vouch-heartbeats" };
+            beats.Timer.Start();
+        }
+        first.Wait();
+    }
+
+    private static void Tell(Action<string>? onProblem, string? problem)
+    {
+        if (problem is null) return;
+        try
+        {
+            onProblem?.Invoke(problem);
+        }
+        catch (Exception)
+        {
+            // A failing handler must not stop the heartbeats.
+        }
+    }
+
+    // One turn of the timer: the problem in plain words, or null. Nothing is
+    // thrown, since an error on the timer's thread would end the program.
+    private static string? Beat(Beats beats, Func<JsonObject, JsonObject> send)
+    {
+        try
+        {
+            JsonObject heartbeat = beats.Resend ? beats.Session.Retry() : beats.Session.Build();
+            JsonObject answer;
+            try
+            {
+                answer = send(heartbeat);
+            }
+            catch (Exception e)
+            {
+                beats.Resend = true;
+                return "the heartbeat was not delivered: " + e.Message;
+            }
+            // Until the answer is read as accepted, the next beat sends this one again.
+            beats.Resend = true;
+            var (outcome, resend, problem) = beats.Session.ReadAnswer(answer);
+            beats.Resend = resend;
+            if (outcome != "pass") return problem;
+            if (answer["livePass"] is JsonObject pass)
+            {
+                var kept = (JsonObject)pass.DeepClone();
+                lock (BeatsLock) beats.LivePass = kept;
+                return null;
+            }
+            return new HeartbeatRefused(answer).Message;
+        }
+        catch (Exception e)
+        {
+            return e.Message;
+        }
+    }
+
+    /// <summary>Stop the heartbeats. The next session follows the one that ended.</summary>
+    public void StopHeartbeats()
+    {
+        Beats? beats;
+        lock (BeatsLock)
+        {
+            if (!BeatsByDid.Remove(_did, out beats)) return;
+        }
+        beats.Stop?.Set();
+        // A handler on the timer's own thread may stop it: that thread ends by itself.
+        if (beats.Timer is not null && beats.Timer != Thread.CurrentThread) beats.Timer.Join();
+        string ended = beats.Session.SessionId;
+        lock (BeatsLock) EndedSessions[_did] = ended;
+    }
+
+    /// <summary>The latest live pass the heartbeat timer got, while it is valid, or null.</summary>
+    public JsonObject? LivePass
+    {
+        get
+        {
+            lock (BeatsLock)
+            {
+                if (!BeatsByDid.TryGetValue(_did, out Beats? beats) || beats.LivePass is null) return null;
+                return DateTimeOffset.TryParse(beats.LivePass["validUntil"]?.ToString(), CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal, out DateTimeOffset until) && until > DateTimeOffset.UtcNow
+                    ? (JsonObject)beats.LivePass.DeepClone()
+                    : null;
+            }
+        }
+    }
+}

@@ -136,16 +136,20 @@ enum Json: Sendable {
 
 /// Reads one JSON value by the letter of RFC 8259. It refuses an object that
 /// names a member twice, half of a Unicode character, anything after the
-/// value, and nesting deeper than 128 levels.
+/// value, and nesting deeper than 128 levels
+/// (or the number given).
 struct JsonReader {
     struct NotJson: Error {}
 
-    private static let deepest = 128
+    private var deepest = 128
     private let bytes: [UInt8]
     private var at = 0
 
-    static func read(_ text: String) throws -> Json {
+    static func read(_ text: String) throws -> Json { try read(text, deepest: 128) }
+
+    static func read(_ text: String, deepest: Int) throws -> Json {
         var reader = JsonReader(bytes: Array(text.utf8))
+        reader.deepest = deepest
         let value = try reader.value(depth: 0)
         reader.skipSpace()
         guard reader.at == reader.bytes.count else { throw NotJson() }
@@ -179,7 +183,7 @@ struct JsonReader {
     }
 
     private mutating func value(depth: Int) throws -> Json {
-        guard depth <= JsonReader.deepest else { throw NotJson() }
+        guard depth <= deepest else { throw NotJson() }
         skipSpace()
         switch next {
         case UInt8(ascii: "{"): return try object(depth: depth)

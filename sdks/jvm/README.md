@@ -59,6 +59,25 @@ String result = Vouch.verify(signed, publicB64, nowIso, 30);  // JSON {proofVali
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
 
+## Heartbeats (Java)
+
+An agent proves every interval that it is still running and still itself. A vitals service answers with a short-lived live pass the agent sends with each call.
+
+```java
+AgentIdentity agent = AgentIdentity.create(null);
+Vitals vitals = new Vitals(AgentIdentity.create(null));    // runs apart from the agent
+
+// One heartbeat at a time
+String livePass = vitals.check(agent.heartbeat(vitals.did()));
+
+// Or on a timer, every 60 seconds
+agent.startHeartbeats(vitals, 60, problem -> System.err.println(problem));
+String latest = agent.livePass();    // null when there is no valid pass
+agent.stopHeartbeats();
+```
+
+`check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
+
 ## Guard a call (Java)
 
 Your server hands the guard the credential that came with a call. The guard checks who signed it, that it is for exactly this call, that the rules allow it, and that it was not used before.

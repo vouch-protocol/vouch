@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 54,
+  "mayBeMissing": 42,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -1026,10 +1026,10 @@
         "typescript": "HeartbeatSession",
         "go": "signer.HeartbeatSession",
         "rust": "sdk::HeartbeatSession",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::HeartbeatSession",
+        "dotnet": "HeartbeatSession",
+        "java": "HeartbeatSession",
+        "swift": "HeartbeatSession"
       },
       "also": [
         "HeartbeatScheduler", "HeartbeatScheduler.beat_once", "HeartbeatScheduler.start",
@@ -1057,12 +1057,14 @@
         "typescript": "Vitals",
         "go": "signer.Vitals",
         "rust": "sdk::Vitals",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::Vitals",
+        "dotnet": "Vitals",
+        "java": "Vitals",
+        "swift": "Vitals"
       },
       "also": [
+        "HeartbeatRefused.answer", "HeartbeatRefused.reasons", "Vitals.Options",
+        "Vitals.Options.every", "Vitals.Options.settings",
         "HeartbeatVitals.highest_authority_epoch", "HeartbeatVitals.known_sessions",
         "HeartbeatVitals.push_authority_state", "HeartbeatVitals.reset_authority",
         "HeartbeatVitals.reset_session", "HeartbeatVitals.reset_unlisted_lapsed",
@@ -1085,15 +1087,16 @@
         "typescript": "CanaryChain",
         "go": "signer.CanaryChain",
         "rust": "canary::CanaryChain",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::CanaryChain",
+        "dotnet": "CanaryChain",
+        "java": "CanaryChain",
+        "swift": "CanaryChain"
       },
       "also": [
-        "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*", "canary::*", "canary_commitment",
-        "canary_secret", "CanaryChain.keep", "CanaryChain.next", "CanaryChain.peek",
-        "CanaryChain.has_pending_reveal"
+        "CanaryChain.Step", "CanaryChain.Step.commitment", "CanaryChain.Step.fresh",
+        "CanaryChain.Step.reveal", "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*",
+        "canary::*", "canary_commitment", "canary_secret", "CanaryChain.keep", "CanaryChain.next",
+        "CanaryChain.peek", "CanaryChain.has_pending_reveal"
       ]
     },
     {

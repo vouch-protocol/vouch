@@ -51,6 +51,10 @@ test_revoke: test_revoke.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../
 test_guard_audit: test_guard_audit.cpp ../include/vouch_guard.hpp ../include/vouch_audit.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_guard_audit.cpp -o test_guard_audit $(LDFLAGS)
 
+# Heartbeats: the shared vectors, the answers and the attacks.
+test_heartbeat: test_heartbeat.cpp ../include/vouch_heartbeat.hpp ../include/vouch_trust.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_heartbeat.cpp -o test_heartbeat $(LDFLAGS)
+
 test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
 
@@ -81,7 +85,7 @@ test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
 test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_calls.cpp -o test_calls $(LDFLAGS)
 
-run: test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit
+run: test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_heartbeat
 	LD_LIBRARY_PATH=../lib ./test_calls
 	LD_LIBRARY_PATH=../lib ./test_fetch
 	LD_LIBRARY_PATH=../lib ./test_audit
@@ -98,9 +102,10 @@ run: test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_
 	LD_LIBRARY_PATH=../lib ./test_revoke
 	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh
 	LD_LIBRARY_PATH=../lib ./test_guard_audit
+	LD_LIBRARY_PATH=../lib ./test_heartbeat
 
 clean:
-	rm -f test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit
+	rm -f test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_heartbeat
 
 .PHONY: run guard clean replica_cosign_webvh_memory
 

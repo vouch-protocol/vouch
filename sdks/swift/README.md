@@ -137,6 +137,26 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent proves every minute or so that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent can send with its calls. Heartbeats and live passes are JSON text.
+
+```swift
+import VouchCore
+
+let agent = try AgentIdentity.create()
+let vitals = try Vitals(AgentIdentity.create())   // the service has its own identity
+
+try agent.startHeartbeats(vitals, every: 60) { problem in print(problem) }
+print(agent.livePass ?? "no live pass yet")
+agent.stopHeartbeats()
+```
+
+- To send one heartbeat yourself, write `let beat = try agent.heartbeat(to: vitals.did)` and then `try vitals.check(beat)`. A refusal throws `HeartbeatRefused`, whose message says why.
+- When the vitals service runs somewhere else, give its DID and your own sender: `agent.startHeartbeats(to: did, send: { beat in ... })`. The sender returns the service's answer as JSON.
+- After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
+- An agent cannot be its own vitals service.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

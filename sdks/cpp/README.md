@@ -127,6 +127,26 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 - When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass, which the agent sends with each call. Include `vouch_heartbeat.hpp` and build with `-pthread`.
+
+```cpp
+#include "vouch_heartbeat.hpp"
+
+vouch::Agent agent = vouch::Agent::create();
+vouch::Vitals vitals(vouch::Agent::create());
+
+std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
+
+// Or keep a fresh pass on a timer, then read agent.live_pass().
+agent.stop_heartbeats();
+agent.start_heartbeats(vitals, 60);
+agent.stop_heartbeats();
+```
+
+A refusal is a `vouch::HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK. A vitals service never gives a pass to a heartbeat from its own DID or key. `vouch::HeartbeatSession` is the step-by-step form, and `vouch::CanaryChain` the chain of secrets that links one heartbeat to the next. To reach a vitals service on another machine, give `start_heartbeats` its DID and your own function that sends the heartbeat and returns the answer.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
