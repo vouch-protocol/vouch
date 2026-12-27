@@ -6134,7 +6134,7 @@ For the higher thresholds, shorten the heartbeat interval or lower \`decay_lambd
 
 ## Submit each heartbeat over HTTP
 
-The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "live_pass": {...}, "reasons": []}\`.
+The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "livePass": {...}, "reasons": []}\`.
 
 A refused heartbeat gets a 4xx answer, with the reasons in the same shape:
 
@@ -6162,7 +6162,7 @@ async def submit(request):
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(URL + "/heartbeat", json=request.to_dict())
         resp.raise_for_status()
-        return resp.json()           # {"ok": true, "live_pass": {...}, "reasons": []}
+        return resp.json()           # {"ok": true, "livePass": {...}, "reasons": []}
 
 async def main():
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
@@ -6552,7 +6552,7 @@ A vitals service keeps one **chain head** per agent: the session it opened last.
 - A session that names something else, \`"genesis"\` included, is refused (\`predecessor_mismatch\`). The exception is when it carries the earlier openings (\`lineage\`, up to 4) that link the head to it.
 - A session that names nothing is refused in enforce mode (\`lineage_required\`).
 
-Both refusals carry the head (\`lineage_head\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
+Both refusals carry the head (\`lineageHead\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
 
 ### When a key is held twice
 

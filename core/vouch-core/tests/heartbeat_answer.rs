@@ -86,12 +86,16 @@ fn an_accepted_heartbeat_is_a_pass() {
 #[test]
 fn an_ok_answer_with_no_live_pass_is_not_a_pass() {
     let (agent, _) = beat(&start(&sid(1), None));
-    for given in [json!({"ok": true}), json!({"ok": true, "livePass": "pass"})] {
+    for given in [
+        json!({"ok": true}),
+        json!({"ok": true, "livePass": "pass"}),
+        json!({"ok": true, "live_pass": {}}),
+    ] {
         let out = answer(&agent, given);
         assert_eq!(out["outcome"], "refused", "{out}");
         assert_eq!(out["resend"], true);
     }
-    let out = answer(&agent, json!({"ok": true, "live_pass": {}}));
+    let out = answer(&agent, json!({"ok": true, "livePass": {}}));
     assert_eq!(out["outcome"], "pass", "{out}");
 }
 

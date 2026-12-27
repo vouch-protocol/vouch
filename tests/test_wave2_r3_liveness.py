@@ -243,9 +243,9 @@ class Fanout:
             result = v.validate(body)
             if result.ok:
                 live_pass = sign_live_pass(result.live_pass, self.signers[i])
-                answers.append({"ok": True, "live_pass": live_pass, "reasons": []})
+                answers.append({"ok": True, "livePass": live_pass, "reasons": []})
             else:
-                answers.append({"ok": False, "live_pass": None, "reasons": result.reasons})
+                answers.append({"ok": False, "livePass": None, "reasons": result.reasons})
         return answers
 
 
@@ -442,7 +442,7 @@ def test_scheduler_does_not_learn_from_a_live_pass_that_does_not_verify():
     for answer in (unsigned, someone_else, wrong_issuer):
         session = HeartbeatSession(subject_did=agent.did, signer=agent)
         sched, _ = scripted_scheduler(
-            session, clock, [{"ok": True, "live_pass": answer, "reasons": []}]
+            session, clock, [{"ok": True, "livePass": answer, "reasons": []}]
         )
         beat(sched)
         assert session.audience is None, answer
@@ -454,16 +454,38 @@ def test_scheduler_learns_from_a_live_pass_that_verifies_and_names_the_agent():
     real = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     good = signed_live_pass(real, agent.did, clock())
-    sched, _ = scripted_scheduler(session, clock, [{"ok": True, "live_pass": good, "reasons": []}])
+    sched, _ = scripted_scheduler(session, clock, [{"ok": True, "livePass": good, "reasons": []}])
     assert isinstance(beat(sched), dict)
     assert session.audience == real.did
+
+
+def test_an_ok_answer_without_a_live_pass_is_sent_again():
+    # Accepted needs "ok": true and a live pass under its one name, livePass.
+    clock = Clock()
+    agent = did_key_signer()
+    good = signed_live_pass(did_key_signer(), agent.did, clock())
+    for answer in (
+        {"ok": True},
+        {"ok": True, "reasons": []},
+        {"ok": True, "live_pass": good},
+        {"ok": True, "livePass": "pass"},
+        {"livePass": good},
+    ):
+        session = HeartbeatSession(subject_did=agent.did, signer=agent)
+        sched, sent = scripted_scheduler(session, clock, [answer, answer])
+        for _ in range(2):
+            with pytest.raises(HeartbeatError, match="no .ok.: true with a live pass"):
+                asyncio.run(sched.beat_once())
+        same = [(h["session_id"], h["interval_index"]) for h in sent]
+        assert same[0] == same[1], answer
+        assert sched.latest_live_pass is None
 
 
 def test_scheduler_learns_a_did_web_vitals_only_with_its_key():
     clock = Clock()
     agent = did_key_signer()
     web = named_signer("did:web:vitals.example.com")
-    answer = {"ok": True, "live_pass": signed_live_pass(web, agent.did, clock()), "reasons": []}
+    answer = {"ok": True, "livePass": signed_live_pass(web, agent.did, clock()), "reasons": []}
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     sched, _ = scripted_scheduler(session, clock, [answer])
     beat(sched)
@@ -485,7 +507,7 @@ def test_a_refused_learned_audience_is_dropped_and_the_same_heartbeat_is_resent(
         result = serving.validate(request.to_dict())
         return {
             "ok": result.ok,
-            "live_pass": result.live_pass,
+            "livePass": result.live_pass,
             "reasons": result.reasons,
         }
 
@@ -495,7 +517,7 @@ def test_a_refused_learned_audience_is_dropped_and_the_same_heartbeat_is_resent(
         serving.validate(request.to_dict())
         return {
             "ok": True,
-            "live_pass": signed_live_pass(first, agent.did, clock()),
+            "livePass": signed_live_pass(first, agent.did, clock()),
             "reasons": [],
         }
 

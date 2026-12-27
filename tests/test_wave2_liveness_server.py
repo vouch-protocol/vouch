@@ -123,7 +123,7 @@ def test_a_refused_heartbeat_is_a_4xx_with_reasons(keystore):
     again = client.post("/heartbeat", json=request)  # a replay
     assert again.status_code == 422
     body = again.json()
-    assert body["ok"] is False and body["live_pass"] is None
+    assert body["ok"] is False and body["livePass"] is None
     assert any(r.startswith("stale_interval_index") for r in body["reasons"])
     assert agent.did  # the agent's own session is unaffected
 
@@ -302,7 +302,7 @@ def test_a_quorum_the_server_did_not_approve_is_not_signed():
     r = client.post("/heartbeat", json=first)
     assert r.status_code == 422
     assert r.json()["reasons"] == ["this_vitals_did_not_approve"]
-    assert r.json()["live_pass"] is None
+    assert r.json()["livePass"] is None
 
 
 def test_co_signers_give_a_live_pass_with_m_of_n_proofs():
@@ -319,7 +319,7 @@ def test_co_signers_give_a_live_pass_with_m_of_n_proofs():
     audience = [s.did for s in signers]
     r = _TestClient(app).post("/heartbeat", json=beat(agent, audience=audience))
     assert r.status_code == 200, r.text
-    live_pass = r.json()["live_pass"]
+    live_pass = r.json()["livePass"]
     keys = {s.did: s.get_public_key_multikey() for s in signers}
     assert verify_live_pass_quorum(live_pass, keys, 3) == (True, "live_pass_ok")
 

@@ -778,3 +778,29 @@ func TestOkAnswerWithNoLivePassIsSentAgain(t *testing.T) {
 		}
 	}
 }
+
+// snakeTarget is a vitals service that names the live pass `live_pass`, a
+// name no SDK takes: the one name is `livePass`.
+type snakeTarget struct{ v *Vitals }
+
+func (s snakeTarget) DID() string { return s.v.DID() }
+func (s snakeTarget) Answer(heartbeat any) (map[string]any, error) {
+	answer, err := s.v.Answer(heartbeat)
+	if err != nil {
+		return nil, err
+	}
+	answer["live_pass"] = answer["livePass"]
+	delete(answer, "livePass")
+	return answer, nil
+}
+
+func TestTimerTakesALivePassOnlyAsLivePass(t *testing.T) {
+	a := newHeartbeatAgent(t)
+	if err := a.StartHeartbeats(snakeTarget{newTestVitals(t)}, time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer a.StopHeartbeats()
+	if a.LivePass() != nil {
+		t.Fatal("a live pass named live_pass was taken")
+	}
+}

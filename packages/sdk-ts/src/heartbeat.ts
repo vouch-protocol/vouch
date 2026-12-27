@@ -470,11 +470,10 @@ async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | nul
   }
   beats.resend = read.resend;
   if (read.outcome !== 'pass') return read.problem;
-  for (const pass of [answer.livePass, answer.live_pass]) {
-    if (pass && typeof pass === 'object' && !Array.isArray(pass)) {
-      beats.livePass = pass as Json;
-      return null;
-    }
+  const pass = answer.livePass;
+  if (pass && typeof pass === 'object' && !Array.isArray(pass)) {
+    beats.livePass = pass as Json;
+    return null;
   }
   return 'the answer carries no live pass';
 }

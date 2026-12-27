@@ -445,13 +445,10 @@ fn iso(seconds: i64) -> String {
     crate::time::epoch_seconds_to_iso(seconds)
 }
 
-/// The live pass in a vitals service's answer (`livePass`, or `live_pass`
-/// as the reference's service names it), when it is an object.
+/// The live pass in a vitals service's answer (`livePass`), when it is an
+/// object.
 pub fn live_pass_of(answer: &Value) -> Option<&Value> {
-    ["livePass", "live_pass"]
-        .iter()
-        .filter_map(|name| answer.get(*name))
-        .find(|pass| pass.is_object())
+    answer.get("livePass").filter(|pass| pass.is_object())
 }
 
 /// The digest an agent keeps of an opening it signed: its content without
@@ -1307,10 +1304,7 @@ impl AgentSession {
             })
             .collect();
         if !lineage.is_empty() {
-            let head = answer
-                .get("lineageHead")
-                .or_else(|| answer.get("lineage_head"))
-                .and_then(Value::as_object);
+            let head = answer.get("lineageHead").and_then(Value::as_object);
             if let Some(head) = head {
                 if self.foreign_head(head) {
                     return Ok(outcome(

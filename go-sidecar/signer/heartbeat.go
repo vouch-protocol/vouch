@@ -625,13 +625,11 @@ func (b *beatsState) beat(target HeartbeatTarget) string {
 	if outcome != "pass" {
 		return problem
 	}
-	for _, name := range []string{"livePass", "live_pass"} {
-		if pass, ok := answer[name].(map[string]any); ok {
-			b.mu.Lock()
-			b.livePass = pass
-			b.mu.Unlock()
-			return ""
-		}
+	if pass, ok := answer["livePass"].(map[string]any); ok {
+		b.mu.Lock()
+		b.livePass = pass
+		b.mu.Unlock()
+		return ""
 	}
 	return "the answer carries no live pass"
 }
