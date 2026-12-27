@@ -1,0 +1,7 @@
+# The ament linters (flake8, pep257) set the style of this package: single
+# quotes and 99 columns. Everything else comes from the repository.
+extend = "../../pyproject.toml"
+line-length = 99
+
+[format]
+quote-style = "single"
