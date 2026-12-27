@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AgentIdentity,
   Rules,
   SidecarClient,
   Verifier,
@@ -49,5 +50,36 @@ describe('renamed options are refused', () => {
     await expect(client.sign({ action: 'read' }, { hybrid: true } as never)).rejects.toThrow(
       /hybrid was renamed: use postQuantum/,
     );
+  });
+});
+
+describe('renamed result fields are refused when read', () => {
+  it('isValid and error throw on a refusal and on a pass, and the keys stay the same', async () => {
+    const refused = await verify({}, undefined);
+    expect(refused.valid).toBe(false);
+    expect(() => (refused as never as { error: unknown }).error).toThrow(/error was renamed: use reason/);
+    expect(() => (refused as never as { isValid: unknown }).isValid).toThrow(/isValid was renamed: use valid/);
+    expect(Object.keys(refused)).not.toContain('error');
+    expect(Object.keys(refused)).not.toContain('isValid');
+    const shape = JSON.parse(JSON.stringify(refused));
+    expect(Object.keys(shape).sort()).toEqual(Object.keys(refused).sort());
+    expect(shape.valid).toBe(false);
+    expect(shape.reason).toBe(refused.reason);
+
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const signed = await agent.sign({ intent: { action: 'read', target: 'files', resource: 'https://files.example/x' } });
+    const passed = await agent.verify(signed);
+    expect(passed.valid).toBe(true);
+    expect(() => (passed as never as { error: unknown }).error).toThrow(/error was renamed: use reason/);
+    expect(() => (passed as never as { isValid: unknown }).isValid).toThrow(/isValid was renamed: use valid/);
+    expect(JSON.stringify(passed)).not.toMatch(/isValid|"error"/);
+  });
+
+  it('a spread copy keeps the same keys and carries no detector', async () => {
+    const refused = await verify({}, undefined);
+    const copy = { ...refused };
+    expect(Object.keys(copy)).toEqual(Object.keys(refused));
+    expect(JSON.stringify(copy)).toBe(JSON.stringify(refused));
+    expect((copy as never as { error?: unknown }).error).toBeUndefined();
   });
 });

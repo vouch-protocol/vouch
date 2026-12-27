@@ -68,7 +68,7 @@ import {
 import { codeFor, helpFor } from './help';
 import type { CredentialPassport, VerifyOutcome, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
-import { refuseRenamed, TRUSTED_ROOT_RENAMED } from './renamed';
+import { detectRenamedFields, refuseRenamed, RESULT_RENAMED, TRUSTED_ROOT_RENAMED } from './renamed';
 
 /** A public key in any form `Verifier.verify` accepts. */
 export type PublicKeyInput = crypto.KeyObject | string | Record<string, unknown>;
@@ -496,7 +496,7 @@ export async function rememberOnce(
 }
 
 function refuse(error: string, answer?: unknown): VerifyOutcome {
-  const out: VerifyOutcome = { valid: false, passport: null, reason: error };
+  const out: VerifyOutcome = detectRenamedFields({ valid: false, passport: null, reason: error }, RESULT_RENAMED);
   // A budget refusal names the limit reached ("size" or "depth").
   const { limit, cause, revokedEntry, windowTime } = (answer && typeof answer === 'object' ? answer : {}) as {
     limit?: unknown;
@@ -1106,7 +1106,7 @@ export class Verifier {
     } catch {
       problem = 'the credential is malformed';
     }
-    return problem === null ? { valid: true, passport: null } : refuse(problem);
+    return problem === null ? detectRenamedFields({ valid: true, passport: null }, RESULT_RENAMED) : refuse(problem);
   }
 
   /**
@@ -1596,11 +1596,14 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     });
     if (refusal !== null) return refuse(refusal);
   }
-  return {
-    valid: true,
-    passport: toPassport(decision.passport!, cred),
-    issuerKey: decision.issuerKey ?? undefined,
-  };
+  return detectRenamedFields(
+    {
+      valid: true,
+      passport: toPassport(decision.passport!, cred),
+      issuerKey: decision.issuerKey ?? undefined,
+    },
+    RESULT_RENAMED
+  );
 }
 
 /** The core's passport, with the SDK's convenience fields. */

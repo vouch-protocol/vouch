@@ -23,3 +23,31 @@ export function refuseRenamed(options: unknown, renamed: Readonly<Record<string,
 
 /** `trustedRoots` became `trustedRoot`. */
 export const TRUSTED_ROOT_RENAMED: Readonly<Record<string, string>> = { trustedRoots: 'trustedRoot' };
+
+/** The fields of a verify result that were renamed. */
+export const RESULT_RENAMED: Readonly<Record<string, string>> = { isValid: 'valid', error: 'reason' };
+
+/**
+ * Make each old field name of `out` throw when read.
+ *
+ * An old caller that checks only `if (result.error)` would otherwise read
+ * `undefined` and take a refusal for a pass. The detectors are not
+ * enumerable, so the result's keys, its JSON form and a spread copy stay
+ * the same. A copy has no detectors.
+ *
+ * @param out The result to guard.
+ * @param renamed Each old name, with its new name.
+ * @returns `out` itself.
+ */
+export function detectRenamedFields<T extends object>(out: T, renamed: Readonly<Record<string, string>>): T {
+  for (const [old, now] of Object.entries(renamed)) {
+    Object.defineProperty(out, old, {
+      get(): never {
+        throw new TypeError(`${old} was renamed: use ${now}`);
+      },
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  return out;
+}
