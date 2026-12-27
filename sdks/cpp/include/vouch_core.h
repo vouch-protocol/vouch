@@ -2366,6 +2366,14 @@ char *vouch_accountability_rules(const char *request_json, char **err_out);
 char *vouch_trail_file(const char *request_json, char **err_out);
 
 /**
+ * A server's revoked list on disk (vouch_core::revoked_file::rules_json_text):
+ * {"fn": "revoke" | "unrevoke" | "revoked", ...}. It takes the same locks as
+ * `vouch revoke`, and puts the new list in place in one step. A refusal is
+ * an answer: {"error": text}.
+ */
+char *vouch_revoked_list_file(const char *request_json, char **err_out);
+
+/**
  * The identity rules (vouch_core::identity::rules_json), one JSON request
  * with the rule's name in "fn":
  *

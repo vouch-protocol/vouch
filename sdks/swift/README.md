@@ -92,6 +92,23 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
 - Each decision is one line on standard error. Pass `log:` to send it to your own log.
 
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```swift
+let gate = try Guard(Policy.load())
+let done = try gate.revoke("did:key:z6Mk...")   // refused from its next call on
+print(done.message)
+try gate.unrevoke("did:key:z6Mk...")            // let it in again
+```
+
+- `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a file URL: `try gate.revoke(URL(fileURLWithPath: "grant.json"))`. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.revoked()` lists who is stopped. A script with no guard calls `Revoking.revoke(what, policy: "vouch-policy.json")`, `Revoking.unrevoke` and `Revoking.revoked(policy:)`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyError`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `SessionVoucher`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, session vouchers, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

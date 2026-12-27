@@ -64,6 +64,16 @@ final class RevokedList {
     }
 
     /**
+     * Where {@link Guard#revoke} changes the list: the policy's file, or else
+     * the list a policy written in code names, at the place this guard reads
+     * it. Both null for a policy in memory that names no list.
+     */
+    String[] place() {
+        if (policyFile != null) return new String[] {policyFile.toString(), null};
+        return new String[] {null, named == null ? null : path().toString()};
+    }
+
+    /**
      * The list's text, or null when there is none and there has been none.
      *
      * @throws PolicyException when it is gone or cannot be read

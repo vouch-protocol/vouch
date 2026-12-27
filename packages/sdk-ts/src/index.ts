@@ -200,6 +200,10 @@ export type {
   Amount,
   EpochSource,
 } from './guard/index';
+// Stop an agent, or one grant, at this server from code, and let it in again
+// (new in 4.5.0, Node only): the same list `vouch revoke` changes.
+export { revoke, unrevoke, revoked } from './guard/index';
+export type { RevokeResult, RevokedEntry, RevokeWhat } from './guard/index';
 // A reference epoch source, kept in memory: the highest epoch per DID from published AuthorityStates.
 export { AuthorityEpochs } from './authority-epochs';
 // The SPIFFE bridge: an mTLS peer's SPIFFE ID, a signed binding to an agent DID, and the guard's check.

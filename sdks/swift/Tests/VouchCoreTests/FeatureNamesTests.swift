@@ -34,6 +34,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Reasoning.commitIntent(_:)
         _ = Reasoning.signReasonedAction(_:)
         _ = Reasoning.verifyCapability(_:keyOf:revoked:)
+        _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)

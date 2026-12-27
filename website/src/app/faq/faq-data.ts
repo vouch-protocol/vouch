@@ -588,6 +588,20 @@ From the next call on, the server refuses that agent, and every call under a gra
         helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
       },
       {
+        q: 'Can I stop an agent from Python?',
+        a: `Yes (new in 4.5.0). Ask the guard on your server:
+
+\`\`\`python
+guard.revoke("did:key:z6Mk...")    # stop this agent
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+\`\`\`
+
+It changes the same list as \`vouch revoke\`, so it counts from the next call on, with no restart. To stop one grant, pass the grant, or its file as a path: \`guard.revoke(Path("grant.json"))\`. Text is always read as an agent's DID. \`guard.revoked()\` shows who is stopped. A script with no guard uses \`vouch.policy.revoke(what, policy="vouch-policy.json")\`.
+
+Only you, the server's owner, can do this. No agent can reach these calls, so a stopped agent can't let itself back in. The other SDKs use the same names.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
         q: 'Can I take a grant back on every server at once?',
         a: `Yes, when you gave it with \`--status-list\`:
 

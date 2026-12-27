@@ -224,6 +224,30 @@ The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when
 
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
+### Stop an agent from code (new in 4.5.0)
+
+Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own code, the same way `vouch revoke` does it in the terminal:
+
+```typescript
+import { Guard, revoke } from '@vouch-protocol-official/sdk';
+
+const guard = new Guard('vouch-policy.json');
+const done = guard.revoke('did:key:z6Mk...');   // stop this agent
+console.log(done.message);                      // what happened, and how to undo it
+guard.unrevoke('did:key:z6Mk...');              // let it in again
+guard.revoked();                                // who is stopped now
+guard.revoke({ file: 'grant.json' });           // stop one grant, from its file
+
+// In a script with no guard:
+revoke('did:key:z6Mk...', { policy: 'vouch-policy.json' });
+```
+
+The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself, or its file as `{ file: path }`. Plain text is always a DID, never a file name. A grant must carry its giver's signature, checked with the keys your policy pins, so a copy someone changed is refused.
+
+This works in Node only, because it changes a file. A guard whose policy was written in code has no file, so it needs `checks.revokedList` to name one. Two changes at the same moment never lose each other, in any language: each one holds a small lock file (`.vouch-revoked.lock`) in the folder while it works, the same one `vouch revoke` uses.
+
+Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
+
 ### The SPIFFE bridge
 
 If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, the server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.

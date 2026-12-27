@@ -69,6 +69,23 @@ String row = gate.run(credential, new Call("read_customer", "customers/7"), () -
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```java
+Guard gate = new Guard(Policy.load());
+RevokeResult done = gate.revoke("did:key:z6Mk...");   // refused from its next call on
+System.out.println(done.message());
+gate.unrevoke("did:key:z6Mk...");                     // let it in again
+```
+
+- `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a `Path`: `gate.revoke(Path.of("grant.json"))`. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.revoked()` lists who is stopped. A script with no guard calls `Revoking.revoke(what, "vouch-policy.json")`, `Revoking.unrevoke` and `Revoking.revoked`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
 ## Check a credential with your agent
 
 ```java

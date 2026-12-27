@@ -203,7 +203,8 @@ pub fn read_entries(text: &str) -> Result<Vec<Map<String, Value>>, String> {
     Ok(entries)
 }
 
-fn entry_problem(entry: &Map<String, Value>) -> Option<String> {
+/// Why `entry` cannot be on a list, or None.
+pub(crate) fn entry_problem(entry: &Map<String, Value>) -> Option<String> {
     let known: &[&str] = match (entry.contains_key("did"), entry.contains_key("grant")) {
         (true, false) => &["did", "at", "note"],
         (false, true) => &["grant", "issuer", "delegatee", "until", "at", "note"],
@@ -252,6 +253,138 @@ fn is_digest(text: &str) -> bool {
         && text[1..]
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+// ---------------------------------------------------------------------------
+// Changing a list
+// ---------------------------------------------------------------------------
+
+/// How long after its end a grant's entry may be dropped, to make room in a
+/// full list: one day, in nanoseconds.
+#[cfg(feature = "std")]
+const ENDED_LONG_AGO_NS: i128 = 86_400 * 1_000_000_000;
+
+/// Whether two entries name the same grant, or the same agent however its
+/// DID is written. As `_same` in vouch/policy/_revoked.py.
+#[cfg(feature = "std")]
+pub(crate) fn same_entry(old: &Map<String, Value>, new: &Map<String, Value>) -> bool {
+    let text = |entry: &Map<String, Value>, name: &str| {
+        entry.get(name).and_then(Value::as_str).map(str::to_string)
+    };
+    if let Some(grant) = text(new, "grant") {
+        return text(old, "grant").as_deref() == Some(grant.as_str());
+    }
+    match (text(old, "did"), text(new, "did")) {
+        (Some(old), Some(new)) => principal_id(&old) == principal_id(&new),
+        _ => false,
+    }
+}
+
+/// The text of a list that holds `entries`, byte for byte as
+/// vouch/policy/_revoked.py writes it: one entry on a line, so that people
+/// can read and compare it. When that is over [`MAX_BYTES`], the entries of
+/// grants that ended more than a day before `now_ns` are left out to make
+/// room; when it still is, an error.
+///
+/// Built with `std` only: there the entries keep the order of their members,
+/// as Python's do.
+#[cfg(feature = "std")]
+pub(crate) fn list_text(entries: &[Map<String, Value>], now_ns: i128) -> Result<String, String> {
+    let text = as_text(entries.iter());
+    if text.len() <= MAX_BYTES {
+        return Ok(text);
+    }
+    let ended = |entry: &&Map<String, Value>| {
+        entry
+            .get("until")
+            .and_then(Value::as_str)
+            .and_then(|until| parse_protocol_time_ns(until).ok())
+            .is_some_and(|until| until < now_ns - ENDED_LONG_AGO_NS)
+    };
+    let text = as_text(entries.iter().filter(|e| !ended(e)));
+    if text.len() <= MAX_BYTES {
+        return Ok(text);
+    }
+    Err(
+        "the revoked list is full (1 MiB). Revoke the agent, or the DID that gave the \
+         grants, in place of its single grants"
+            .into(),
+    )
+}
+
+#[cfg(feature = "std")]
+fn as_text<'a>(entries: impl Iterator<Item = &'a Map<String, Value>>) -> String {
+    let lines: Vec<String> = entries
+        .map(|entry| format!("    {}", entry_text(entry)))
+        .collect();
+    let body = match lines.is_empty() {
+        true => String::new(),
+        false => format!("\n{}\n  ", lines.join(",\n")),
+    };
+    format!("{{\n  \"version\": 1,\n  \"revoked\": [{body}]\n}}\n")
+}
+
+/// One entry as Python's `json.dumps(entry, ensure_ascii=False)` writes it:
+/// `{"did": "...", "at": "..."}`. Its members are all text.
+#[cfg(feature = "std")]
+fn entry_text(entry: &Map<String, Value>) -> String {
+    let quoted = |text: &str| Value::String(text.into()).to_string();
+    let members: Vec<String> = entry
+        .iter()
+        .map(|(name, value)| match value {
+            Value::String(text) => format!("{}: {}", quoted(name), quoted(text)),
+            other => format!("{}: {other}", quoted(name)),
+        })
+        .collect();
+    format!("{{{}}}", members.join(", "))
+}
+
+/// What [`edit_text`] came to.
+#[cfg(feature = "std")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Edited {
+    /// The list's new text.
+    pub text: String,
+    /// Whether it differs from the old one. When it does not, the file is
+    /// left as it is.
+    pub changed: bool,
+}
+
+/// A list with `entry` added (or, with `undo`, taken off), as
+/// vouch/policy/_revoked.py `change` makes it. `before` is the list's text,
+/// None when there is none yet. An entry that is there already is not added
+/// again, and the list does not change.
+///
+/// Errors when `before` is not a usable list, `entry` is not a usable entry,
+/// or the list would be full.
+#[cfg(feature = "std")]
+pub(crate) fn edit_text(
+    before: Option<&str>,
+    entry: &Map<String, Value>,
+    undo: bool,
+    now_ns: i128,
+) -> Result<Edited, String> {
+    if let Some(problem) = entry_problem(entry) {
+        return Err(format!("the entry {problem}"));
+    }
+    let before = match before {
+        None => Vec::new(),
+        Some(text) => read_entries(text)?,
+    };
+    let mut after: Vec<Map<String, Value>> = before
+        .iter()
+        .filter(|old| !same_entry(old, entry))
+        .cloned()
+        .collect();
+    let mut changed = after.len() != before.len();
+    if !undo {
+        changed = !changed;
+        after.push(entry.clone());
+    }
+    Ok(Edited {
+        text: list_text(&after, now_ns)?,
+        changed,
+    })
 }
 
 fn shown(name: &str) -> String {

@@ -175,6 +175,12 @@ final class RevokedList: Sendable {
         return (home ?? OwnFile.real(beside) ?? beside) + "/" + name
     }
 
+    /// Where `Guard.revoke` changes the list: the policy's file, or else the list
+    /// a policy written in code names, at the place this guard reads it.
+    var place: (policy: String?, list: String?) {
+        policyFile != nil ? (policyFile, nil) : (nil, path)
+    }
+
     /// The list's text, or nil when there has never been one. It is an error
     /// when there was one and it is gone, or when it cannot be read.
     func read() throws -> String? {

@@ -6300,6 +6300,18 @@ pub extern "C" fn vouch_trail_file(
     )
 }
 
+/// A server's revoked list on disk (vouch_core::revoked_file::rules_json_text):
+/// {"fn": "revoke" | "unrevoke" | "revoked", ...}. It takes the same locks as
+/// `vouch revoke`, and puts the new list in place in one step. A refusal is
+/// an answer: {"error": text}.
+#[no_mangle]
+pub extern "C" fn vouch_revoked_list_file(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::revoked_file::rules_json)
+}
+
 /// The identity rules (vouch_core::identity::rules_json), one JSON request
 /// with the rule's name in "fn":
 ///
