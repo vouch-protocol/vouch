@@ -102,6 +102,71 @@ All of the local SDKs cover the same ground:
 
 Binary values cross the boundary as base64. Credentials and proofs cross as JSON.
 
+## Replicas, live co-signs and new did:webvh identities
+
+These three work the same in all eight languages, and pass the same shared
+test vectors.
+
+**A copy of an agent gets its own identity.** Say you run three copies of one
+agent. Each copy needs a DID of its own, because one DID can hold only one
+live session. So the agent gives each copy a replica grant: permission for the
+copy to do what the agent may do, and no more. A copy cannot pass that
+permission on to anyone else.
+
+| Language | Call |
+|---|---|
+| Python | `issue_replica_identity(agent, action=..., target=..., resource=...)` |
+| TypeScript | `issueReplicaIdentity(agent, {action, target, resource})` |
+| Go | `agent.IssueReplica(action, target, resource, signer.ReplicaOptions{})` |
+| Rust | `agent.issue_replica(action, target, resource, ReplicaOptions::default())` |
+| C++ | `agent.issue_replica(action, target, resource)` |
+| .NET | `agent.IssueReplica(action, target, resource)` |
+| Java | `agent.issueReplica(action, target, resource)` |
+| Swift | `agent.issueReplica(action:target:resource:)` |
+
+Each gives back the copy's identity and its grant. The copy signs with the
+grant as its parent credential.
+
+**An authority signs your action while it happens.** For the most serious
+actions, a saved "all is well" from the authority is not enough. The verifier
+sends a fresh nonce (a one-time number). The authority's group signs its
+current state with that nonce, right now. The verifier accepts the co-sign
+only when the nonce matches, it is at most 30 seconds old, the group's key
+signed it, and the status is active. An old co-sign cannot be used again,
+because its nonce no longer matches. You pass your own signing function, so
+the group key can be a 2-of-3 threshold key.
+
+| Language | Make | Check |
+|---|---|---|
+| Python | `build_live_authority_cosign` | `verify_live_authority_cosign` |
+| TypeScript | `buildLiveAuthorityCosign` | `verifyLiveAuthorityCosign` |
+| Go | `signer.BuildLiveAuthorityCosign` | `signer.VerifyLiveAuthorityCosign` |
+| Rust | `authority_state::build_live_cosign` | `authority_state::verify_live_cosign` |
+| C++ | `vouch::build_live_authority_cosign` | `vouch::verify_live_authority_cosign` |
+| .NET | `LiveCosign.Build` | `LiveCosign.Verify` |
+| Java | `LiveCosign.build` | `LiveCosign.verify` |
+| Swift | `LiveCosign.build(...)` | `LiveCosign.verify(...)` |
+
+**Start a did:webvh identity.** A did:webvh DID keeps a signed history of its
+key changes. Creating one writes and signs the first entry of that history for
+your Ed25519 key. You give the domain (and a path if you want one), and get
+back the new DID, the `did.jsonl` text, and the address to host it at. The
+same key, domain, path and time always give the same DID in every language.
+
+| Language | Call |
+|---|---|
+| Python | `vouch.did.webvh.create_log(key, "example.com")` |
+| TypeScript | `createDidWebvhLog(key, 'example.com')` |
+| Go | `signer.CreateDIDWebVHLog(seed, "example.com", nil, time.Now())` |
+| Rust | `did_webvh::create_log(&seed, "example.com", CreatePath::None, now)` |
+| C++ | `vouch::create_did_webvh_log(seed, "example.com")` |
+| .NET | `DidWebvh.CreateLog(seed, "example.com")` |
+| Java | `DidWebvh.createLog(seed, "example.com")` |
+| Swift | `DidWebvh.createLog(seed: seed, domain: "example.com")` |
+
+Later changes to the log, such as a new key, are made with the DIF did:webvh
+tools.
+
 ## Robotics in every language
 
 All twenty-one robotics primitives work in every language. They run from
