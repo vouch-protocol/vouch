@@ -207,6 +207,460 @@ _ = try trail.append("pay", actor: "did:web:agent.example", resource: "invoice-7
 print(try trail.verify()) // {"ok":true, ...}
 ```
 
+## More examples
+
+Each block goes inside a function that can throw, with `import Foundation` and
+`import VouchCore`. Some of these names are new in 4.5.0. `Vouch.generateEd25519()` gives a fresh
+key pair with its `seed`, `publicKey` and `didKey`.
+
+### Identities and keys
+
+```swift
+// An identity for your own domain, saved locked with a password.
+let shop = try AgentIdentity.create(domain: "shop.example.com")
+try shop.save(passphrase: "a long passphrase")
+
+// Open it again. VOUCH_KEY_PASSPHRASE unlocks it.
+setenv("VOUCH_KEY_PASSPHRASE", "a long passphrase", 1)
+let again = try AgentIdentity.load(did: shop.did)
+
+// A key that stays somewhere else, such as a key service or the Secure Enclave.
+// Your function gets the bytes to sign and gives back the signature.
+let service = try Vouch.generateEd25519()  // stands in for yours
+let remote = try AgentIdentity.fromBackend(
+    did: "did:web:shop.example.com",
+    publicKey: String(service.didKey.dropFirst("did:key:".count)),
+    sign: { bytes in try Vouch.sign(seed: service.seed, message: bytes) })
+let paid = try remote.sign(action: "pay", target: "bank", resource: "accounts/7")
+```
+
+### Say how much, and hand on a smaller permission
+
+```swift
+let boss = try AgentIdentity.create()
+let helper = try AgentIdentity.create()
+
+// The helper may pay from this account, at most 50 each time.
+let grant = try boss.delegate(
+    to: helper.did, action: "pay", target: "bank", resource: "accounts/7",
+    options: DelegateOptions(maxSpend: 50))
+let credential = try helper.sign(
+    action: "pay", target: "bank", resource: "accounts/7",
+    options: SignOptions(amount: 20, parentCredential: grant))
+
+// A third party accepts the helper because its permission starts at the boss.
+let server = try AgentIdentity.create()
+server.trust(did: helper.did, publicKey: helper.publicKey)
+let outcome = try server.verify(credential, options: AgentVerifyOptions(trustedRoot: [boss.did]))
+print(outcome.valid, outcome.reason ?? "")
+```
+
+### Read a credential, and sign any JSON document
+
+```swift
+let agent = try AgentIdentity.create()
+let credential = try agent.sign(action: "read", target: "crm", resource: "customers/7")
+
+// What it says. This reads it and does not verify it.
+let read = VouchCredentials.Credential(credential)
+print(read.action ?? "", read.resource ?? "")
+
+// Is it well formed? The shape only, never trust.
+let shape = AgentIdentity.checkStructureOnly(credential)
+
+// One signature on any JSON document, and the check.
+let key = try Vouch.generateEd25519()
+let signed = try Vouch.sign(
+    #"{"note":"shipped","order":7}"#, seed: key.seed,
+    verificationMethod: key.didKey + "#key-1", created: "2026-07-01T00:00:00Z")
+let good = try Vouch.verifyProof(signed, publicKey: key.publicKey)
+
+// The bytes that are signed, the same in every language.
+let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
+```
+
+### Guard tool calls
+
+```swift
+let agent = try AgentIdentity.create()
+let policy = try Rules(target: "crm", trustedRoot: agent.did)
+    .allow("read_customer", resource: "customers/**")
+    .policy()
+
+// Ask the rules alone, for a caller you have already verified.
+let rule = policy.checkRules(
+    did: agent.did, action: "read_customer", target: "crm", resource: "customers/7")
+
+let gate = try Guard(policy)
+
+// MCP: the params of a tools/call, with the credential in `_meta`.
+let credential = try agent.sign(action: "read_customer", target: "crm", resource: "customers/7")
+let params = #"{"name":"read_customer","arguments":{"id":7},"_meta":{"com.vouch-protocol/credential":"#
+    + credential + "}}"
+let mcp = gate.checkToolCall(params, resource: "customers/{id}")
+
+// OpenAI: the credential comes beside the call.
+let call = #"{"type":"function","id":"call_1","function":{"name":"read_customer","arguments":"{\"id\": 8}"}}"#
+let openai = gate.checkOpenAIToolCall(
+    call, credential: try agent.sign(action: "read_customer", target: "crm", resource: "customers/8"),
+    resource: "customers/{id}")
+
+// A2A: give the card's text as you got it. This one carries no credential.
+let card = gate.checkAgentCard(#"{"name":"Billing agent"}"#)
+
+// Hasura: call authenticate from your auth webhook with the request headers.
+let hook = try HasuraWebhook(gate, resource: "https://db.example.com/v1/graphql")
+let answer = hook.authenticate([])  // no credential: 401
+
+// What to say after a no.
+print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
+```
+
+### More checks on a guard
+
+Each is a function of yours, or a store you fill. A function that throws
+refuses the call.
+
+```swift
+let registry = RevocationRegistry()
+try registry.revoke("did:web:rogue.example")
+
+// Cancel every grant given before an authority's latest epoch.
+let authority = "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+let epochs = try AuthorityEpochs(trusted: [authority])
+
+// One span for each sign, verify and live pass check, such as for OpenTelemetry.
+Telemetry.enable { span in print(span) }
+Telemetry.disable()
+
+let gate = try Guard(
+    Rules(target: "crm", trustedRoot: authority).allow("read_customer", resource: "customers/**"),
+    replayStore: MemoryReplayStore(capacity: 10_000),
+    // Ask for a live session, and whether the authority still stands.
+    authoritySource: { _, _ in #"{"status":"active"}"# },
+    lastPulse: { _ in Date() },
+    revocationRegistry: { did in try registry.isRevoked(did) },
+    authorityEpochs: epochs,
+    // The workload a credential is tied to.
+    spiffe: SpiffeBindings(),
+    // One span for each decision, to put on your tracer.
+    onSpan: { span in print(span) })
+```
+
+### Sign the calls your agent makes
+
+```swift
+let agent = try AgentIdentity.create()
+
+// Your own functions: each run is signed first.
+let tools = VouchTools.signTools(
+    agent,
+    ["read_report": { arguments, _ in arguments }],
+    options: SignToolsOptions(target: "reports-api"))
+let report = try tools["read_report"]!(#"{"id":3}"#)
+
+// A tool on a guarded MCP server. The two functions are your MCP client.
+let session = McpSession(
+    listTools: { _ in
+        #"{"tools":[{"name":"read_customer","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}},"_meta":{"com.vouch-protocol/intent":{"resource":"customers/{id}"}}}]}"#
+    },
+    callTool: { _ in #"{"content":[]}"# })
+let result = try agent.call(session, "read_customer", arguments: #"{"id":"7"}"#, target: "crm")
+```
+
+### Fetch safely, and sign through the sidecar
+
+`VouchNetwork.tls` takes your own TLS function for https, because this package
+adds no TLS library.
+
+```swift
+// Only public addresses are fetched. This one is this machine, so it throws.
+do {
+    _ = try VouchFetch.safeFetchJson("https://127.0.0.1/status.json", network: VouchNetwork())
+} catch {
+    print(error)
+}
+
+// The sidecar signs, so the key stays out of your program. With none on this
+// port, signing throws.
+let sidecar = SidecarClient(url: "http://127.0.0.1:1", timeoutSeconds: 2)
+do {
+    _ = try sidecar.sign(#"{"action":"read","target":"crm","resource":"customers/7"}"#)
+} catch {
+    print(error)
+}
+```
+
+### Cancelled credentials, narrowing and roots of trust
+
+```swift
+let issuer = try Vouch.generateEd25519()
+let url = "https://issuer.example.com/status/1"
+let now = ProtocolTime.formatProtocolTime(Date())
+
+// Make a list, cancel entry 7, and sign it before you publish it.
+let list = try StatusList(url)
+try list.revoke(7)
+let signedList = try Vouch.attachProof(
+    buildStatusListCredential(issuerDid: issuer.didKey, statusList: list),
+    seed: issuer.seed, verificationMethod: issuer.didKey + "#key-1", created: now)
+let credential = #"{"issuer":""# + issuer.didKey + #"","credentialStatus":"#
+    + (try buildStatusListEntry(statusListCredential: url, statusListIndex: 7)) + "}"
+let status = try Vouch.checkCredentialStatus(
+    credential, statusListsJson: "{\"\(url)\":\(signedList)}",
+    issuerPublicKey: issuer.publicKey, now: ProtocolTime.formatProtocolTime(Date()))
+print(status)  // reason: revoked
+
+// Each link in a delegation chain must be no wider than the one before.
+func link(_ from: String, _ to: String, _ resource: String) -> String {
+    #"{"issuer":"\#(from)","subject":"\#(to)","intent":{"action":"read","target":"depot","resource":"\#(resource)"},"#
+        + #""validFrom":"2026-07-01T09:00:00Z","validUntil":"2026-07-01T12:00:00Z"}"#
+}
+var at = Attenuation.Options()
+at.nowIso = "2026-07-01T10:00:00Z"
+let wider = Attenuation.validateChain(
+    [link("did:web:a.example", "did:web:b.example", "https://depot/shelves"),
+     link("did:web:b.example", "did:web:c.example", "https://depot")],
+    options: at)  // not valid: the second link asks for more
+
+// Follow an agent's identity back to the organization behind it.
+let root = try RootOfTrust.generateDidKeyIdentity()
+let bank = try RootOfTrust.generateDidKeyIdentity()
+let agent = try RootOfTrust.generateDidKeyIdentity()
+let recognized = try RootOfTrust.buildRecognizedIssuer(root, issuerDid: bank.did)
+let identity = try RootOfTrust.buildAgentIdentity(
+    bank, subjectDid: agent.did, attributesJson: #"{"owner":"Acme"}"#)
+let found = try RootOfTrust.verifyIdentityChain(
+    identityCredential: identity, recognizedIssuerCredential: recognized, trustedRoot: root.did)
+print(found.ok, found.issuerDid ?? "")
+```
+
+### Fleets of devices
+
+```swift
+let fleet = try AgentIdentity.create()
+let device = try AgentIdentity.create()
+let grant = try fleet.delegate(to: device.did, action: "read", target: "depot", resource: "shelves")
+let action = try device.sign(
+    action: "read", target: "depot", resource: "shelves/3",
+    options: SignOptions(parentCredential: grant))
+
+// Enroll the device, and cancel it when it is lost.
+let registry = VouchFleet.DeviceRegistry()
+registry.enroll(device.did, grant: grant)
+
+// Offline: the grant and the action, checked under the fleet's key.
+let checked = VouchFleet.verifyDelegatedChain(
+    [grant, action], trustedRoot: [fleet.did: fleet.publicKey])
+print(checked.ok, checked.reason ?? "")
+registry.revoke(device.did)
+```
+
+### Keys, DIDs and times
+
+```swift
+let key = try Vouch.generateEd25519()
+
+// A DID and its public key, both ways.
+let did = try DidKey.didKeyFromEd25519Public(key.publicKey)
+let raw = try DidKey.ed25519PublicFromDidKey(did)
+
+// A public key as one short text, and back.
+let text = try Multikey.encodeEd25519Public(key.publicKey)
+let back = try Multikey.decode(text).publicKey
+
+// A time, read the one way every language reads it.
+let when = try ProtocolTime.parseProtocolTime("2026-07-01T00:00:00Z")
+
+// The whole history of a did:webvh identity, from its did.jsonl file.
+let log = try String(contentsOfFile: "../../test-vectors/did-webvh/example.jsonl", encoding: .utf8)
+let request: [String: Any] = [
+    "did": "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com",
+    "log": log, "now": "2026-07-01T00:00:00Z",
+]
+let resolved = try Vouch.verifyDidWebvhLog(
+    String(decoding: JSONSerialization.data(withJSONObject: request), as: UTF8.self))
+```
+
+### Post-quantum, group signing and recovery
+
+The group and recovery functions take and give JSON text.
+
+```swift
+let key = try Vouch.generateEd25519()
+
+// An ML-DSA-44 signature next to the Ed25519 one.
+let mldsa = try Vouch.generateMldsa44()
+let dual = try signDual(
+    credentialJson: #"{"issuer":""# + key.didKey + #""}"#, ed25519Seed: key.seed,
+    mldsaSecret: mldsa.secretKey, mldsaPublic: mldsa.publicKey,
+    ed25519Vm: key.didKey + "#key-1", mldsaVm: key.didKey + "#key-2",
+    created: "2026-07-01T00:00:00Z")
+
+// SLH-DSA-SHA2-128s, a second kind of post-quantum signature.
+let slh = try Vouch.generateSlhdsa128()
+let signature = try Vouch.slhdsa128Sign(secretKey: slh.secretKey, message: Data("hello".utf8))
+
+// Any 2 of 3 members make one normal Ed25519 signature.
+func object(_ text: String) throws -> [String: Any] {
+    try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
+}
+func json(_ value: Any) throws -> String {
+    String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+}
+let group = try object(Vouch.thresholdGenerateKey(minSigners: 2, maxSigners: 3))
+let members = Array((group["shares"] as! [[String: Any]]).prefix(2))
+let message = Data("pay 7".utf8)
+var commitments: [String: Any] = [:]
+var nonces: [String: String] = [:]
+for share in members {
+    let round = try object(Vouch.thresholdCommit(json(share)))
+    let id = share["identifier"] as! String
+    commitments[id] = round["commitments"]
+    nonces[id] = (round["nonces"] as! String)
+}
+var shares: [String: Any] = [:]
+for share in members {
+    let id = share["identifier"] as! String
+    shares[id] = try Vouch.thresholdSignShare(
+        message: message, keyShareJson: json(share), noncesB64: nonces[id]!,
+        commitmentsJson: json(commitments))
+}
+let together = try Vouch.thresholdAggregate(
+    message: message, commitmentsJson: json(commitments), sharesJson: json(shares),
+    groupPublicKeyJson: json(group["group_public_key"]!))
+
+// Split an identity between 3 people. Any 2 bring it back.
+let parts = try Vouch.recoverySplitIdentity(key.seed.base64EncodedString(), threshold: 2, shares: 3)
+let restored = try Vouch.recoveryRecoverIdentity(parts, did: key.didKey)
+```
+
+### Records you can check later
+
+These take and give JSON text. The signer holds a key.
+
+```swift
+let key = try Vouch.generateEd25519()
+let signer = #"{"did":"\#(key.didKey)","verificationMethod":"\#(key.didKey)#key-1","#
+    + #""created":"2026-07-01T00:00:00Z","seed":"\#(key.seed.base64EncodedString())"}"#
+
+// Say what you expect before an action.
+let committed = try Accountability.commitOutcome(
+    #"{"signer":"# + signer
+        + #","claim":{"price":10},"settlement":{"method":"oracle","resolutionCriteria":"close"}}"#)
+
+// A permission with limits, and a check against them.
+let built = try Reasoning.buildCapability(
+    #"{"signer":"# + signer
+        + #","to":"did:web:helper.example","attenuation":"{\"action\":[\"pay\"]}","#
+        + #""caveats":["{\"id\":\"c1\",\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\",\"max\":100}}"],"#
+        + #""validFrom":"2026-07-01T00:00:00Z","now":"2026-07-01T00:00:00Z"}"#)
+let answer = try JSONSerialization.jsonObject(with: Data(built.utf8)) as! [String: Any]
+let link = answer["document"]!
+let linkText = try link as? String
+    ?? String(decoding: JSONSerialization.data(withJSONObject: link), as: UTF8.self)
+let ask: [String: Any] = [
+    "chain": [linkText], "context": #"{"action":"pay","amount":50}"#,
+    "rootIssuer": key.didKey, "now": "2026-07-01T00:10:00Z",
+]
+let verdict = try Reasoning.verifyCapability(
+    String(decoding: JSONSerialization.data(withJSONObject: ask), as: UTF8.self),
+    keyOf: { _ in nil })  // a did:key carries its own key
+print(verdict)
+
+// Announce a big action and make it wait, so a person can stop it.
+let waiting = try Reasoning.commitIntent(
+    #"{"signer":"# + signer
+        + #","intent":{"action":"wire","target":"bank","resource":"accounts/7"},"#
+        + #""reversibilityClass":"irreversible-financial","minSeconds":3600,"opensAt":"2026-07-01T00:00:00Z"}"#)
+```
+
+### Reasons, sessions and authority
+
+```swift
+let key = try Vouch.generateEd25519()
+
+// Seal the reason for an action when you sign it.
+let intent = #"{"action":"pay","target":"bank","resource":"accounts/7"}"#
+let reasoned = try Reasoning.signReasonedAction(
+    #"{"seed":"\#(key.seed.base64EncodedString())","issuerDid":"\#(key.didKey)","#
+        + #""verificationMethod":"\#(key.didKey)#key-1","intent":"# + intent
+        + #","justification":{"intent":"# + intent
+        + #","evidenceAnchors":[{"type":"tool_result","claim":"invoice approved","ref":"urn:invoice:7","evidenceHash":"zQmExample"}]},"#
+        + #""validFrom":"2026-07-01T00:00:00Z","credentialId":"urn:uuid:3"}"#)
+
+// An authority says whether it still stands.
+let state = try Vouch.signAuthorityState(
+    #"{"issuerDid":"\#(key.didKey)","credentialId":"urn:uuid:4","authorityEpoch":1,"status":"active","#
+        + #""validFrom":"2026-07-01T00:00:00Z","validUntil":"2026-07-02T00:00:00Z","#
+        + #""seed":"\#(key.seed.base64EncodedString())","verificationMethod":"\#(key.didKey)#key-1","#
+        + #""created":"2026-07-01T00:00:00Z"}"#)
+
+// The next two read the shared test vectors in this repository.
+func read(_ path: String) throws -> [String: Any] {
+    try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as! [String: Any]
+}
+func json(_ value: Any) throws -> String {
+    String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+}
+
+// A live pass: proof that a session was just checked.
+let sessions = try read("../../test-vectors/trust-wrappers/vector.json")
+let one = ((sessions["livePass"] as! [String: Any])["cases"] as! [[String: Any]])[0]
+let live = try LivePass.verify(
+    json(one["livePass"]!), vitalsKey: one["key"] as? String,
+    at: ProtocolTime.parseProtocolTime(one["now"] as! String).date)
+print(live.ok)
+
+// Proof that one key signed two different versions of a session.
+let twice = try read("../../test-vectors/heartbeat-equivocation/vector.json")
+let proof = (twice["cases"] as! [[String: Any]])[0]["proof"]!
+let publicKey = (twice["ed25519"] as! [String: Any])["public_key_b64"] as! String
+print(try verifyEquivocationProof(proofJson: json(proof), publicKey: publicKey))
+```
+
+`Vouch.authorityStateRules(_:)` checks a signed authority state against the
+authorities you trust.
+
+### Robots, media and messages
+
+```swift
+let key = try Vouch.generateEd25519()
+let chip = try Vouch.generateEd25519()
+
+// A robot's identity, tied to its hardware. attestation is your hardware
+// root's statement, as multibase.
+let robot = try VouchRobotics.mintIdentity(
+    robotSeed: key.seed,
+    paramsJson: #"{"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm","serial":"7","#
+        + #""rootKind":"TPM","rootPublicMultibase":"\#(chip.didKey.dropFirst(8))","#
+        + #""attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z"}"#)
+
+// Sign a picture, and check who made it.
+let picture = Data("picture bytes".utf8)
+let signed = try VouchMedia.signImageNative(
+    picture, seed: key.seed, members: ["did": key.didKey, "displayName": "Ana"])
+let checked = try VouchMedia.verifyImageNative(picture, record: signed["record"] as! String)
+print(checked["valid"] as! Bool)
+
+// Send a message to an agent by its DID, whatever the route.
+struct Http: Transport {
+    var name: String { "http" }
+    func canRoute(_ did: String) -> Bool { true }
+    func resolve(_ did: String) throws -> String? { "https://b.example/inbox" }
+    func send(_ wire: String, to: String) throws -> String {
+        "delivered"  // send the wire text with your own client
+    }
+}
+let envelope = try VouchTransport.buildEnvelope([
+    "from": "did:web:a.example", "to": "did:web:b.example",
+    "payload": #"{"issuer":"did:web:a.example"}"#,
+])
+let manager = try TransportManager([Http()])
+let delivered = try manager.dispatch(envelope["wire"] as! String)
+print(delivered.transport)
+```
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in

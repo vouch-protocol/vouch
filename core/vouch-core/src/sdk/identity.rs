@@ -248,6 +248,22 @@ impl AgentIdentity {
     ///
     /// Such an identity signs, delegates and verifies. It cannot sign
     /// post-quantum or be saved.
+    ///
+    /// ```
+    /// use vouch_core::keys::Ed25519KeyPair;
+    /// use vouch_core::sdk::AgentIdentity;
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let service = Ed25519KeyPair::generate()?; // stands in for a key service
+    /// let public_key = service.public_multikey();
+    /// let agent = AgentIdentity::from_backend("did:web:shop.example.com", &public_key, move |bytes| {
+    ///     Ok(service.sign(bytes).to_vec())
+    /// })?;
+    /// let credential = agent.sign("pay", "bank", "accounts/7")?;
+    /// assert!(agent.verify(&credential).valid);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn from_backend(
         did: &str,
         public_key: &str,
@@ -583,6 +599,21 @@ impl AgentIdentity {
     }
 
     /// Accept what this DID signs, under this Ed25519 key.
+    ///
+    /// ```
+    /// use vouch_core::sdk::AgentIdentity;
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let partner = AgentIdentity::create()?;
+    /// let mut server = AgentIdentity::create()?;
+    /// let credential = partner.sign("read_customer", "crm", "customers/7")?;
+    /// assert!(!server.verify(&credential).valid);
+    ///
+    /// server.trust(partner.did(), &partner.public_key())?;
+    /// assert!(server.verify(&credential).valid);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn trust(&mut self, did: &str, public_key: &[u8]) -> Result<()> {
         let did = did_web::normalize_root(did)?;
         strict_verifying_key(public_key)?;
@@ -614,6 +645,18 @@ impl AgentIdentity {
     /// name, and the documents and status lists you fetched. It fetches
     /// nothing itself: what a credential names and you did not give counts as
     /// a fetch that failed.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{AgentIdentity, VerifyOptions};
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let agent = AgentIdentity::create()?;
+    /// let credential = agent.sign("read_customer", "crm", "customers/7")?;
+    /// let options = VerifyOptions { expected_resource: Some("customers/7"), ..Default::default() };
+    /// assert!(agent.verify_with(&credential, &options).valid);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn verify_with(&self, credential: &str, options: &VerifyOptions) -> VerifyOutcome {
         self.stepped(credential, options, &SystemTime::now)
     }

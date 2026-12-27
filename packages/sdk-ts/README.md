@@ -260,6 +260,209 @@ If your workloads already have SPIFFE identities, `SpiffeBindings` ties each age
 - `new Guard(policy, { revocationRegistry: new RevocationRegistry() })` refuses a DID that your own list, or the list its domain publishes, says is revoked.
 - A call's `amount` can be a function. The guard asks it only after every other check passed.
 
+## More features, with examples
+
+Each block here runs on its own. Save it as a `.mts` file and run it.
+
+### Keys held elsewhere, DIDs and saved tools
+
+`Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
+
+```typescript
+import * as crypto from 'node:crypto';
+import { Signer, encodeEd25519Public, ed25519KeyFromDidKey, signTools, verify } from '@vouch-protocol-official/sdk';
+
+// Stands in for your key service.
+const pair = crypto.generateKeyPairSync('ed25519');
+const raw = Buffer.from((pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url');
+const did = `did:key:${encodeEd25519Public(raw)}`;
+
+const signer = Signer.fromBackend(did, encodeEd25519Public(raw), (data) => crypto.sign(null, data, pair.privateKey));
+const credential = await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } });
+console.log((await verify(credential, encodeEd25519Public(raw))).isValid); // true
+console.log(ed25519KeyFromDidKey(did).asymmetricKeyType); // ed25519
+
+const tools = signTools({ search: async (args: { q: string }) => `results for ${args.q}` }, { signer });
+console.log(await tools.search({ q: 'vouch' }));
+```
+
+### Guard extras, fetching and spans
+
+`callResource` works out what a call must name as its resource. `REASONS` lists the fixed words a guard can give for a no. A live pass travels in an MCP call under `LIVE_PASS_META_KEY`. `safeFetchJson` fetches a document from the web and refuses private addresses.
+
+```typescript
+import {
+  callResource, REASONS, LIVE_PASS_META_KEY, safeFetchJson,
+  parseProtocolTime, enableTelemetry, disableTelemetry,
+} from '@vouch-protocol-official/sdk';
+
+console.log(callResource({ number: '42' }, 'invoice/{number}')); // invoice/42
+console.log(REASONS.includes('no matching rule')); // true
+console.log(LIVE_PASS_META_KEY);
+console.log(parseProtocolTime('2026-01-02T03:04:05Z').getUTCHours()); // 3
+
+const refused = await safeFetchJson('https://127.0.0.1/did.json').catch((e: Error) => e.message);
+console.log(typeof refused); // string: the address is private
+
+// Hand in your OpenTelemetry tracer. This one only prints the span names.
+enableTelemetry({
+  startActiveSpan: (name: string, _options: unknown, run: (span: any) => any) => {
+    console.log(name);
+    return run({ setAttribute() {}, setStatus() {}, recordException() {}, end() {} });
+  },
+} as never);
+disableTelemetry();
+```
+
+### Cancelled credentials, fleets and authority
+
+A `StatusList` holds one bit per credential. A `DeviceRegistry` keeps the devices you enrolled. An authority signs a statement with an epoch, and `AuthorityEpochs` keeps the highest one it has seen, so every permission given before that moment stops.
+
+```typescript
+import {
+  StatusList, DeviceRegistry, AuthorityEpochs, signAuthorityState, verifyAuthorityState, generateDidKeyIdentity,
+} from '@vouch-protocol-official/sdk';
+import * as crypto from 'node:crypto';
+
+const list = new StatusList({ statusListId: 'https://status.example.com/lists/1' });
+const index = list.allocateIndex();
+list.revoke(index);
+console.log(list.isSet(index)); // true
+
+const fleet = new DeviceRegistry();
+fleet.enroll('did:web:sensor-1.example');
+fleet.revoke('did:web:sensor-1.example');
+console.log(fleet.activeDevices()); // []
+
+const authority = await generateDidKeyIdentity();
+const privateKey = crypto.createPrivateKey({ key: JSON.parse(authority.privateKeyJwk), format: 'jwk' });
+const state = signAuthorityState(
+  { issuerDid: authority.did!, authorityEpoch: 2, credentialId: 'urn:uuid:state-1', validFrom: new Date(), subjectDid: 'did:web:agent.example' },
+  { privateKey, verificationMethod: `${authority.did}#${authority.did!.slice('did:key:'.length)}` },
+);
+console.log(verifyAuthorityState(state, authority.publicKeyJwk, new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')).proofValid); // true
+
+const epochs = new AuthorityEpochs([authority.did!]);
+console.log(epochs.publish(state)); // 2
+```
+
+### Proof that one key signed two versions of a session
+
+A vitals service gives you this proof when a key was copied. Check it with the agent's public key or its did:key.
+
+```typescript
+import * as fs from 'node:fs';
+import { verifyEquivocationProof } from '@vouch-protocol-official/sdk';
+
+const { proof, agentKey } = JSON.parse(fs.readFileSync('equivocation-proof.json', 'utf8'));
+console.log(verifyEquivocationProof(proof, agentKey));
+```
+
+### Records, outcomes and waiting
+
+Say what you expect before an action, and sign what came of it after. A reasoned action seals the reason into the credential. A big action can wait, so a person can stop it.
+
+```typescript
+import { generateDidKeyIdentity, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
+
+const keys = await generateDidKeyIdentity();
+const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+const verificationMethod = `${keys.did}#${keys.did!.slice('did:key:'.length)}`;
+const signer = { did: keys.did!, verificationMethod, seed, created: '2026-01-01T00:00:00Z' };
+
+const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
+console.log(Object.keys(commit));
+
+const intent = { action: 'pay', target: 'account:9911' };
+const reasoned = signReasonedAction({
+  seed, issuerDid: keys.did!, verificationMethod, intent,
+  justification: { intent, evidenceAnchors: [], commitmentLevel: 1 },
+  validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
+});
+console.log(Object.keys(reasoned));
+
+const waiting = commitIntent({
+  signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' },
+  reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z',
+});
+console.log(Object.keys(waiting));
+```
+
+### Recovery, group signing and a second signature
+
+`splitIdentity` cuts an identity into shares, and enough of them bring it back. With threshold signing, two of three members together make one normal Ed25519 signature. `signDual` adds an ML-DSA-44 signature next to the Ed25519 one.
+
+```typescript
+import * as crypto from 'node:crypto';
+import {
+  generateDidKeyIdentity, splitIdentity, recoverIdentity,
+  thresholdGenerateKey, thresholdCommit, thresholdSignShare, thresholdAggregate,
+  generateMLDSA44KeyPair, signDual, verifyDualProof,
+} from '@vouch-protocol-official/sdk';
+
+const keys = await generateDidKeyIdentity();
+const shares = splitIdentity(keys, { threshold: 2, shares: 3 });
+console.log(recoverIdentity(shares.slice(0, 2)).did === keys.did); // true
+
+const group = await thresholdGenerateKey(2, 3);
+const [a, b] = group.shares;
+const message = new TextEncoder().encode('release the build');
+const [ra, rb] = [await thresholdCommit(a), await thresholdCommit(b)];
+const commitments = { [a.identifier]: ra.commitments, [b.identifier]: rb.commitments };
+const parts = {
+  [a.identifier]: await thresholdSignShare(message, a, ra.nonces, commitments),
+  [b.identifier]: await thresholdSignShare(message, b, rb.nonces, commitments),
+};
+console.log((await thresholdAggregate(message, commitments, parts, group.groupPublicKey)).length); // 64
+
+const pair = crypto.generateKeyPairSync('ed25519');
+const pq = generateMLDSA44KeyPair();
+const signed = signDual(
+  { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:2', type: ['VerifiableCredential'], issuer: keys.did },
+  { ed25519PrivateKey: pair.privateKey, ed25519VerificationMethod: `${keys.did}#key-1`,
+    mldsa44SecretKey: pq.secretKey, mldsa44VerificationMethod: `${keys.did}#key-2` },
+);
+console.log(verifyDualProof(signed, pair.publicKey, pq.publicKey)); // true
+```
+
+### Checking a did:webvh history
+
+`verifyDidWebvhLog` checks every entry of a did:webvh log and gives you the current DID document.
+
+```typescript
+import * as fs from 'node:fs';
+import { verifyDidWebvhLog } from '@vouch-protocol-official/sdk';
+
+const { did, log } = JSON.parse(fs.readFileSync('webvh.json', 'utf8'));
+console.log(verifyDidWebvhLog(did, Buffer.from(log)).document.id === did);
+```
+
+### Robots, signed media and messages
+
+```typescript
+import * as crypto from 'node:crypto';
+import {
+  Signer, generateDidKeyIdentity, mintRobotIdentity, SoftwareRootOfTrust,
+  signImageNative, verifyImageNative, buildEnvelope, TransportManager,
+} from '@vouch-protocol-official/sdk';
+
+const keys = await generateDidKeyIdentity();
+const robot = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const identity = await mintRobotIdentity(robot, new SoftwareRootOfTrust(), {
+  make: 'Acme', model: 'Arm-7', serial: 'SN-1',
+});
+console.log((identity.type as string[]).length > 0); // true
+
+const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+const photo = new TextEncoder().encode('pretend these are image bytes');
+const signed = signImageNative(photo, seed, { did: keys.did!, displayName: 'Camera' });
+console.log(verifyImageNative(photo, signed.record).valid); // true
+
+const { wire } = buildEnvelope({ from: 'did:web:a.example.com', to: 'did:web:b.example.com', payload: '{"hello":1}' });
+const http = { name: 'http', canRoute: () => true, resolve: () => 'https://b.example.com/inbox', send: () => 'ok' };
+console.log((await new TransportManager([http]).dispatch(wire)).transport); // http
+```
+
 ## Sidecar client
 
 ```typescript

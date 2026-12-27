@@ -197,6 +197,309 @@ A `Vouch.VouchException` has a `help()` method that says what to do next, in one
 
 When a chain of grants is refused, or a credential was already used, there is also a code: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it in `code()` on `Vouch.VouchException` and in `code` on the result of `VouchFleet.verifyDelegatedChain`, and `Vouch.codeFor(reason, detail)` looks it up. It is `null` when there is none.
 
+## Everything else, with examples
+
+Each block below ran against this SDK. Names it does not declare, such as `keyService`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received. `field` reads one text value from a JSON answer. `object` reads JSON text into a `Map` and `json` writes it back, with the JSON library you already use.
+
+### Identities and signing
+
+```java
+AgentIdentity me = AgentIdentity.create("agent.example");
+me.save(System.getenv("VOUCH_KEY_PASSPHRASE"));          // into your keystore
+AgentIdentity again = AgentIdentity.load(me.did());      // load(): the key VOUCH_KEY names, else the only one saved
+
+// A key that stays in a key service. You give the public key (Multikey, JWK or PEM text) and a function that signs bytes.
+AgentIdentity held = AgentIdentity.fromBackend("did:web:held.example", kmsPublic, keyService);
+
+AgentIdentity boss = AgentIdentity.create((String) null);
+AgentIdentity helper = AgentIdentity.create((String) null);
+
+// sign with an amount
+String payment = boss.sign("pay", "billing", "invoices/42",
+    new VouchAgent.SignOptions().amount(25).validSeconds(60));
+
+// give a helper part of your permission; the helper signs under it
+String grant = boss.delegate(helper.did(), "read", "crm", "customers",
+    new VouchAgent.DelegateOptions().validSeconds(600));
+String underGrant = helper.sign("read", "crm", "customers/7",
+    new VouchAgent.SignOptions().parentCredential(grant));
+
+// check it, naming who may start the chain
+VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
+    new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+
+// checks the shape and dates only, never the signature
+VerifyOutcome shape = AgentIdentity.checkStructureOnly(underGrant, "customers/7");
+
+// read the fields
+VouchCredentials.Credential c = new VouchCredentials.Credential(underGrant);
+System.out.println(c.action() + " " + c.resource() + " by " + c.issuer());
+
+// sign your own JSON document
+String doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
+String created = "2026-04-26T10:00:00Z";
+String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
+String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing tool calls
+
+```java
+// MCP: you supply the two functions that talk to your MCP client.
+McpSession session = new McpSession(mcpListTools, mcpCallTool);
+String result = me.call(session, "read", "{\"id\":\"7\"}", "crm", null);
+// mcpCallTool gets r.name, r.arguments and r.meta. The signed credential is in r.meta.
+
+// Local tools: each call is signed before your function runs.
+Map<String, BiFunction<String, String, String>> tools = new LinkedHashMap<>();
+tools.put("pay", (arguments, credential) -> "paid " + arguments);
+Function<String, String> pay = VouchTools.signTools(me, tools, new VouchTools.SignToolsOptions()
+    .target("billing").resource("invoices/{invoice}").amount("cost")).get("pay");
+pay.apply("{\"invoice\":\"42\",\"cost\":10}");
+```
+
+### More guard checks
+
+```java
+Rules rules = new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**");
+RevocationRegistry registry = new RevocationRegistry();    // DIDs you revoked
+registry.revoke("did:web:gone.example");
+
+Guard.Options options = new Guard.Options()
+    .replayStore(new MemoryReplayStore())            // share one store between servers
+    .revocationRegistry(registry)
+    .authorityEpochs(new AuthorityEpochs(authority.did()))   // grant epochs from this authority
+    .lastPulse(did -> Instant.now())                 // when this agent last checked in
+    .authoritySource((did, livePass) -> "{}")        // what you know about its authority
+    .onSpan(span -> System.out.println(span));       // one span per decision
+Guard gate = new Guard(rules, options);
+
+Decision d = gate.check(boss.sign("read_customer", "crm", "customers/7"),
+    new Call("read_customer", "customers/7"));
+if (!d.allowed()) System.out.println(d.reason() + " " + d.help());
+
+// the words are fixed, so you can match on them
+if (GuardReason.NO_CREDENTIAL.equals(gate.check(null, new Call("read_customer", "customers/7")).reason())) {
+    System.out.println("ask the caller to sign");
+}
+
+// the rules on their own, with no credential
+Policy policy = rules.policy();
+System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "customers/7", List.of()));
+
+// help text for any reason you hold
+System.out.println(Vouch.helpFor(GuardReason.ALREADY_USED, null));
+
+// only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
+Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).allow("read_customer", "customers/**"),
+    new Guard.Options().spiffe(SpiffeBindings.fromFile(bindingsFile).trustDomains("example.org")));
+Decision fromMesh = meshGate.check(boundCredential, new Call("read_customer", "customers/7")
+    .peerSpiffeId("spiffe://example.org/ns/prod/sa/agent"));     // from your mTLS connection
+
+// a tool call an OpenAI model asked for
+String toolCall = "{\"id\":\"call_1\",\"type\":\"function\",\"function\":"
+    + "{\"name\":\"read_customer\",\"arguments\":\"{\\\"id\\\":\\\"7\\\"}\"}}";
+Decision ai = g2.checkOpenAIToolCall(toolCall, credential, "customers/{id}", null);
+
+// Hasura auth webhook: give it the request's headers, send back status and body
+HasuraWebhook hook = new HasuraWebhook(g3, "graphql/orders", null);
+HasuraWebhook.Response reply = hook.authenticate(Map.of("Vouch-Credential", List.of(hcred)));
+System.out.println(reply.status() + " " + reply.body());
+
+// an A2A agent card that carries its own credential
+Decision card = g2.checkAgentCard(signedCard);
+```
+
+### Fleets, status lists and proofs
+
+```java
+// enroll devices, take one away
+VouchFleet.DeviceRegistry devices = new VouchFleet.DeviceRegistry();
+String deviceGrant = VouchFleet.enrollDevice(root, device.did(), "read", "sensors", "line-1");
+devices.enroll(device.did(), deviceGrant);
+String reading = device.sign("read", "sensors", "line-1/temp",
+    new VouchAgent.SignOptions().parentCredential(deviceGrant));
+VouchFleet.ChainResult chain = VouchFleet.verifyDelegatedChain(
+    List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()));
+devices.revoke(device.did());
+
+// does each link stay inside the one before it? A link is who, to whom, what and until when.
+String window = "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}";
+String what = "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers\"},";
+String first = "{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"," + what + window;
+String second = "{\"issuer\":\"did:web:a\",\"subject\":\"did:web:b\"," + what + window;
+Attenuation.Options narrow = new Attenuation.Options();
+narrow.nowIso = "2026-04-26T10:00:00Z";
+Attenuation.Verdict verdict = Attenuation.validateChain(List.of(first, second), narrow);
+
+// publish a status list, then check a credential against it
+String listUrl = "https://issuer.example/status/1";
+StatusList list = new StatusList(listUrl);
+long slot = list.allocateIndex();
+list.revoke(slot);
+String unsigned = StatusList.buildStatusListCredential(issuer, list, 3600, Instant.now(), null);
+String signedList = Vouch.attachProof(unsigned, seed, issuer + "#key-1", ProtocolTime.formatProtocolTime(Instant.now()));
+String entry = StatusList.buildStatusListEntry(listUrl, slot);     // goes in credentialStatus
+boolean cancelled = Vouch.verifyStatus(entry, signedList);
+
+// the full check of one credential: statusListsJson maps each list's URL to the list you fetched
+String answer = Vouch.checkCredentialStatus(credentialJson, statusListsJson, null, null,
+    "2026-01-15T00:00:00Z", 0);       // {"reason":"status_ok",...}
+
+// a live pass, checked with the key of the service that issued it
+LivePass.Options at = new LivePass.Options();
+at.at = ProtocolTime.parseProtocolTime(now);       // leave it out to use the clock
+LivePass.Check live = LivePass.verify(livePassJson, vitalsKey, at);
+
+// proof that one key signed two different things for the same step
+String equivocation = Vouch.verifyEquivocationProof(proofJson, agentKey);
+
+// an authority state: the signed record of what a DID may do now, from an authority you trust
+String request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson
+    + ",\"nowIso\":\"" + nowIso + "\",\"clockSkewSeconds\":30}";
+String state = Vouch.verifyAuthorityStateBound(stateJson, request);     // {"valid":true,"passport":{...}}
+
+// follow an agent back to its organization and a root you trust
+String recognized = RootOfTrust.buildRecognizedIssuer(rootKey, org.did(), null, null);
+String identity = RootOfTrust.buildAgentIdentity(org, agent.did(), "{\"owner\":\"Acme\"}", null);
+RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did());
+
+// check a did:webvh log you downloaded
+String resolved = Vouch.verifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"
+    + JsonParse.write(logText) + ",\"now\":\"2026-11-30T00:00:00Z\"}");
+
+String didFromKey = DidKey.didKeyFromEd25519Public(publicBytes);
+String multikey = Multikey.encodeEd25519Public(publicBytes);
+String canonical = Vouch.canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":2}
+Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
+```
+
+### Records and reasons
+
+```java
+// Accountability and Reasoning take JSON and give JSON.
+String signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
+    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
+
+// promise an outcome now, prove it later
+String committed = Accountability.commitOutcome("{\"signer\":" + signer
+    + ",\"claim\":{\"price\":10},\"settlement\":{\"method\":\"oracle\",\"resolutionCriteria\":\"close\"}}");
+
+// pass on a permission with a limit
+String built = Reasoning.buildCapability("{\"signer\":" + signer
+    + ",\"to\":\"did:web:helper.example\",\"attenuation\":\"{\\\"action\\\":[\\\"pay\\\"]}\","
+    + "\"caveats\":[\"{\\\"id\\\":\\\"c1\\\",\\\"type\\\":\\\"value_ceiling\\\","
+    + "\\\"params\\\":{\\\"field\\\":\\\"amount\\\",\\\"max\\\":100}}\"],"
+    + "\"validFrom\":\"2026-01-01T00:00:00Z\",\"now\":\"2026-01-01T00:00:00Z\"}");
+
+// link is the "document" of the answer above, as a JSON string
+String request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
+    + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
+String allowed = Reasoning.verifyCapability(request, issuer -> multikey, id -> false);  // keys, revoked
+
+// sign an action together with the reason for it
+String intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
+String anchor = Vouch.reasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the owner asked\","
+    + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
+String why = Vouch.reasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
+    + ",\"anchors\":[" + anchor + "]}");
+String reasoned = Reasoning.signReasonedAction("{\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+    + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
+    + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
+
+// announce a big action first, so someone can veto it while it waits
+String announced = Reasoning.commitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
+    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+    + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
+    + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
+```
+
+### Backup, group and post-quantum keys
+
+```java
+// split a key into 3 shares; any 2 bring it back
+String split = Vouch.recoverySplitIdentity(seed, 2, 3);        // JSON array of shares
+String back = Vouch.recoveryRecoverIdentity(split, didKey);    // pass 2 or more shares
+
+// FROST: any 2 of 3 holders sign together; nobody ever holds the whole key
+Map<String, Object> group = object(Vouch.thresholdGenerateKey(2, 3));
+List<?> shares = (List<?>) group.get("shares");
+String message = Base64.getEncoder().encodeToString("pay invoice 42".getBytes());
+
+Map<String, String> commitments = new LinkedHashMap<>();
+Map<String, Object> round1 = new LinkedHashMap<>();
+for (Object share : shares.subList(0, 2)) {                     // on each signer's machine
+    Map<String, Object> mine = object(Vouch.thresholdCommit(json(share)));
+    String id = (String) ((Map<?, ?>) share).get("identifier");
+    round1.put(id, mine.get("nonces"));                         // stays with that signer
+    commitments.put(id, (String) mine.get("commitments"));      // sent to the others
+}
+Map<String, String> parts = new LinkedHashMap<>();
+for (Object share : shares.subList(0, 2)) {
+    String id = (String) ((Map<?, ?>) share).get("identifier");
+    parts.put(id, Vouch.thresholdSignShare(message, json(share), (String) round1.get(id), json(commitments)));
+}
+String signature = Vouch.thresholdAggregate(message, json(commitments), json(parts),
+    json(group.get("group_public_key")));                       // one ordinary Ed25519 signature
+
+// post-quantum: Ed25519 and ML-DSA-44 as two separate proofs
+String mldsa = Vouch.generateMldsa44();
+String dual = Vouch.signDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}", seed,
+    field(mldsa, "secret_b64"), field(mldsa, "public_b64"), didKey + "#key-1", didKey + "#key-2",
+    "2026-04-26T10:00:00Z");
+boolean both = Vouch.verifyDual(dual, publicB64, field(mldsa, "public_b64"));
+
+// SLH-DSA-SHA2-128s
+String slh = Vouch.generateSlhdsa128();                          // {secretKey, publicKey, publicKeyMultibase}
+String sig = Vouch.slhdsa128Sign("{\"secretKey\":\"" + field(slh, "secretKey") + "\",\"message\":\"aGVsbG8=\"}");
+```
+
+### Sidecar and safe fetching
+
+```java
+// the sidecar holds the key; your app asks it to sign
+SidecarClient sidecar = new SidecarClient("http://127.0.0.1:8877", token, 5, null);
+String signed = sidecar.sign("{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}");
+
+// fetch a status list or DID document over https, with private addresses refused
+String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-known/nothing.json");
+```
+
+### Robots, media and delivery
+
+```java
+// a robot's identity. attestation is its secure chip's signature over the robot's key.
+String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
+    + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
+    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+String robot = VouchRobotics.mintIdentity(seed, params);
+
+// check an identity a robot shows you; "null" means no
+String subject = VouchRobotics.verifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+
+// what the robot may do, and one action checked against it
+String scope = VouchRobotics.buildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+String verdict = VouchRobotics.checkAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+    publicB64, did, null);      // {"ok":true,...}
+
+// sign a file, then check it
+String record = (String) VouchMedia.signImageNative(file, seedBytes,
+    Map.of("did", did, "displayName", "Ana")).get("record");
+Object valid = VouchMedia.verifyImageNative(file, record).get("valid");   // true
+
+// wrap a message, then try each way of delivering it in turn
+String wire = (String) VouchTransport.buildEnvelope(Map.of(
+    "from", did, "to", "did:web:b.example", "payload", "{\"hello\":1}")).get("wire");
+VouchTransport.Transport http = new VouchTransport.Transport() {
+    public String name() { return "http"; }
+    public boolean canRoute(String to) { return true; }
+    public String resolve(String to) { return "https://b.example/inbox"; }
+    public String send(String message, String where) { return "ok"; }   // your HTTP post
+};
+VouchTransport.DeliveryResult sent = new VouchTransport.TransportManager(List.of(http)).dispatch(wire);
+```
+
 ## Verified
 
 A standalone smoke test (`VouchSmoke`) and the JUnit suite confirm cross-impl

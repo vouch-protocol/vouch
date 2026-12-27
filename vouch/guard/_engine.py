@@ -673,6 +673,21 @@ class Guard:
         Raises:
           PolicyError: the policy is in memory and names no list, or the list
             cannot be read or changed. It is left as it was.
+
+        Example::
+
+            import json
+            from pathlib import Path
+            from vouch import AgentIdentity
+            from vouch.guard import Guard
+
+            stopped = AgentIdentity(persist=False).did
+            Path("vouch-policy.json").write_text(json.dumps(
+                {"version": 1, "target": "crm", "trust": {"issuers": ["did:key:z6MkExample"]},
+                 "rules": [{"did": "*", "allow": [{"action": "read", "resource": "customers/**"}]}]}))
+            guard = Guard("vouch-policy.json")
+            print(guard.revoke(stopped).message)
+            guard.unrevoke(stopped)
         """
         from vouch.policy import revoking
 

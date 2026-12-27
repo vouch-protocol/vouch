@@ -191,6 +191,315 @@ trail.Append("pay", "did:web:agent.example", "invoice-7");
 Console.WriteLine(trail.Verify()); // {"ok":true, ...}
 ```
 
+## Everything else, with examples
+
+Each block below ran against this SDK. Names it does not declare, such as `kms`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received.
+
+### Identities and signing
+
+```csharp
+var me = AgentIdentity.Create("agent.example");
+me.Save(Environment.GetEnvironmentVariable("VOUCH_KEY_PASSPHRASE"));   // into your keystore
+var again = AgentIdentity.Load(me.Did);                                // Load(): the key VOUCH_KEY names, else the only one saved
+
+// A key that stays in a key service. You give the public key (Multikey, JWK or PEM text) and a function that signs bytes.
+var held = AgentIdentity.FromBackend("did:web:held.example", kmsPublic, bytes => kms.Sign(bytes));
+
+var boss = AgentIdentity.Create();
+var helper = AgentIdentity.Create();
+
+// sign with an amount
+string payment = boss.Sign("pay", "billing", "invoices/42",
+    new SignOptions { Amount = 25, ValidSeconds = 60 });
+
+// give a helper part of your permission; the helper signs under it
+string grant = boss.Delegate(helper.Did, "read", "crm", "customers",
+    new DelegateOptions { ValidSeconds = 600 });
+string underGrant = helper.Sign("read", "crm", "customers/7",
+    new SignOptions { ParentCredential = grant });
+
+// check it, naming who may start the chain
+VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
+    new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
+
+// checks the shape and dates only, never the signature
+VerifyOutcome shape = AgentIdentity.CheckStructureOnly(underGrant, "customers/7");
+
+// read the fields
+var c = new VouchCredentials.Credential(underGrant);
+Console.WriteLine($"{c.Action} {c.Resource} by {c.Issuer}");
+
+// sign your own JSON document
+string doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
+string created = "2026-04-26T10:00:00Z";
+string proof = Vouch.BuildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
+string signedDoc = Vouch.AttachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing tool calls
+
+```csharp
+// MCP: you supply the two functions that talk to your MCP client.
+var session = new McpSession(mcpListTools, mcpCallTool);
+string result = await me.CallAsync(session, "read", "{\"id\":\"7\"}", new CallOptions { Target = "crm" });
+// mcpCallTool gets r.Name, r.Arguments and r.Meta. The signed credential is in r.Meta.
+
+// Local tools: each call is signed before your function runs.
+var tools = new Dictionary<string, Func<string, string, Task<string>>>
+{
+    ["pay"] = (arguments, credential) => Task.FromResult("paid " + arguments),
+};
+var pay = VouchTools.SignTools(me, tools, new SignToolsOptions
+{
+    Target = "billing", Resource = "invoices/{invoice}", Amount = "cost",
+})["pay"];
+await pay("{\"invoice\":\"42\",\"cost\":10}");
+```
+
+### More guard checks
+
+```csharp
+var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
+var registry = new RevocationRegistry();           // DIDs you revoked
+registry.Revoke("did:web:gone.example");
+
+var gate = new Guard(rules, new GuardOptions
+{
+    ReplayStore = new MemoryReplayStore(),         // share one store between servers
+    RevocationRegistry = registry.IsRevoked,
+    AuthorityEpochs = new AuthorityEpochs("[\"" + authority.Did + "\"]"),   // grant epochs from this authority
+    LastPulse = did => DateTimeOffset.UtcNow,      // when this agent last checked in
+    AuthoritySource = (did, livePass) => "{}",     // what you know about its authority
+    OnSpan = span => Console.WriteLine(span),      // one span per decision
+});
+
+Decision d = gate.Check(boss.Sign("read_customer", "crm", "customers/7"),
+    new Call("read_customer", "customers/7"));
+if (!d.Allowed) Console.WriteLine($"{d.Reason} {d.Help}");
+
+// the words are fixed, so you can match on them
+if (gate.Check(null, new Call("read_customer", "customers/7")).Reason == GuardReason.NoCredential)
+    Console.WriteLine("ask the caller to sign");
+
+// the rules on their own, with no credential
+Policy policy = rules.ToPolicy();
+Console.WriteLine(policy.CheckRules(boss.Did, "read_customer", "crm", "customers/7", new string[0]));
+
+// help text for any reason you hold
+Console.WriteLine(Vouch.HelpFor(GuardReason.AlreadyUsed));
+
+// only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
+var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).Allow("read_customer", resource: "customers/**"),
+    new GuardOptions { Spiffe = SpiffeBindings.FromFile(bindingsFile) });
+Decision fromMesh = meshGate.Check(boundCredential, new Call("read_customer", "customers/7")
+{
+    PeerSpiffeId = "spiffe://example.org/ns/prod/sa/agent",     // from your mTLS connection
+});
+
+// a tool call an OpenAI model asked for
+string toolCall = "{\"id\":\"call_1\",\"type\":\"function\",\"function\":"
+    + "{\"name\":\"read_customer\",\"arguments\":\"{\\\"id\\\":\\\"7\\\"}\"}}";
+Decision ai = g2.CheckOpenAIToolCall(toolCall, credential, "customers/{id}");
+
+// Hasura auth webhook: give it the request's headers, send back status and body
+var hook = new HasuraWebhook(g3, "graphql/orders");
+HasuraResponse reply = hook.Authenticate(new[] { ("Vouch-Credential", hcred) });
+Console.WriteLine($"{reply.Status} {reply.Body}");
+
+// an A2A agent card that carries its own credential
+Decision card = g2.CheckAgentCard(signedCard);
+```
+
+### Fleets, status lists and proofs
+
+```csharp
+// enroll devices, take one away
+var devices = new VouchFleet.DeviceRegistry();
+string deviceGrant = VouchFleet.EnrollDevice(root, device.Did, "read", "sensors", "line-1");
+devices.Enroll(device.Did, deviceGrant);
+string reading = device.Sign("read", "sensors", "line-1/temp",
+    new SignOptions { ParentCredential = deviceGrant });
+VouchFleet.ChainResult chain = VouchFleet.VerifyDelegatedChain(
+    new[] { deviceGrant, reading },
+    new Dictionary<string, string> { [root.Did] = root.PublicKeyB64 });
+devices.Revoke(device.Did);
+
+// does each link stay inside the one before it? A link is who, to whom, what and until when.
+string window = "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}";
+string what = "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers\"},";
+string first = "{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"," + what + window;
+string second = "{\"issuer\":\"did:web:a\",\"subject\":\"did:web:b\"," + what + window;
+Attenuation.Verdict verdict = Attenuation.ValidateChain(new[] { first, second },
+    new Attenuation.Options { NowIso = "2026-04-26T10:00:00Z" });
+
+// publish a status list, then check a credential against it
+string listUrl = "https://issuer.example/status/1";
+var list = new StatusList(listUrl);
+long slot = list.AllocateIndex();
+list.Revoke(slot);
+string unsigned = StatusList.BuildStatusListCredential(issuer, list, 3600);
+string signedList = Vouch.AttachProof(unsigned, seed, issuer + "#key-1",
+    ProtocolTime.FormatProtocolTime(DateTimeOffset.UtcNow));
+string entry = StatusList.BuildStatusListEntry(listUrl, slot);     // goes in credentialStatus
+bool cancelled = Vouch.VerifyStatus(entry, signedList);
+
+// the full check of one credential: statusListsJson maps each list's URL to the list you fetched
+string answer = Vouch.CheckCredentialStatus(credentialJson, statusListsJson, null, null,
+    "2026-01-15T00:00:00Z", 0);       // {"reason":"status_ok",...}
+
+// a live pass, checked with the key of the service that issued it
+LivePass.Check live = LivePass.Verify(livePassJson, vitalsKey,
+    at: ProtocolTime.ParseProtocolTime(now));      // leave `at` out to use the clock
+
+// proof that one key signed two different things for the same step
+string equivocation = Vouch.VerifyEquivocationProof(proofJson, agentKey);
+
+// an authority state: the signed record of what a DID may do now, from an authority you trust
+string request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson
+    + ",\"nowIso\":\"" + nowIso + "\",\"clockSkewSeconds\":30}";
+string state = Vouch.VerifyAuthorityStateBound(stateJson, request);     // {"valid":true,"passport":{...}}
+
+// follow an agent back to its organization and a root you trust
+string recognized = RootOfTrust.BuildRecognizedIssuer(rootKey, org.Did);
+string identity = RootOfTrust.BuildAgentIdentity(org, agent.Did, "{\"owner\":\"Acme\"}");
+RootOfTrust.ChainResult trusted = RootOfTrust.VerifyIdentityChain(identity, recognized, rootKey.Did);
+
+// check a did:webvh log you downloaded
+string resolved = Vouch.VerifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"
+    + JsonSerializer.Serialize(logText) + ",\"now\":\"2026-11-30T00:00:00Z\"}");
+
+string didFromKey = DidKey.DidKeyFromEd25519Public(publicBytes);
+string multikey = Multikey.EncodeEd25519Public(publicBytes);
+string canonical = Vouch.Canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":2}
+DateTimeOffset when = ProtocolTime.ParseProtocolTime("2026-04-26T10:00:00Z");
+```
+
+### Records and reasons
+
+```csharp
+// Accountability and Reasoning take JSON and give JSON.
+string signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
+    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
+
+// promise an outcome now, prove it later
+string committed = Accountability.CommitOutcome("{\"signer\":" + signer
+    + ",\"claim\":{\"price\":10},\"settlement\":{\"method\":\"oracle\",\"resolutionCriteria\":\"close\"}}");
+
+// pass on a permission with a limit
+string built = Reasoning.BuildCapability("{\"signer\":" + signer
+    + ",\"to\":\"did:web:helper.example\",\"attenuation\":\"{\\\"action\\\":[\\\"pay\\\"]}\","
+    + "\"caveats\":[\"{\\\"id\\\":\\\"c1\\\",\\\"type\\\":\\\"value_ceiling\\\","
+    + "\\\"params\\\":{\\\"field\\\":\\\"amount\\\",\\\"max\\\":100}}\"],"
+    + "\"validFrom\":\"2026-01-01T00:00:00Z\",\"now\":\"2026-01-01T00:00:00Z\"}");
+
+// link is the "document" of the answer above, as a JSON string
+string request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
+    + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
+string allowed = Reasoning.VerifyCapability(request, issuer => multikey, id => false);  // keys, revoked
+
+// sign an action together with the reason for it
+string intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
+string anchor = Vouch.ReasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the owner asked\","
+    + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
+string why = Vouch.ReasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
+    + ",\"anchors\":[" + anchor + "]}");
+string reasoned = Reasoning.SignReasonedAction("{\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+    + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
+    + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
+
+// announce a big action first, so someone can veto it while it waits
+string announced = Reasoning.CommitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
+    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+    + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
+    + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
+```
+
+### Backup, group and post-quantum keys
+
+```csharp
+// split a key into 3 shares; any 2 bring it back
+string split = Vouch.RecoverySplitIdentity(seed, 2, 3);        // JSON array of shares
+string back = Vouch.RecoveryRecoverIdentity(split, didKey);    // pass 2 or more shares
+
+// FROST: any 2 of 3 holders sign together; nobody ever holds the whole key
+JsonNode group = JsonNode.Parse(Vouch.ThresholdGenerateKey(2, 3))!;
+JsonNode[] signers = group["shares"]!.AsArray().Take(2).Select(s => s!).ToArray();
+string message = Convert.ToBase64String(Encoding.UTF8.GetBytes("pay invoice 42"));
+
+var commitments = new Dictionary<string, string>();
+var nonces = new Dictionary<string, string>();
+foreach (JsonNode share in signers)                             // on each signer's machine
+{
+    JsonNode mine = JsonNode.Parse(Vouch.ThresholdCommit(share.ToJsonString()))!;
+    string id = (string)share["identifier"]!;
+    nonces[id] = (string)mine["nonces"]!;                       // stays with that signer
+    commitments[id] = (string)mine["commitments"]!;             // sent to the others
+}
+string all = JsonSerializer.Serialize(commitments);
+var parts = signers.ToDictionary(
+    share => (string)share["identifier"]!,
+    share => Vouch.ThresholdSignShare(message, share.ToJsonString(), nonces[(string)share["identifier"]!], all));
+string signature = Vouch.ThresholdAggregate(message, all, JsonSerializer.Serialize(parts),
+    group["group_public_key"]!.ToJsonString());                 // one ordinary Ed25519 signature
+
+// post-quantum: Ed25519 and ML-DSA-44 as two separate proofs
+string mldsa = Vouch.GenerateMldsa44();
+using var keys = JsonDocument.Parse(mldsa);
+string mldsaSecret = keys.RootElement.GetProperty("secret_b64").GetString()!;
+string mldsaPublic = keys.RootElement.GetProperty("public_b64").GetString()!;
+string dual = Vouch.SignDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}", seed,
+    mldsaSecret, mldsaPublic, didKey + "#key-1", didKey + "#key-2", "2026-04-26T10:00:00Z");
+bool both = Vouch.VerifyDual(dual, publicB64, mldsaPublic);
+
+// SLH-DSA-SHA2-128s
+string slh = Vouch.GenerateSlhdsa128();                          // {secretKey, publicKey, publicKeyMultibase}
+using var slhKeys = JsonDocument.Parse(slh);
+string sig = Vouch.Slhdsa128Sign(slhKeys.RootElement.GetProperty("secretKey").GetString()!, "aGVsbG8=");
+```
+
+### Sidecar and safe fetching
+
+```csharp
+// the sidecar holds the key; your app asks it to sign
+var sidecar = new SidecarClient("http://127.0.0.1:8877", token);
+string signed = await sidecar.SignAsync("{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}");
+
+// fetch a status list or DID document over https, with private addresses refused
+string listJson = await VouchFetch.SafeFetchJsonAsync("https://vouch-protocol.org/.well-known/nothing.json");
+```
+
+### Robots, media and delivery
+
+```csharp
+// a robot's identity. attestation is its secure chip's signature over the robot's key.
+string parameters = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
+    + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
+    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+string robot = VouchRobotics.MintIdentity(seed, parameters);
+
+// check an identity a robot shows you; "null" means no
+string subject = VouchRobotics.VerifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+
+// what the robot may do, and one action checked against it
+string scope = VouchRobotics.BuildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+string verdict = VouchRobotics.CheckAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+    publicB64, did);      // {"ok":true,...}
+
+// sign a file, then check it
+string record = (string)VouchMedia.SignImageNative(file, seedBytes,
+    new JsonObject { ["did"] = did, ["displayName"] = "Ana" })["record"]!;
+bool valid = (bool)VouchMedia.VerifyImageNative(file, record)["valid"]!;   // true
+
+// wrap a message, then try each way of delivering it in turn
+string wire = (string)VouchTransport.BuildEnvelope(new JsonObject
+{
+    ["from"] = did, ["to"] = "did:web:b.example", ["payload"] = "{\"hello\":1}",
+})["wire"]!;
+// Http is your class: ITransport has Name, CanRoute, ResolveAsync and SendAsync
+DeliveryResult sent = await new TransportManager(new Http()).DispatchAsync(wire);
+```
+
 ## Interop
 
 The xUnit suite includes a cross-implementation test: .NET verifies the shared
