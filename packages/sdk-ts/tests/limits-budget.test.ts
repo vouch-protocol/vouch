@@ -1,0 +1,147 @@
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  LimitRefusedError,
+  LimitStore,
+  MemoryLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+  verifyMandateWithinBudget,
+} from '../src';
+
+const vector = JSON.parse(
+  readFileSync(new URL('../../../test-vectors/limits/budget.json', import.meta.url), 'utf8')
+);
+
+const AGENT = 'did:example:agent';
+
+async function budget(daily: string) {
+  const identity = await generateDidKeyIdentity();
+  const boss = new Signer({ privateKey: identity.privateKeyJwk, did: identity.did! });
+  const credential = await buildBudgetCredential(boss, { subjectDid: AGENT, currency: 'USD', daily });
+  const publicKey = await boss.getPublicKeyMultikey();
+  return { boss, credential, publicKey };
+}
+
+const pay = { currency: 'USD' };
+const file = () => join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
+
+describe('budgets', () => {
+  it('holds the shared vectors', async () => {
+    for (const scenario of vector.scenarios) {
+      const store = new MemoryLimitStore();
+      const verifiers = new Map<string, BudgetVerifier>();
+      for (const [at, step] of scenario.steps.entries()) {
+        const credential = step.credential ?? 0;
+        const which = `${credential}/${step.verifier ?? 0}`;
+        let verifier = verifiers.get(which);
+        if (!verifier) {
+          verifier = new BudgetVerifier(scenario.credentials[credential], {
+            publicKey: scenario.publicKey,
+            agentDid: vector.agentDid,
+            store,
+          });
+          verifiers.set(which, verifier);
+        }
+        const { amount, counterparty, currency, scope, now } = step;
+        const options = { counterparty, currency, scope, now };
+        let got: { allowed: boolean; reasons: string[] };
+        if (step.op === 'spend') got = await verifier.checkAndRecord(amount, options);
+        else if (step.op === 'check') got = await verifier.checkPayment(amount, options);
+        else {
+          try {
+            if (step.op === 'record') await verifier.recordPayment(amount, options);
+            else await verifier.resetTotals({ now });
+            got = { allowed: true, reasons: [] };
+          } catch (error) {
+            if (!(error instanceof LimitRefusedError)) throw error;
+            got = { allowed: false, reasons: error.reasons };
+          }
+        }
+        const name = `${scenario.name}, step ${at}`;
+        expect(got.allowed, `${name}: ${got.reasons}`).toBe(step.allowed);
+        if (step.reasons) expect(got.reasons, name).toEqual(step.reasons);
+      }
+    }
+  });
+
+  it('refuses an overspend and counts a replayed payment again', async () => {
+    const { credential, publicKey } = await budget('100');
+    const verifier = new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new MemoryLimitStore() });
+    expect((await verifier.checkAndRecord('101', pay)).reasons).toEqual(['over_daily']);
+    expect((await verifier.checkAndRecord(60n, pay)).allowed).toBe(true);
+    expect((await verifier.checkAndRecord('60', pay)).reasons).toEqual(['over_daily']);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '1e3']) {
+      expect((await verifier.checkAndRecord(bad, pay)).allowed).toBe(false);
+    }
+  });
+
+  it('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
+    const { credential, publicKey } = await budget('100');
+    const path = file();
+    const open = () =>
+      new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+    expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+    expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['over_daily']);
+
+    if (process.platform !== 'win32') {
+      chmodSync(path, 0o666);
+      expect((await open().checkAndRecord('1', pay)).reasons).toEqual(['limit_store_unavailable']);
+      chmodSync(path, 0o600);
+    }
+    writeFileSync(path, 'not a limit file');
+    expect((await open().checkAndRecord('1', pay)).reasons).toEqual(['limit_store_unavailable']);
+    await expect(open().recordPayment('1')).rejects.toBeInstanceOf(LimitRefusedError);
+    expect(() => new FileLimitStore('limits.json')).toThrow(/full path/);
+  });
+
+  it('refuses when the store throws or does not say true', async () => {
+    const { credential, publicKey } = await budget('100');
+    const down: LimitStore = {
+      read: () => {
+        throw new Error('down');
+      },
+      swap: () => true,
+    };
+    const vague: LimitStore = { read: () => null, swap: () => 'yes' as unknown as boolean };
+    const busy: LimitStore = { read: () => null, swap: () => false };
+    for (const [store, reason] of [
+      [down, 'limit_store_unavailable'],
+      [vague, 'limit_store_unavailable'],
+      [busy, 'limit_store_busy'],
+    ] as const) {
+      const verifier = new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store });
+      expect((await verifier.checkAndRecord('1', pay)).reasons).toEqual([reason]);
+    }
+  });
+
+  it('never lets two spends at once pass the limit together', async () => {
+    const { credential, publicKey } = await budget('100');
+    for (const store of [new MemoryLimitStore(), new FileLimitStore(file())]) {
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store });
+      const verdicts = await Promise.all([open().checkAndRecord('60', pay), open().checkAndRecord('60', pay)]);
+      expect(verdicts.filter((v) => v.allowed)).toHaveLength(1);
+    }
+  });
+
+  it('never drops a live record when the memory store is full', () => {
+    const store = new MemoryLimitStore({ maxRecords: 1 });
+    expect(store.swap('a', null, 'one', new Date(Date.now() + 60_000))).toBe(true);
+    expect(() => store.swap('b', null, 'two', null)).toThrow(/full/);
+    expect(store.read('a')).toBe('one');
+  });
+
+  it('checks an outside mandate against the limits', async () => {
+    const { credential, publicKey } = await budget('100');
+    const options = { budgetPublicKey: publicKey, agentDid: AGENT };
+    expect(verifyMandateWithinBudget(credential, { amount: '40', currency: 'USD' }, options).allowed).toBe(true);
+    expect(verifyMandateWithinBudget(credential, { amount: '140', currency: 'USD' }, options).allowed).toBe(false);
+  });
+});

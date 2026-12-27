@@ -1142,3 +1142,23 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Limits: the store their running totals are kept in, and budgets.
+export {
+  MemoryLimitStore,
+  FileLimitStore,
+  LimitRefusedError,
+  defaultLimitStore,
+  type LimitStore,
+} from './limits/store';
+export {
+  BudgetVerifier,
+  buildBudgetCredential,
+  verifyMandateWithinBudget,
+  type BudgetAmount,
+  type BudgetVerdict,
+  type BudgetPublicKey,
+  type BudgetVerifierOptions,
+  type BudgetCredentialOptions,
+  type PaymentOptions,
+} from './limits/budgets';

@@ -1,0 +1,351 @@
+/**
+ * Where the running totals behind a limit are kept, and the loop every limit
+ * runs (new in the next release).
+ *
+ * A limit that adds up over time (what an agent spent this month, the newest
+ * epoch a governor signed) is one small text record in a {@link LimitStore}.
+ * The store never adds numbers and never looks inside the text: the Rust core
+ * does that. {@link MemoryLimitStore} keeps the records in this process and is
+ * the default, shared by everything in the process. {@link FileLimitStore}
+ * keeps them in one file, so they survive a restart.
+ */
+
+import { ruleCall } from '../core';
+import { nodeBuiltin } from '../node-builtin';
+import { oneAtATime } from '../guard/revoking';
+import { parseStrictJson } from '../policy/strict-json';
+
+/**
+ * Where a limit keeps its records. Both methods may answer at once or with a
+ * promise.
+ *
+ * 1. `swap` writes `newText` only when the stored text is exactly `oldText`
+ *    (`oldText` null: no record may exist). One step for every process that
+ *    shares the store.
+ * 2. It says true only once the write would survive a restart (the memory
+ *    store cannot promise this).
+ * 3. It throws when it cannot tell. It never guesses.
+ * 4. It keeps a record until `keepUntil`, or for good. When full it throws.
+ *    It never drops a live record.
+ * 5. It never reads or changes the text.
+ */
+export interface LimitStore {
+  /** The text stored under `key`, or null. Throws when it cannot say. */
+  read(key: string): string | null | undefined | Promise<string | null | undefined>;
+  /** Write `newText` under `key` if the stored text is still `oldText`. */
+  swap(key: string, oldText: string | null, newText: string, keepUntil: Date | null): boolean | Promise<boolean>;
+}
+
+/** The most records a {@link MemoryLimitStore} keeps when not told otherwise. */
+const MAX_RECORDS = 100_000;
+/** The most text it keeps, keys and records together. */
+const MAX_CHARS = 256 * 1024 * 1024;
+
+interface Held {
+  text: string;
+  keepUntil: number | null;
+  /** When it was written, by the clock and by time since this process began. */
+  at: number;
+  ran: number;
+}
+
+/**
+ * Keeps the records in this process, for one process only. The records end
+ * with the process. When it is full, records past their `keepUntil` go first,
+ * and then a new one is refused. Whether a record is past its time is judged
+ * by how long this process has run since it was written, so a clock set ahead
+ * never ends a record early.
+ */
+export class MemoryLimitStore implements LimitStore {
+  private readonly records = new Map<string, Held>();
+  private chars = 0;
+  private readonly maxRecords: number;
+  private readonly maxChars: number;
+
+  constructor(options: { maxRecords?: number; maxChars?: number } = {}) {
+    this.maxRecords = wholeAbove(options.maxRecords ?? MAX_RECORDS, 'maxRecords');
+    this.maxChars = wholeAbove(options.maxChars ?? MAX_CHARS, 'maxChars');
+  }
+
+  read(key: string): string | null {
+    return this.records.get(key)?.text ?? null;
+  }
+
+  swap(key: string, oldText: string | null, newText: string, keepUntil: Date | null): boolean {
+    const held = this.records.get(key);
+    if ((held?.text ?? null) !== oldText) return false;
+    const before = held === undefined ? 0 : key.length + held.text.length;
+    const growth = key.length + newText.length - before;
+    const full = (): boolean =>
+      (held === undefined && this.records.size >= this.maxRecords) ||
+      (growth > 0 && this.chars + growth > this.maxChars);
+    if (full()) {
+      this.dropEnded(key);
+      if (full()) throw new Error('the limit store is full');
+    }
+    this.records.set(key, {
+      text: newText,
+      keepUntil: keepUntil === null ? null : keepUntil.getTime(),
+      at: Date.now(),
+      ran: performance.now(),
+    });
+    this.chars += growth;
+    return true;
+  }
+
+  private dropEnded(keeping: string): void {
+    for (const [key, held] of this.records) {
+      if (key === keeping || held.keepUntil === null) continue;
+      if (held.keepUntil < Math.min(Date.now(), held.at + (performance.now() - held.ran))) {
+        this.records.delete(key);
+        this.chars -= key.length + held.text.length;
+      }
+    }
+  }
+}
+
+function wholeAbove(value: number, name: string): number {
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number above zero`);
+  return value;
+}
+
+let shared: MemoryLimitStore | undefined;
+
+/** The memory store everything in this process shares when given no store. */
+export function defaultLimitStore(): MemoryLimitStore {
+  return (shared ??= new MemoryLimitStore());
+}
+
+/** `store`, or the process's own when none is given. */
+export function limitStoreOrDefault(store: LimitStore | null | undefined): LimitStore {
+  if (store === undefined || store === null) return defaultLimitStore();
+  if (typeof store.read !== 'function' || typeof store.swap !== 'function') {
+    throw new TypeError('a limit store has read(key) and swap(key, oldText, newText, keepUntil)');
+  }
+  return store;
+}
+
+/** The largest limit file read or written, in bytes. */
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Keeps the records in one file, so they survive a restart. Several programs
+ * on one computer can share the file, this SDK and the others that use the
+ * core's file store (Python keeps its own database file, so give it another
+ * one). Node only. Give the file's full path. A file that is not there is made
+ * on the first write, for its owner alone. A file that other users may change,
+ * or that cannot be read, is an error, which a limit answers with a refusal.
+ */
+export class FileLimitStore implements LimitStore {
+  readonly path: string;
+
+  constructor(path: string) {
+    const nodePath = nodeBuiltin('node:path');
+    if (!nodePath || !nodeBuiltin('node:fs')) throw new Error('FileLimitStore needs Node: it keeps a file');
+    if (typeof path !== 'string' || !nodePath.isAbsolute(path)) {
+      throw new Error("give the limit file's full path: a short name would start at zero in another folder");
+    }
+    this.path = path;
+  }
+
+  read(key: string): string | null {
+    return this.load().get(key) ?? null;
+  }
+
+  swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
+    const fs = nodeBuiltin('node:fs');
+    const nodePath = nodeBuiltin('node:path');
+    const release = oneAtATime(fs, nodePath.dirname(this.path));
+    try {
+      const records = this.load();
+      if ((records.get(key) ?? null) !== oldText) return false;
+      records.set(key, newText);
+      const entries: Record<string, string> = Object.create(null);
+      for (const [k, v] of records) entries[k] = v;
+      const bytes = Buffer.from(JSON.stringify(entries), 'utf8');
+      if (bytes.length > MAX_FILE_BYTES) throw new Error('the limit file is full');
+      this.write(bytes);
+      return true;
+    } finally {
+      release();
+    }
+  }
+
+  /** The records in the file. Empty only when there is no file. */
+  private load(): Map<string, string> {
+    const fs = nodeBuiltin('node:fs');
+    let fd: number;
+    try {
+      fd = fs.openSync(this.path, 'r');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+      throw new Error(`cannot read the limit file: ${(error as NodeJS.ErrnoException).code}`);
+    }
+    let bytes: Buffer;
+    try {
+      const status = fs.fstatSync(fd);
+      if (!status.isFile()) throw new Error('the limit file is not one of ours');
+      if (process.platform !== 'win32' && status.mode & 0o022) {
+        throw new Error('other users may change the limit file');
+      }
+      if (status.size > MAX_FILE_BYTES) throw new Error('the limit file is too large');
+      bytes = fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    let document: unknown;
+    let problems: unknown[];
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      ({ document, problems } = parseStrictJson(text));
+    } catch {
+      throw new Error('the limit file is not one of ours');
+    }
+    if (problems.length > 0 || document === null || typeof document !== 'object' || Array.isArray(document)) {
+      throw new Error('the limit file is not one of ours');
+    }
+    const records = new Map<string, string>();
+    for (const [key, value] of Object.entries(document)) {
+      if (typeof value !== 'string') throw new Error('the limit file is not one of ours');
+      records.set(key, value);
+    }
+    return records;
+  }
+
+  /** The new file in place of the old one, in one step, on the disk. */
+  private write(bytes: Buffer): void {
+    const fs = nodeBuiltin('node:fs');
+    const nodePath = nodeBuiltin('node:path');
+    const crypto = nodeBuiltin('node:crypto');
+    const aside = `${this.path}.${crypto.randomBytes(8).toString('hex')}.new`;
+    try {
+      const fd = fs.openSync(aside, 'wx', 0o600);
+      try {
+        fs.writeFileSync(fd, bytes);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(aside, this.path);
+    } catch (error) {
+      fs.rmSync(aside, { force: true });
+      throw error;
+    }
+    if (process.platform !== 'win32') {
+      const folder = fs.openSync(nodePath.dirname(this.path), 'r');
+      try {
+        fs.fsyncSync(folder);
+      } finally {
+        fs.closeSync(folder);
+      }
+    }
+  }
+}
+
+/** A finished answer of a limit rule. A rule may add members of its own. */
+export interface LimitAnswer {
+  allowed: boolean;
+  reasons: string[];
+  numbers: Record<string, unknown> | null;
+  [member: string]: unknown;
+}
+
+/** A limit refused a change. `reasons` are the codes. */
+export class LimitRefusedError extends Error {
+  readonly reasons: string[];
+  constructor(reasons: string[]) {
+    super(reasons.join(', ') || 'refused');
+    this.name = 'LimitRefusedError';
+    this.reasons = reasons;
+  }
+}
+
+/** The answer, or a {@link LimitRefusedError} when it is not allowed. */
+export function allowedOrThrow(answer: LimitAnswer): LimitAnswer {
+  if (answer.allowed !== true) throw new LimitRefusedError(answer.reasons);
+  return answer;
+}
+
+/** One rule of a limit in the core. A core error throws, which means refuse. */
+export function limitsCall<T = Record<string, unknown>>(request: Record<string, unknown>): T {
+  return ruleCall<T>('limitsRules', request);
+}
+
+/** How many times a swap may say false before the limit answers that it is busy. */
+export const MAX_SWAPS = 20;
+
+/** What the store said for `key`, as the request's `stored` member holds it. */
+export async function readStored(store: LimitStore, key: string): Promise<Record<string, unknown>> {
+  const text = await store.read(key);
+  // Anything but text or nothing is sent as a number, which the core reads as
+  // a record it cannot read, never as "nothing stored".
+  return { [key]: text === null || text === undefined ? null : typeof text === 'string' ? text : 0 };
+}
+
+/** Swap in the new text: true, false, or a throw when the store did not say which. */
+export async function swapStored(
+  store: LimitStore,
+  step: { key: string; old: string | null; new: string; keepUntil: string | null }
+): Promise<boolean> {
+  const until = step.keepUntil === null ? null : new Date(step.keepUntil);
+  const wrote: unknown = await store.swap(step.key, step.old, step.new, until);
+  if (wrote !== true && wrote !== false) throw new TypeError("the limit store's swap must say true or false");
+  return wrote;
+}
+
+/** A short random wait after another writer got there first. */
+export function stepAside(turn: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, Math.random() * Math.min(100, 2 ** turn)));
+}
+
+/**
+ * The store loop of a limit rule (core/vouch-core/src/limit_record.rs): ask
+ * the core, read or swap as it says, and give back the answer it finished.
+ * Send a request that holds its own `now`, so every round sees the same time.
+ */
+export async function runLimit(store: LimitStore, request: Record<string, unknown>): Promise<LimitAnswer> {
+  let stored: Record<string, unknown> | undefined;
+  let swaps = 0;
+  for (;;) {
+    const step = limitsCall<{
+      next: string;
+      key: string;
+      old: string | null;
+      new: string;
+      keepUntil: string | null;
+      answer: LimitAnswer;
+      ifFailed: LimitAnswer;
+      ifSwapped: LimitAnswer;
+      ifBusy: LimitAnswer;
+    }>(stored === undefined ? request : { ...request, stored });
+    if (step.next === 'done') return step.answer;
+    if (step.next === 'read') {
+      // A core that asks again for what it was just given would loop for good.
+      if (stored !== undefined) throw new Error('the core asked for a record it was given');
+      try {
+        stored = await readStored(store, step.key);
+      } catch {
+        return step.ifFailed;
+      }
+    } else if (step.next === 'swap') {
+      let wrote: boolean;
+      try {
+        wrote = await swapStored(store, step);
+      } catch {
+        return step.ifFailed;
+      }
+      if (wrote) return step.ifSwapped;
+      if (++swaps >= MAX_SWAPS) return step.ifBusy;
+      stored = undefined;
+      await stepAside(swaps);
+    } else {
+      throw new Error('the core asked for a step this SDK does not know');
+    }
+  }
+}
+
+/** A time as the core reads one. */
+export function protocolNow(now?: Date | string): string {
+  if (typeof now === 'string') return now;
+  return (now ?? new Date()).toISOString();
+}
