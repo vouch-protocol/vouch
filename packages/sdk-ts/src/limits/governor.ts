@@ -1,0 +1,804 @@
+/**
+ * The task governor (new in the next release), as `vouch.profiles.governor`
+ * does it in Python. A governor decides what a worker agent may do for one
+ * request and hands it grants that hold only that: these tools, these
+ * arguments, this many calls. In the order the pieces are used:
+ *
+ * 1. {@link InputLevels} says which parts of a request may be acted on.
+ * 2. {@link compileTask} turns the task policy into signed grants.
+ * 3. The worker signs each call with {@link signGovernedCall}.
+ * 4. The tool checks it with {@link TaskGrantGuard}.
+ * 5. The governor records what it decided ({@link buildDecisionRecord}).
+ *
+ * {@link IssuingEpochs} ends a worker's tasks at once. The rules, and every
+ * reason, are the Rust core's. An error is a refusal.
+ */
+
+import * as crypto from 'crypto';
+import type { AuditEntry, AuditTrail } from '../accountability';
+import { buildAuthorityState } from '../authority-state';
+import type { AuthorityEpochs } from '../authority-epochs';
+import { b64, ruleCall, unb64 } from '../core';
+import { grantChain } from '../grant-chain';
+import {
+  Call,
+  Decision,
+  Guard,
+  REASON_DID_NOT_VERIFY,
+  REASON_MISMATCH,
+  DETAIL_FAILED,
+  DETAIL_STORE_UNAVAILABLE,
+  recordRefusal,
+} from '../guard/engine';
+import type { EpochSource } from '../guard/epochs';
+import { exactJsonText } from '../jcs';
+import { parseStrictJson } from '../policy/strict-json';
+import { decode } from '../multikey';
+import { policyFromObject, Policy } from '../policy';
+import type { Signer } from '../signer';
+import { BudgetPublicKey, publicKeyMember } from './budgets';
+import {
+  LimitAnswer,
+  LimitRefusedError,
+  LimitStore,
+  MAX_SWAPS,
+  allowedOrThrow,
+  limitStoreOrDefault,
+  limitsCall,
+  protocolNow,
+  readStored,
+  stepAside,
+  swapStored,
+} from './store';
+
+type Json = Record<string, unknown>;
+
+/** A record given as a value or as its JSON text. */
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : exactJsonText(value);
+}
+
+/** The value of JSON text that names no member twice. */
+function parsed(text: string): unknown {
+  const { document, problems } = parseStrictJson(text);
+  if (problems.length > 0) throw new Error('not valid JSON');
+  return document;
+}
+
+interface Unsigned {
+  prepared: unknown;
+  signingInput: string;
+}
+
+/** Sign what a rule left to sign. The key stays in the signer. */
+async function attach(signer: Signer, unsigned: Unsigned): Promise<Json> {
+  const input = unb64(unsigned.signingInput);
+  const backend = signer['signFunc'];
+  const signature = backend
+    ? backend(input)
+    : new Uint8Array(crypto.sign(null, input, await signer['rawPrivateKeyPromise']));
+  const { rawKey } = decode(await signer.getPublicKeyMultikey());
+  return ruleCall<{ credential: Json }>('identityRules', {
+    fn: 'attach',
+    prepared: unsigned.prepared,
+    publicKey: b64(rawKey),
+    signature: b64(signature),
+  }).credential;
+}
+
+// ---------------------------------------------------------------------------
+// The owner's and a peer's side
+// ---------------------------------------------------------------------------
+
+/** What a request is about: text, an object, a list, or bytes. */
+export type TaskContent = string | Uint8Array | Json | unknown[];
+
+function contentMember(content: TaskContent): Json {
+  return content instanceof Uint8Array ? { contentB64: b64(content) } : { content };
+}
+
+function input<T = Json>(kind: string, params: Json): T {
+  return limitsCall<T>({ ...params, fn: 'governor.request', kind });
+}
+
+/**
+ * The policy of the governor's guard for {@link InputLevels}: the owner is the
+ * root, and others speak only under the owner's grant.
+ */
+export function inputPolicy(ownerDid: string, governorDid: string, options: { maxLifetime?: string } = {}): Policy {
+  const { policy } = input<{ policy: Json }>('inputPolicy', {
+    owner: ownerDid,
+    governor: governorDid,
+    maxLifetime: options.maxLifetime,
+  });
+  return policyFromObject(policy);
+}
+
+/** The policy of a tool's guard. */
+export function toolPolicy(options: {
+  owner: string;
+  target: string;
+  tools: Record<string, 'routine' | 'sensitive' | 'critical'>;
+  vitals?: unknown;
+  sealMaxAge?: unknown;
+}): Policy {
+  return policyFromObject(input<{ policy: Json }>('toolPolicy', { ...options }).policy);
+}
+
+/** The SHA-256 of a request's content, in hex. */
+export function contentHash(content: TaskContent): string {
+  return input<{ sha256: string }>('hash', contentMember(content)).sha256;
+}
+
+/** The resource a credential for this content names. */
+export function inputResource(content: TaskContent): string {
+  return input<{ resource: string }>('hash', contentMember(content)).resource;
+}
+
+interface SigningTime {
+  validSeconds: number;
+  now?: Date;
+}
+
+function signedInput(kind: string, signer: Signer, params: Json, now?: Date): Promise<Json> {
+  return attach(signer, input<Unsigned>(kind, { ...params, did: signer.getDid(), now: protocolNow(now) }));
+}
+
+/** The owner's credential for a request. */
+export function signOwnerRequest(
+  owner: Signer,
+  content: TaskContent,
+  options: SigningTime & { governorDid: string },
+): Promise<Json> {
+  const { governorDid, validSeconds, now } = options;
+  return signedInput('ownerRequest', owner, { ...contentMember(content), governor: governorDid, validSeconds }, now);
+}
+
+/** The owner's grant that lets a peer speak to the governor in these scopes. */
+export function peerGrant(
+  owner: Signer,
+  peerDid: string,
+  options: SigningTime & { scopes: string[]; governorDid: string },
+): Promise<Json> {
+  const { scopes, governorDid, validSeconds, now } = options;
+  return signedInput('peerGrant', owner, { peer: peerDid, scopes, governor: governorDid, validSeconds }, now);
+}
+
+/** A peer's credential for one message, under its grant, saying what it read (`anchors`). */
+export function signPeerMessage(
+  peer: Signer,
+  content: TaskContent,
+  options: SigningTime & { scope: string; governorDid: string; anchors: unknown; grant?: Json | string },
+): Promise<Json> {
+  const { scope, governorDid, anchors, grant, validSeconds, now } = options;
+  return signedInput(
+    'peerMessage',
+    peer,
+    {
+      ...contentMember(content),
+      scope,
+      governor: governorDid,
+      anchors,
+      grant: grant === undefined ? undefined : asText(grant),
+      validSeconds,
+    },
+    now,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Input levels
+// ---------------------------------------------------------------------------
+
+export interface InputLevelsOptions {
+  ownerDid: string;
+  /** The governed agent: whatever it signs is level 0. */
+  workerDid?: string;
+  /** `strict` (the default) refuses an unsigned owner request; `compatible` accepts and records it. */
+  ownerMode?: 'strict' | 'compatible';
+  /** The most bytes of vouched data one request may carry. */
+  level1BudgetBytes?: number;
+}
+
+/** Says the level of every part of a request: the owner's word, vouched data, or anything else. */
+export class InputLevels {
+  /** `guard` is built from {@link inputPolicy}. */
+  constructor(
+    private readonly guard: Guard,
+    private readonly options: InputLevelsOptions,
+  ) {}
+
+  /** The assignment of `request`: `{spans, denied, ...}`. */
+  async assign(request: Json): Promise<Json> {
+    const { ownerDid, workerDid, ownerMode, level1BudgetBytes } = this.options;
+    const results: Json[] = [];
+    const ask: Json = {
+      fn: 'governor.levels',
+      request,
+      owner: ownerDid,
+      worker: workerDid,
+      ownerMode,
+      level1BudgetBytes,
+      results,
+    };
+    // Each round judges one more part, so this is far past any request.
+    for (let round = 0; round < 100_000; round++) {
+      const step = limitsCall<Json>(ask);
+      if (step.next === 'done') return step.assignment as Json;
+      if (step.next !== 'check') break;
+      results.push(await this.checked(ask, step));
+    }
+    throw new Error('the core gave no answer');
+  }
+
+  /**
+   * One envelope, through the guard. The level is judged after every guard
+   * check and before the credential is marked used.
+   */
+  private async checked(ask: Json, step: Json): Promise<Json> {
+    const call: Call = { action: step.action as string, resource: step.resource as string };
+    const judge = (first: Decision): Decision | undefined => {
+      let judged: Json | undefined;
+      try {
+        judged = limitsCall<Json>({ ...ask, judge: { passport: first.passport } });
+      } catch {
+        judged = undefined;
+      }
+      if (judged?.allowed === true) return undefined;
+      return {
+        allowed: false,
+        reason: 'not a trusted input',
+        detail: judged?.reason as string | undefined,
+        issuer: first.issuer,
+        passport: first.passport,
+      };
+    };
+    const { allowed, reason, detail, issuer, passport } = await this.guard.checked(asText(step.credential), call, {
+      then: judge,
+    });
+    return { allowed, reason, detail, issuer, passport };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Compiling a task
+// ---------------------------------------------------------------------------
+
+/** A compiled task: the grant chain for each tool, where each argument came from, and the hash of the policy. */
+export interface TaskPlan {
+  grants: Record<string, Json[]>;
+  sources: unknown;
+  policyHash: string;
+  validSeconds: number;
+}
+
+export interface CompileTaskOptions {
+  /** What your policy compiler returned. */
+  tools: unknown;
+  /** What {@link InputLevels.assign} said. */
+  assignment: Json;
+  /** The grant (or chain) the governor holds. */
+  standing: Json | Json[] | string;
+  worker: string;
+  target: string;
+  validSeconds?: number;
+  workerEpoch?: number;
+  documents?: unknown;
+  now?: Date;
+}
+
+/** Check a task policy against the levels of its request, and sign a grant for each tool. */
+export async function compileTask(governor: Signer, options: CompileTaskOptions): Promise<TaskPlan> {
+  const { standing, now, ...members } = options;
+  const standingText = asText(standing);
+  const held = parsed(standingText) as Json | Json[];
+  const out = limitsCall<{
+    grants: Record<string, Unsigned>;
+    sources: unknown;
+    policyHash: string;
+    validSeconds: number;
+  }>({
+    ...members,
+    fn: 'governor.compile',
+    standing: standingText,
+    governor: governor.getDid(),
+    now: protocolNow(now),
+  });
+  const grants: Record<string, Json[]> = Object.create(null);
+  for (const [tool, unsigned] of Object.entries(out.grants)) {
+    grants[tool] = grantChain<Json>(held, await attach(governor, unsigned));
+  }
+  return { grants, sources: out.sources, policyHash: out.policyHash, validSeconds: out.validSeconds };
+}
+
+// ---------------------------------------------------------------------------
+// The worker's side
+// ---------------------------------------------------------------------------
+
+/** A signed call and its Reasoned Action Proof. */
+export interface GovernedCall {
+  credential: Json;
+  reasonedAction: Json;
+}
+
+export interface GovernedCallOptions {
+  target: string;
+  /** Why the worker makes this call. */
+  anchors: unknown;
+  /** Seals the reason before the call is signed, as a critical tool needs. */
+  escrow?: (agentDid: string, committedDigest: string) => unknown | Promise<unknown>;
+  /** How long the call lasts. 60 seconds when left out. */
+  validSeconds?: number;
+  documents?: unknown;
+  now?: Date;
+}
+
+/** The worker signs one call under `grant`, the chain issued for `tool`. */
+export async function signGovernedCall(
+  worker: Signer,
+  grant: Json | Json[] | string,
+  tool: string,
+  args: Json | string,
+  options: GovernedCallOptions,
+): Promise<GovernedCall> {
+  const { escrow, now, ...members } = options;
+  const request: Json = {
+    ...members,
+    fn: 'governor.prepareCall',
+    grant: asText(grant),
+    tool,
+    arguments: asText(args),
+    did: worker.getDid(),
+    now: protocolNow(now),
+    sealed: escrow ? true : undefined,
+  };
+  type Step = Unsigned & { next?: string; agentDid: string; committedDigest: string; reasonedAction: Unsigned };
+  let step = limitsCall<Step>(request);
+  if (step.next === 'seal') {
+    if (!escrow) throw new Error('the core gave no answer');
+    let receipt: unknown;
+    try {
+      receipt = await escrow(step.agentDid, step.committedDigest);
+    } catch {
+      throw new Error('the escrow did not seal the reason');
+    }
+    if (receipt === null || receipt === undefined) throw new Error('the escrow did not seal the reason');
+    step = limitsCall<Step>({ ...request, escrowReceipt: asText(receipt), signNow: protocolNow(now) });
+  }
+  return {
+    credential: await attach(worker, step),
+    reasonedAction: await attach(worker, step.reasonedAction),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The check at the tool
+// ---------------------------------------------------------------------------
+
+export interface TaskGrantGuardOptions {
+  governorDid: string;
+  /** The longest task grant accepted. */
+  maxTaskSeconds?: number;
+  /** For each tool, the argument that says what it spends, whatever the task grant says. */
+  amounts?: Record<string, string>;
+  /** The current epoch of a worker, such as an `AuthorityEpochs`. A grant must then hold exactly it. */
+  epochs?: EpochSource;
+}
+
+/** A tool's decision. Run the tool with `arguments`, and only when allowed. */
+export interface TaskDecision extends Decision {
+  arguments?: Json;
+}
+
+interface Slot {
+  key: string;
+  expiresAt: number;
+}
+
+/** A refusal as the core words it. */
+function answered(answer: unknown): Decision {
+  const { reason, detail, note } = (answer ?? {}) as { reason?: string; detail?: string; note?: string };
+  return { allowed: false, reason: reason ?? REASON_DID_NOT_VERIFY, detail, note };
+}
+
+function unavailable(note: string): Decision {
+  return { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_STORE_UNAVAILABLE, note };
+}
+
+/** The check at the tool, for calls made under task grants. */
+export class TaskGrantGuard {
+  /** `guard` is the tool's guard, usually built from {@link toolPolicy}. */
+  constructor(
+    private readonly guard: Guard,
+    private readonly options: TaskGrantGuardOptions,
+  ) {}
+
+  /**
+   * Decide one call. `args` are the tool's arguments alone. A call refused here
+   * is not marked used and uses none of the grant's calls.
+   */
+  async check(credential: Json | string, tool: string, args: Json | string): Promise<TaskDecision> {
+    let text: string;
+    let argumentsText: string;
+    let first: Json;
+    try {
+      text = asText(credential);
+      argumentsText = asText(args);
+      first = limitsCall<Json>({ fn: 'governor.task', tool, arguments: argumentsText });
+    } catch {
+      return recordRefusal(this.guard, { allowed: false, reason: REASON_MISMATCH }, { action: tool, resource: '' });
+    }
+    if (first.next !== 'call' || typeof first.resource !== 'string') {
+      return recordRefusal(this.guard, answered(first.answer), { action: tool, resource: '' });
+    }
+    const call: Call = { action: tool, resource: first.resource, logArgs: first.logArgs as string | undefined };
+    const decision: TaskDecision = await this.guard.checked(text, call, {
+      then: async (allowed) => {
+        const refusal = await this.refusal(text, tool, argumentsText);
+        if (refusal) refusal.issuer = allowed.issuer;
+        return refusal;
+      },
+    });
+    if (decision.allowed) decision.arguments = parsed(argumentsText) as Json;
+    return decision;
+  }
+
+  /** What the task grant says of a call the guard would allow. Nothing when it may run, and then it is counted. */
+  private async refusal(credential: string, tool: string, args: string): Promise<Decision | undefined> {
+    const { governorDid, maxTaskSeconds, amounts, epochs } = this.options;
+    let step: Json;
+    try {
+      const request: Json = {
+        fn: 'governor.task',
+        tool,
+        arguments: args,
+        credential,
+        governor: governorDid,
+        now: protocolNow(this.guard['now']()),
+        clockSkewSeconds: this.guard['policy'].credential.clockSkew,
+        maxTaskSeconds,
+        amounts,
+        epochs: epochs ? {} : undefined,
+      };
+      step = limitsCall<Json>(request);
+      if (step.next === 'epochs') {
+        if (!epochs) return unavailable('the core gave no answer');
+        const known: Json = Object.create(null);
+        for (const did of step.dids as string[]) {
+          try {
+            known[did] = (await epochs.epoch(did)) ?? null;
+          } catch {
+            known[did] = false;
+          }
+        }
+        step = limitsCall<Json>({ ...request, epochs: known });
+      }
+    } catch {
+      return { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_FAILED };
+    }
+    if (step.next === 'done') return answered(step.answer);
+    if (step.next !== 'mark') return unavailable('the core gave no answer');
+    return this.count(step);
+  }
+
+  /** Note the credential, then use one of the grant's calls. */
+  private async count(step: Json): Promise<Decision | undefined> {
+    const then = (name: string): Decision => answered(step[name]);
+    const endsAt = Date.parse(step.endsAt as string);
+    if (Number.isNaN(endsAt)) return then('ifFailed');
+    const now = (): number => this.guard['now']().getTime();
+    const ended = (): boolean => !(now() <= endsAt);
+    if (ended()) return then('ifEnded');
+    /** `first`, `used`, `ended` or `failed`. */
+    const mark = async (slot: Slot): Promise<string> => {
+      try {
+        const at = now();
+        const until = slot.expiresAt * 1000;
+        if (!(at <= until)) return 'ended';
+        const first: unknown = await this.guard['store'].checkAndMark(slot.key, until, at);
+        if (first === true) return 'first';
+        return first === false ? 'used' : 'failed';
+      } catch {
+        return 'failed';
+      }
+    };
+    const refusals: Record<string, string> = { used: 'ifReplayed', ended: 'ifEnded', failed: 'ifFailed' };
+    const counted = await mark(step.counted as Slot);
+    if (counted !== 'first') return then(refusals[counted]);
+    if (!Array.isArray(step.slots)) return then('ifFailed');
+    for (const slot of step.slots as Slot[]) {
+      const marked = await mark(slot);
+      if (marked === 'first') return ended() ? then('ifEnded') : undefined;
+      if (marked !== 'used') return then(refusals[marked]);
+    }
+    return then('ifUsedUp');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The worker's epoch
+// ---------------------------------------------------------------------------
+
+/** Delivers a signed authority state to every tool and answers with the epoch each one holds. */
+export type PublishEpoch = (state: Json) => number[] | Promise<number[]>;
+
+/** A {@link PublishEpoch} for tools this program can call. */
+export function publishTo(...tools: AuthorityEpochs[]): PublishEpoch {
+  if (tools.length === 0) throw new Error('publishTo needs at least one tool');
+  return (state) => {
+    // Every tool gets it, even when an earlier one did not take it.
+    let problem: unknown;
+    const told: number[] = [];
+    for (const tool of tools) {
+      try {
+        told.push(tool.publish(state));
+      } catch (error) {
+        problem = error;
+      }
+    }
+    if (problem !== undefined) throw problem;
+    return told;
+  };
+}
+
+/** The worker's next authority state, at `afterEpoch + 1`, signed by the governor. */
+export function endWorkerAuthority(
+  governor: Signer,
+  workerDid: string,
+  afterEpoch: number,
+  options: { validSeconds?: number; now?: Date } = {},
+): Promise<Json> {
+  if (!workerDid) throw new Error('workerDid is required');
+  const state = buildAuthorityState({
+    issuerDid: governor.getDid(),
+    credentialId: `urn:uuid:${crypto.randomUUID()}`,
+    authorityEpoch: afterEpoch + 1,
+    validFrom: options.now ?? new Date(),
+    validSeconds: options.validSeconds ?? 300,
+    subjectDid: workerDid,
+  });
+  return governor.attachProof(state as unknown as Json, { created: options.now });
+}
+
+/** Cancels that could not be stored, for every object in this program: by governor and worker, the latest one. */
+const unstored = new Map<string, number>();
+let cancels = 0;
+
+/**
+ * The governor's side of each worker's epoch: stored, published to every tool,
+ * and only then used. A cancel succeeds only when the tools confirm the new
+ * epoch. Give it a store that outlives the program, so a restart carries on.
+ */
+export class IssuingEpochs {
+  private readonly store: LimitStore;
+  private readonly validSeconds?: number;
+  private readonly started = new Set<string>();
+  /** For each worker, the highest epoch the tools answered this object. */
+  private readonly seen = new Map<string, number>();
+
+  constructor(
+    private readonly governor: Signer,
+    private readonly publish: PublishEpoch,
+    options: { store?: LimitStore; validSeconds?: number } = {},
+  ) {
+    this.store = limitStoreOrDefault(options.store);
+    this.validSeconds = options.validSeconds;
+  }
+
+  private markOf(worker: string): string {
+    return JSON.stringify([this.governor.getDid(), worker]);
+  }
+
+  private unsure(worker: string): boolean {
+    return unstored.has(this.markOf(worker));
+  }
+
+  /** Take away the mark of a cancel that failed before `number` was taken. */
+  private through(worker: string, number: number): void {
+    const key = this.markOf(worker);
+    const mark = unstored.get(key);
+    if (mark !== undefined && mark < number) unstored.delete(key);
+  }
+
+  /**
+   * Publish the worker's epoch and give the one to issue under. A second start
+   * of one worker is refused: raise its epoch with {@link cancel}.
+   */
+  async start(workerDid: string): Promise<number> {
+    if (this.started.has(workerDid)) {
+      throw new Error('this worker was already started; raise its epoch with cancel');
+    }
+    // Held from now, so a second start cannot run beside this one.
+    this.started.add(workerDid);
+    try {
+      const unsure = this.unsure(workerDid);
+      if (unsure) {
+        // Finish the cancel that was not stored, so the epoch it was meant to
+        // end is never published as open again.
+        try {
+          return await this.cancel(workerDid);
+        } catch (error) {
+          if (!(error instanceof LimitRefusedError && error.reasons.includes('worker_unknown'))) throw error;
+        }
+      }
+      const number = ++cancels;
+      const epoch = this.epochOf(await this.drive('start', workerDid, unsure));
+      if (unsure) this.through(workerDid, number);
+      return epoch;
+    } catch (error) {
+      this.started.delete(workerDid);
+      throw error;
+    }
+  }
+
+  /** End the worker's tasks, and give its new epoch once every tool has it. */
+  async cancel(workerDid: string): Promise<number> {
+    const number = ++cancels;
+    const failed = (): void => {
+      const key = this.markOf(workerDid);
+      unstored.set(key, Math.max(unstored.get(key) ?? 0, number));
+    };
+    let answer: LimitAnswer & { unstored?: boolean };
+    try {
+      answer = await this.drive('cancel', workerDid, this.unsure(workerDid));
+    } catch (error) {
+      failed();
+      throw error;
+    }
+    if (answer.unstored === true) failed();
+    const epoch = this.epochOf(answer);
+    this.through(workerDid, number);
+    return epoch;
+  }
+
+  /**
+   * The epoch to issue this worker's grants under. Throws when it has none:
+   * never started, or its newest state is not yet everywhere.
+   */
+  async read(workerDid: string): Promise<number> {
+    return this.epochOf(await this.drive('read', workerDid, this.unsure(workerDid)));
+  }
+
+  private epochOf(answer: LimitAnswer): number {
+    const epoch = Number((allowedOrThrow(answer).numbers as { epoch?: unknown } | null)?.epoch);
+    if (!Number.isSafeInteger(epoch)) throw new Error('the core gave no answer');
+    return epoch;
+  }
+
+  /** The loop of `governor.epoch`. */
+  private async drive(op: string, worker: string, unsure: boolean): Promise<LimitAnswer> {
+    const base: Json = {
+      fn: 'governor.epoch',
+      op,
+      governor: this.governor.getDid(),
+      worker,
+      cancelUnsure: unsure,
+      validSeconds: this.validSeconds,
+    };
+    let state: Json | undefined;
+    let published: Json | undefined;
+    let stored: Json | undefined;
+    let swaps = 0;
+    // The rule bounds its own rounds; this is far past them.
+    for (let round = 0; round < 200; round++) {
+      const step = limitsCall<Record<string, any>>({
+        ...base,
+        now: protocolNow(),
+        seen: this.seen.get(worker),
+        state,
+        published,
+        stored,
+      });
+      if (step.next === 'done') return step.answer;
+      if (step.next === 'read' && stored === undefined) {
+        const found = await readStored(this.store, step.key);
+        if (found === undefined) return step.ifFailed;
+        stored = found;
+      } else if (step.next === 'publish') {
+        const signed = await attach(this.governor, step as unknown as Unsigned);
+        published = await this.told(worker, signed);
+        state = step.state;
+        stored = undefined;
+      } else if (step.next === 'swap') {
+        stored = undefined;
+        const wrote = await swapStored(this.store, step as Parameters<typeof swapStored>[1]);
+        if (wrote === undefined) return step.ifFailed;
+        if (!wrote) {
+          if (++swaps >= MAX_SWAPS) return step.ifBusy;
+          await stepAside(swaps);
+        } else if (step.then !== undefined) {
+          state = step.then;
+          published = undefined;
+        } else {
+          return step.ifSwapped;
+        }
+      } else {
+        break;
+      }
+    }
+    throw new Error('the core gave no answer');
+  }
+
+  /** Publish a state, and remember the highest epoch a tool answered. */
+  private async told(worker: string, state: Json): Promise<Json> {
+    try {
+      const told = await this.publish(state);
+      if (!told.length) return { told: null };
+      this.seen.set(worker, Math.max(this.seen.get(worker) ?? 0, ...told));
+      return { told };
+    } catch {
+      return { failed: true };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The decision record
+// ---------------------------------------------------------------------------
+
+export interface DecisionRecordOptions {
+  assignment: Json;
+  requestId: string;
+  governor: string;
+  verdict: 'allow' | 'deny';
+  reasons?: string[];
+  tools?: unknown;
+  argumentSources?: unknown;
+  grants?: unknown;
+  weightsDigest?: string;
+  configHash?: string;
+  checks?: unknown;
+  timestamp?: string;
+}
+
+/** The unsigned record of one decision. */
+export function buildDecisionRecord(options: DecisionRecordOptions): Json {
+  return limitsCall<{ record: Json }>({
+    ...options,
+    fn: 'governor.record',
+    now: options.timestamp === undefined ? protocolNow() : undefined,
+  }).record;
+}
+
+/** The record with the governor's proof. */
+export async function signDecisionRecord(record: Json, governor: Signer): Promise<Json> {
+  if ('proof' in record) throw new Error('the record is signed already');
+  if (record.governor !== governor.getDid()) throw new Error("the signer is not the record's governor");
+  return governor.attachProof(record);
+}
+
+/**
+ * Whether the record is well formed and holds the governor's own proof, and
+ * why not. The key is `publicKey`, or the one a did:key governor names.
+ */
+export function verifyDecisionRecord(
+  record: Json | string,
+  governorDid: string,
+  publicKey?: BudgetPublicKey,
+): { ok: boolean; reason: string | null } {
+  const { ok, reason } = limitsCall<{ ok: boolean; reason?: string | null }>({
+    fn: 'governor.verifyRecord',
+    record: asText(record),
+    governor: governorDid,
+    publicKey: publicKey === undefined ? undefined : publicKeyMember(publicKey),
+  });
+  return { ok: ok === true, reason: reason ?? null };
+}
+
+/** Add a signed record to a hash-chained audit trail. */
+export function appendDecisionRecord(trail: AuditTrail, record: Json): ReturnType<AuditTrail['append']> {
+  const text = (name: string): string => {
+    const value = record[name];
+    if (typeof value !== 'string') throw new Error(`the record has no ${name}`);
+    return value;
+  };
+  const entry: AuditEntry = {
+    action: 'tool_governor.decision',
+    actor: text('governor'),
+    resource: text('requestId'),
+    decision: text('verdict'),
+    metadata: { requestId: record.requestId, record } as AuditEntry['metadata'],
+    timestamp: text('timestamp'),
+  };
+  return trail.append(entry);
+}
