@@ -2275,7 +2275,7 @@ import { checkParentGrants } from '@vouch-protocol-official/sdk';
 const { refusal, unchecked } = await checkParentGrants(grant);
 \`\`\`
 
-Nothing is fetched. A \`did:key\` grant is always checked. For other issuers, pass their key or DID document (\`key_resolver\` and \`documents\` in Python, \`GrantKeys\` in Go). The names: Go \`signer.CheckParentGrants\`, Rust and C++ \`check_parent_grants\`, .NET \`Vouch.CheckParentGrants\`, Java and Swift \`Vouch.checkParentGrants\`. In Rust, C++, .NET, Java and Swift you pass a JSON request with \`parentCredential\` and \`now\`.
+Nothing is fetched. A \`did:key\` grant is always checked. For other issuers, pass their key or DID document (\`key_resolver\` and \`documents\` in Python, \`GrantKeys\` in Go). The names: Go \`signer.CheckParentGrants\`, Rust \`check_parent_grants_json\`, C++ \`check_parent_grants\`, .NET \`Vouch.CheckParentGrants\`, Java and Swift \`Vouch.checkParentGrants\`. In Rust, C++, .NET, Java and Swift you pass a JSON request with \`parentCredential\` and \`now\`.
 
 ## End every grant at once {#grant-epoch}
 
@@ -3629,7 +3629,7 @@ rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", re
 \`\`\`typescript
 import { Guard, Rules } from '@vouch-protocol-official/sdk';
 
-const guard = new Guard(new Rules({ target: 'crm', roots: ['did:key:z6Mk...'] })
+const guard = new Guard(new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' }));
 \`\`\`
 
@@ -5298,7 +5298,7 @@ The DID is still only a claim. So read the attribute as "a credential claiming t
 
 ## Spans in more languages {#spans-languages}
 
-.NET, Java, Swift and C++ give a \`vouch.delegate\` span when an agent hands on a permission, and .NET, Java and Swift give a \`vouch.live_pass.verify\` span when they check a live pass. A \`vouch.sign\` span covers signing with options, under \`VOUCH_GRANT\`, with a key held elsewhere, and for an MCP call. Each guard can send a span for each decision too. You give it your tracer: Python \`vouch.telemetry.enable\`, TypeScript \`enableTelemetry\`, Go \`signer.EnableTelemetry\`, Rust \`GuardOptions::on_span\`, C++ and .NET \`GuardOptions\`, Java \`Guard.Options.onSpan\`.
+Every language gives a \`vouch.delegate\` span when an agent hands on a permission, and every language but Rust gives a \`vouch.live_pass.verify\` span when it checks a live pass. A \`vouch.sign\` span covers signing with options, under \`VOUCH_GRANT\`, with a key held elsewhere, and for an MCP call. Each guard can send a span for each decision too. You give it your tracer: Python \`vouch.telemetry.enable\`, TypeScript \`enableTelemetry\`, Go \`signer.EnableTelemetry\`, Rust \`GuardOptions::on_span\`, C++ and .NET \`GuardOptions\`, Java \`Guard.Options.onSpan\`.
 `,
       },
       {
@@ -6951,7 +6951,7 @@ This guide helps you keep the same records from any language. Use it when your a
 
 ## What you can do
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same audit trail as Python, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. TypeScript can also check the reasons given for an action.
+TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same audit trail as Python, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action.
 
 \`\`\`python
 from vouch.accountability.audit_trail import AuditTrail

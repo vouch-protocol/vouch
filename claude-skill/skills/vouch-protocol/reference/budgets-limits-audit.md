@@ -374,7 +374,7 @@ evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned
 
 ## The same records in every language
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. TypeScript can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file.
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file.
 
 | What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
 |---|---|---|---|---|---|---|---|

@@ -525,7 +525,7 @@ check = check_parent_grants(grant)   # one grant, or a chain with the root first
 const { refusal, unchecked } = await checkParentGrants(grant);
 ```
 
-Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust and C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
+Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust `check_parent_grants_json`, C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
 
 ## Ending grants by epoch in code
 

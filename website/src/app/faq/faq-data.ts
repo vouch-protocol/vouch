@@ -792,7 +792,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'How do I keep Pacing Profile totals over a restart?',
-        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -804,7 +804,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
         q: 'Can I check a grant before I sign under it?',
         a: `Yes. Signing checks a grant by itself, so this is only for a look first. It checks the signatures of one grant or a whole chain and fetches nothing. It gives back \`refusal\`, empty when all is well, and \`unchecked\`, a list of what it had no key for.
 
-It is \`check_parent_grants\` in Python (\`vouch.delegation.grants\`), Rust and C++, \`checkParentGrants\` in TypeScript, Java and Swift, \`CheckParentGrants\` in Go and .NET.`,
+It is \`check_parent_grants\` in Python (\`vouch.delegation.grants\`) and C++, \`check_parent_grants_json\` in Rust, \`checkParentGrants\` in TypeScript, Java and Swift, \`CheckParentGrants\` in Go and .NET.`,
         helpLinks: [{ label: 'Check grants', href: '/help/#grant-checks' }],
       },
     ],
@@ -1304,7 +1304,7 @@ A robot credential signed in one language checks in every other. Status lists, w
       },
       {
         q: 'Why does is_live say my robot is not live?',
-        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope)\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats.`,
+        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats.`,
         helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
       },
     ],
@@ -1400,7 +1400,7 @@ Guards read the credential from the \`Vouch-Credential\` header and accept up to
         q: 'How do I sign post-quantum with an identity I already have?',
         a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
 
-In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity made with \`create()\` in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start.`,
+In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
     ],
@@ -1641,7 +1641,7 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
       },
       {
         q: 'If my governor restarts, do cancels still hold?',
-        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`gv.publish_to(tools, vitals)\` makes the publish function for you. This is in Python.`,
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. This is in Python.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],

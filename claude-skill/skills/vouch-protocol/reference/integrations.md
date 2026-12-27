@@ -1126,7 +1126,7 @@ rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", re
 ```
 
 ```typescript
-const rules = new Rules({ target: 'crm', roots: ['did:key:z6Mk...'] })
+const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' });
 ```
 

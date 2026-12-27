@@ -1330,7 +1330,7 @@ check = check_parent_grants(grant)   # one grant, or a chain with the root first
 const { refusal, unchecked } = await checkParentGrants(grant);
 ```
 
-Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust and C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
+Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust `check_parent_grants_json`, C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
 
 ### Ending grants by epoch in code
 
@@ -2068,7 +2068,7 @@ In production, swap in one of these:
 
 ### Sizing
 
-The minimum bitstring length in BitstringStatusList §4.2 is 131,072 bits
+The minimum bitstring length in W3C BitstringStatusList §4.2 is 131,072 bits
 (16 KiB uncompressed, ~50 bytes compressed when empty). So one status list
 holds 131,072 credentials.
 
@@ -5656,7 +5656,7 @@ rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", re
 ```
 
 ```typescript
-const rules = new Rules({ target: 'crm', roots: ['did:key:z6Mk...'] })
+const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' });
 ```
 
@@ -8343,7 +8343,7 @@ evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned
 
 ### The same records in every language
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. TypeScript can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file.
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file.
 
 | What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
 |---|---|---|---|---|---|---|---|
