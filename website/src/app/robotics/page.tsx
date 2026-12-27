@@ -47,7 +47,7 @@ const BENEFITS: Benefit[] = [
     {
         problem: 'It was fine at the factory. Is it still fine today?',
         title: "A robot stays trusted only while it proves it's staying in bounds.",
-        body: 'It keeps sending a short signed report of how fast it moved, how fast near people, and where it went. If the reports stop, or show it out of bounds, its trust runs out.',
+        body: 'It keeps sending a short signed report of how fast it moved, how fast near people, and where it went. Each report says whether its moves were checked against its limits, and only a checked report keeps it trusted. If the reports stop, or show it out of bounds, its trust runs out.',
         seeHow: '/help/#robotics-liveness',
         tryIt: '/demos/robotics/#odd',
     },
@@ -90,7 +90,7 @@ const CAPABILITIES = [
     {
         num: 'iii.',
         title: 'Physical capability scope',
-        body: 'Max force, a slower speed near people, allowed zones, and shift windows, carried in a signed credential and checked before the actuator moves. A delegated scope can only narrow, never widen, its parent.',
+        body: 'Max force, a slower speed near people, allowed zones, and shift windows, carried in a signed credential and checked before the actuator moves. An action must state every value its limits cover, and one that does not say whether a person is near is checked as if one were. A delegated scope can only narrow, never widen, its parent.',
         module: 'vouch.profiles.robotics.capability',
     },
     {
@@ -114,7 +114,7 @@ const CAPABILITIES = [
     {
         num: 'vii.',
         title: 'Living trust heartbeat',
-        body: 'A robot heartbeats with a signed summary of what it physically did each interval (peak force, peak speed, speed near people, zone breaches) and whether it stayed inside its envelope. It is trusted only while a fresh, in-envelope heartbeat keeps arriving, so trust is earned continuously rather than granted once at the factory.',
+        body: 'A robot heartbeats with a signed summary of what it physically did each interval (peak force, peak speed, speed near people, zone breaches) and whether it stayed inside its envelope. It is trusted only while a fresh, in-envelope heartbeat keeps arriving, and only when the heartbeat says its moves were checked against its limits, so trust is earned continuously rather than granted once at the factory.',
         module: 'vouch.profiles.robotics.liveness',
     },
     {

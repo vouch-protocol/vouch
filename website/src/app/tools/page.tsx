@@ -37,13 +37,32 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch scan',
-                blurb: 'Find leaked Vouch key material in your code before it ships: a private key in a file, a seed in an env var, a DID document carrying a private key.',
+                blurb: 'Find leaked Vouch Protocol keys in your code before they ship: a private key in a file, a seed in an env var, a post-quantum key, a recovery share. The report is safe to share, because each key shows as [hidden], and a build stops when it finds one.',
                 start: 'vouch scan .',
             },
             {
                 name: 'vouch sign and verify',
                 blurb: 'Sign any payload and verify it from the command line.',
                 start: 'vouch sign "hello"',
+            },
+            {
+                name: 'vouch connect',
+                blurb: 'Use a protected MCP server from Codex, Claude Code or any MCP client. It signs each tool call on its way out, under the grant VOUCH_GRANT names, and shows you what each tool will be signed for. The assistant never touches a credential.',
+                start: 'VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp --save',
+                href: '/concepts/connect/',
+                hrefLabel: 'How it works →',
+            },
+            {
+                name: 'vouch delegate',
+                blurb: 'Give another agent part of what you may do, for a set time. --max-spend caps what each action may spend, and --status-list lets you take the grant back on every server at once.',
+                start: 'vouch delegate --to AGENT_DID --action read --resource reports --valid-for 8h --out grant.json',
+            },
+            {
+                name: 'vouch revoke',
+                blurb: 'Stop an agent, or one grant, at your server from its next call on, with no restart. --undo lets it in again. From code, guard.revoke does the same, in every SDK.',
+                start: 'vouch revoke did:key:z6Mk...',
+                href: '/concepts/revocation/',
+                hrefLabel: 'How it works →',
             },
             {
                 name: 'vouch sidecar',
@@ -90,6 +109,11 @@ const GROUPS: Group[] = [
                 start: 'vouch history did:key:z6Mk...',
             },
             {
+                name: 'Your first guarded server',
+                blurb: 'A notebook you can run, step by step: start a guarded MCP server, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper a smaller permission and see it stay inside it.',
+                start: 'jupyter notebook examples/notebooks/01-first-guarded-server.ipynb',
+            },
+            {
                 name: 'The Rogue Agent demo',
                 blurb: 'A sixty-second demo: a real agent is accepted, an impersonator is rejected, a tampered credential is rejected. All local, no setup.',
                 start: 'python examples/00_the_rogue_agent.py',
@@ -123,12 +147,12 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS peer certificate itself. Python, TypeScript and Go.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the Python, TypeScript and Go guards read the caller’s SPIFFE ID from its TLS certificate themselves. The others check the ID you hand them.',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
                 name: 'OpenTelemetry traces',
-                blurb: 'Sign, verify and guard decisions as spans in your own traces, with the reason for every refusal. No call arguments or keys ever go on a span. Python, TypeScript and the Go sidecar.',
+                blurb: 'Sign, verify and guard decisions as spans in your own traces, with the reason for every refusal. No call arguments or keys ever go on a span. In all eight SDKs and the Go sidecar.',
                 start: 'pip install "vouch-protocol[tracing]"',
             },
             {
@@ -204,7 +228,7 @@ const GROUPS: Group[] = [
             { name: 'Mastra and the Vercel AI SDK', blurb: 'In TypeScript, signMastraTools and signAiSdkTools sign each tool before it runs and hand the tool its credential.', start: 'npm install @vouch-protocol-official/sdk' },
             { name: 'MLflow', blurb: 'Signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.', start: 'pip install "vouch-protocol[mlflow]"' },
             { name: 'safetensors', blurb: 'Embeds a credential in a .safetensors header, complementary to OpenSSF Model Signing, so a model carries who produced it.', start: 'pip install "vouch-protocol[safetensors]"' },
-            { name: 'MCP server guard', blurb: 'Change one import and every tool on your MCP server checks a credential before it runs. In Python it is vouch.guard.mcp; in TypeScript it is the mcp-guard package.', start: 'npm install @vouch-protocol-official/mcp-guard' },
+            { name: 'MCP server guard', blurb: 'Change one import and every tool on your MCP server checks a credential before it runs. In Python it is vouch.guard.mcp; in TypeScript it is the mcp-guard package. It works with MCP 1.x and with the newest MCP, 2.x.', start: 'npm install @vouch-protocol-official/mcp-guard' },
         ],
     },
     {
@@ -215,7 +239,7 @@ const GROUPS: Group[] = [
             { name: 'Python', blurb: 'The full reference implementation, running on the shared core.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node, running on the shared core.', start: 'npm i @vouch-protocol-official/sdk' },
             { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core. Ready-made binaries for Linux, macOS and Windows, or the container image.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
-            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
+            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. Its sdk feature (new in the next release) adds AgentIdentity, a guard and rules in code. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
             {
                 name: 'Raspberry Pi',
                 blurb: 'Ready-made wheels for 64-bit and 32-bit Raspberry Pi OS, so the install needs no compiler. Covers the Pi 2, 3, 4, 5 and Zero 2 W.',
@@ -230,10 +254,10 @@ const GROUPS: Group[] = [
                 href: '/help/#microcontrollers',
                 hrefLabel: 'Microcontroller guide →',
             },
-            { name: 'Java and Kotlin', blurb: 'On the JVM.', start: 'io.github.vouch-protocol:vouch-core' },
-            { name: '.NET', blurb: 'For C#.', start: 'VouchProtocol.Core', tag: 'Preview' },
-            { name: 'Swift', blurb: 'For iOS and macOS.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
-            { name: 'C and WebAssembly', blurb: 'For native, embedded, browser, and edge.', tag: 'Preview' },
+            { name: 'Java and Kotlin', blurb: 'On the JVM. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'io.github.vouch-protocol:vouch-core' },
+            { name: '.NET', blurb: 'For C#. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'VouchProtocol.Core', tag: 'Preview' },
+            { name: 'Swift', blurb: 'For iOS and macOS. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
+            { name: 'C, C++ and WebAssembly', blurb: 'For native, embedded, browser, and edge. In C++, vouch::AgentIdentity and vouch::Guard (new in the next release).', tag: 'Preview' },
         ],
     },
     {
