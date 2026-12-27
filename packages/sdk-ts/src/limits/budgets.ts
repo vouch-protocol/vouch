@@ -99,6 +99,19 @@ export interface BudgetVerifierOptions {
  * month belong to the issuer, the agent, the currency and the scopes, so a
  * renewed budget carries them on. They are kept in the store, not in this
  * object. A total the store cannot give is a refusal.
+ *
+ * @example
+ * ```ts
+ * import { BudgetVerifier, MemoryLimitStore, buildBudgetCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bossId = await generateDidKeyIdentity();
+ * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const budget = await buildBudgetCredential(boss, { subjectDid: 'did:example:agent', currency: 'USD', daily: '100' });
+ * const publicKey = await boss.getPublicKeyMultikey();
+ * const verifier = new BudgetVerifier(budget, { publicKey, agentDid: 'did:example:agent', store: new MemoryLimitStore() });
+ * console.log((await verifier.checkAndRecord('60', { currency: 'USD' })).allowed); // true
+ * console.log((await verifier.checkAndRecord('60', { currency: 'USD' })).reasons); // ['over_daily']
+ * ```
  */
 export class BudgetVerifier {
   private readonly request: Record<string, unknown>;
@@ -194,7 +207,24 @@ export interface BudgetCredentialOptions {
   now?: Date;
 }
 
-/** A budget credential signed by the principal that grants it (`signer`). */
+/**
+ * A budget credential signed by the principal that grants it (`signer`).
+ *
+ * @example
+ * ```ts
+ * import { buildBudgetCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bossId = await generateDidKeyIdentity();
+ * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const budget = await buildBudgetCredential(boss, {
+ *   subjectDid: 'did:example:agent',
+ *   currency: 'USD',
+ *   perTransaction: '25',
+ *   daily: '100',
+ * });
+ * console.log(budget.proof);
+ * ```
+ */
 export async function buildBudgetCredential(
   signer: Signer,
   options: BudgetCredentialOptions
@@ -222,6 +252,22 @@ export async function buildBudgetCredential(
  * Check one payment an outside mandate states (`amount`, `currency` and
  * optionally `payee`) against the budget's own limits. Nothing is read from a
  * store and nothing is counted.
+ *
+ * @example
+ * ```ts
+ * import { buildBudgetCredential, verifyMandateWithinBudget, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bossId = await generateDidKeyIdentity();
+ * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const budget = await buildBudgetCredential(boss, { subjectDid: 'did:example:agent', currency: 'USD', daily: '100' });
+ * const publicKey = await boss.getPublicKeyMultikey();
+ * const verdict = verifyMandateWithinBudget(
+ *   budget,
+ *   { amount: '40', currency: 'USD' },
+ *   { budgetPublicKey: publicKey, agentDid: 'did:example:agent' },
+ * );
+ * console.log(verdict.allowed); // true
+ * ```
  */
 export function verifyMandateWithinBudget(
   credential: Record<string, unknown> | string,

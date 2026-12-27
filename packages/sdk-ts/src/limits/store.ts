@@ -55,6 +55,16 @@ interface Held {
  * and then a new one is refused. Whether a record is past its time is judged
  * by how long this process has run since it was written, so a clock set ahead
  * never ends a record early.
+ *
+ * @example
+ * ```ts
+ * import { MemoryLimitStore } from '@vouch-protocol-official/sdk';
+ *
+ * const store = new MemoryLimitStore();
+ * console.log(store.swap('spent', null, '40', null)); // true: nothing was there
+ * console.log(store.swap('spent', null, '90', null)); // false: the record has changed
+ * console.log(store.read('spent')); // '40'
+ * ```
  */
 export class MemoryLimitStore implements LimitStore {
   private readonly records = new Map<string, Held>();
@@ -111,7 +121,16 @@ function wholeAbove(value: number, name: string): number {
 
 let shared: MemoryLimitStore | undefined;
 
-/** The memory store everything in this process shares when given no store. */
+/**
+ * The memory store everything in this process shares when given no store.
+ *
+ * @example
+ * ```ts
+ * import { defaultLimitStore } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(defaultLimitStore() === defaultLimitStore()); // true: one store for the process
+ * ```
+ */
 export function defaultLimitStore(): MemoryLimitStore {
   return (shared ??= new MemoryLimitStore());
 }
@@ -135,6 +154,18 @@ const MAX_FILE_BYTES = 16 * 1024 * 1024;
  * one). Node only. Give the file's full path. A file that is not there is made
  * on the first write, for its owner alone. A file that other users may change,
  * or that cannot be read, is an error, which a limit answers with a refusal.
+ *
+ * @example
+ * ```ts
+ * import { mkdtempSync } from 'node:fs';
+ * import { tmpdir } from 'node:os';
+ * import { join } from 'node:path';
+ * import { FileLimitStore } from '@vouch-protocol-official/sdk';
+ *
+ * const path = join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
+ * new FileLimitStore(path).swap('spent', null, '40', null);
+ * console.log(new FileLimitStore(path).read('spent')); // '40', read back from the file
+ * ```
  */
 export class FileLimitStore implements LimitStore {
   readonly path: string;
@@ -250,7 +281,28 @@ export interface LimitAnswer {
   [member: string]: unknown;
 }
 
-/** A limit refused a change. `reasons` are the codes. */
+/**
+ * A limit refused a change. `reasons` are the codes.
+ *
+ * @example
+ * ```ts
+ * import { LimitRefusedError, ReputationEngine } from '@vouch-protocol-official/sdk';
+ *
+ * // A store that is down.
+ * const engine = new ReputationEngine({
+ *   read: () => {
+ *     throw new Error('down');
+ *   },
+ *   swap: () => false,
+ * });
+ * try {
+ *   await engine.getScore('did:web:agent.example');
+ * } catch (error) {
+ *   if (!(error instanceof LimitRefusedError)) throw error;
+ *   console.log(error.reasons);
+ * }
+ * ```
+ */
 export class LimitRefusedError extends Error {
   readonly reasons: string[];
   constructor(reasons: string[]) {

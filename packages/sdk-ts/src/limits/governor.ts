@@ -104,6 +104,15 @@ function input<T = Json>(kind: string, params: Json): T {
 /**
  * The policy of the governor's guard for {@link InputLevels}: the owner is the
  * root, and others speak only under the owner's grant.
+ *
+ * @example
+ * ```ts
+ * import { Guard, inputPolicy } from '@vouch-protocol-official/sdk';
+ *
+ * const policy = inputPolicy('did:example:owner', 'did:example:governor');
+ * const guard = new Guard(policy, { log: false, audit: false });
+ * console.log(guard.policy);
+ * ```
  */
 export function inputPolicy(ownerDid: string, governorDid: string, options: { maxLifetime?: string } = {}): Policy {
   const { policy } = input<{ policy: Json }>('inputPolicy', {
@@ -114,7 +123,18 @@ export function inputPolicy(ownerDid: string, governorDid: string, options: { ma
   return policyFromObject(policy);
 }
 
-/** The policy of a tool's guard. */
+/**
+ * The policy of a tool's guard.
+ *
+ * @example
+ * ```ts
+ * import { Guard, toolPolicy } from '@vouch-protocol-official/sdk';
+ *
+ * const policy = toolPolicy({ owner: 'did:example:owner', target: 'mail', tools: { send_email: 'routine' } });
+ * const guard = new Guard(policy, { log: false, audit: false });
+ * console.log(guard.policy);
+ * ```
+ */
 export function toolPolicy(options: {
   owner: string;
   target: string;
@@ -125,12 +145,30 @@ export function toolPolicy(options: {
   return policyFromObject(input<{ policy: Json }>('toolPolicy', { ...options }).policy);
 }
 
-/** The SHA-256 of a request's content, in hex. */
+/**
+ * The SHA-256 of a request's content, in hex.
+ *
+ * @example
+ * ```ts
+ * import { contentHash } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(contentHash('send the note to ana@example.com')); // SHA-256 in hex
+ * ```
+ */
 export function contentHash(content: TaskContent): string {
   return input<{ sha256: string }>('hash', contentMember(content)).sha256;
 }
 
-/** The resource a credential for this content names. */
+/**
+ * The resource a credential for this content names.
+ *
+ * @example
+ * ```ts
+ * import { inputResource } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(inputResource('send the note to ana@example.com'));
+ * ```
+ */
 export function inputResource(content: TaskContent): string {
   return input<{ resource: string }>('hash', contentMember(content)).resource;
 }
@@ -144,7 +182,22 @@ function signedInput(kind: string, signer: Signer, params: Json, now?: Date): Pr
   return attach(signer, input<Unsigned>(kind, { ...params, did: signer.getDid(), now: protocolNow(now) }));
 }
 
-/** The owner's credential for a request. */
+/**
+ * The owner's credential for a request.
+ *
+ * @example
+ * ```ts
+ * import { signOwnerRequest, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const credential = await signOwnerRequest(owner, 'pay the rent', {
+ *   governorDid: 'did:example:governor',
+ *   validSeconds: 300,
+ * });
+ * console.log(credential.proof);
+ * ```
+ */
 export function signOwnerRequest(
   owner: Signer,
   content: TaskContent,
@@ -154,7 +207,23 @@ export function signOwnerRequest(
   return signedInput('ownerRequest', owner, { ...contentMember(content), governor: governorDid, validSeconds }, now);
 }
 
-/** The owner's grant that lets a peer speak to the governor in these scopes. */
+/**
+ * The owner's grant that lets a peer speak to the governor in these scopes.
+ *
+ * @example
+ * ```ts
+ * import { peerGrant, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const grant = await peerGrant(owner, 'did:example:peer', {
+ *   scopes: ['data'],
+ *   governorDid: 'did:example:governor',
+ *   validSeconds: 600,
+ * });
+ * console.log(grant.proof);
+ * ```
+ */
 export function peerGrant(
   owner: Signer,
   peerDid: string,
@@ -164,7 +233,29 @@ export function peerGrant(
   return signedInput('peerGrant', owner, { peer: peerDid, scopes, governor: governorDid, validSeconds }, now);
 }
 
-/** A peer's credential for one message, under its grant, saying what it read (`anchors`). */
+/**
+ * A peer's credential for one message, under its grant, saying what it read (`anchors`).
+ *
+ * @example
+ * ```ts
+ * import { peerGrant, signPeerMessage, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const peerId = await generateDidKeyIdentity();
+ * const peer = new Signer({ privateKey: peerId.privateKeyJwk, did: peerId.did! });
+ * const governorDid = 'did:example:governor';
+ * const grant = await peerGrant(owner, peer.getDid(), { scopes: ['data'], governorDid, validSeconds: 600 });
+ * const message = await signPeerMessage(peer, 'the rent is 1200', {
+ *   scope: 'data',
+ *   governorDid,
+ *   grant,
+ *   anchors: [{ type: 'artifact', claim: 'read', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
+ *   validSeconds: 300,
+ * });
+ * console.log(message.proof);
+ * ```
+ */
 export function signPeerMessage(
   peer: Signer,
   content: TaskContent,
@@ -200,7 +291,27 @@ export interface InputLevelsOptions {
   level1BudgetBytes?: number;
 }
 
-/** Says the level of every part of a request: the owner's word, vouched data, or anything else. */
+/**
+ * Says the level of every part of a request: the owner's word, vouched data, or anything else.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * console.log(assignment.denied); // []
+ * ```
+ */
 export class InputLevels {
   /** `guard` is built from {@link inputPolicy}. */
   constructor(
@@ -287,7 +398,39 @@ export interface CompileTaskOptions {
   now?: Date;
 }
 
-/** Check a task policy against the levels of its request, and sign a grant for each tool. */
+/**
+ * Check a task policy against the levels of its request, and sign a grant for each tool.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * // The owner gives the governor a standing grant, and the governor narrows it.
+ * const standing = await owner.sign({
+ *   intent: { action: 'send_email', target: 'mail', resource: 'tool-call', delegatee: governor.getDid() },
+ *   validSeconds: 600,
+ * });
+ * const plan = await compileTask(governor, {
+ *   tools: { send_email: { arguments: { to: { value: 'ana@example.com', source: 'owner' } } } },
+ *   assignment,
+ *   standing,
+ *   worker: worker.getDid(),
+ *   target: 'mail',
+ * });
+ * console.log(Object.keys(plan.grants)); // ['send_email']
+ * ```
+ */
 export async function compileTask(governor: Signer, options: CompileTaskOptions): Promise<TaskPlan> {
   const { standing, now, ...members } = options;
   const standingText = asText(standing);
@@ -333,7 +476,44 @@ export interface GovernedCallOptions {
   now?: Date;
 }
 
-/** The worker signs one call under `grant`, the chain issued for `tool`. */
+/**
+ * The worker signs one call under `grant`, the chain issued for `tool`.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask, signGovernedCall } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * // The owner gives the governor a standing grant, and the governor narrows it.
+ * const standing = await owner.sign({
+ *   intent: { action: 'send_email', target: 'mail', resource: 'tool-call', delegatee: governor.getDid() },
+ *   validSeconds: 600,
+ * });
+ * const plan = await compileTask(governor, {
+ *   tools: { send_email: { arguments: { to: { value: 'ana@example.com', source: 'owner' } } } },
+ *   assignment,
+ *   standing,
+ *   worker: worker.getDid(),
+ *   target: 'mail',
+ * });
+ * const args = { to: 'ana@example.com' };
+ * const call = await signGovernedCall(worker, plan.grants.send_email, 'send_email', args, {
+ *   target: 'mail',
+ *   anchors: [{ type: 'artifact', claim: 'asked', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
+ * });
+ * console.log(call.credential.proof);
+ * ```
+ */
 export async function signGovernedCall(
   worker: Signer,
   grant: Json | Json[] | string,
@@ -405,7 +585,49 @@ function unavailable(note: string): Decision {
   return { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_STORE_UNAVAILABLE, note };
 }
 
-/** The check at the tool, for calls made under task grants. */
+/**
+ * The check at the tool, for calls made under task grants.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask, signGovernedCall, TaskGrantGuard, toolPolicy } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * // The owner gives the governor a standing grant, and the governor narrows it.
+ * const standing = await owner.sign({
+ *   intent: { action: 'send_email', target: 'mail', resource: 'tool-call', delegatee: governor.getDid() },
+ *   validSeconds: 600,
+ * });
+ * const plan = await compileTask(governor, {
+ *   tools: { send_email: { arguments: { to: { value: 'ana@example.com', source: 'owner' } } } },
+ *   assignment,
+ *   standing,
+ *   worker: worker.getDid(),
+ *   target: 'mail',
+ * });
+ * const args = { to: 'ana@example.com' };
+ * const call = await signGovernedCall(worker, plan.grants.send_email, 'send_email', args, {
+ *   target: 'mail',
+ *   anchors: [{ type: 'artifact', claim: 'asked', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
+ * });
+ * const policy = toolPolicy({ owner: owner.getDid(), target: 'mail', tools: { send_email: 'routine' } });
+ * const tool = new TaskGrantGuard(new Guard(policy, { log: false, audit: false }), {
+ *   governorDid: governor.getDid(),
+ * });
+ * const decision = await tool.check(call.credential, 'send_email', args);
+ * console.log(decision.allowed); // true: run the tool with decision.arguments
+ * ```
+ */
 export class TaskGrantGuard {
   /** `guard` is the tool's guard, usually built from {@link toolPolicy}. */
   constructor(
@@ -522,7 +744,20 @@ export class TaskGrantGuard {
 /** Delivers a signed authority state to every tool and answers with the epoch each one holds. */
 export type PublishEpoch = (state: Json) => number[] | Promise<number[]>;
 
-/** A {@link PublishEpoch} for tools this program can call. */
+/**
+ * A {@link PublishEpoch} for tools this program can call.
+ *
+ * @example
+ * ```ts
+ * import { AuthorityEpochs, endWorkerAuthority, publishTo, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const tool = new AuthorityEpochs([governor.getDid()]);
+ * const publish = publishTo(tool);
+ * console.log(await publish(await endWorkerAuthority(governor, 'did:example:worker', 0))); // [1]
+ * ```
+ */
 export function publishTo(...tools: AuthorityEpochs[]): PublishEpoch {
   if (tools.length === 0) throw new Error('publishTo needs at least one tool');
   return (state) => {
@@ -541,7 +776,20 @@ export function publishTo(...tools: AuthorityEpochs[]): PublishEpoch {
   };
 }
 
-/** The worker's next authority state, at `afterEpoch + 1`, signed by the governor. */
+/**
+ * The worker's next authority state, at `afterEpoch + 1`, signed by the governor.
+ *
+ * @example
+ * ```ts
+ * import { AuthorityEpochs, endWorkerAuthority, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const state = await endWorkerAuthority(governor, 'did:example:worker', 0);
+ * const tool = new AuthorityEpochs([governor.getDid()]);
+ * console.log(tool.publish(state)); // 1: grants made under epoch 0 have ended
+ * ```
+ */
 export function endWorkerAuthority(
   governor: Signer,
   workerDid: string,
@@ -568,6 +816,18 @@ let cancels = 0;
  * The governor's side of each worker's epoch: stored, published to every tool,
  * and only then used. A cancel succeeds only when the tools confirm the new
  * epoch. Give it a store that outlives the program, so a restart carries on.
+ *
+ * @example
+ * ```ts
+ * import { AuthorityEpochs, IssuingEpochs, MemoryLimitStore, publishTo, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const tool = new AuthorityEpochs([governor.getDid()]);
+ * const epochs = new IssuingEpochs(governor, publishTo(tool), { store: new MemoryLimitStore() });
+ * console.log(await epochs.start('did:example:worker')); // 0
+ * console.log(await epochs.cancel('did:example:worker')); // 1: the worker's tasks have ended
+ * ```
  */
 export class IssuingEpochs {
   private readonly store: LimitStore;
@@ -751,7 +1011,34 @@ export interface DecisionRecordOptions {
   timestamp?: string;
 }
 
-/** The unsigned record of one decision. */
+/**
+ * The unsigned record of one decision.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * const record = buildDecisionRecord({
+ *   assignment,
+ *   requestId: 'request-1',
+ *   governor: governor.getDid(),
+ *   verdict: 'deny',
+ *   reasons: ['not asked for'],
+ * });
+ * console.log(record);
+ * ```
+ */
 export function buildDecisionRecord(options: DecisionRecordOptions): Json {
   return limitsCall<{ record: Json }>({
     ...options,
@@ -760,7 +1047,35 @@ export function buildDecisionRecord(options: DecisionRecordOptions): Json {
   }).record;
 }
 
-/** The record with the governor's proof. */
+/**
+ * The record with the governor's proof.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * const record = buildDecisionRecord({
+ *   assignment,
+ *   requestId: 'request-1',
+ *   governor: governor.getDid(),
+ *   verdict: 'deny',
+ *   reasons: ['not asked for'],
+ * });
+ * const signed = await signDecisionRecord(record, governor);
+ * console.log(signed.proof);
+ * ```
+ */
 export async function signDecisionRecord(record: Json, governor: Signer): Promise<Json> {
   if ('proof' in record) throw new Error('the record is signed already');
   if (record.governor !== governor.getDid()) throw new Error("the signer is not the record's governor");
@@ -770,6 +1085,32 @@ export async function signDecisionRecord(record: Json, governor: Signer): Promis
 /**
  * Whether the record is well formed and holds the governor's own proof, and
  * why not. The key is `publicKey`, or the one a did:key governor names.
+ *
+ * @example
+ * ```ts
+ * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord, verifyDecisionRecord } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * const record = buildDecisionRecord({
+ *   assignment,
+ *   requestId: 'request-1',
+ *   governor: governor.getDid(),
+ *   verdict: 'deny',
+ *   reasons: ['not asked for'],
+ * });
+ * const signed = await signDecisionRecord(record, governor);
+ * console.log(verifyDecisionRecord(signed, governor.getDid())); // { ok: true, reason: null }
+ * ```
  */
 export function verifyDecisionRecord(
   record: Json | string,
@@ -785,7 +1126,39 @@ export function verifyDecisionRecord(
   return { ok: ok === true, reason: reason ?? null };
 }
 
-/** Add a signed record to a hash-chained audit trail. */
+/**
+ * Add a signed record to a hash-chained audit trail.
+ *
+ * @example
+ * ```ts
+ * import { mkdtempSync } from 'node:fs';
+ * import { tmpdir } from 'node:os';
+ * import { join } from 'node:path';
+ * import { AuditTrail, Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord, appendDecisionRecord } from '@vouch-protocol-official/sdk';
+ *
+ * const ownerId = await generateDidKeyIdentity();
+ * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const governorId = await generateDidKeyIdentity();
+ * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const workerId = await generateDidKeyIdentity();
+ * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
+ * const request = 'send the note to ana@example.com';
+ * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
+ * const assignment = await levels.assign({ owner_policy: request, owner_signature: { credential } });
+ * const record = buildDecisionRecord({
+ *   assignment,
+ *   requestId: 'request-1',
+ *   governor: governor.getDid(),
+ *   verdict: 'deny',
+ *   reasons: ['not asked for'],
+ * });
+ * const signed = await signDecisionRecord(record, governor);
+ * const trail = new AuditTrail(join(mkdtempSync(join(tmpdir(), 'audit-')), 'audit.jsonl'));
+ * appendDecisionRecord(trail, signed);
+ * ```
+ */
 export function appendDecisionRecord(trail: AuditTrail, record: Json): ReturnType<AuditTrail['append']> {
   const text = (name: string): string => {
     const value = record[name];

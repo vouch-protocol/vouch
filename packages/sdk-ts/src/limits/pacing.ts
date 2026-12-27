@@ -46,22 +46,65 @@ export interface PaceEpochOptions {
   statement?: string;
 }
 
-/** The unsigned pace epoch record. */
+/**
+ * The unsigned pace epoch record.
+ *
+ * @example
+ * ```ts
+ * import { paceEpoch } from '@vouch-protocol-official/sdk';
+ *
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * console.log(record.epoch); // 1
+ * ```
+ */
 export function paceEpoch(options: PaceEpochOptions): Json {
   return ask('pace.paceEpoch', { ...options, effectiveFrom: protocolNow(options.effectiveFrom) }, 'record');
 }
 
-/** What endorsements of a pace epoch record bind to. */
+/**
+ * What endorsements of a pace epoch record bind to.
+ *
+ * @example
+ * ```ts
+ * import { epochDigest, paceEpoch } from '@vouch-protocol-official/sdk';
+ *
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * console.log(epochDigest(record));
+ * ```
+ */
 export function epochDigest(record: Json): string {
   return ask('pace.epochDigest', { record }, 'digest');
 }
 
-/** One quorum holder's signed endorsement of a pace epoch. */
+/**
+ * One quorum holder's signed endorsement of a pace epoch.
+ *
+ * @example
+ * ```ts
+ * import { endorseEpoch, paceEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const holderId = await generateDidKeyIdentity();
+ * const holder = new Signer({ privateKey: holderId.privateKeyJwk, did: holderId.did! });
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * const endorsement = await endorseEpoch(holder, record);
+ * console.log(endorsement.proof);
+ * ```
+ */
 export function endorseEpoch(holder: Signer, record: Json): Promise<Json> {
   return signed(holder, 'pace.endorseEpoch', 'holder', { record });
 }
 
-/** Who holds shares of the pace control, and how many must agree. */
+/**
+ * Who holds shares of the pace control, and how many must agree.
+ *
+ * @example
+ * ```ts
+ * import { QuorumPolicy } from '@vouch-protocol-official/sdk';
+ *
+ * const policy = new QuorumPolicy(['did:example:alice', 'did:example:bob', 'did:example:carol'], 2);
+ * console.log(policy.minimum); // 2
+ * ```
+ */
 export class QuorumPolicy {
   readonly holders: readonly string[];
   readonly minimum: number;
@@ -80,6 +123,19 @@ export class QuorumPolicy {
 /**
  * The reasons a pace epoch is not in force. None means a quorum of distinct
  * named holders signed this exact record.
+ *
+ * @example
+ * ```ts
+ * import { QuorumPolicy, endorseEpoch, paceEpoch, verifyEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const aliceId = await generateDidKeyIdentity();
+ * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const policy = new QuorumPolicy([alice.getDid()], 1);
+ * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * const reasons = verifyEpoch(record, [await endorseEpoch(alice, record)], policy, keys);
+ * console.log(reasons); // [] means the epoch is in force
+ * ```
  */
 export function verifyEpoch(
   record: Json,
@@ -94,7 +150,17 @@ export function verifyEpoch(
   );
 }
 
-/** The epoch in force, or null. It never goes back. */
+/**
+ * The epoch in force, or null. It never goes back.
+ *
+ * @example
+ * ```ts
+ * import { paceEpoch, selectEpoch } from '@vouch-protocol-official/sdk';
+ *
+ * const records = [paceEpoch({ epoch: 1, paceLambda: 0.001 }), paceEpoch({ epoch: 2, paceLambda: 0.01 })];
+ * console.log(selectEpoch(records)?.epoch); // 2
+ * ```
+ */
 export function selectEpoch(
   records: readonly Json[],
   options: { at?: PacingTime; floorEpoch?: number; lastAccepted?: Json | null } = {}
@@ -117,7 +183,17 @@ export interface EffectiveLambdaOptions {
   at?: PacingTime;
 }
 
-/** The decay rate to apply now. `record` may be null. */
+/**
+ * The decay rate to apply now. `record` may be null.
+ *
+ * @example
+ * ```ts
+ * import { effectiveLambda, paceEpoch } from '@vouch-protocol-official/sdk';
+ *
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * console.log(effectiveLambda(record)); // 0.001
+ * ```
+ */
 export function effectiveLambda(record: Json | null, options: EffectiveLambdaOptions = {}): number {
   const { lastObserved, at, ...rest } = options;
   return ask(
@@ -132,7 +208,17 @@ export function effectiveLambda(record: Json | null, options: EffectiveLambdaOpt
   );
 }
 
-/** A grant's standing at a time, 0 before `anchoredAt`. */
+/**
+ * A grant's standing at a time, 0 before `anchoredAt`.
+ *
+ * @example
+ * ```ts
+ * import { effectiveStanding } from '@vouch-protocol-official/sdk';
+ *
+ * const anchoredAt = new Date(Date.now() - 60_000);
+ * console.log(effectiveStanding({ anchoredAt, initialStanding: 1, paceLambda: 0.001 })); // a little under 1
+ * ```
+ */
 export function effectiveStanding(options: {
   anchoredAt: PacingTime;
   initialStanding: number;
@@ -146,17 +232,45 @@ export function effectiveStanding(options: {
   );
 }
 
-/** The consequence classes still open at this standing. */
+/**
+ * The consequence classes still open at this standing.
+ *
+ * @example
+ * ```ts
+ * import { permittedClasses } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(permittedClasses(1)); // every class that full standing keeps open
+ * ```
+ */
 export function permittedClasses(standing: number, thresholds?: Record<string, number>): string[] {
   return ask('pace.permittedClasses', { standing, thresholds }, 'classes');
 }
 
-/** Whether an operation of this class may proceed. */
+/**
+ * Whether an operation of this class may proceed.
+ *
+ * @example
+ * ```ts
+ * import { permits } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(permits('routine', 1)); // true
+ * ```
+ */
 export function permits(consequenceClass: string, standing: number, thresholds?: Record<string, number>): boolean {
   return ask<unknown>('pace.permits', { consequenceClass, standing, thresholds }, 'permits') === true;
 }
 
-/** How long a grant takes to lose half its standing; Infinity when never. */
+/**
+ * How long a grant takes to lose half its standing; Infinity when never.
+ *
+ * @example
+ * ```ts
+ * import { halfLifeSeconds } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(halfLifeSeconds(0.001)); // about 693 seconds
+ * console.log(halfLifeSeconds(0)); // Infinity: it never fades
+ * ```
+ */
 export function halfLifeSeconds(paceLambda: number): number {
   return ask<number | null>('pace.halfLifeSeconds', { paceLambda }, 'seconds') ?? Infinity;
 }
@@ -187,6 +301,21 @@ export interface PaceKeeperOptions {
  * first use a keeper needs `floorEpoch` or `newKeeper`. A refusal never means
  * "use your default rate": keep the last pace you had, or the stricter of that
  * and your rate for a stale pace.
+ *
+ * @example
+ * ```ts
+ * import { MemoryLimitStore, PaceKeeper, QuorumPolicy, endorseEpoch, paceEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const aliceId = await generateDidKeyIdentity();
+ * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const policy = new QuorumPolicy([alice.getDid()], 1);
+ * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
+ * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
+ * const candidate = JSON.stringify({ record, endorsements: [await endorseEpoch(alice, record)] });
+ * const keeper = new PaceKeeper(policy, keys, { store: new MemoryLimitStore(), newKeeper: true });
+ * const answer = await keeper.accept([candidate]);
+ * console.log(answer.pace?.epoch); // 1
+ * ```
  */
 export class PaceKeeper {
   private readonly keys: Json;
@@ -244,17 +373,47 @@ function tensorList(tensors: readonly Tensor[]): Json[] {
   });
 }
 
-/** The digest of a parameter set in its canonical order. */
+/**
+ * The digest of a parameter set in its canonical order.
+ *
+ * @example
+ * ```ts
+ * import { canonicalTensorDigest } from '@vouch-protocol-official/sdk';
+ *
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * console.log(canonicalTensorDigest(tensors));
+ * ```
+ */
 export function canonicalTensorDigest(tensors: readonly Tensor[]): string {
   return ask('loadAuth.canonicalTensorDigest', { tensors: tensorList(tensors) }, 'digest');
 }
 
-/** The identifier the parameters name themselves by. */
+/**
+ * The identifier the parameters name themselves by.
+ *
+ * @example
+ * ```ts
+ * import { canonicalTensorDigest, deriveWeightIdentifier } from '@vouch-protocol-official/sdk';
+ *
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * console.log(deriveWeightIdentifier(canonicalTensorDigest(tensors)));
+ * ```
+ */
 export function deriveWeightIdentifier(tensorDigest: string): string {
   return ask('loadAuth.deriveWeightIdentifier', { tensorDigest }, 'identifier');
 }
 
-/** Digest a parameter set and derive its identifier. */
+/**
+ * Digest a parameter set and derive its identifier.
+ *
+ * @example
+ * ```ts
+ * import { identifierFor } from '@vouch-protocol-official/sdk';
+ *
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * console.log(identifierFor(tensors));
+ * ```
+ */
 export function identifierFor(tensors: readonly Tensor[]): string {
   return ask('loadAuth.identifierFor', { tensors: tensorList(tensors) }, 'identifier');
 }
@@ -271,7 +430,22 @@ export interface LoadAuthorizationOptions {
   runtimeClasses?: string[];
 }
 
-/** The unsigned load authorization record. */
+/**
+ * The unsigned load authorization record.
+ *
+ * @example
+ * ```ts
+ * import { identifierFor, loadAuthorization } from '@vouch-protocol-official/sdk';
+ *
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * const record = loadAuthorization({
+ *   weightIdentifier: identifierFor(tensors),
+ *   envelope: { maxConsequenceClass: 'routine', maxCalls: 10 },
+ *   decayLambda: 0,
+ * });
+ * console.log(record);
+ * ```
+ */
 export function loadAuthorization(options: LoadAuthorizationOptions): Json {
   return ask(
     'loadAuth.loadAuthorization',
@@ -280,17 +454,65 @@ export function loadAuthorization(options: LoadAuthorizationOptions): Json {
   );
 }
 
-/** What endorsements of a load authorization bind to. */
+/**
+ * What endorsements of a load authorization bind to.
+ *
+ * @example
+ * ```ts
+ * import { authorizationDigest, identifierFor, loadAuthorization } from '@vouch-protocol-official/sdk';
+ *
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * const record = loadAuthorization({
+ *   weightIdentifier: identifierFor(tensors),
+ *   envelope: { maxConsequenceClass: 'routine', maxCalls: 10 },
+ *   decayLambda: 0,
+ * });
+ * console.log(authorizationDigest(record));
+ * ```
+ */
 export function authorizationDigest(record: Json): string {
   return ask('loadAuth.authorizationDigest', { record }, 'digest');
 }
 
-/** One quorum holder's signed endorsement of a load authorization. */
+/**
+ * One quorum holder's signed endorsement of a load authorization.
+ *
+ * @example
+ * ```ts
+ * import { endorseAuthorization, identifierFor, loadAuthorization, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const holderId = await generateDidKeyIdentity();
+ * const holder = new Signer({ privateKey: holderId.privateKeyJwk, did: holderId.did! });
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * const record = loadAuthorization({
+ *   weightIdentifier: identifierFor(tensors),
+ *   envelope: { maxConsequenceClass: 'routine', maxCalls: 10 },
+ *   decayLambda: 0,
+ * });
+ * const endorsement = await endorseAuthorization(holder, record);
+ * console.log(endorsement.proof);
+ * ```
+ */
 export function endorseAuthorization(holder: Signer, record: Json): Promise<Json> {
   return signed(holder, 'loadAuth.endorseAuthorization', 'holder', { record });
 }
 
-/** A runtime's signed statement of its class and configuration. */
+/**
+ * A runtime's signed statement of its class and configuration.
+ *
+ * @example
+ * ```ts
+ * import { runtimeAttestation, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const runtimeId = await generateDidKeyIdentity();
+ * const runtime = new Signer({ privateKey: runtimeId.privateKeyJwk, did: runtimeId.did! });
+ * const statement = await runtimeAttestation(runtime, {
+ *   runtimeClass: 'sandboxed',
+ *   configuration: { network: 'off' },
+ * });
+ * console.log(statement.proof);
+ * ```
+ */
 export function runtimeAttestation(
   runtime: Signer,
   options: { runtimeClass: string; configuration: Json }
@@ -298,12 +520,33 @@ export function runtimeAttestation(
   return signed(runtime, 'loadAuth.runtimeAttestation', 'runtime', { ...options });
 }
 
-/** The envelope in force at a standing. */
+/**
+ * The envelope in force at a standing.
+ *
+ * @example
+ * ```ts
+ * import { attenuateEnvelope } from '@vouch-protocol-official/sdk';
+ *
+ * const envelope = { maxConsequenceClass: 'routine', maxCalls: 10 };
+ * console.log(attenuateEnvelope(envelope, 0.5)); // never more than the envelope grants
+ * ```
+ */
 export function attenuateEnvelope(envelope: Json, standing: number, thresholds?: Record<string, number>): Json {
   return ask('loadAuth.attenuateEnvelope', { envelope, standing, thresholds }, 'envelope');
 }
 
-/** Whether `derived` grants nothing that `authorized` does not. */
+/**
+ * Whether `derived` grants nothing that `authorized` does not.
+ *
+ * @example
+ * ```ts
+ * import { isAttenuation } from '@vouch-protocol-official/sdk';
+ *
+ * const envelope = { maxConsequenceClass: 'routine', maxCalls: 10 };
+ * console.log(isAttenuation({ ...envelope, maxCalls: 5 }, envelope)); // true
+ * console.log(isAttenuation({ ...envelope, maxCalls: 50 }, envelope)); // false
+ * ```
+ */
 export function isAttenuation(derived: Json, authorized: Json): boolean {
   return ask<unknown>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation') === true;
 }
@@ -328,7 +571,34 @@ export interface LoadDecision {
   reasons: string[];
 }
 
-/** Whether these exact parameters may be loaded now, and under what envelope. */
+/**
+ * Whether these exact parameters may be loaded now, and under what envelope.
+ *
+ * @example
+ * ```ts
+ * import { QuorumPolicy, checkLoad, endorseAuthorization, identifierFor, loadAuthorization, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const aliceId = await generateDidKeyIdentity();
+ * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const policy = new QuorumPolicy([alice.getDid()], 1);
+ * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
+ * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
+ * const record = loadAuthorization({
+ *   weightIdentifier: identifierFor(tensors),
+ *   envelope: { maxConsequenceClass: 'routine', maxCalls: 10 },
+ *   decayLambda: 0,
+ * });
+ * const decision = checkLoad({
+ *   record,
+ *   endorsements: [await endorseAuthorization(alice, record)],
+ *   policy,
+ *   holderPublicKeys: keys,
+ *   tensors,
+ *   deploymentClass: 'routine',
+ * });
+ * console.log(decision.admitted); // true
+ * ```
+ */
 export function checkLoad(options: CheckLoadOptions): LoadDecision {
   const decision = limitsCall<LoadDecision>({
     ...options,

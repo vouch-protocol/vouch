@@ -67,6 +67,15 @@ export interface ReputationConfig {
  * Keeps one score for each agent. Every method throws a
  * {@link LimitRefusedError} when the store cannot answer, never a middle
  * score.
+ *
+ * @example
+ * ```ts
+ * import { MemoryLimitStore, ReputationEngine } from '@vouch-protocol-official/sdk';
+ *
+ * const engine = new ReputationEngine(new MemoryLimitStore());
+ * console.log((await engine.recordSuccess('did:web:agent.example')).score); // 51
+ * console.log((await engine.recordFailure('did:web:agent.example')).score); // 49
+ * ```
  */
 export class ReputationEngine {
   private readonly store: LimitStore;
@@ -152,30 +161,123 @@ export interface PenaltyReceiptOptions extends ReceiptOptions {
   dimension?: string;
 }
 
-/** A signed receipt for one interaction. */
+/**
+ * A signed receipt for one interaction.
+ *
+ * @example
+ * ```ts
+ * import { buildStateReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * console.log(receipt.proof);
+ * ```
+ */
 export function buildStateReceipt(relyingParty: Signer, options: StateReceiptOptions): Promise<Json> {
   const { now, ...members } = options;
   return signed(relyingParty, 'receipt', { ...members, kind: 'state' }, now);
 }
 
-/** A signed receipt for a penalty. */
+/**
+ * A signed receipt for a penalty.
+ *
+ * @example
+ * ```ts
+ * import { buildPenaltyReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const penalty = await buildPenaltyReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-2',
+ *   penaltyKind: 'sla_breach',
+ * });
+ * console.log(penalty.proof);
+ * ```
+ */
 export function buildPenaltyReceipt(authority: Signer, options: PenaltyReceiptOptions): Promise<Json> {
   const { now, ...members } = options;
   return signed(authority, 'receipt', { ...members, kind: 'penalty' }, now);
 }
 
-/** A receipt's content digest: its canonical form without the proof. */
+/**
+ * A receipt's content digest: its canonical form without the proof.
+ *
+ * @example
+ * ```ts
+ * import { buildStateReceipt, receiptDigest, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * console.log(receiptDigest(receipt));
+ * ```
+ */
 export function receiptDigest(receipt: Json): string {
   const { digest } = proofCall<{ digest: string }>({ op: 'contentDigest', document: receipt });
   return `u${Buffer.from(unb64(digest)).toString('base64url')}`;
 }
 
-/** A signed dispute of a receipt. */
+/**
+ * A signed dispute of a receipt.
+ *
+ * @example
+ * ```ts
+ * import { buildDispute, buildStateReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const agentId = await generateDidKeyIdentity();
+ * const agent = new Signer({ privateKey: agentId.privateKeyJwk, did: agentId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * const dispute = await buildDispute(agent, receipt, 'I did not do this');
+ * console.log(dispute.proof);
+ * ```
+ */
 export function buildDispute(challenger: Signer, receipt: SignedRecord, reason: string, now?: Date): Promise<Json> {
   return signed(challenger, 'dispute', { receipt: recordText(receipt), reason }, now);
 }
 
-/** An arbiter's signed answer to a dispute. */
+/**
+ * An arbiter's signed answer to a dispute.
+ *
+ * @example
+ * ```ts
+ * import { buildDispute, buildDisputeResolution, buildStateReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const agentId = await generateDidKeyIdentity();
+ * const agent = new Signer({ privateKey: agentId.privateKeyJwk, did: agentId.did! });
+ * const arbiterId = await generateDidKeyIdentity();
+ * const arbiter = new Signer({ privateKey: arbiterId.privateKeyJwk, did: arbiterId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * const dispute = await buildDispute(agent, receipt, 'I did not do this');
+ * const resolution = await buildDisputeResolution(arbiter, dispute, true, { rationale: 'no such order' });
+ * console.log(resolution.proof);
+ * ```
+ */
 export function buildDisputeResolution(
   arbiter: Signer,
   dispute: SignedRecord,
@@ -201,7 +303,22 @@ export interface ReputationCredentialOptions {
   now?: Date;
 }
 
-/** A signed score at one moment. */
+/**
+ * A signed score at one moment.
+ *
+ * @example
+ * ```ts
+ * import { buildReputationCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const snapshot = await buildReputationCredential(bank, {
+ *   agent: 'did:example:agent',
+ *   score: { version: '1', composite: 72, dimensions: {} },
+ * });
+ * console.log(snapshot.proof);
+ * ```
+ */
 export function buildReputationCredential(issuer: Signer, options: ReputationCredentialOptions): Promise<Json> {
   const { now, ...members } = options;
   return signed(issuer, 'snapshot', members, now);
@@ -226,13 +343,38 @@ export interface ReputationProofOptions {
   now?: Date;
 }
 
-/** A signed proof that says whether each predicate holds, and never the score. */
+/**
+ * A signed proof that says whether each predicate holds, and never the score.
+ *
+ * @example
+ * ```ts
+ * import { buildReputationProof, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const proof = await buildReputationProof(bank, {
+ *   agent: 'did:example:agent',
+ *   score: { composite: 72, dimensions: {} },
+ *   predicates: [{ path: 'composite', op: '>=', value: 50 }],
+ * });
+ * console.log(proof.proof);
+ * ```
+ */
 export function buildReputationProof(issuer: Signer, options: ReputationProofOptions): Promise<Json> {
   const { now, ...members } = options;
   return signed(issuer, 'proof', members, now);
 }
 
-/** Where an agent publishes its receipts. */
+/**
+ * Where an agent publishes its receipts.
+ *
+ * @example
+ * ```ts
+ * import { reputationPointer } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(reputationPointer({ registry: 'https://registry.example' }));
+ * ```
+ */
 export function reputationPointer(options: {
   registry: string;
   record?: string;
@@ -268,23 +410,122 @@ function verify(type: string, record: SignedRecord, publicKey: BudgetPublicKey, 
   };
 }
 
+/**
+ * Check that a receipt for one interaction was signed by the holder of `publicKey`.
+ *
+ * @example
+ * ```ts
+ * import { buildStateReceipt, verifyStateReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * const publicKey = await bank.getPublicKeyMultikey();
+ * console.log(verifyStateReceipt(receipt, publicKey).allowed); // true
+ * ```
+ */
 export function verifyStateReceipt(receipt: SignedRecord, publicKey: BudgetPublicKey): RecordCheck {
   return verify('state', receipt, publicKey);
 }
 
+/**
+ * Check that a penalty receipt was signed by the holder of `publicKey`.
+ *
+ * @example
+ * ```ts
+ * import { buildPenaltyReceipt, verifyPenaltyReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const penalty = await buildPenaltyReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-2',
+ *   penaltyKind: 'sla_breach',
+ * });
+ * const publicKey = await bank.getPublicKeyMultikey();
+ * console.log(verifyPenaltyReceipt(penalty, publicKey).allowed); // true
+ * ```
+ */
 export function verifyPenaltyReceipt(receipt: SignedRecord, publicKey: BudgetPublicKey): RecordCheck {
   return verify('penalty', receipt, publicKey);
 }
 
+/**
+ * Check that a dispute was signed by the holder of `publicKey`.
+ *
+ * @example
+ * ```ts
+ * import { buildDispute, buildStateReceipt, verifyDispute, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const agentId = await generateDidKeyIdentity();
+ * const agent = new Signer({ privateKey: agentId.privateKeyJwk, did: agentId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * const dispute = await buildDispute(agent, receipt, 'I did not do this');
+ * console.log(verifyDispute(dispute, await agent.getPublicKeyMultikey()).allowed); // true
+ * ```
+ */
 export function verifyDispute(dispute: SignedRecord, publicKey: BudgetPublicKey): RecordCheck {
   return verify('dispute', dispute, publicKey);
 }
 
+/**
+ * Check that an arbiter's answer to a dispute was signed by the holder of `publicKey`.
+ *
+ * @example
+ * ```ts
+ * import { buildDispute, buildDisputeResolution, buildStateReceipt, verifyDisputeResolution, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const agentId = await generateDidKeyIdentity();
+ * const agent = new Signer({ privateKey: agentId.privateKeyJwk, did: agentId.did! });
+ * const arbiterId = await generateDidKeyIdentity();
+ * const arbiter = new Signer({ privateKey: arbiterId.privateKeyJwk, did: arbiterId.did! });
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * const dispute = await buildDispute(agent, receipt, 'I did not do this');
+ * const resolution = await buildDisputeResolution(arbiter, dispute, true, { rationale: 'no such order' });
+ * console.log(verifyDisputeResolution(resolution, await arbiter.getPublicKeyMultikey()).allowed); // true
+ * ```
+ */
 export function verifyDisputeResolution(resolution: SignedRecord, publicKey: BudgetPublicKey): RecordCheck {
   return verify('resolution', resolution, publicKey);
 }
 
-/** Check a signed score and its dates. `subject`, when given, must be the agent it is about. */
+/**
+ * Check a signed score and its dates. `subject`, when given, must be the agent it is about.
+ *
+ * @example
+ * ```ts
+ * import { buildReputationCredential, verifyReputationCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const snapshot = await buildReputationCredential(bank, {
+ *   agent: 'did:example:agent',
+ *   score: { version: '1', composite: 72, dimensions: {} },
+ * });
+ * const publicKey = await bank.getPublicKeyMultikey();
+ * const check = verifyReputationCredential(snapshot, publicKey, { subject: 'did:example:agent' });
+ * console.log(check.allowed); // true
+ * ```
+ */
 export function verifyReputationCredential(
   credential: SignedRecord,
   publicKey: BudgetPublicKey,
@@ -293,7 +534,25 @@ export function verifyReputationCredential(
   return verify('snapshot', credential, publicKey, { subject: options.subject, at: protocolNow(options.at) });
 }
 
-/** Check a proof of a score. `require` is the predicates it must show. */
+/**
+ * Check a proof of a score. `require` is the predicates it must show.
+ *
+ * @example
+ * ```ts
+ * import { buildReputationProof, verifyReputationProof, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const proof = await buildReputationProof(bank, {
+ *   agent: 'did:example:agent',
+ *   score: { composite: 72, dimensions: {} },
+ *   predicates: [{ path: 'composite', op: '>=', value: 50 }],
+ * });
+ * const publicKey = await bank.getPublicKeyMultikey();
+ * const check = verifyReputationProof(proof, publicKey, { subject: 'did:example:agent' });
+ * console.log(check.allowed, check.assertions);
+ * ```
+ */
 export function verifyReputationProof(
   proof: SignedRecord,
   publicKey: BudgetPublicKey,
@@ -311,7 +570,19 @@ export type ReputationPolicy =
   | { minComposite?: number; minDimensions?: Record<string, number>; maxAgeSeconds?: number }
   | { stakes: string };
 
-/** The default policy for `high`, `medium` or `low` stakes. Another word is refused when used. */
+/**
+ * The default policy for `high`, `medium` or `low` stakes. Another word is refused when used.
+ *
+ * @example
+ * ```ts
+ * import { evaluateReputation, policyForStakes } from '@vouch-protocol-official/sdk';
+ *
+ * const decision = evaluateReputation({ computed: { composite: 95 } }, policyForStakes('low'), {
+ *   subject: 'did:example:agent',
+ * });
+ * console.log(decision.allowed, decision.reasons);
+ * ```
+ */
 export function policyForStakes(level: string): ReputationPolicy {
   return { stakes: level };
 }
@@ -333,7 +604,21 @@ export interface ReputationDecision {
   below: unknown[];
 }
 
-/** Whether a score is good enough for one subject. */
+/**
+ * Whether a score is good enough for one subject.
+ *
+ * @example
+ * ```ts
+ * import { evaluateReputation } from '@vouch-protocol-official/sdk';
+ *
+ * const decision = evaluateReputation(
+ *   { computed: { composite: 40 } },
+ *   { minComposite: 60 },
+ *   { subject: 'did:example:agent' },
+ * );
+ * console.log(decision.allowed, decision.reasons); // false, and why
+ * ```
+ */
 export function evaluateReputation(
   value: ReputationValue,
   policy: ReputationPolicy,
@@ -400,7 +685,28 @@ function issuerOf(text: string): string | null {
   }
 }
 
-/** Verified receipts in memory, each counted once. */
+/**
+ * Verified receipts in memory, each counted once.
+ *
+ * @example
+ * ```ts
+ * import { ReputationLedger, buildStateReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const bankId = await generateDidKeyIdentity();
+ * const bank = new Signer({ privateKey: bankId.privateKeyJwk, did: bankId.did! });
+ * const publicKey = await bank.getPublicKeyMultikey();
+ * const ledger = new ReputationLedger((did) => (did === bank.getDid() ? publicKey : null));
+ * const receipt = await buildStateReceipt(bank, {
+ *   agent: 'did:example:agent',
+ *   interactionId: 'order-1',
+ *   action: 'pay',
+ *   result: 'success',
+ * });
+ * console.log(ledger.append(receipt)); // true
+ * console.log(ledger.append(receipt)); // false: already counted
+ * console.log(ledger.score('did:example:agent').score);
+ * ```
+ */
 export class ReputationLedger {
   private readonly receipts = new Map<string, HeldReceipt[]>();
   private readonly seen = new Set<string>();
