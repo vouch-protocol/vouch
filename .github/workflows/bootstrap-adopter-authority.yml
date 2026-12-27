@@ -38,8 +38,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Confirm intent
+        env:
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ inputs.confirm }}" != "bootstrap" ]; then
+          if [ "$CONFIRM" != "bootstrap" ]; then
             echo "::error::Type 'bootstrap' in the confirm box to proceed."
             exit 1
           fi
@@ -67,6 +69,7 @@ jobs:
         env:
           VOUCH_ROOT_PRIVATE_KEY: ${{ secrets.VOUCH_ROOT_PRIVATE_KEY }}
           VOUCH_ROOT_DID: ${{ secrets.VOUCH_ROOT_DID }}
+          DELEGATION_ONLY: ${{ inputs.delegation_only }}
         run: |
           if [ -z "$VOUCH_ROOT_PRIVATE_KEY" ]; then
             echo "::error::Root key not configured. Add VOUCH_ROOT_PRIVATE_KEY"
@@ -74,7 +77,7 @@ jobs:
             echo "::error::not VOUCH_PRIVATE_KEY which is the contributor authority key."
             exit 1
           fi
-          if [ "${{ inputs.delegation_only }}" = "true" ]; then
+          if [ "$DELEGATION_ONLY" = "true" ]; then
             python scripts/bootstrap_adopter_authority.py --delegation-only
           else
             python scripts/bootstrap_adopter_authority.py
@@ -135,31 +138,45 @@ jobs:
   # Commits the public DID document and delegation and pushes them to main.
   # The main-push environment holds the deploy key and only main may use it.
   # This job runs no Python and no third-party action before the push.
-  # [skip ci]: the rest of CI has nothing to check on this commit.
+  # The commit carries [skip ci], so the push starts no workflow on its own;
+  # the site is redeployed by the one explicit dispatch, which puts the new
+  # DID document live.
   publish:
     needs: bootstrap
     runs-on: ubuntu-latest
     environment: main-push
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      # Downloaded outside the checkout, and only the expected files are
+      # copied in, so the artifact cannot replace anything else in the tree.
       - name: Fetch the public DID document and delegation
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: adopter-public-files
-          path: .
+          path: ${{ runner.temp }}/adopter-public-files
 
       - name: Commit the public DID document and delegation
         env:
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILT: ${{ runner.temp }}/adopter-public-files
         run: |
+          for f in website/public/adopters/did.json adopters/delegation.json; do
+            mkdir -p "$(dirname "$f")"
+            cp "$BUILT/$f" "$f"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add website/public/adopters/did.json adopters/delegation.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(adopters): publish adopter authority DID and delegation" -m "[skip ci]"
             . .github/scripts/main-push-key.sh
-            push_to_main
+            push_to_main website/public/adopters/did.json adopters/delegation.json
+            gh workflow run deploy-website.yml --ref main
           fi

@@ -114,22 +114,28 @@ jobs:
         with:
           persist-credentials: false
 
+      # Downloaded outside the checkout, and only the expected files are
+      # copied in, so the artifact cannot replace anything else in the tree.
       - name: Fetch the new data and site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ati-publish
-          path: website
+          path: ${{ runner.temp }}/ati-publish
 
       - name: Commit and publish
         env:
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          BUILT: ${{ runner.temp }}/ati-publish
         run: |
+          for f in src/app/agent-trust-index/ati-data.ts public/assets/ati-card.png public/assets/ati-card.svg; do
+            cp "$BUILT/$f" "website/$f"
+          done
           # The same copy export-to-docs makes in the rescan job.
           rm -rf docs/_next
-          cp -r website/out/. docs/
+          cp -r "$BUILT/out/." docs/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add website/src/app/agent-trust-index/ati-data.ts website/public/assets/ati-card.png website/public/assets/ati-card.svg docs
           git commit -m "data(ati): weekly Agent Trust Index re-scan" -m "[skip ci]"
           . .github/scripts/main-push-key.sh
-          push_to_main
+          push_to_main docs/ website/src/app/agent-trust-index/ati-data.ts website/public/assets/ati-card.png website/public/assets/ati-card.svg

@@ -195,7 +195,7 @@ jobs:
           # main and retries. The deploy commit only touches generated docs/
           # output, so the replay is a clean, conflict-free rebase.
           . .github/scripts/main-push-key.sh
-          push_to_main
+          push_to_main docs/
 
       - name: Summary
         run: |

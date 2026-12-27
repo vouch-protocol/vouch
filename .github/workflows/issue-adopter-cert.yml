@@ -47,6 +47,21 @@ jobs:
   issue:
     runs-on: ubuntu-latest
     steps:
+      # The slug becomes a folder name, so keep it to letters, digits and
+      # dashes. The publish job can only run on main, so stop here otherwise.
+      - name: Check the inputs
+        env:
+          SLUG: ${{ inputs.slug }}
+        run: |
+          if ! printf '%s' "$SLUG" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9-]{0,99}'; then
+            echo "::error::The slug may hold only letters, digits and dashes."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this from main. This run is on ${GITHUB_REF}."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -164,25 +179,36 @@ jobs:
         with:
           persist-credentials: false
 
+      # Downloaded outside the checkout, and only the expected files are
+      # copied in, so the artifact cannot replace anything else in the tree.
       - name: Fetch the certificate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: adopter-certificate
-          path: .
+          path: ${{ runner.temp }}/adopter-certificate
 
       - name: Push to main and redeploy the site
         env:
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SLUG: ${{ inputs.slug }}
+          BUILT: ${{ runner.temp }}/adopter-certificate
         run: |
+          if ! printf '%s' "$SLUG" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9-]{0,99}'; then
+            echo "::error::The slug may hold only letters, digits and dashes."
+            exit 1
+          fi
+          for f in credential.json "website/public/i/${SLUG}/index.html" website/src/data/adopters.json; do
+            mkdir -p "$(dirname "$f")"
+            cp "$BUILT/$f" "$f"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "website/public/i/${SLUG}/index.html" website/src/data/adopters.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(adopters): certificate for ${SLUG}" -m "[skip ci]"
             . .github/scripts/main-push-key.sh
-            push_to_main
+            push_to_main "website/public/i/${SLUG}/index.html" website/src/data/adopters.json
             gh workflow run deploy-website.yml --ref main
           fi
 
