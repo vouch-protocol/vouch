@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::vitals::{now_ns, refused_or_pass, Vitals};
+use super::vitals::{now_ns, Vitals};
 use super::{AgentIdentity, BoxError, SignFunction};
 use crate::canary::CanaryChain;
 use crate::error::{CoreError, Result};
@@ -280,12 +280,12 @@ fn beat(beats: &Beats, target: &HeartbeatTarget, resend: &mut bool) -> Option<St
     if read["outcome"] != json!("pass") {
         return read["problem"].as_str().map(str::to_string);
     }
-    match refused_or_pass(answer) {
-        Ok(pass) => {
-            *lock(&beats.live_pass) = Some(pass);
+    match crate::heartbeat_agent::live_pass_of(&answer) {
+        Some(pass) => {
+            *lock(&beats.live_pass) = Some(pass.to_string());
             None
         }
-        Err(refused) => Some(refused.message),
+        None => Some("the answer carries no live pass".into()),
     }
 }
 

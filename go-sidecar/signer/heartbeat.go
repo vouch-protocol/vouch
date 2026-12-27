@@ -625,13 +625,15 @@ func (b *beatsState) beat(target HeartbeatTarget) string {
 	if outcome != "pass" {
 		return problem
 	}
-	if pass, ok := answer["livePass"].(map[string]any); ok {
-		b.mu.Lock()
-		b.livePass = pass
-		b.mu.Unlock()
-		return ""
+	for _, name := range []string{"livePass", "live_pass"} {
+		if pass, ok := answer[name].(map[string]any); ok {
+			b.mu.Lock()
+			b.livePass = pass
+			b.mu.Unlock()
+			return ""
+		}
 	}
-	return refusedFrom(answer).Message
+	return "the answer carries no live pass"
 }
 
 // Heartbeat makes one signed heartbeat for the vitals service to (its DID,

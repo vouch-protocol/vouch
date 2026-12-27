@@ -84,11 +84,23 @@ fn an_accepted_heartbeat_is_a_pass() {
 }
 
 #[test]
+fn an_ok_answer_with_no_live_pass_is_not_a_pass() {
+    let (agent, _) = beat(&start(&sid(1), None));
+    for given in [json!({"ok": true}), json!({"ok": true, "livePass": "pass"})] {
+        let out = answer(&agent, given);
+        assert_eq!(out["outcome"], "refused", "{out}");
+        assert_eq!(out["resend"], true);
+    }
+    let out = answer(&agent, json!({"ok": true, "live_pass": {}}));
+    assert_eq!(out["outcome"], "pass", "{out}");
+}
+
+#[test]
 fn a_broken_chain_or_a_frozen_agent_starts_nothing() {
     let (agent, _) = beat(&start(&sid(1), None));
     for (reason, outcome) in [
         ("canary_chain_broken", "chainBroken"),
-        ("agent_frozen", "keyCopy"),
+        ("agent_frozen", "frozen"),
     ] {
         let out = answer(&agent, json!({"ok": false, "reasons": [reason]}));
         assert_eq!(out["outcome"], outcome, "{reason}");

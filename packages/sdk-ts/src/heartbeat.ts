@@ -92,9 +92,11 @@ export class HeartbeatRefused extends Error {
   readonly answer: Json;
 
   constructor(answer: Json) {
-    super(String(answer.words ?? 'The vitals service refused this heartbeat.'));
+    super(typeof answer.words === 'string' ? answer.words : 'The vitals service refused this heartbeat.');
     this.name = 'HeartbeatRefused';
-    this.reasons = Array.isArray(answer.reasons) ? answer.reasons.map(String) : [];
+    this.reasons = Array.isArray(answer.reasons)
+      ? answer.reasons.filter((r): r is string => typeof r === 'string')
+      : [];
     this.answer = answer;
   }
 }
@@ -426,6 +428,9 @@ interface Beats {
   resend: boolean;
 }
 
+/** The longest wait a JavaScript timer keeps (about 24 days). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 const beatsByDid = new Map<string, Beats>();
 const endedSessions = new Map<string, string>();
 
@@ -465,11 +470,13 @@ async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | nul
   }
   beats.resend = read.resend;
   if (read.outcome !== 'pass') return read.problem;
-  if (answer.livePass && typeof answer.livePass === 'object') {
-    beats.livePass = answer.livePass as Json;
-    return null;
+  for (const pass of [answer.livePass, answer.live_pass]) {
+    if (pass && typeof pass === 'object' && !Array.isArray(pass)) {
+      beats.livePass = pass as Json;
+      return null;
+    }
   }
-  return new HeartbeatRefused(answer).message;
+  return 'the answer carries no live pass';
 }
 
 /** See `Agent.heartbeat`. */
@@ -496,6 +503,9 @@ export async function startHeartbeats(
   if (!(typeof every === 'number' && Number.isFinite(every) && every > 0)) {
     throw new Error('every must be a number of seconds above 0');
   }
+  if (every * 1000 > MAX_TIMER_MS) {
+    throw new Error(`every must be at most ${Math.floor(MAX_TIMER_MS / 1000)} seconds`);
+  }
   const beats = beatsFor(identity, target.did);
   if (beats.timer) throw new Error("This agent's heartbeats already run on a timer");
   let stopped = false;
@@ -520,10 +530,12 @@ export async function startHeartbeats(
   const schedule = (): void => {
     if (stopped) return;
     handle = setTimeout(() => {
-      void beat(beats, target).then((p) => {
-        tell(p);
-        schedule();
-      });
+      void beat(beats, target)
+        .catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+        .then((p) => {
+          tell(p);
+          schedule();
+        });
     }, every * 1000);
     (handle as { unref?: () => void }).unref?.();
   };
