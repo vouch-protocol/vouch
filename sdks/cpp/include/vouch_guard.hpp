@@ -769,7 +769,9 @@ struct Call {
   std::optional<std::string> log_resource;      // what the log line shows in place of the resource
 };
 
+namespace guard_detail {
 struct GuardAccess;  // what the task governor uses of a guard (vouch_governor.hpp)
+}  // namespace guard_detail
 
 // The guard's answer. Read allowed() and nothing else to decide. Empty text
 // means there is none.
@@ -807,7 +809,7 @@ class Decision {
 
  private:
   friend class Guard;
-  friend struct GuardAccess;
+  friend struct guard_detail::GuardAccess;
 
   Decision() = default;
 
@@ -1554,7 +1556,7 @@ class Guard {
 
  private:
   friend class HasuraWebhook;
-  friend struct GuardAccess;
+  friend struct guard_detail::GuardAccess;
   using Json = guard_detail::Json;
   using Clock = std::chrono::steady_clock;
   using Amount = std::function<std::optional<double>()>;

@@ -54,19 +54,19 @@ public sealed class MemoryLimitStore : ILimitStore
 
     private sealed class Held
     {
-        public Held(string text, DateTimeOffset? keepUntil)
+        internal Held(string text, DateTimeOffset? keepUntil)
         {
             Text = text;
             KeepUntil = keepUntil;
         }
 
-        public string Text { get; }
+        internal string Text { get; }
         private DateTimeOffset? KeepUntil { get; }
         private readonly DateTimeOffset _wrote = DateTimeOffset.UtcNow;
         private readonly long _ran = Stopwatch.GetTimestamp();
 
         // Judged by how long this process has run since the write, too.
-        public bool Ended()
+        internal bool Ended()
         {
             if (KeepUntil is not DateTimeOffset until) return false;
             DateTimeOffset byRun = _wrote + Stopwatch.GetElapsedTime(_ran);

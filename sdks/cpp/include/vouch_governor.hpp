@@ -33,6 +33,7 @@
 namespace vouch {
 
 // What the task governor uses of a guard.
+namespace guard_detail {
 struct GuardAccess {
   using LastCheck = Guard::LastCheck;
 
@@ -64,6 +65,7 @@ struct GuardAccess {
   }
   static ReplayStore& replay_store(const Guard& guard) { return *guard.options_.replay_store; }
 };
+}  // namespace guard_detail
 
 namespace governor {
 
@@ -234,7 +236,7 @@ class InputLevels {
   governor_detail::Json checked(const governor_detail::Json& ask, const governor_detail::Json& step) const {
     using namespace governor_detail;
     const Call call(limits_detail::member_text(step, "action"), limits_detail::member_text(step, "resource"));
-    const GuardAccess::LastCheck judge = [&](const Decision& first) -> std::optional<Decision> {
+    const guard_detail::GuardAccess::LastCheck judge = [&](const Decision& first) -> std::optional<Decision> {
       std::string why;
       try {
         Json again = ask;
@@ -248,10 +250,10 @@ class InputLevels {
       } catch (...) {
         // No judgment is a refusal.
       }
-      return GuardAccess::named(GuardAccess::denied("not a trusted input", why), first);
+      return guard_detail::GuardAccess::named(guard_detail::GuardAccess::denied("not a trusted input", why), first);
     };
     const Json credential = limits_detail::at(step, "credential");
-    const Decision decision = GuardAccess::check(
+    const Decision decision = guard_detail::GuardAccess::check(
         guard_, credential.is_text() ? credential.as_text() : credential.dump(), call, judge);
     Json out = object();
     out.set("allowed", Json::boolean(decision.allowed()));
@@ -419,19 +421,19 @@ class TaskGrantGuard {
       request.set("arguments", text_of(arguments_json));
       const Json first = limits_detail::rule("governor.task", std::move(request));
       if (limits_detail::member_text(first, "next") != "call") {
-        return GuardAccess::refuse(guard_, Call(tool, ""), answered(limits_detail::at(first, "answer")));
+        return guard_detail::GuardAccess::refuse(guard_, Call(tool, ""), answered(limits_detail::at(first, "answer")));
       }
       resource = limits_detail::member_text(first, "resource");
     } catch (const std::exception&) {
-      return GuardAccess::refuse(guard_, Call(tool, ""), GuardAccess::denied(REASON_MISMATCH));
+      return guard_detail::GuardAccess::refuse(guard_, Call(tool, ""), guard_detail::GuardAccess::denied(REASON_MISMATCH));
     }
-    const GuardAccess::LastCheck last = [&](const Decision& first) -> std::optional<Decision> {
+    const guard_detail::GuardAccess::LastCheck last = [&](const Decision& first) -> std::optional<Decision> {
       std::optional<Decision> refusal = refused(credential, tool, arguments_json);
-      if (refusal) return GuardAccess::named(std::move(*refusal), first);
+      if (refusal) return guard_detail::GuardAccess::named(std::move(*refusal), first);
       return std::nullopt;
     };
-    Decision decision = GuardAccess::check(guard_, credential, Call(tool, resource), last);
-    if (decision.allowed()) GuardAccess::set_tool(decision, tool, arguments_json);
+    Decision decision = guard_detail::GuardAccess::check(guard_, credential, Call(tool, resource), last);
+    if (decision.allowed()) guard_detail::GuardAccess::set_tool(decision, tool, arguments_json);
     return decision;
   }
 
@@ -445,10 +447,10 @@ class TaskGrantGuard {
       return found != nullptr && found->is_text() ? found->as_text() : std::string();
     };
     const std::string reason = text("reason");
-    return GuardAccess::denied(reason.empty() ? REASON_DID_NOT_VERIFY : reason, text("detail"), text("note"));
+    return guard_detail::GuardAccess::denied(reason.empty() ? REASON_DID_NOT_VERIFY : reason, text("detail"), text("note"));
   }
   static Decision unavailable(const char* note) {
-    return GuardAccess::denied(REASON_DID_NOT_VERIFY, "replay store unavailable", note);
+    return guard_detail::GuardAccess::denied(REASON_DID_NOT_VERIFY, "replay store unavailable", note);
   }
 
   // What the task grant says of a call the guard would allow. Nothing when it
@@ -462,8 +464,8 @@ class TaskGrantGuard {
       request.set("arguments", text_of(arguments_json));
       request.set("credential", text_of(credential));
       request.set("governor", text_of(governor_did_));
-      request.set("now", time_of(GuardAccess::now(guard_)));
-      request.set("clockSkewSeconds", Json::integer(GuardAccess::clock_skew_seconds(guard_)));
+      request.set("now", time_of(guard_detail::GuardAccess::now(guard_)));
+      request.set("clockSkewSeconds", Json::integer(guard_detail::GuardAccess::clock_skew_seconds(guard_)));
       Json& amounts = request.set("amounts", object());
       for (const auto& [name, argument] : amounts_) amounts.set(name, text_of(argument));
       if (max_task_seconds_) request.set("maxTaskSeconds", Json::integer(*max_task_seconds_));
@@ -489,7 +491,7 @@ class TaskGrantGuard {
       if (next != "mark") return unavailable(kNoAnswer);
       return count(step);
     } catch (const std::exception&) {
-      return GuardAccess::denied(REASON_DID_NOT_VERIFY, DETAIL_FAILED);
+      return guard_detail::GuardAccess::denied(REASON_DID_NOT_VERIFY, DETAIL_FAILED);
     }
   }
 
@@ -501,7 +503,7 @@ class TaskGrantGuard {
     const std::optional<double> ends = limits_detail::seconds_of(limits_detail::member_text(step, "endsAt"));
     if (!ends) return then("ifFailed");
     const auto clock = [&] {
-      const std::chrono::duration<double> since = GuardAccess::now(guard_).time_since_epoch();
+      const std::chrono::duration<double> since = guard_detail::GuardAccess::now(guard_).time_since_epoch();
       return since.count();
     };
     const auto mark = [&](const Json& slot) {
@@ -511,7 +513,7 @@ class TaskGrantGuard {
         const double now = clock();
         if (key.empty()) return Marked::kFailed;
         if (now > until) return Marked::kEnded;
-        if (!GuardAccess::replay_store(guard_).check_and_mark(key, until, now)) return Marked::kUsed;
+        if (!guard_detail::GuardAccess::replay_store(guard_).check_and_mark(key, until, now)) return Marked::kUsed;
         return clock() <= until ? Marked::kFirst : Marked::kEnded;
       } catch (...) {
         return Marked::kFailed;
