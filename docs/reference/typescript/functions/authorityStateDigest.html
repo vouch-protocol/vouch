@@ -16,7 +16,7 @@
 <div class="tsd-signature tsd-anchor-link" id="authoritystatedigest"><span class="tsd-kind-call-signature">authorityStateDigest</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">AuthorityStateInput</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#authoritystatedigest" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>The content digest of an AuthorityState: what a heartbeat signs as
-<code>authorityStateDigest</code> and a SessionVoucher records.
+<code>authorityStateDigest</code> and a LivePass records.
 <code>&quot;u&quot; + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))</code> over the
 credential without its <code>proof</code>, the same encoding as <code>grantDigest</code>. Text is
 parsed with a key named twice refused. Throws <code>AuthorityStateError</code> for

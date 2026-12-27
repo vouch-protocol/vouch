@@ -323,7 +323,7 @@
                                 <a class="function" href="#HeartbeatPolicy.__init__">HeartbeatPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatPolicy.trusted_validators">trusted_validators</a>
+                                <a class="variable" href="#HeartbeatPolicy.trusted_vitals">trusted_vitals</a>
                         </li>
                         <li>
                                 <a class="variable" href="#HeartbeatPolicy.quorum">quorum</a>
@@ -332,7 +332,7 @@
                                 <a class="variable" href="#HeartbeatPolicy.client">client</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatPolicy.validator">validator</a>
+                                <a class="variable" href="#HeartbeatPolicy.vitals_service">vitals_service</a>
                         </li>
                 </ul>
 
@@ -344,7 +344,7 @@
                                 <a class="function" href="#HeartbeatClientPolicy.__init__">HeartbeatClientPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatClientPolicy.validator">validator</a>
+                                <a class="variable" href="#HeartbeatClientPolicy.vitals">vitals</a>
                         </li>
                         <li>
                                 <a class="variable" href="#HeartbeatClientPolicy.interval">interval</a>
@@ -353,49 +353,49 @@
 
             </li>
             <li>
-                    <a class="class" href="#ValidatorPolicy">ValidatorPolicy</a>
+                    <a class="class" href="#VitalsPolicy">VitalsPolicy</a>
                             <ul class="memberlist">
                         <li>
-                                <a class="function" href="#ValidatorPolicy.__init__">ValidatorPolicy</a>
+                                <a class="function" href="#VitalsPolicy.__init__">VitalsPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.agents">agents</a>
+                                <a class="variable" href="#VitalsPolicy.agents">agents</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.accept_any_did_key">accept_any_did_key</a>
+                                <a class="variable" href="#VitalsPolicy.accept_any_did_key">accept_any_did_key</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.interval">interval</a>
+                                <a class="variable" href="#VitalsPolicy.interval">interval</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_missed">max_missed</a>
+                                <a class="variable" href="#VitalsPolicy.max_missed">max_missed</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.voucher_validity">voucher_validity</a>
+                                <a class="variable" href="#VitalsPolicy.live_pass_validity">live_pass_validity</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.require_audience">require_audience</a>
+                                <a class="variable" href="#VitalsPolicy.require_audience">require_audience</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.quorum_members">quorum_members</a>
+                                <a class="variable" href="#VitalsPolicy.quorum_members">quorum_members</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.initial_trust">initial_trust</a>
+                                <a class="variable" href="#VitalsPolicy.initial_trust">initial_trust</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.decay_lambda">decay_lambda</a>
+                                <a class="variable" href="#VitalsPolicy.decay_lambda">decay_lambda</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_ttl">max_ttl</a>
+                                <a class="variable" href="#VitalsPolicy.max_ttl">max_ttl</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.scope">scope</a>
+                                <a class="variable" href="#VitalsPolicy.scope">scope</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_request_age">max_request_age</a>
+                                <a class="variable" href="#VitalsPolicy.max_request_age">max_request_age</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.require_action_leaf_hashes">require_action_leaf_hashes</a>
+                                <a class="variable" href="#VitalsPolicy.require_action_leaf_hashes">require_action_leaf_hashes</a>
                         </li>
                 </ul>
 
@@ -467,7 +467,7 @@
                     <a class="function" href="#check_signer">check_signer</a>
             </li>
             <li>
-                    <a class="function" href="#check_validator">check_validator</a>
+                    <a class="function" href="#check_vitals">check_vitals</a>
             </li>
             <li>
                     <a class="function" href="#resolve_policy">resolve_policy</a>
@@ -1732,7 +1732,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="HeartbeatPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_validators</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">quorum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n"><a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_vitals</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">quorum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n"><a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">vitals_service</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#VitalsPolicy">VitalsPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1741,14 +1741,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatPolicy.trusted_validators" class="classattr">
+                            <div id="HeartbeatPolicy.trusted_vitals" class="classattr">
                                 <div class="attr variable">
-            <span class="name">trusted_validators</span><span class="annotation">: Tuple[str, ...]</span>        =
+            <span class="name">trusted_vitals</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatPolicy.trusted_validators"></a>
+    <a class="headerlink" href="#HeartbeatPolicy.trusted_vitals"></a>
     
     
 
@@ -1776,14 +1776,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatPolicy.validator" class="classattr">
+                            <div id="HeartbeatPolicy.vitals_service" class="classattr">
                                 <div class="attr variable">
-            <span class="name">validator</span><span class="annotation">: Optional[<a href="#ValidatorPolicy">ValidatorPolicy</a>]</span>        =
+            <span class="name">vitals_service</span><span class="annotation">: Optional[<a href="#VitalsPolicy">VitalsPolicy</a>]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatPolicy.validator"></a>
+    <a class="headerlink" href="#HeartbeatPolicy.vitals_service"></a>
     
     
 
@@ -1807,7 +1807,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="HeartbeatClientPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatClientPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
+        <span class="name">HeartbeatClientPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">vitals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
 
         
     </div>
@@ -1816,14 +1816,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatClientPolicy.validator" class="classattr">
+                            <div id="HeartbeatClientPolicy.vitals" class="classattr">
                                 <div class="attr variable">
-            <span class="name">validator</span><span class="annotation">: Optional[str]</span>        =
+            <span class="name">vitals</span><span class="annotation">: Optional[str]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatClientPolicy.validator"></a>
+    <a class="headerlink" href="#HeartbeatClientPolicy.vitals"></a>
     
     
 
@@ -1841,185 +1841,185 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
 
                             </div>
                 </section>
-                <section id="ValidatorPolicy">
+                <section id="VitalsPolicy">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
 
     <span class="def">class</span>
-    <span class="name">ValidatorPolicy</span>:
+    <span class="name">VitalsPolicy</span>:
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy"></a>
+    <a class="headerlink" href="#VitalsPolicy"></a>
     
-            <div class="docstring"><p>What <code>vouch validator</code> accepts and issues. Durations in seconds.</p>
+            <div class="docstring"><p>What <code>vouch vitals</code> accepts and issues. Durations in seconds.</p>
 </div>
 
 
-                            <div id="ValidatorPolicy.__init__" class="classattr">
+                            <div id="VitalsPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ValidatorPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">agents</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_any_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">voucher_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'agent_actions'</span><span class="p">,)</span>,</span><span class="param">	<span class="n">max_request_age</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">VitalsPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">agents</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_any_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">live_pass_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'agent_actions'</span><span class="p">,)</span>,</span><span class="param">	<span class="n">max_request_age</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.__init__"></a>
+    <a class="headerlink" href="#VitalsPolicy.__init__"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.agents" class="classattr">
+                            <div id="VitalsPolicy.agents" class="classattr">
                                 <div class="attr variable">
             <span class="name">agents</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.agents"></a>
+    <a class="headerlink" href="#VitalsPolicy.agents"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.accept_any_did_key" class="classattr">
+                            <div id="VitalsPolicy.accept_any_did_key" class="classattr">
                                 <div class="attr variable">
             <span class="name">accept_any_did_key</span><span class="annotation">: bool</span>        =
 <span class="default_value">False</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.accept_any_did_key"></a>
+    <a class="headerlink" href="#VitalsPolicy.accept_any_did_key"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.interval" class="classattr">
+                            <div id="VitalsPolicy.interval" class="classattr">
                                 <div class="attr variable">
             <span class="name">interval</span><span class="annotation">: float</span>        =
 <span class="default_value">60.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.interval"></a>
+    <a class="headerlink" href="#VitalsPolicy.interval"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_missed" class="classattr">
+                            <div id="VitalsPolicy.max_missed" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_missed</span><span class="annotation">: int</span>        =
 <span class="default_value">2</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_missed"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_missed"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.voucher_validity" class="classattr">
+                            <div id="VitalsPolicy.live_pass_validity" class="classattr">
                                 <div class="attr variable">
-            <span class="name">voucher_validity</span><span class="annotation">: float</span>        =
+            <span class="name">live_pass_validity</span><span class="annotation">: float</span>        =
 <span class="default_value">120.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.voucher_validity"></a>
+    <a class="headerlink" href="#VitalsPolicy.live_pass_validity"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.require_audience" class="classattr">
+                            <div id="VitalsPolicy.require_audience" class="classattr">
                                 <div class="attr variable">
             <span class="name">require_audience</span><span class="annotation">: bool</span>        =
 <span class="default_value">True</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.require_audience"></a>
+    <a class="headerlink" href="#VitalsPolicy.require_audience"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.quorum_members" class="classattr">
+                            <div id="VitalsPolicy.quorum_members" class="classattr">
                                 <div class="attr variable">
             <span class="name">quorum_members</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.quorum_members"></a>
+    <a class="headerlink" href="#VitalsPolicy.quorum_members"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.initial_trust" class="classattr">
+                            <div id="VitalsPolicy.initial_trust" class="classattr">
                                 <div class="attr variable">
             <span class="name">initial_trust</span><span class="annotation">: float</span>        =
 <span class="default_value">1.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.initial_trust"></a>
+    <a class="headerlink" href="#VitalsPolicy.initial_trust"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.decay_lambda" class="classattr">
+                            <div id="VitalsPolicy.decay_lambda" class="classattr">
                                 <div class="attr variable">
             <span class="name">decay_lambda</span><span class="annotation">: float</span>        =
 <span class="default_value">0.01</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.decay_lambda"></a>
+    <a class="headerlink" href="#VitalsPolicy.decay_lambda"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_ttl" class="classattr">
+                            <div id="VitalsPolicy.max_ttl" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_ttl</span><span class="annotation">: float</span>        =
 <span class="default_value">3600.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_ttl"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_ttl"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.scope" class="classattr">
+                            <div id="VitalsPolicy.scope" class="classattr">
                                 <div class="attr variable">
             <span class="name">scope</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">(&#39;agent_actions&#39;,)</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.scope"></a>
+    <a class="headerlink" href="#VitalsPolicy.scope"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_request_age" class="classattr">
+                            <div id="VitalsPolicy.max_request_age" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_request_age</span><span class="annotation">: float</span>        =
 <span class="default_value">120.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_request_age"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_request_age"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.require_action_leaf_hashes" class="classattr">
+                            <div id="VitalsPolicy.require_action_leaf_hashes" class="classattr">
                                 <div class="attr variable">
             <span class="name">require_action_leaf_hashes</span><span class="annotation">: bool</span>        =
 <span class="default_value">True</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.require_action_leaf_hashes"></a>
+    <a class="headerlink" href="#VitalsPolicy.require_action_leaf_hashes"></a>
     
     
 
@@ -2415,22 +2415,22 @@ through. <code>env</code> is the environment the loader reads
 
 
                 </section>
-                <section id="check_validator">
+                <section id="check_vitals">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_validator</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span>:</span></span>
+        <span class="name">check_vitals</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#VitalsPolicy">VitalsPolicy</a></span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#check_validator"></a>
+    <a class="headerlink" href="#check_vitals"></a>
     
-            <div class="docstring"><p>The start-up check of <code>vouch validator</code>.</p>
+            <div class="docstring"><p>The start-up check of <code>vouch vitals</code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>PolicyError:</strong>  the policy has no <code>heartbeat.validator</code> section.</li>
+<li><strong>PolicyError:</strong>  the policy has no <code>heartbeat.vitalsService</code> section.</li>
 </ul>
 </div>
 

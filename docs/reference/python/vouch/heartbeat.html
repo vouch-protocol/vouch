@@ -35,12 +35,12 @@
                     <li><a href="heartbeat/conformance.html">conformance</a></li>
                     <li><a href="heartbeat/intent.html">intent</a></li>
                     <li><a href="heartbeat/lineage.html">lineage</a></li>
+                    <li><a href="heartbeat/live_pass.html">live_pass</a></li>
                     <li><a href="heartbeat/quorum.html">quorum</a></li>
                     <li><a href="heartbeat/scheduler.html">scheduler</a></li>
                     <li><a href="heartbeat/session.html">session</a></li>
                     <li><a href="heartbeat/trust.html">trust</a></li>
-                    <li><a href="heartbeat/validator.html">validator</a></li>
-                    <li><a href="heartbeat/voucher.html">voucher</a></li>
+                    <li><a href="heartbeat/vitals.html">vitals</a></li>
             </ul>
 
 
@@ -63,8 +63,10 @@
 <ul>
 <li><code>session</code>: HeartbeatSession, HeartbeatRequest and the heartbeat errors</li>
 <li><code>scheduler</code>: HeartbeatScheduler</li>
-<li><code>validator</code>: HeartbeatValidator and its session stores</li>
-<li><code>voucher</code>: SessionVoucher verification, one validator or a quorum</li>
+<li><code>vitals</code>: HeartbeatVitals and its session stores</li>
+<li><code>vitals</code>: Vitals service (a vitals service with its own identity) and HeartbeatRefused</li>
+<li><code>_beats</code>: what <code>Agent.heartbeat</code> and <code>Agent.start_heartbeats</code> run on</li>
+<li><code>live_pass</code>: LivePass verification, one vitals service or a quorum</li>
 <li><code>trust</code>: trust decay and thresholds</li>
 <li><code>canary</code>, <code>quorum</code>, <code>behavioral</code>, <code>conformance</code>, <code>intent</code>, <code>lineage</code></li>
 </ul>
