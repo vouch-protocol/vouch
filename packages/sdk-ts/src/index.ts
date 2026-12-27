@@ -1097,6 +1097,15 @@ export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
 export { issueReplicaIdentity } from './replica';
 export type { ReplicaOptions, ReplicaParent } from './replica';
 
+// A live authority co-sign: the authority's quorum signs one action as it happens.
+export {
+  buildLiveAuthorityCosign,
+  verifyLiveAuthorityCosign,
+  LIVE_COSIGN_TYPE,
+  DEFAULT_COSIGN_MAX_AGE_SECONDS,
+} from './live-cosign';
+export type { LiveAuthorityCosign, LiveCosignOptions, LiveCosignResult, CosignSign } from './live-cosign';
+
 // Policy rules written in code, and one signed call to a guarded MCP server.
 export { Rules, type RuleOptions, type RulesOptions } from './policy/builder';
 export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
