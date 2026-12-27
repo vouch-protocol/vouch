@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.changed.outputs.code }}
+      pages: ${{ steps.changed.outputs.pages }}
       native: ${{ steps.changed.outputs.native }}
       desktop: ${{ steps.changed.outputs.desktop }}
     steps:
@@ -43,6 +44,7 @@ jobs:
         run: |
           bash .github/scripts/changed.sh \
             code='!^(docs|website|website-agent|claude-skill|openai-gpt|gemini-gem)/|\.md$' \
+            pages='^(docs/specs/|website/src/app/(help|onboard|reference/_data|specs)/)' \
             desktop='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
             native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
 
@@ -54,7 +56,9 @@ jobs:
     needs: changes
     # Docs and website changes skip this and the jobs that need it. The tests
     # that read those files run in quick-checks.yml instead.
-    if: needs.changes.outputs.code == 'true'
+    # The spec, help, onboarding and reference pages are read by tests, so a
+    # change to them alone still runs the tests.
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v7
