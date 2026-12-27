@@ -1098,3 +1098,46 @@ Signing a signed function again changes the settings you give and keeps every ot
 ## A LangGraph agent with an MCP server
 
 A full working example is in `examples/langgraph_mcp`.
+
+## Call a guarded tool in one line
+
+```python
+result = await agent.call(session, "read_customer", id=1, target="crm")
+```
+
+```typescript
+const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'crm' });
+```
+
+`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x.
+
+Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `VouchAgent.CallAsync`, Java and Swift `AgentIdentity.call`.
+
+## What a guarded server says to sign
+
+Each guarded tool says it in its `_meta` under `com.vouch-protocol/intent`: a resource template, or `{"arguments": "all"}` when all the arguments are signed. The Python and TypeScript guards say it the same way. A tool whose `resource` or `amount` is a function says nothing, because only the server knows the function, and `call` does not send to it.
+
+## Rules in code
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+```
+
+```typescript
+const rules = new Rules({ target: 'crm', roots: ['did:key:z6Mk...'] })
+  .allow('read_customer', { resource: 'customers/**' });
+```
+
+`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`.
+
+## `vouch trust` and `vouch untrust`
+
+They change the policy in use: the one `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own in `~/.vouch`. `--policy FILE` names one somewhere else.
+
+- They change only the lines they must, in JSON and YAML. Your comments, layout, owner and mode stay.
+- They print the file they changed and say that a running server needs a restart.
+- When the change also decides who else may call, the command says who and waits for `--yes`.
+- `vouch untrust` takes a name out everywhere the file has it: `roots`, `issuers` and `keys`.
+- A web address you paste, such as `https://yourcompany.com/`, is read as the domain.

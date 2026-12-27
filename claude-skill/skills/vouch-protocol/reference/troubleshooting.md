@@ -786,3 +786,21 @@ Repo: https://github.com/vouch-protocol/vouch/issues
 - "Which KMS backend would you pick for Y?"
 
 Discord: https://discord.gg/mMqx5cG9Y
+
+## Which check failed
+
+When a credential does not verify, the `help` says which check failed. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
+
+A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
+
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out.
+
+## The tool exists but is not allowed
+
+If a caller can see a tool in the server's tool list and a call is refused for "no matching rule", the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
+
+A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same.
+
+## A private key file is refused
+
+A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system except Windows. The message shows the `chmod 600` that fixes it. In Kubernetes, set `defaultMode: 0440` on the Secret and `fsGroup` in the pod's `securityContext`. A link to a key file must belong to you or to root.
