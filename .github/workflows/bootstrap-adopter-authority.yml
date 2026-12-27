@@ -32,6 +32,8 @@ permissions:
   contents: read
 
 jobs:
+  # Makes the key and signs the delegation. It installs packages and holds the
+  # root key, so it gets no deploy key; the publish job pushes the public files.
   bootstrap:
     runs-on: ubuntu-latest
     steps:
@@ -39,6 +41,12 @@ jobs:
         run: |
           if [ "${{ inputs.confirm }}" != "bootstrap" ]; then
             echo "::error::Type 'bootstrap' in the confirm box to proceed."
+            exit 1
+          fi
+          # The publish job can only run on main, so stop before a key is made
+          # and stored that the site would never publish.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this from main. This run is on ${GITHUB_REF}."
             exit 1
           fi
 
@@ -72,20 +80,15 @@ jobs:
             python scripts/bootstrap_adopter_authority.py
           fi
 
-      # Runs only git, so it is the one step that gets the main deploy key.
-      # [skip ci]: the rest of CI has nothing to check on this commit.
-      - name: Commit the public DID document and delegation
-        env:
-          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add website/public/adopters/did.json adopters/delegation.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(adopters): publish adopter authority DID and delegation" -m "[skip ci]"
-            . .github/scripts/main-push-key.sh
-            push_to_main
-          fi
+      - name: Hand the public DID document and delegation to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adopter-public-files
+          path: |
+            website/public/adopters/did.json
+            adopters/delegation.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Store the adopter signing key as a secret
         id: store
@@ -128,3 +131,35 @@ jobs:
           name: adopter-authority-key
           path: adopter-authority-key.json
           retention-days: 1
+
+  # Commits the public DID document and delegation and pushes them to main.
+  # The main-push environment holds the deploy key and only main may use it.
+  # This job runs no Python and no third-party action before the push.
+  # [skip ci]: the rest of CI has nothing to check on this commit.
+  publish:
+    needs: bootstrap
+    runs-on: ubuntu-latest
+    environment: main-push
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the public DID document and delegation
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: adopter-public-files
+          path: .
+
+      - name: Commit the public DID document and delegation
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add website/public/adopters/did.json adopters/delegation.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(adopters): publish adopter authority DID and delegation" -m "[skip ci]"
+            . .github/scripts/main-push-key.sh
+            push_to_main
+          fi

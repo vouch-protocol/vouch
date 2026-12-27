@@ -20,12 +20,13 @@ on:
         description: "What the certificate recognises (shown on the page)"
         required: true
 
-# The push uses the deploy key, so the token only needs to read.
+# Only the publish job writes anything, and it pushes with the deploy key.
 permissions:
   contents: read
-  actions: write
 
 jobs:
+  # Mints, checks and renders the certificate. It installs packages, so it
+  # gets no deploy key.
   issue:
     runs-on: ubuntu-latest
     steps:
@@ -73,8 +74,7 @@ jobs:
             exit 1
           fi
 
-      - name: Publish the certificate and list the contributor
-        id: publish
+      - name: Render the certificate and list the contributor
         env:
           LOGIN: ${{ inputs.login }}
           PR: ${{ inputs.pr }}
@@ -99,23 +99,54 @@ jobs:
                   json.dump(data, f, indent=2)
                   f.write("\n")
           PY
+
+      - name: Hand the certificate to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contributor-certificate
+          path: |
+            website/public/c/${{ inputs.login }}/${{ inputs.pr }}/index.html
+            website/src/data/contributors.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Commits the certificate, pushes it to main and redeploys the site. The
+  # main-push environment holds the deploy key and only main may use it. This
+  # job runs no Python and no third-party action before the push. The commit
+  # carries [skip ci], so the push starts no workflow on its own; the site is
+  # redeployed by the one explicit dispatch.
+  publish:
+    needs: issue
+    runs-on: ubuntu-latest
+    environment: main-push
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the certificate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: contributor-certificate
+          # Both files sit under website/, the root of the artifact.
+          path: website
+
+      - name: Push to main and redeploy the site
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LOGIN: ${{ inputs.login }}
+          PR: ${{ inputs.pr }}
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "website/public/c/${LOGIN}/${PR}/index.html" website/src/data/contributors.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(contributors): certificate for @${LOGIN} (#${PR})" -m "[skip ci]"
-            echo "committed=true" >> "$GITHUB_OUTPUT"
+            . .github/scripts/main-push-key.sh
+            push_to_main
+            gh workflow run deploy-website.yml --ref main
           fi
-
-      # Only this step gets the main deploy key. The commit carries [skip ci],
-      # so the push starts no workflow on its own; the site is redeployed by
-      # the one explicit dispatch below.
-      - name: Push to main and redeploy the site
-        if: steps.publish.outputs.committed == 'true'
-        env:
-          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          . .github/scripts/main-push-key.sh
-          push_to_main
-          gh workflow run deploy-website.yml --ref main

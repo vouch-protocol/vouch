@@ -125,9 +125,12 @@ jobs:
 
   # Copies the built site into docs/ and commits it. It installs and runs
   # nothing from the build.
+  # The main-push environment holds the deploy key and only main may use it.
+  # This job runs no Python and no third-party action before the push.
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    environment: main-push
     timeout-minutes: 10
     # The push uses the deploy key, so the token only needs to read.
     permissions:
