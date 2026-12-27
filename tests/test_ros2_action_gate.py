@@ -1204,7 +1204,8 @@ class TestReplayAcrossRestarts(unittest.TestCase):
         self.assertTrue(store.check_and_mark_sync("a", 2000.0))
         self.assertTrue(store.check_and_mark_sync("old", 1001.0))
         self.assertFalse(store.check_and_mark_sync("a", 2000.0))
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        if os.name != "nt":  # Windows has no POSIX permission bits
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         with open(path, "a", encoding="utf-8") as handle:
             handle.write('{"k": "ab')
         store.close()
