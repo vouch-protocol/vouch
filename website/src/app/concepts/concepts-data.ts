@@ -39,6 +39,8 @@ export interface Concept {
   related: ConceptLink[];
   /** The flow diagram, shown under the intro: who does what, in order */
   flow?: FlowStep[];
+  /** A drawing of its own, shown under the intro in place of a flow diagram */
+  picture?: 'replicas';
   /** The part's job card, shown at the top of its page */
   card?: JobCard;
 }
@@ -111,6 +113,12 @@ export const PARTS: Part[] = [
     job: 'A signed slip that passes on part of what someone may do, and never more.',
     who: 'Owner, or an agent passing on part of its own',
     href: '/concepts/delegation/',
+  },
+  {
+    name: 'Copies of an agent (replicas)',
+    job: 'Each running copy gets its own DID and a grant from the agent. It may act, and never pass it on.',
+    who: 'Agent\'s side makes them. Server\'s side checks them.',
+    href: '/concepts/replicas/',
   },
   {
     name: 'Policy',
@@ -203,6 +211,8 @@ Nobody hands it out, and nobody can take it away. \`vouch init\` makes one.
 - **did:web.** The name is a domain, like \`did:web:acme.com\`. The key is published on that domain, so the name shows who stands behind the agent. Good for organisations.
 - **did:webvh.** A did:web that also keeps a signed history of every key it has had. Good for issuers that will be around for years.
 
+You can make a did:webvh in any language. In Python it is \`vouch.did.webvh.create_log(key, "example.com")\`, in TypeScript \`createDidWebvhLog(key, 'example.com')\`, and on the command line \`vouch init --webvh\`. It signs the first entry of the history and gives back the new DID and the file to host. The same key, domain and time give the same DID in every language. See [Creating a did:webvh in any language](/help/#create-did-webvh).
+
 ## Why a new DID gets nobody in
 
 An attacker can make a thousand did:keys in about a second, and every one of them signs perfectly.
@@ -220,6 +230,10 @@ A did:web is like company letterhead, with an address you can visit.
 ## With a thousand agents
 
 Each agent does not need its own domain. Each agent can use a plain did:key. Your organisation keeps one did:web and gives its agents grants. Servers then trust one name: yours. See [Organisations and agents](/concepts/organisations/).
+
+## Many copies of one agent
+
+Running ten copies of one agent? Give each copy an identity of its own. The agent signs each one a grant, and a copy can then be told apart from the others and stopped alone. See [Copies of an agent](/concepts/replicas/).
 
 ## If the key is lost
 
@@ -669,6 +683,140 @@ The second verifier trusts someone else, so it refuses the chain, and names the 
   },
 
   // ===================================================================
+  // COPIES OF AN AGENT (REPLICAS)
+  // ===================================================================
+  {
+    id: 'replicas',
+    title: 'Copies of an agent',
+    question: 'I run 10 copies of my agent. Do they share one identity?',
+    line: 'No. Each copy gets its own DID and a grant from the agent, so you can tell the copies apart and stop one alone.',
+    intro:
+      'No. Each copy gets an identity of its own, called a replica identity. The agent signs each copy a grant: the copy may do what the agent may do, and no more, and it can\'t pass that on. Think of a shop with ten cashiers. Each one gets a badge with their own name, for the same till. If one badge goes missing, the manager cancels that badge, and the other nine keep working.',
+    picture: 'replicas',
+    body: `
+## Why not one identity for all the copies
+
+Two reasons.
+
+**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. See [Heartbeats and live trust](/concepts/heartbeats/).
+
+**You can't tell the copies apart.** With one identity, every log line says the same name. When one copy does something odd, you can't say which one it was, or stop only that one.
+
+## What happens
+
+1. The agent makes a replica identity for each copy. In Python: \`issue_replica_identity(agent, action="read", target="crm", resource="customers")\`. It gives back the copy's new identity and its grant.
+2. The grant names the copy, and says whose copy it is (\`replicaOf\`, with the agent's DID).
+3. The copy signs each call with its own key, and attaches its grant.
+4. A server checks the grant leads back to the agent, as it does for any grant.
+
+The copy's key is made fresh, for that copy alone. The agent's own key never leaves the agent.
+
+## Three rules every copy follows
+
+- **No more than the agent.** A grant for "read customers" can't be used to delete. The copy's own signer refuses before anything is sent.
+- **No passing it on.** A copy may only act. If it tries to give its grant to a helper, its signer refuses, and so does every verifier, with \`replica_chain_too_long\`. New copies come from the agent alone.
+- **Stopped one at a time.** Stop one copy at your server with \`vouch revoke <copy DID>\`. Or give its grant a slot on a status list when you make it, and turn that slot on. The other copies keep working.
+
+## With a thousand copies
+
+Each copy is one more did:key, made in about a millisecond, and one more small grant. Servers still trust one name: the agent's.
+
+A replica grant lasts one day unless you say otherwise. Give a copy that runs for weeks a new grant before the old one runs out.
+
+## In every language
+
+The same call, with the same rules, in every SDK:
+
+- Python: \`vouch.delegation.replica.issue_replica_identity\`
+- TypeScript: \`issueReplicaIdentity\`
+- Go: \`agent.IssueReplica\`
+- Rust and C++: \`agent.issue_replica\`
+- .NET: \`agent.IssueReplica\`
+- Java and Swift: \`agent.issueReplica\`
+
+You can try it in your browser: [One agent, many copies](/demos/replicas/).
+`,
+    related: [
+      { label: 'Help: copies of an agent', href: '/help/#replica-identities' },
+      { label: 'Demo: one agent, many copies', href: '/demos/replicas/' },
+      { label: 'FAQ: do copies share one identity?', href: '/faq/#concepts' },
+    ],
+    card: {
+      job: 'It gives each running copy of an agent its own identity, under a grant from the agent, so every copy can be told apart and stopped alone.',
+      who: 'The agent\'s side makes the copies and their grants. Each copy signs with its own key. The server\'s side checks each call, as for any grant.',
+      questions: [
+        { ask: 'Does the copy ask for no more than its grant allows?', no: ['Delegation violates the non-expansion rule: ...'] },
+        { ask: 'Is the copy trying to hand its grant on?', no: ['Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)'] },
+        { ask: 'Has this server stopped this copy?', no: ['credential revoked (this server revoked the agent, or one above it)'] },
+      ],
+      questionsNote: `
+The first two answers come from the copy's own signer, so nothing is sent. A verifier refuses the same calls too. The last one comes from a guard at the server.
+`,
+      notDo: [
+        'It does not share a key. Each copy has a key of its own, and the agent\'s key stays with the agent.',
+        'It does not widen anything. A copy gets at most what its grant says.',
+        'It does not let a copy make more copies. Only the agent makes them.',
+      ],
+      example: `
+Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
+
+\`\`\`python
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [issue_replica_identity(agent, action="read", target="crm", resource="customers") for _ in range(3)]
+
+
+def read(n, revoked=None):
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    result = vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    return "allowed" if result.valid else f"refused: {result.reason}"
+
+
+for n in (1, 2, 3):
+    print(f"copy {n} reads:", read(n))
+
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+except ValueError as no:
+    print("copy 1 deletes:", str(no).split(". ")[0])
+
+helper = Agent(persist=False)
+try:
+    copy.sign(intent={"action": "read", "target": "crm", "resource": "customers", "delegatee": helper.did}, parent_credential=grant)
+except ValueError as no:
+    print("copy 1 passes it on:", no)
+
+stop_copy_3 = json.dumps({"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]})
+for n in (1, 2, 3):
+    print(f"copy {n} reads, after copy 3 is stopped:", read(n, stop_copy_3))
+\`\`\`
+
+It prints this:
+
+\`\`\`text
+copy 1 reads: allowed
+copy 2 reads: allowed
+copy 3 reads: allowed
+copy 1 deletes: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'
+copy 1 passes it on: Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)
+copy 1 reads, after copy 3 is stopped: allowed
+copy 2 reads, after copy 3 is stopped: allowed
+copy 3 reads, after copy 3 is stopped: refused: revoked_here:agent
+\`\`\`
+
+\`stop_copy_3\` is the same list \`vouch revoke\` keeps next to a server's policy, written by hand here. \`revoked_here:agent\` means this server stopped that identity.
+`,
+    },
+  },
+
+  // ===================================================================
   // 6. REVOCATION
   // ===================================================================
   {
@@ -703,7 +851,9 @@ So an attacker who blocks the network gets a refusal, never a pass.
 
 A server keeps a fetched list for up to 5 minutes. So a cancel shows up within about 5 minutes.
 
-For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. See [Heartbeats and live trust](/concepts/heartbeats/).
+For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
+
+To stop one copy of an agent and keep the others running, give each copy its own identity. See [Copies of an agent](/concepts/replicas/).
 
 ## With no network
 
@@ -910,6 +1060,8 @@ Each new session names the session before it. If one key opens two sessions that
 
 The vitals service keeps both signed openings as proof that anyone can check. In its strict mode, it freezes the agent until the key is replaced.
 
+So if you run copies of an agent on purpose, give each copy its own identity. Then each copy has its own session, and nothing looks copied. See [Copies of an agent](/concepts/replicas/).
+
 ## When the owner says stop
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
@@ -919,6 +1071,18 @@ Guards compare the counter and refuse old live passes at once. You choose how st
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.
 - **Critical:** also asks for a live reading at the moment of the action.
+
+## The live reading: a co-sign
+
+For a critical action, a status the authority signed an hour ago is too old. So the verifier asks for a live co-sign.
+
+1. The verifier picks a fresh nonce, a one-time value, and sends it to the authority.
+2. The authority's group signs its current state with that nonce, right now: its counter, and its status, such as active or suspended.
+3. The verifier checks the nonce is the one it sent, the co-sign is at most 30 seconds old, and the group's key signed it.
+
+Anyone who has the group's public key can check a co-sign. An old one can't be used again, because its nonce no longer matches.
+
+The group key can be shared by a few people, such as any 2 of 3. Then one person alone can't say "all is well". Every SDK can make and check a co-sign: \`build_live_authority_cosign\` and \`verify_live_authority_cosign\` in Python, \`buildLiveAuthorityCosign\` and \`verifyLiveAuthorityCosign\` in TypeScript. See [Live co-signs](/help/#live-cosign).
 
 ## An everyday picture
 

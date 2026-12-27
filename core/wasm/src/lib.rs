@@ -3037,6 +3037,88 @@ pub fn issue_credential(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
+/// Issue a replica grant, as sdk::AgentIdentity::issue_replica does: one DID
+/// per running copy of an agent. The copy makes its own key
+/// (generateEd25519) and the parent signs it a grant that names the copy as
+/// delegatee and carries `replicaOf` (the parent's DID), so the copy may act
+/// under it and never hand it on (replica_chain_too_long).
+///
+/// request_json is {"issuer" (the parent's DID), "ed25519Seed" (the parent's
+/// seed, base64), "replica" (the copy's DID), "action", "target",
+/// "resource", "validSeconds" (default 86400, one day), "credentialStatus"
+/// (a status list entry, so the parent can revoke the grant), "now"
+/// (default: the JavaScript clock)}. Returns the signed grant as a JSON
+/// string; throws on any other member, a missing field, or a copy that has
+/// the parent's own DID. The grant is signed by the parent alone, never
+/// under a grant of its own.
+#[wasm_bindgen(js_name = issueReplicaGrant)]
+pub fn issue_replica_grant(request_json: &str) -> Result<String, JsError> {
+    const MEMBERS: [&str; 9] = [
+        "issuer",
+        "ed25519Seed",
+        "replica",
+        "action",
+        "target",
+        "resource",
+        "validSeconds",
+        "credentialStatus",
+        "now",
+    ];
+    let mut request = parse(request_json)?;
+    let out = replica_grant(&mut request, &MEMBERS);
+    // The core wipes its copies of the signing key (the JavaScript string
+    // itself is the caller's).
+    vouch_core::issuance::wipe_secrets(&mut request);
+    out
+}
+
+fn replica_grant(request: &mut Value, members: &[&str]) -> Result<String, JsError> {
+    let obj = request
+        .as_object_mut()
+        .ok_or_else(|| JsError::new("the request must be a JSON object"))?;
+    if let Some(unknown) = obj.keys().find(|k| !members.contains(&k.as_str())) {
+        return Err(JsError::new(&format!(
+            "issueReplicaGrant takes no member {unknown:?}"
+        )));
+    }
+    let mut field = |name: &str| -> Result<Value, JsError> {
+        match obj.remove(name) {
+            Some(Value::String(s)) if !s.is_empty() => Ok(Value::String(s)),
+            _ => Err(JsError::new(&format!("{name} must be a non-empty text"))),
+        }
+    };
+    let (replica, action, target, resource) = (
+        field("replica")?,
+        field("action")?,
+        field("target")?,
+        field("resource")?,
+    );
+    let parent = match obj.get("issuer") {
+        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => return Err(JsError::new("issuer must be the parent's DID")),
+    };
+    if replica.as_str() == Some(parent.as_str()) {
+        return Err(JsError::new("a replica needs a DID of its own"));
+    }
+    let mut intent = serde_json::Map::new();
+    intent.insert("action".into(), action);
+    intent.insert("target".into(), target);
+    intent.insert("resource".into(), resource);
+    intent.insert("delegatee".into(), replica);
+    intent.insert(
+        vouch_core::grant_chain::REPLICA_OF.into(),
+        Value::String(parent),
+    );
+    obj.insert("intent".into(), Value::Object(intent));
+    obj.entry("validSeconds").or_insert(json!(86_400));
+    if !obj.contains_key("now") {
+        obj.insert("now".into(), Value::String(host_now_iso()));
+    }
+    vouch_core::issuance::issue_json(request)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
 // --------------------------------------------------------------------------
 // Rule entry points the TypeScript SDK calls (the SDK keeps only fetching,
 // stores and keys; every rule is here).

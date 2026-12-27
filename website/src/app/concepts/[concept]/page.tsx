@@ -6,6 +6,7 @@ import ConceptBody from '../ConceptBody';
 import ConceptMap from '../ConceptMap';
 import FlowDiagram from '../FlowDiagram';
 import JobCardView from '../JobCardView';
+import ReplicaPicture from '../ReplicaPicture';
 import { CONCEPTS, getConcept } from '../concepts-data';
 
 export const dynamicParams = false;
@@ -55,6 +56,14 @@ export default function ConceptPage({ params }: { params: { concept: string } })
         <section className="border-b border-rule">
           <div className="container-wide py-10 md:py-12">
             <FlowDiagram steps={concept.flow} title="How it flows, step by step" id={`flow-${concept.id}`} />
+          </div>
+        </section>
+      )}
+
+      {concept.picture === 'replicas' && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <ReplicaPicture />
           </div>
         </section>
       )}

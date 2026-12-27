@@ -44,7 +44,8 @@ def issue_replica_identity(
     """Make a replica identity of `parent` and the grant it acts under.
 
     Args:
-      parent: the parent agent's Signer.
+      parent: the parent agent: a Signer, or an Agent (it signs as its
+        Signer does).
       action, target, resource: what the replica may do (no more than the
         parent may).
       replica: the replica's Signer; a fresh did:key identity when None.
@@ -55,11 +56,13 @@ def issue_replica_identity(
     Returns:
       (replica Signer, signed replica grant).
     """
+    # An Agent signs the grant as its Signer does: the parent's own word.
+    own = getattr(parent, "signer", None) or parent
     if replica is None:
         replica = _new_did_key_signer()
     if replica.did == parent.did:
         raise ValueError("a replica needs a DID of its own")
-    grant = parent.sign(
+    grant = own.sign(
         intent={
             "action": action,
             "target": target,
