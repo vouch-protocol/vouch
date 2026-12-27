@@ -346,7 +346,9 @@ def test_a_target_the_server_also_publishes_is_fine():
 
 def test_a_grant_for_any_target_does_not_choose_one():
     boss, helper = new_agent(), new_agent()
-    grant = boss.delegate(action="read", target="*", resource="**", to=helper.did)
+    # delegate refuses a * in a resource, so this grant is signed by hand.
+    intent = {"action": "read", "target": "*", "resource": "**", "delegatee": helper.did}
+    grant = boss.signer.sign(intent=intent)
     stand = Stand([tool("read", {"arguments": "all"}, ["id"])])
     with pytest.raises(CallNotSent, match="target="):
         call(stand, "read", id=1, agent_id=helper, target=None, parent_credential=grant)

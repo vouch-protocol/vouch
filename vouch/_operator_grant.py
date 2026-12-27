@@ -566,10 +566,13 @@ class Under(NamedTuple):
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Sign the grant ``intent`` describes. Under ``VOUCH_GRANT`` the caller
         never held the grant above it, so the whole chain comes back."""
-        from vouch.delegation.grants import grant_chain, is_grant_intent
+        from vouch.delegation.grants import grant_chain, grant_resource_problem, is_grant_intent
 
         if self.path is not None and not is_grant_intent(intent):
             raise ValueError("a grant needs to=, the DID of the agent it is for")
+        problem = grant_resource_problem(intent.get("resource"))
+        if problem is not None:
+            raise ValueError(problem)
         try:
             made = self._signed(signer, intent, options)
             return made if self.path is None else grant_chain(self.parent, made)
