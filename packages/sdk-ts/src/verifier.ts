@@ -68,6 +68,7 @@ import {
 import { codeFor, helpFor } from './help';
 import type { CredentialPassport, VerifyOutcome, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
+import { refuseRenamed, TRUSTED_ROOT_RENAMED } from './renamed';
 
 /** A public key in any form `Verifier.verify` accepts. */
 export type PublicKeyInput = crypto.KeyObject | string | Record<string, unknown>;
@@ -1046,6 +1047,7 @@ export class Verifier {
    * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable.
    */
   constructor(config: VerifierConfig = {}) {
+    refuseRenamed(config, TRUSTED_ROOT_RENAMED);
     const root = config.trustedRoot;
     this.trustedKeys = new Map();
     this.rootGiven = root !== undefined && root !== null;
@@ -1179,6 +1181,7 @@ export class Verifier {
     listEnds?: Map<string, bigint>
   ): Promise<VerifyOutcome> {
     // Checked first, before the credential is read.
+    refuseRenamed(options, TRUSTED_ROOT_RENAMED);
     let roots: TrustedRoot | null | undefined = options.trustedRoot;
     const nowNs = resolveNowNs(options.now);
     if (roots === undefined && (this.rootGiven || this.trustedKeys.size > 0)) {
@@ -1229,6 +1232,7 @@ function staticContext(
   listEnds?: Map<string, bigint>
 ): VerifyContext {
   // Checked first, before the credential is read.
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
   const trustedRoot = options.trustedRoot;
   const nowNs = clock ? clock() : resolveNowNs(options.now);
   const skew = checkClockSkew(clockSkewSeconds);
@@ -1753,6 +1757,7 @@ export async function verifyDelegationChain(
   options: VerifyOptions & { clockSkewSeconds?: number } = {}
 ): Promise<string | null> {
   // Checked first, before the credential is read.
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
   const trustedRoot = options.trustedRoot;
   const nowNs = resolveNowNs(options.now);
   const skew = checkClockSkew(options.clockSkewSeconds ?? 30);

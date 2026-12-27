@@ -27,6 +27,7 @@ import { callResource } from '../guard/engine';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
+import { refuseRenamed } from '../renamed';
 
 /** Anything that signs an intent: an `AgentIdentity` or a `Signer`. */
 export interface IntentSigner {
@@ -279,6 +280,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
   if (!options || !options.signer || typeof options.signer.sign !== 'function') {
     throw new TypeError('signAiSdkTools needs a signer (an AgentIdentity or a Signer)');
   }
+  refuseRenamed(options, { parent: 'parentCredential' });
   if (options.onRefused !== undefined && options.onRefused !== 'answer' && options.onRefused !== 'throw') {
     throw new TypeError("onRefused is 'answer' or 'throw'");
   }

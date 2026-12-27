@@ -1,5 +1,5 @@
 {
-  "description": "Credential issuance: for each request, the credential the Python reference vouch.signer.Signer signs (sign, or sign_hybrid for postQuantum) with its clock fixed at now, or the refusal it raises. One eddsa-jcs-2022 proof is compared byte for byte; for a post-quantum proof set, the ML-DSA-44 proofValue is randomized, so it is verified instead of compared. parentChecks holds, for every request with a parent, what checking the signatures of that parent by itself answers.",
+  "description": "Credential issuance: for each request, the credential the Python reference vouch.signer.Signer signs (sign, or sign_post_quantum for postQuantum) with its clock fixed at now, or the refusal it raises. One eddsa-jcs-2022 proof is compared byte for byte; for a post-quantum proof set, the ML-DSA-44 proofValue is randomized, so it is verified instead of compared. parentChecks holds, for every request with a parent, what checking the signatures of that parent by itself answers.",
   "version": "1.0",
   "cases": [
     {

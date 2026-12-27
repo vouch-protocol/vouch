@@ -39,6 +39,7 @@ import {
   type TrustedRoot,
   type VerifyOptions,
 } from './verifier';
+import { refuseRenamed, TRUSTED_ROOT_RENAMED } from './renamed';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -210,6 +211,7 @@ export async function verifyDelegatedChain(
   // root is always a key the caller holds. A Map is a map and a Set is a list,
   // as in Python, and a value that is neither (a number, true or false) is a
   // TypeError.
+  refuseRenamed(opts, TRUSTED_ROOT_RENAMED);
   let rootKeys: Record<string, PublicKeyInput>;
   const named: unknown = opts.trustedRoot;
   const pairs = named !== undefined && named !== null ? rootMapEntries(named) : undefined;

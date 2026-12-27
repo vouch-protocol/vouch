@@ -6,7 +6,7 @@
 // Exits 1 when any step does not give the answer a user expects. Taken from
 // the demo guide's payments service (no agent framework, no model).
 import {
-  Agent, Guard, chainLinks, generateDidKeyIdentity, policyFromObject, requireGuard,
+  AgentIdentity, Guard, chainLinks, generateDidKeyIdentity, policyFromObject, requireGuard,
 } from '@vouch-protocol-official/sdk';
 
 const failures = [];
@@ -29,7 +29,7 @@ async function expect(label, allowed, run) {
 
 async function newAgent() {
   const id = await generateDidKeyIdentity();
-  return Agent.load(id.privateKeyJwk, id.did);
+  return AgentIdentity.load(id.privateKeyJwk, id.did);
 }
 
 const lead = await newAgent();

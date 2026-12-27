@@ -40,6 +40,7 @@ import {
   Verifier,
   verifyOnClock,
 } from './verifier';
+import { refuseRenamed } from './renamed';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -435,6 +436,7 @@ export async function verifyIdentityChain(
   recognizedIssuerCredential: Record<string, unknown>,
   opts: VerifyIdentityChainOptions
 ): Promise<IdentityChainResult> {
+  refuseRenamed(opts, { trustedRoots: 'pinnedKeys' });
   const pinnedKeys = opts.pinnedKeys;
   const clockSkew = opts.clockSkewSeconds ?? 30;
   const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;

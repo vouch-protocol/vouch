@@ -7,10 +7,10 @@ use std::ptr;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use vouch_core_uniffi::c_api as c;
-use vouch_core_uniffi::{self as uniffi_side, CoreError};
+use vouch_core_uniffi::{self as uniffi_side, VouchError};
 
 type CRule = extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char;
-type UniffiRule = fn(String) -> Result<String, CoreError>;
+type UniffiRule = fn(String) -> Result<String, VouchError>;
 
 const NOW: &str = "2026-12-24T10:00:00Z";
 

@@ -8424,8 +8424,8 @@
         },
         {
           "name": "VouchError",
-          "kind": "typealias",
-          "summary": "The error the core throws for any refusal. It is the generated error type of the binding, under the one name the SDKs use for it.",
+          "kind": "extension",
+          "summary": "The error the core throws for any refusal: `VouchError.Core(message:)`, where the message says why. The type itself comes from the generated binding.",
           "members": [],
           "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift",
           "newIn": "4.5.0"

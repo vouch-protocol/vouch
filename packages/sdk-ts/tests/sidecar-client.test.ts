@@ -133,7 +133,7 @@ describe('SidecarClient requests', () => {
 
   it('says plainly when the sidecar cannot be reached', async () => {
     // No token, so no saved token file is read either.
-    const client = new SidecarClient({ url: 'http://127.0.0.1:1', token: '', timeout: 2000 });
+    const client = new SidecarClient({ url: 'http://127.0.0.1:1', token: '', timeoutSeconds: 2 });
     await expect(client.health()).rejects.toBeInstanceOf(SidecarError);
   });
 });

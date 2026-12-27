@@ -1099,7 +1099,7 @@ export async function vouchMiddleware(req: Request, res: Response, next: NextFun
   let passport;
   try {
     const result = await verify(token, ISSUER_PUBLIC_KEY@@PQ_VERIFY_ARG@@);
-    passport = result.isValid ? result.passport : null;
+    passport = result.valid === true ? result.passport : null;
   } catch {
     passport = null;
   }

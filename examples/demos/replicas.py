@@ -20,7 +20,7 @@ def read(n, revoked=None):
     """Copy n signs a call, and a verifier that trusts the agent checks it."""
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    return vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
 
 
 for n in (1, 2, 3):

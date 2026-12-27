@@ -797,7 +797,7 @@
   },
   "grant_chain_malformed": {
     "meaning": "The grant chain, or one of its grants, cannot be read.",
-    "fix": "Send the grant chain as sign_action_request(..., parent=grant) builds it."
+    "fix": "Send the grant chain as sign_action_request(..., parent_credential=grant) builds it."
   },
   "grant_expired": {
     "meaning": "A grant in the chain has run out.",

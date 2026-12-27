@@ -27,6 +27,7 @@ import * as crypto from 'crypto';
 import { ed25519RawPublicKey } from '../data-integrity';
 import { ACTION_ISSUE_ROBOT_IDENTITY, buildTrustCredential, walkChain } from '../root-of-trust';
 import type { Signer } from '../signer';
+import { refuseRenamed } from '../renamed';
 
 export { ACTION_ISSUE_ROBOT_IDENTITY };
 
@@ -157,6 +158,7 @@ export async function verifyRobotIdentityChain(
   robotHardwareCredential: Record<string, unknown>,
   opts: VerifyRobotIdentityChainOptions
 ): Promise<RobotIdentityChainResult> {
+  refuseRenamed(opts, { trustedRoots: 'pinnedKeys' });
   const pinnedKeys = opts.pinnedKeys;
   const raw = opts.robotPublicKey ? ed25519RawPublicKey(opts.robotPublicKey) : null;
   const now =

@@ -32,6 +32,7 @@
 import { codeFor, helpFor, type RefusalCode } from './help';
 import { throughForeignLink } from './link-owner';
 import { nodeBuiltin } from './node-builtin';
+import { refuseRenamed } from './renamed';
 
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
@@ -421,6 +422,7 @@ export class SidecarClient {
     this.token = found.token;
     this.tokenIsSaved = found.fromFile;
     // Kept in milliseconds.
+    refuseRenamed(config, { timeout: 'timeoutSeconds' });
     const seconds: unknown = config.timeoutSeconds ?? 10;
     if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
       const text = typeof seconds === 'string' ? JSON.stringify(seconds) : String(seconds);
@@ -449,6 +451,7 @@ export class SidecarClient {
     intent: Record<string, unknown>,
     options: SidecarSignOptions = {}
   ): Promise<Record<string, unknown> | Record<string, unknown>[]> {
+    refuseRenamed(options, { hybrid: 'postQuantum' });
     const body: Record<string, unknown> = { intent };
     if (options.validSeconds !== undefined) body.validSeconds = options.validSeconds;
     if (options.parentCredential !== undefined) body.parentCredential = options.parentCredential;

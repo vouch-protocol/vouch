@@ -50,6 +50,6 @@ extension TrustedRoot: ExpressibleByDictionaryLiteral {
     }
 }
 
-/// The error the core throws for any refusal. It is the generated error type of
-/// the binding, under the one name the SDKs use for it.
-public typealias VouchError = CoreError
+/// The error the core throws for any refusal: `VouchError.Core(message:)`, where
+/// the message says why. The type itself comes from the generated binding.
+public extension VouchError {}

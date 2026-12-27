@@ -20,6 +20,7 @@ import {
 } from './index';
 import { ANY, type RuleSet } from './rules';
 import { MAX_DEPTH } from './strict-json';
+import { refuseRenamed, TRUSTED_ROOT_RENAMED } from '../renamed';
 
 /** Where an error in a `Rules` says it was found, as a file's name would. */
 const SOURCE = '<rules>';
@@ -157,6 +158,7 @@ class Finished {
 
 /** The document for the options `new Rules` was given, with no rule in it. */
 function start(options: RulesOptions): Obj {
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
   const { trustedRoot: root, issuers, ...sections } = (options ?? {}) as Obj;
   if (sections.rules !== undefined) throw new TypeError('add rules with .allow(...), one at a time');
   const document: Obj = { version: 1, ...sections, rules: [] };

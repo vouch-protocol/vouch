@@ -823,7 +823,7 @@ copies = [issue_replica_identity(agent, action="read", target="crm", resource="c
 def read(n, revoked=None):
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    result = vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    result = vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
     return "allowed" if result.valid else f"refused: {result.reason}"
 
 

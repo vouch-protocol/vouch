@@ -2392,7 +2392,7 @@ const call = await replica.sign({
   parentCredential: grant,
 });
 const result = await verify(call, undefined, { trustedRoot: [agent.did] });
-console.log(result.isValid); // true
+console.log(result.valid); // true
 \`\`\`
 
 (\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
