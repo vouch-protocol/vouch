@@ -1,4 +1,4 @@
-# Vouch MCP demo guide
+# Vouch Protocol MCP demo guide
 
 Four scenes. Every command below has been run as written, and every claim in the
 narration is true of code in this repository.
@@ -271,8 +271,11 @@ Still there, still unread by the agent.
 Anyone can check the Scene 1 credential without trusting the demo, without an
 SDK, and without asking either server.
 
+Anyone can make a did:key, so the check trusts only the one you name with
+`--trust`: the DID from the setup output.
+
 ```bash
-vouch verify "$(cat /tmp/vouch-demo/cred.json)"
+vouch verify --trust "$VOUCH_DID" "$(cat /tmp/vouch-demo/cred.json)"
 ```
 
 ```text
@@ -280,6 +283,7 @@ vouch verify "$(cat /tmp/vouch-demo/cred.json)"
    Subject: did:key:z6Mk...
    Issuer:  did:key:z6Mk...
    Intent:  {"action": "read_file", "target": "files", "resource": "reports/q3.txt"}
+   Signature checked against the issuer's DID
 ```
 
 **Say:** *"A third party can confirm what was authorised, months later, offline.
@@ -291,7 +295,7 @@ The credential is the evidence."*
 
 Attenuating Authorization Tokens are an IETF draft for OAuth-world agent
 delegation. A holder can narrow a token offline, with no authorization server.
-This scene shows one of those narrowed tokens driving Vouch's rules.
+This scene shows one of those narrowed tokens driving Vouch Protocol rules.
 
 ```bash
 rm -rf /tmp/aat-demo

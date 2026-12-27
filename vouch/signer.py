@@ -68,13 +68,14 @@ LOCKED_KEY_FILE = (
 )
 
 
-def _read_key_file(text: Any) -> Optional[Tuple[str, Optional[str], Any, Any]]:
-    """Read ``private_key`` when it is the text of a key file (or a private
-    Multikey) rather than a JWK: ``(jwk, did, mldsa44, slhdsa128)``. None for
-    anything else, which is then read as a JWK.
+def _read_key_file(text: Any) -> Optional[Tuple[str, Any]]:
+    """Read ``private_key`` when it is the text of a key file or a private
+    Multikey: ``(private JWK, key file)``, the key file None for a Multikey.
+    None for anything else, which is then read as a JWK, as before.
 
     Raises:
-      ValueError: it is a key file that cannot be used.
+      ValueError: it is a key file that cannot be used, or a locked identity
+        file. The message never quotes the text.
     """
     if not isinstance(text, str):
         return None
@@ -94,19 +95,31 @@ def _read_key_file(text: Any) -> Optional[Tuple[str, Optional[str], Any, Any]]:
             return None
         if data.get("encrypted") is True:
             raise ValueError(LOCKED_KEY_FILE)
-        if not any(name in data for name in ("verificationMethod", "private_key", "d")):
+        if "verificationMethod" not in data and "private_key" not in data:
             return None
     elif not stripped.startswith("z"):
         return None
 
-    from vouch.keys import keyfile
     from vouch.keys.source import _from_key_file_text
 
-    private_jwk, did = _from_key_file_text(stripped, "the text", "private_key")
-    if did is None:  # a bare private Multikey
-        return private_jwk, None, None, None
-    keys = keyfile.loads(stripped)
-    return private_jwk, did, keys.mldsa44, keys.slhdsa128
+    return _from_key_file_text(stripped, "the text", "private_key")
+
+
+def _file_key(name: str, given: Any, held: Any) -> Any:
+    """The post-quantum key to sign with: the key file's, which a different
+    ``given`` key may not replace, since both proofs must come from one
+    identity."""
+    if held is None or given is None:
+        return held if given is None else given
+    try:
+        same = tuple(given) == tuple(held)
+    except TypeError:
+        same = False
+    if not same:
+        raise ValueError(
+            f"{name} is not the key file's own key. Leave {name} out: the key file holds it"
+        )
+    return held
 
 
 class Signer:
@@ -171,17 +184,20 @@ class Signer:
             raise ValueError("Vouch Signer requires 'private_key' (JWK JSON string)")
         key_file = _read_key_file(private_key)
         if key_file is not None:
-            private_key, file_did, file_mldsa44, file_slhdsa128 = key_file
-            if did and file_did and did != file_did:
-                from vouch.verifier import shown_did
+            private_key, keys = key_file
+            if keys is not None:
+                if did and did != keys.did:
+                    from vouch.verifier import shown_did
 
-                raise ValueError(
-                    f"the key file is for {shown_did(file_did)}, not {shown_did(did)}. "
-                    "Leave did out, or give the key file for that DID"
+                    raise ValueError(
+                        f"the key file is for {shown_did(keys.did)}, not {shown_did(did)}. "
+                        "Leave did out, or give the key file for that DID"
+                    )
+                did = keys.did
+                mldsa44_keypair = _file_key("mldsa44_keypair", mldsa44_keypair, keys.mldsa44)
+                slhdsa128_keypair = _file_key(
+                    "slhdsa128_keypair", slhdsa128_keypair, keys.slhdsa128
                 )
-            did = did or file_did
-            mldsa44_keypair = mldsa44_keypair or file_mldsa44
-            slhdsa128_keypair = slhdsa128_keypair or file_slhdsa128
         if not did:
             raise ValueError("Vouch Signer requires 'did' (Decentralized Identifier)")
         _check_did(did)
