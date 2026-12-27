@@ -83,8 +83,7 @@ cp -r ~/vouch/integrations/ros2 ~/robot_ws/src/vouch_ros2
 cd ~/robot_ws
 sudo rosdep init    # only once on a new machine
 rosdep update
-# ament_python comes with colcon and has no rosdep rule, so skip it.
-rosdep install --from-paths src --ignore-src -y --skip-keys ament_python
+rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2
 source install/setup.bash
 ```

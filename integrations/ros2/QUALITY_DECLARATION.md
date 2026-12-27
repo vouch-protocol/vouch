@@ -4,12 +4,7 @@ This document is a declaration of software quality for the `vouch_ros2` package,
 
 The package `vouch_ros2` claims to be in the **Quality Level 4** category.
 
-Level 4 is the REP-2004 default. The package already meets several requirements of higher levels, listed below. Two things keep it from Level 3:
-
-1. **Tier 1 platforms.** For Jazzy and Humble, tier 1 includes Ubuntu on arm64 and Windows 10 on amd64, besides Ubuntu on amd64. CI tests Ubuntu on amd64 only. On Windows the gate also cannot yet stop two gates from sharing one replay store file.
-2. **Change control is not enforced.** Changes are made through pull requests, but the repository does not require a pull request or an approving review before a change reaches `main`.
-
-To claim Level 3 the package needs CI runs on arm64 and Windows with ROS 2, a replay store lock on Windows, and a branch rule that requires a reviewed pull request with passing checks.
+Level 4 is the REP-2004 default. The package already meets several requirements of higher levels, listed below. One thing keeps it from Level 3: the repository does not require a pull request before a change reaches `main`. Changes are made through pull requests, but nothing enforces it yet. To claim Level 3, the repository needs a branch rule that requires a pull request with passing checks.
 
 ## Version Policy [1]
 
@@ -58,7 +53,7 @@ An approving review from a second person is not required yet. The project has on
 
 ### Continuous Integration [2.iv]
 
-[`.github/workflows/ros2.yml`](https://github.com/vouch-protocol/vouch/blob/main/.github/workflows/ros2.yml) runs on pull requests and on `main` when the package or the code it relies on changes. A pull request that only changes Markdown files does not start it.
+[`.github/workflows/ros2.yml`](https://github.com/vouch-protocol/vouch/blob/main/.github/workflows/ros2.yml) runs on pull requests and on `main` when the package, its tests outside the package, the robotics profile it uses or the workflow itself changes. A pull request that only changes Markdown files does not start it.
 
 ### Documentation Policy [2.v]
 
@@ -123,9 +118,9 @@ None.
 
 ## Platform Support [6]
 
-CI tests ROS 2 Jazzy on Ubuntu 24.04 and ROS 2 Humble on Ubuntu 22.04, both on amd64.
+The package is pure Python. It runs where `rclpy` runs and where `vouch-protocol` has a wheel. `vouch-protocol` publishes wheels for Linux on x86_64, aarch64 and armv7, macOS and Windows on x86_64.
 
-Ubuntu arm64 and Windows 10 are tier 1 platforms that CI does not test for this package.
+CI tests ROS 2 Jazzy on Ubuntu 24.04 and ROS 2 Humble on Ubuntu 22.04, both on amd64.
 
 ## Security [7]
 

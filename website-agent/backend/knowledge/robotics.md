@@ -1707,8 +1707,9 @@ change.
 To install it:
 
 1. Install `vouch-protocol` from PyPI into the Python that ROS uses.
-2. Copy the package into a colcon workspace.
-3. Run `colcon build --packages-select vouch_ros2`.
+2. Clone the repository and copy `integrations/ros2` into a colcon workspace.
+3. Run `rosdep install --from-paths src --ignore-src -y` for the ROS dependencies.
+4. Run `colcon build --packages-select vouch_ros2`.
 
 The package is installed from the repository. It isn't on the ROS index.
 

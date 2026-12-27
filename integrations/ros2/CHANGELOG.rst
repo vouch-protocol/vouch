@@ -8,7 +8,7 @@ Forthcoming
 * A safety scope the gate cannot read in full, such as one with a misspelt limit, is now refused
 * A request that says nothing about ``near_humans`` is checked as if a person were near
 * Add a quality declaration, the ament linter tests and a license file
-* Add steps for installing from source with rosdep
+* Add steps for installing from source with rosdep. ``rosdep install`` now runs without extra flags
 * The package website is now https://vouch-protocol.org
 * Contributors: Ramprasad Gaddam
 
