@@ -365,8 +365,8 @@ final class HeartbeatAnswerTests: XCTestCase {
     func testAnOkAnswerWithNoLivePassIsNotAPass() throws {
         let (_, session, _) = try beaten()
         XCTAssertEqual(try session.readAnswer(object([("ok", .bool(true))])).outcome, "refused")
-        let python = object([("ok", .bool(true)), ("live_pass", object([]))])
-        XCTAssertEqual(try session.readAnswer(python).outcome, "pass")
+        let renamed = object([("ok", .bool(true)), ("live_pass", object([]))])
+        XCTAssertEqual(try session.readAnswer(renamed).outcome, "refused")
     }
 
     func testABrokenChainOrAFrozenAgentStartsNothing() throws {
@@ -820,10 +820,10 @@ final class HeartbeatTests: XCTestCase {
         assertSameBeat(try beatsAgainst(#"{"ok": false, "words": [1], "reasons": {"a": 1}}"#))
     }
 
-    func testKeepsALivePassUnderPythonsName() throws {
+    func testKeepsTheFirstLivePassWithAVeryLongInterval() throws {
         let a = try agent()
         try a.startHeartbeats(to: "did:web:vitals.example.com", every: 1e18) { _ in
-            #"{"ok": true, "live_pass": {"id": "p", "validUntil": "2999-01-01T00:00:00Z"}}"#
+            #"{"ok": true, "livePass": {"id": "p", "validUntil": "2999-01-01T00:00:00Z"}}"#
         }
         XCTAssertEqual(a.livePass?.contains("\"p\""), true)
         a.stopHeartbeats()

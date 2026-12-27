@@ -480,8 +480,8 @@ public class HeartbeatAnswerTests
     {
         var (agent, _) = Beat(Start(Sid(1)));
         Assert.Equal("refused", Outcome(Answer(agent, new JsonObject { ["ok"] = true })));
-        var python = new JsonObject { ["ok"] = true, ["live_pass"] = new JsonObject() };
-        Assert.Equal("pass", Outcome(Answer(agent, python)));
+        var renamed = new JsonObject { ["ok"] = true, ["live_pass"] = new JsonObject() };
+        Assert.Equal("refused", Outcome(Answer(agent, renamed)));
     }
 
     [Theory]
@@ -966,12 +966,12 @@ public class HeartbeatSdkTests : IDisposable
     }
 
     [Fact]
-    public void ALivePassUnderPythonsNameIsKept()
+    public void AVeryLongIntervalKeepsTheFirstLivePass()
     {
         var a = Agent();
         a.StartHeartbeats(
             Heartbeats.Elsewhere,
-            _ => new JsonObject { ["ok"] = true, ["live_pass"] = new JsonObject { ["id"] = "p", ["validUntil"] = "2999-01-01T00:00:00Z" } },
+            _ => new JsonObject { ["ok"] = true, ["livePass"] = new JsonObject { ["id"] = "p", ["validUntil"] = "2999-01-01T00:00:00Z" } },
             every: 1e12);
         Assert.Equal("p", a.LivePass!["id"]!.GetValue<string>());
         a.StopHeartbeats();

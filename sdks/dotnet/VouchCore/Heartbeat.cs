@@ -599,8 +599,7 @@ public partial class VouchAgent
             var (outcome, resend, problem) = beats.Session.ReadAnswer(answer);
             beats.Resend = resend;
             if (outcome != "pass") return problem;
-            // livePass, or live_pass as Python's service names it.
-            if ((answer["livePass"] as JsonObject ?? answer["live_pass"] as JsonObject) is JsonObject pass)
+            if (answer["livePass"] is JsonObject pass)
             {
                 var kept = (JsonObject)pass.DeepClone();
                 lock (BeatsLock) beats.LivePass = kept;

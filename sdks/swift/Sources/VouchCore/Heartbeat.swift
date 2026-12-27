@@ -486,9 +486,7 @@ private final class Beats {
             let read = try session.readAnswer(answer)
             resend = read.resend
             if read.outcome != "pass" { return read.problem }
-            // livePass, or live_pass as Python's service names it.
-            let passes = [answer["livePass"], answer["live_pass"]].compactMap { $0 }
-            guard let pass = passes.first(where: { $0.members != nil }) else {
+            guard let pass = answer["livePass"], pass.members != nil else {
                 return "the answer carries no live pass"
             }
             livePass = pass.text

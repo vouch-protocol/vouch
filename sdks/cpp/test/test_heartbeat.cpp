@@ -532,8 +532,8 @@ static void answer_cases() {
         "an accepted heartbeat is a pass");
   check(is(answer(first, obj({{"ok", Json::boolean(true)}})), "refused", true, sid(1)),
         "an ok answer with no live pass is not a pass");
-  check(is(answer(first, obj({{"ok", Json::boolean(true)}, {"live_pass", obj()}})), "pass", false, sid(1)),
-        "a live pass under Python's name is a pass");
+  check(is(answer(first, obj({{"ok", Json::boolean(true)}, {"live_pass", obj()}})), "refused", true, sid(1)),
+        "a live pass under another name is not a pass");
   for (const auto& [reason, outcome] : std::vector<std::pair<std::string, std::string>>{
            {"canary_chain_broken", "chainBroken"}, {"agent_frozen", "frozen"}}) {
     const Json out = answer(first, refusal({reason}));
@@ -830,9 +830,9 @@ static void sdk_and_attacks() {
     vouch::Agent agent = vouch::Agent::create();
     agent.start_heartbeats(
         "did:web:vitals.example.com",
-        [](const std::string&) -> std::string { return "{\"ok\": true, \"live_pass\": {\"id\": \"p\", \"validUntil\": \"2999-01-01T00:00:00Z\"}}"; },
+        [](const std::string&) -> std::string { return "{\"ok\": true, \"livePass\": {\"id\": \"p\", \"validUntil\": \"2999-01-01T00:00:00Z\"}}"; },
         1e300);
-    check(has(agent.live_pass(), "\"p\""), "a live pass under Python's name is kept");
+    check(has(agent.live_pass(), "\"p\""), "a live pass is kept");
     agent.stop_heartbeats();
     agent.start_heartbeats(
         "did:web:vitals.example.com", [](const std::string&) -> std::string { throw 1; }, 60);

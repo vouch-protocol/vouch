@@ -103,7 +103,7 @@ class HeartbeatAnswerTest {
         String agent = beat(start(sid(1), null)).agent;
         assertEquals("refused", answer(agent, "ok", true).get("outcome"));
         assertEquals("refused", answer(agent, "ok", true, "livePass", "pass").get("outcome"));
-        assertEquals("pass", answer(agent, "ok", true, "live_pass", map()).get("outcome"));
+        assertEquals("refused", answer(agent, "ok", true, "live_pass", map()).get("outcome"));
     }
 
     @Test

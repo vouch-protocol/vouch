@@ -291,9 +291,9 @@ class HeartbeatTest {
     }
 
     @Test
-    void keepsALivePassUnderPythonsName() {
+    void keepsTheFirstLivePassWithAVeryLongInterval() {
         AgentIdentity a = agent();
-        a.startHeartbeats(ELSEWHERE, h -> "{\"ok\":true,\"live_pass\":{\"id\":\"p\",\"validUntil\":\"2999-01-01T00:00:00Z\"}}", 1e18, null);
+        a.startHeartbeats(ELSEWHERE, h -> "{\"ok\":true,\"livePass\":{\"id\":\"p\",\"validUntil\":\"2999-01-01T00:00:00Z\"}}", 1e18, null);
         assertTrue(a.livePass().contains("\"p\""));
         a.stopHeartbeats();
     }

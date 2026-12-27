@@ -215,12 +215,9 @@ final class Heartbeats {
         }
         beats.resend = Boolean.TRUE.equals(read.get("resend"));
         if (!"pass".equals(read.get("outcome"))) return (String) read.get("problem");
-        // livePass, or live_pass as Python's service names it.
-        for (String name : new String[] {"livePass", "live_pass"}) {
-            if (answer.get(name) instanceof Map) {
-                beats.livePass = GuardNative.write(answer.get(name));
-                return null;
-            }
+        if (answer.get("livePass") instanceof Map) {
+            beats.livePass = GuardNative.write(answer.get("livePass"));
+            return null;
         }
         return "the answer carries no live pass";
     }

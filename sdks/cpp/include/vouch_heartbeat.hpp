@@ -126,19 +126,16 @@ inline std::vector<std::string> text_list(const Json* list) {
   return out;
 }
 
-// The live pass in a service's answer (livePass, or live_pass as Python's
-// service names it) when it is an object, else "".
+// The live pass in a service's answer (livePass) when it is an object, else "".
 inline std::string live_pass_in(const Json& answer) {
-  for (const char* name : {"livePass", "live_pass"}) {
-    const Json* pass = answer.find(name);
-    if (pass == nullptr) continue;
-    try {
-      pass->names();
-      return pass->dump();
-    } catch (const JsonError&) {
-    }
+  const Json* pass = answer.find("livePass");
+  if (pass == nullptr) return std::string();
+  try {
+    pass->names();
+  } catch (const JsonError&) {
+    return std::string();
   }
-  return std::string();
+  return pass->dump();
 }
 
 // The longest wait a timer keeps (about 30 years): a longer one would wrap
@@ -513,8 +510,7 @@ class Vitals {
 
   static bool accepted(const detail::Json& said) {
     const detail::Json* ok = said.find("ok");
-    const detail::Json* pass = said.find("livePass");
-    return ok != nullptr && ok->as_boolean() && pass != nullptr && !pass->is_null();
+    return ok != nullptr && ok->dump() == "true" && !detail::live_pass_in(said).empty();
   }
   static HeartbeatRefused refused(const detail::Json& said, const std::string& text) {
     const detail::Json* words = said.find("words");
