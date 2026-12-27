@@ -102,6 +102,19 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```swift
+let call = HttpCall(method: "POST", scheme: "https", target: target, headers: headers,
+    readBody: { max in body.prefix(max + 1) })
+let d = HttpGuard(gate).check(call, HttpRoute(action: "charge", amount: "total"))
+guard d.allowed else { return respond(d.status, d.contentType, d.body) }
+```
+
+`target` is the path and query as the client sent them. Give the handler `d.requestBody`, the bytes that were checked.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

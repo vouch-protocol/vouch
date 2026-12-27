@@ -34,6 +34,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self
+        _ = HttpGuard.check(_:_:)
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self

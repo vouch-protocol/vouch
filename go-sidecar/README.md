@@ -196,6 +196,17 @@ p.Guard(signer.WithAudit(signer.Audit{File: "logs/audit.jsonl", Required: true})
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 - The signing sidecar signs for its agent and makes no guard decisions, so it writes no trail of its own.
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```go
+h := signer.NewHTTPGuard(gate)
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "total"}))
+```
+
+Inside the handler, `signer.HTTPPassport(r.Context())` says who called. To answer yourself, call `h.Check(r, route)`. When TLS ends before your server, set `h.Scheme = "https"`.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent

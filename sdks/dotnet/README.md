@@ -76,6 +76,19 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 
 `Telemetry.Enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```csharp
+var call = new HttpCall { Method = "POST", Scheme = "https", Target = target,
+    Headers = headers, ReadBody = max => ReadAtMost(max + 1) };
+HttpDecision d = new HttpGuard(gate).Check(call, "charge", amount: "total");
+if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
+```
+
+`Target` is the path and query as the client sent them. Give the handler `d.RequestBody`, the bytes that were checked.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

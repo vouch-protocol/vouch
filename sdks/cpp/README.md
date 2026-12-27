@@ -91,6 +91,20 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 
 `vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and live pass check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```cpp
+vouch::HttpCall call{"POST", "https", target};          // the path and query as sent
+call.headers = headers;                                  // every header line, in order
+call.read_body = [&](size_t max) { return read_at_most(max + 1); };
+vouch::HttpDecision d = vouch::HttpGuard(gate).check(call, {"charge"});
+if (!d.allowed()) respond(d.status, d.content_type, d.body);
+```
+
+Include `vouch_http_guard.hpp`. Give the handler `d.request_body`, the bytes that were checked.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

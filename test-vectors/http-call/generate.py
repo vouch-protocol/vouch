@@ -76,8 +76,12 @@ CASES = [
         sign="GET https://api.example/items",
     ),
     case("a credential for another path", sign="GET https://api.example/other"),
-    case("a POST whose body was changed", method="POST", body='{"a":2}',
-         sign=http_resource("POST", "https://api.example/items", b'{"a":1}')),
+    case(
+        "a POST whose body was changed",
+        method="POST",
+        body='{"a":2}',
+        sign=http_resource("POST", "https://api.example/items", b'{"a":1}'),
+    ),
     case("no credential", credential="none"),
     case("two credential headers", credential="twice"),
     case("a host the rules do not list", host="evil.example", allow=ONLY_API),
@@ -110,7 +114,9 @@ CASES = [
     case("another port", host="api.example:8443"),
     case("two Host headers", headers=[["Host", "api.example"], ["Host", "evil.example"]]),
     case("no Host header, so the server's own address", host=None),
-    case("no Host header and another port", host=None, server={"host": "api.example", "port": 8443}),
+    case(
+        "no Host header and another port", host=None, server={"host": "api.example", "port": 8443}
+    ),
     case("a path that climbs", target="/a/../b"),
     case("an escaped climb", target="/a/%2e%2e/b"),
     case("a climb escaped twice", target="/a/%252e%252e/b"),
@@ -124,16 +130,29 @@ CASES = [
     case("an escaped space keeps its escape", target="/files/my%20report"),
     case("a slash in an escape stays escaped", target="/a%2Fb"),
     case("a GET with a body", body="x"),
-    case("a GET that announces a body", headers=[["Host", "api.example"], ["Content-Length", "3"]],
-         body="abc"),
-    case("a GET that announces an empty body",
-         headers=[["Host", "api.example"], ["Content-Length", "0"]]),
+    case(
+        "a GET that announces a body",
+        headers=[["Host", "api.example"], ["Content-Length", "3"]],
+        body="abc",
+    ),
+    case(
+        "a GET that announces an empty body",
+        headers=[["Host", "api.example"], ["Content-Length", "0"]],
+    ),
     case("a body larger than the policy takes", method="POST", body="x" * (MAX_BYTES + 1)),
     case("a named resource", resource="reports", sign="reports"),
-    case("a resource from the route's parameters", resource="reports/{name}",
-         params={"name": "q3"}, sign="reports/q3"),
-    case("a parameter that climbs out of the template", resource="reports/{name}",
-         params={"name": "../secret"}, sign="reports/../secret"),
+    case(
+        "a resource from the route's parameters",
+        resource="reports/{name}",
+        params={"name": "q3"},
+        sign="reports/q3",
+    ),
+    case(
+        "a parameter that climbs out of the template",
+        resource="reports/{name}",
+        params={"name": "../secret"},
+        sign="reports/../secret",
+    ),
     case("a route that leaves the body out", method="POST", body="zzz", bindBody=False),
 ]
 

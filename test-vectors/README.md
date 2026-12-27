@@ -24,6 +24,8 @@ There are two families of vectors in this directory:
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),
+  `http-call/` (what a guard answers to one HTTP request, played in Go, Rust,
+  C++, .NET, Java and Swift and written by the Python guard),
   `resource-template/` (what a template such as `reports/{path}` gives for the
   arguments of a tool call), `revoked-list/` (which credentials a server's own
   list of revoked agents and grants refuses, and which lists cannot be used),

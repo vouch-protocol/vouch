@@ -103,6 +103,8 @@ fn every_name_in_the_feature_list_exists() {
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_tool_call;
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::HttpGuard::check;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Policy::load;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Rules::allow;

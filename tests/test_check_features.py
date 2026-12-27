@@ -392,7 +392,7 @@ def test_one_less_missing_lowers_the_number(listed):
 def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
     until_then = "Vouch.reasoningRules(_:)"
     waiting = {"missing": "being built", "as": "Vouch.twice", "today": until_then}
-    row(listed, "guard.http")["names"]["swift"] = waiting
+    row(listed, "policy.call_resource")["names"]["swift"] = waiting
     assert problems(listed) == []
     add_to(
         "sdks/swift/Sources/VouchCore/Vouch.swift",
@@ -405,8 +405,8 @@ def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
         "--write",
     )
     check.tidy(listed, {**FOUND, "swift": names.read("swift")}, UNIFFI)
-    assert row(listed, "guard.http")["names"]["swift"] == "Vouch.twice(_:)"
-    assert row(listed, "guard.http")["also"][-1] == "reasoningRules"
+    assert row(listed, "policy.call_resource")["names"]["swift"] == "Vouch.twice(_:)"
+    assert row(listed, "policy.call_resource")["also"][-1] == "reasoningRules"
     assert found_now(listed, "swift") == []
 
 

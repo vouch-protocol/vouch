@@ -985,7 +985,9 @@ The credential arrives in the \`Vouch-Credential\` header.
 
 The policy says who may sign (\`trust.issuers\`, \`trust.keys\` or \`trust.roots\`). With none of them set, the guard refuses to start, and the error tells you what to add.
 
-TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
+TypeScript has the same guard, and the Hasura webhook takes the same policy.
+
+Go, Rust, C++, .NET, Java and Swift have it too (new in the next release): \`HttpGuard\` (\`HTTPGuard\` in Go) checks a request before your handler runs, with the same answers.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
       },
       {

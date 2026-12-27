@@ -4431,6 +4431,21 @@ The wrappers also expose the core's JSON entry points: the verifier's decision
 state, lineage, reasoned actions, ML-DSA-44 and SLH-DSA, the proof set and the
 robotics entry point (`Call`, `CallLimited`).
 
+### Check an HTTP request in every language
+
+Check an HTTP request before its handler runs (new in the next release): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+
+| Language | What to call |
+|---|---|
+| Python | `vouch.guard.fastapi.RouteGuard` |
+| TypeScript | `checkRequest` |
+| Go | `signer.NewHTTPGuard(gate).Protect(handler, route)` |
+| Rust | `sdk::HttpGuard::check` |
+| C++ | `vouch::HttpGuard::check` |
+| .NET | `HttpGuard.Check` |
+| Java | `HttpGuard.check` |
+| Swift | `HttpGuard.check(_:_:)` |
+
 ### Mobile and native builds
 
 For mobile, the native core compiles on the build server. As with the audio

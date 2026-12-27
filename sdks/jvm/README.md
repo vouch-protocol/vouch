@@ -77,6 +77,19 @@ A guard remembers used credentials in memory. If you run several servers, give t
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```java
+HttpCall call = new HttpCall("POST", "https", target).header("Host", host)
+        .header("Vouch-Credential", credential).body(max -> in.readNBytes(max + 1));
+HttpDecision d = new HttpGuard(gate).check(call, new HttpRoute("charge").amount("total"));
+if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
+```
+
+Add every header line the request has. Give the handler `d.requestBody()`, the bytes that were checked.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
