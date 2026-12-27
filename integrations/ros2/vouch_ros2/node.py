@@ -1,3 +1,17 @@
+# Copyright 2026 Ramprasad Gaddam
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """
 ``vouch_action_gate``: the ROS 2 node that sits between planner and actuators.
 
@@ -27,7 +41,7 @@ import json
 from typing import Any, Optional
 
 from .core import ActionGateError, Decision, shown
-from .params import PARAMETERS, core_from_params
+from .params import core_from_params, PARAMETERS
 
 try:  # pragma: no cover - exercised only where ROS 2 is installed
     import rclpy
@@ -53,27 +67,30 @@ except ImportError as exc:  # pragma: no cover - the no-ROS path taken by tests
     ROS_AVAILABLE = False
     ROS_IMPORT_ERROR = exc
 
-NODE_NAME = "vouch_action_gate"
+NODE_NAME = 'vouch_action_gate'
 
 _NO_ROS_HELP = (
-    "rclpy is not importable, so the Vouch action gate cannot run as a ROS 2 node. "
-    "Source a ROS 2 Jazzy install first (`source /opt/ros/jazzy/setup.bash`). "
-    "The gating, provenance and black-box logic in vouch_ros2.core needs no ROS "
-    "and can be used directly from plain Python."
+    'rclpy is not importable, so the Vouch action gate cannot run as a ROS 2 node. '
+    'Source a ROS 2 Jazzy install first (`source /opt/ros/jazzy/setup.bash`). '
+    'The gating, provenance and black-box logic in vouch_ros2.core needs no ROS '
+    'and can be used directly from plain Python.'
 )
 
 
 def decision_log_line(decision: Decision) -> str:
-    """The one log line for a decision. The task, action id, request id and
-    reasons come from the caller, so each is shown only as plain printable
-    text of bounded length (see :func:`vouch_ros2.core.shown`): a message can
-    never write a second log line."""
+    """
+    Return the one log line for a decision.
+
+    The task, action id, request id and reasons come from the caller, so each is
+    shown only as plain printable text of bounded length (see
+    :func:`vouch_ros2.core.shown`): a message can never write a second log line.
+    """
     what = decision.action.task or decision.action.action_id
     if decision.allowed:
-        return f"ALLOW {shown(what) or '-'}"
+        return f'ALLOW {shown(what) or "-"}'
     what = what or decision.request_id
-    reasons = "; ".join(shown(reason, 512) or "" for reason in decision.reasons)
-    return f"DENY {shown(what) or '-'}: {reasons}"
+    reasons = '; '.join(shown(reason, 512) or '' for reason in decision.reasons)
+    return f'DENY {shown(what) or "-"}: {reasons}'
 
 
 def require_ros() -> None:
@@ -104,29 +121,29 @@ class VouchActionGate(_RclpyNode):
         params = {name: self.get_parameter(name).value for name, _ in PARAMETERS}
 
         self.core, info = core_from_params(params, clock=self._clock_hm)
-        for warning in info["warnings"]:
+        for warning in info['warnings']:
             self.get_logger().warning(warning)
         verifier = self.core.request_verifier
         trusted = sorted(verifier.trusted) if verifier is not None else []
         operators = sorted(verifier.operators) if verifier is not None else []
         self.get_logger().info(
-            f"vouch action gate armed: did={info['did']} scope={json.dumps(info['scope'])} "
-            f"provenance_verified={self.core.provenance_verified} "
-            f"signed_requests={'required' if verifier is not None else 'off'} "
-            f"trusted_planners={trusted} trusted_operators={operators}"
+            f'vouch action gate armed: did={info["did"]} scope={json.dumps(info["scope"])} '
+            f'provenance_verified={self.core.provenance_verified} '
+            f'signed_requests={"required" if verifier is not None else "off"} '
+            f'trusted_planners={trusted} trusted_operators={operators}'
         )
 
-        depth = int(params["queue_depth"])
-        self._allowed_pub = self.create_publisher(String, params["allowed_action_topic"], depth)
-        self._denial_pub = self.create_publisher(String, params["denial_topic"], depth)
+        depth = int(params['queue_depth'])
+        self._allowed_pub = self.create_publisher(String, params['allowed_action_topic'], depth)
+        self._denial_pub = self.create_publisher(String, params['denial_topic'], depth)
         self._provenance_pub = self.create_publisher(
-            String, params["provenance_topic"], _latched_qos()
+            String, params['provenance_topic'], _latched_qos()
         )
         self._head_pub = self.create_publisher(
-            String, params["blackbox_head_topic"], _latched_qos()
+            String, params['blackbox_head_topic'], _latched_qos()
         )
         self._subscription = self.create_subscription(
-            String, params["proposed_action_topic"], self.on_proposed_action, depth
+            String, params['proposed_action_topic'], self.on_proposed_action, depth
         )
 
         # Publish the startup attestation once, latched, so anything that joins
@@ -135,8 +152,8 @@ class VouchActionGate(_RclpyNode):
         self._publish_head()
 
         self.get_logger().info(
-            f"gating {params['proposed_action_topic']} -> {params['allowed_action_topic']} "
-            f"(denials on {params['denial_topic']})"
+            f'gating {params["proposed_action_topic"]} -> {params["allowed_action_topic"]} '
+            f'(denials on {params["denial_topic"]})'
         )
 
     # -- callbacks ---------------------------------------------------------
@@ -146,9 +163,9 @@ class VouchActionGate(_RclpyNode):
         try:
             decision = self.core.evaluate(msg.data)
         except Exception as exc:  # noqa: BLE001 - a bad payload must never actuate
-            reason = f"unparsable_action: {type(exc).__name__}"
-            self.get_logger().error(f"rejecting unparsable proposed action: {reason}")
-            self._denial_pub.publish(String(data=json.dumps({"reasons": [reason]})))
+            reason = f'unparsable_action: {type(exc).__name__}'
+            self.get_logger().error(f'rejecting unparsable proposed action: {reason}')
+            self._denial_pub.publish(String(data=json.dumps({'reasons': [reason]})))
             return
         self._publish_decision(decision)
 
@@ -167,17 +184,18 @@ class VouchActionGate(_RclpyNode):
             String(
                 data=json.dumps(
                     {
-                        "head": self.core.head(),
-                        "entries": self.core.entry_count(),
-                        "allowed": counts["allowed"],
-                        "denied": counts["denied"],
+                        'head': self.core.head(),
+                        'entries': self.core.entry_count(),
+                        'allowed': counts['allowed'],
+                        'denied': counts['denied'],
                     }
                 )
             )
         )
 
     def _clock_hm(self) -> str:
-        """ "HH:MM" UTC from the wall clock, for shift-window checks.
+        """
+        Return "HH:MM" UTC from the wall clock, for shift-window checks.
 
         Never the ROS clock: with use_sim_time it follows /clock, which any
         node on the graph can publish, so a shift window would be whatever
@@ -185,7 +203,7 @@ class VouchActionGate(_RclpyNode):
         """
         import datetime
 
-        return datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M")
+        return datetime.datetime.now(datetime.timezone.utc).strftime('%H:%M')
 
     def report_on_shutdown(self) -> None:
         """Log the final black-box state so an operator sees the chain verdict."""
@@ -193,9 +211,9 @@ class VouchActionGate(_RclpyNode):
         chain_ok, error = self.core.verify_chain()
         counts = self.core.counts()
         self.get_logger().info(
-            f"black box: entries={self.core.entry_count()} allowed={counts['allowed']} "
-            f"denied={counts['denied']} chain_verifies={chain_ok}"
-            + (f" ({error})" if error else "")
+            f'black box: entries={self.core.entry_count()} allowed={counts["allowed"]} '
+            f'denied={counts["denied"]} chain_verifies={chain_ok}'
+            + (f' ({error})' if error else '')
         )
 
 
@@ -207,7 +225,7 @@ def main(args: Optional[list] = None) -> None:
         node = VouchActionGate()
     except ActionGateError as exc:
         # A gate that cannot arm must not run: say why, and exit non-zero.
-        _ros_logger(NODE_NAME).fatal(f"refusing to start: {exc}")
+        _ros_logger(NODE_NAME).fatal(f'refusing to start: {exc}')
         if rclpy.ok():
             rclpy.shutdown()
         raise SystemExit(1) from None
@@ -224,14 +242,14 @@ def main(args: Optional[list] = None) -> None:
 
 
 __all__ = [
-    "NODE_NAME",
-    "ROS_AVAILABLE",
-    "VouchActionGate",
-    "decision_log_line",
-    "main",
-    "require_ros",
+    'NODE_NAME',
+    'ROS_AVAILABLE',
+    'VouchActionGate',
+    'decision_log_line',
+    'main',
+    'require_ros',
 ]
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

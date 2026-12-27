@@ -1,0 +1,30 @@
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Changelog for package vouch_ros2
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Forthcoming
+-----------
+* A request is refused if it, its grant or its status list runs out while the gate is still checking it
+* A safety scope the gate cannot read in full, such as one with a misspelt limit, is now refused
+* A request that says nothing about ``near_humans`` is checked as if a person were near
+* Add a quality declaration, the ament linter tests and a license file
+* Add steps for installing from source with rosdep
+* The package website is now https://vouch-protocol.org
+* Contributors: Ramprasad Gaddam
+
+2.3.0 (2026-12-04)
+------------------
+* The gate accepts only signed action requests from planners it trusts
+* An operator can let a planner drive a robot with a short grant that can only narrow what the robot allows
+* A captured request cannot be used again, also after a restart
+* The black box continues one chain across restarts
+* Add ``vouch_gate_selftest``, which sends test requests to a running gate
+* Build and test on ROS 2 Jazzy and Humble
+* Contributors: Ramprasad Gaddam
+
+2.1.0 (2026-08-07)
+------------------
+* First version: a gate between a planner and a robot's actuators that checks each action against a physical safety scope
+* Sign a record of the planner model on startup
+* Record every allow and deny decision in a tamper-evident black box
+* Contributors: Ramprasad Gaddam

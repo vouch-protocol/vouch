@@ -1,3 +1,17 @@
+# Copyright 2026 Ramprasad Gaddam
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """
 A replay store that survives a restart, for the action gate.
 
@@ -55,26 +69,26 @@ COMPACT_AFTER_DEAD_LINES = 1024
 #: Seconds an entry stays after its keep-until time, so a clock that is set back
 #: a little still gets an answer. It is the one in vouch.replay (120 seconds,
 #: also with an older vouch-protocol that does not name it).
-KEEP_ENDED_SECONDS: float = getattr(_replay, "KEEP_ENDED_SECONDS", 120.0)
+KEEP_ENDED_SECONDS: float = getattr(_replay, 'KEEP_ENDED_SECONDS', 120.0)
 
 #: The key of the line that says until when dropped requests were kept.
-_DROPPED = "0" * 64
+_DROPPED = '0' * 64
 
-_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 
 
 def _hashed(key: str) -> str:
     if not isinstance(key, str) or not key:
-        raise NonceStoreError("a replay key is a non-empty string")
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+        raise NonceStoreError('a replay key is a non-empty string')
+    return hashlib.sha256(key.encode('utf-8')).hexdigest()
 
 
 def _seconds(value: Union[int, float], what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise NonceStoreError(f"{what} is a number of seconds since the epoch")
+        raise NonceStoreError(f'{what} is a number of seconds since the epoch')
     number = float(value)
     if not math.isfinite(number):
-        raise NonceStoreError(f"{what} must be finite")
+        raise NonceStoreError(f'{what} must be finite')
     return number
 
 
@@ -106,9 +120,9 @@ class FileReplayStore(NonceTrackerInterface):
         max_entries: int = DEFAULT_MAX_ENTRIES,
     ) -> None:
         if not path:
-            raise NonceStoreError("a file replay store needs a path")
+            raise NonceStoreError('a file replay store needs a path')
         if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries < 1:
-            raise NonceStoreError("max_entries must be a positive integer")
+            raise NonceStoreError('max_entries must be a positive integer')
         self.path = path
         self.max_entries = max_entries
         self._clock = clock or time.time
@@ -131,13 +145,13 @@ class FileReplayStore(NonceTrackerInterface):
     # -- startup -------------------------------------------------------------
 
     def _take_lock(self) -> None:
-        directory = os.path.dirname(self.path) or "."
+        directory = os.path.dirname(self.path) or '.'
         try:
             os.makedirs(directory, exist_ok=True)
-            self._lock_fd = os.open(f"{self.path}.lock", os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
+            self._lock_fd = os.open(f'{self.path}.lock', os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
         except OSError as exc:
             raise NonceStoreError(
-                f"cannot open the replay store lock {self.path}.lock: {exc}"
+                f'cannot open the replay store lock {self.path}.lock: {exc}'
             ) from exc
         if fcntl is None:  # pragma: no cover
             return
@@ -147,23 +161,23 @@ class FileReplayStore(NonceTrackerInterface):
             os.close(self._lock_fd)
             self._lock_fd = None
             raise NonceStoreError(
-                f"the replay store {self.path} is in use by another gate: two gates "
-                "sharing one store could each accept the same request"
+                f'the replay store {self.path} is in use by another gate: two gates '
+                'sharing one store could each accept the same request'
             ) from exc
 
     def _load(self) -> None:
         moment = self._clock()
         if os.path.islink(self.path):
-            raise NonceStoreError(f"the replay store {self.path} is a symbolic link")
+            raise NonceStoreError(f'the replay store {self.path} is a symbolic link')
         try:
             fd = os.open(self.path, os.O_RDONLY | _NOFOLLOW)
         except FileNotFoundError:
             lines: List[str] = []
         except OSError as exc:
-            raise NonceStoreError(f"cannot read the replay store {self.path}: {exc}") from exc
+            raise NonceStoreError(f'cannot read the replay store {self.path}: {exc}') from exc
         else:
-            with os.fdopen(fd, "rb") as handle:
-                lines = handle.read().decode("utf-8", errors="replace").split("\n")
+            with os.fdopen(fd, 'rb') as handle:
+                lines = handle.read().decode('utf-8', errors='replace').split('\n')
         # The text after the last newline is either empty or a cut-off write.
         complete = lines[:-1] if lines else []
         for number, line in enumerate(complete, start=1):
@@ -179,38 +193,38 @@ class FileReplayStore(NonceTrackerInterface):
     def _parse(self, line: str, number: int) -> Tuple[str, float]:
         try:
             record = json.loads(line)
-            key = record["k"]
-            until = _seconds(record["u"], "keep-until")
+            key = record['k']
+            until = _seconds(record['u'], 'keep-until')
         except (ValueError, KeyError, TypeError, NonceStoreError, RecursionError) as exc:
             raise NonceStoreError(
-                f"replay store {self.path} line {number} is not a replay entry; "
-                "refusing to start on a store that was changed"
+                f'replay store {self.path} line {number} is not a replay entry; '
+                'refusing to start on a store that was changed'
             ) from exc
         if not isinstance(key, str) or len(key) != 64:
-            raise NonceStoreError(f"replay store {self.path} line {number} has a malformed key")
+            raise NonceStoreError(f'replay store {self.path} line {number} has a malformed key')
         return key, until
 
     def _rewrite(self) -> None:
         """Write the live entries to a fresh file and put it in place."""
-        directory = os.path.dirname(self.path) or "."
+        directory = os.path.dirname(self.path) or '.'
         temp: Optional[str] = None
         try:
             # mkstemp: a new, unpredictable name, created exclusively (O_EXCL),
             # so a link planted next to the store is never written through.
             fd, temp = tempfile.mkstemp(
-                prefix=f".{os.path.basename(self.path)}.", suffix=".tmp", dir=directory
+                prefix=f'.{os.path.basename(self.path)}.', suffix='.tmp', dir=directory
             )
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
                 if self._dropped > -math.inf:
-                    handle.write(json.dumps({"k": _DROPPED, "u": self._dropped}) + "\n")
+                    handle.write(json.dumps({'k': _DROPPED, 'u': self._dropped}) + '\n')
                 for key, until in self._entries.items():
-                    handle.write(json.dumps({"k": key, "u": until}) + "\n")
+                    handle.write(json.dumps({'k': key, 'u': until}) + '\n')
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp, self.path)
             temp = None
         except OSError as exc:
-            raise NonceStoreError(f"cannot write the replay store {self.path}: {exc}") from exc
+            raise NonceStoreError(f'cannot write the replay store {self.path}: {exc}') from exc
         finally:
             if temp is not None:
                 try:
@@ -229,7 +243,7 @@ class FileReplayStore(NonceTrackerInterface):
         try:
             self._fd = os.open(self.path, os.O_RDWR | os.O_APPEND | _NOFOLLOW)
         except OSError as exc:
-            raise NonceStoreError(f"cannot open the replay store {self.path}: {exc}") from exc
+            raise NonceStoreError(f'cannot open the replay store {self.path}: {exc}') from exc
 
     # -- while running ---------------------------------------------------------
 
@@ -241,26 +255,30 @@ class FileReplayStore(NonceTrackerInterface):
                 self._dropped = max(self._dropped, until)
 
     def _check_clock(self, moment: float) -> None:
-        check = getattr(_replay, "check_clock", None)
+        check = getattr(_replay, 'check_clock', None)
         if check is not None:
             check(moment, self._dropped)
         elif moment <= self._dropped:  # pragma: no cover - an older vouch-protocol
             raise NonceStoreError(
-                "the clock was set back, so the replay store cannot say what was used before"
+                'the clock was set back, so the replay store cannot say what was used before'
             )
 
     def _heal_tail(self) -> None:
-        """Cut a half-written last line (left by a failed write) back to the
-        last newline, so the next record starts on a line of its own."""
+        """
+        Cut a half-written last line back to the last newline.
+
+        A failed write leaves one. After this the next record starts on a line of
+        its own.
+        """
         assert self._fd is not None
         size = os.fstat(self._fd).st_size
-        if size == 0 or os.pread(self._fd, 1, size - 1) == b"\n":
+        if size == 0 or os.pread(self._fd, 1, size - 1) == b'\n':
             return
         end = size
         while end > 0:
             start = max(0, end - 4096)
             chunk = os.pread(self._fd, end - start, start)
-            cut = chunk.rfind(b"\n")
+            cut = chunk.rfind(b'\n')
             if cut >= 0:
                 os.ftruncate(self._fd, start + cut + 1)
                 return
@@ -269,17 +287,17 @@ class FileReplayStore(NonceTrackerInterface):
 
     def _append(self, stored: str, until: float) -> None:
         assert self._fd is not None
-        record = (json.dumps({"k": stored, "u": until}) + "\n").encode("utf-8")
+        record = (json.dumps({'k': stored, 'u': until}) + '\n').encode('utf-8')
         try:
             self._heal_tail()
             before = os.fstat(self._fd).st_size
             written = os.write(self._fd, record)
             if written != len(record):
                 os.ftruncate(self._fd, before)
-                raise OSError("short write")
+                raise OSError('short write')
             os.fsync(self._fd)
         except OSError as exc:
-            raise NonceStoreError(f"cannot write the replay store {self.path}: {exc}") from exc
+            raise NonceStoreError(f'cannot write the replay store {self.path}: {exc}') from exc
         self._lines += 1
 
     def check_and_mark_sync(
@@ -287,11 +305,11 @@ class FileReplayStore(NonceTrackerInterface):
     ) -> bool:
         """Record ``key`` until ``expires_at``; False when it was already recorded."""
         stored = _hashed(key)
-        until = _seconds(expires_at, "expires_at")
+        until = _seconds(expires_at, 'expires_at')
         with self._lock:
             if self._fd is None:
-                raise NonceStoreError(f"the replay store {self.path} is closed")
-            moment = self._clock() if now is None else _seconds(now, "now")
+                raise NonceStoreError(f'the replay store {self.path} is closed')
+            moment = self._clock() if now is None else _seconds(now, 'now')
             # Entries go by the store's own clock, never by a later moment a
             # caller passes in, so a check at another time cannot drop what the
             # live clock still holds.
@@ -308,7 +326,7 @@ class FileReplayStore(NonceTrackerInterface):
             if len(self._entries) >= self.max_entries:
                 self._prune(at)
             if len(self._entries) >= self.max_entries:
-                raise NonceStoreFullError("replay store is full of live entries")
+                raise NonceStoreFullError('replay store is full of live entries')
             dead = self._lines - len(self._entries)
             if dead >= COMPACT_AFTER_DEAD_LINES and dead > len(self._entries):
                 self._rewrite()
@@ -355,4 +373,4 @@ class FileReplayStore(NonceTrackerInterface):
             return before - len(self._entries)
 
 
-__all__ = ["FileReplayStore", "DEFAULT_MAX_ENTRIES"]
+__all__ = ['FileReplayStore', 'DEFAULT_MAX_ENTRIES']

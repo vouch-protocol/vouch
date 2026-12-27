@@ -1,3 +1,17 @@
+# Copyright 2026 Ramprasad Gaddam
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """
 Operator grants for the action gate: the pieces that need no ROS and no gate.
 
@@ -30,37 +44,37 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vouch.profiles.robotics.capability import attenuates, scope_problems
 from vouch.status.list import (
+    check_credential_status,
     STATUS_NONE,
     STATUS_OK,
     STATUS_REVOKED,
     STATUS_SUSPENDED,
-    check_credential_status,
 )
 
 # -- fixed refusal reasons ---------------------------------------------------
 
 #: The chain does not start at an operator on the gate's list.
-GRANT_OPERATOR_NOT_TRUSTED = "grant_operator_not_trusted"
+GRANT_OPERATOR_NOT_TRUSTED = 'grant_operator_not_trusted'
 #: The chain or one of its links cannot be read.
-GRANT_CHAIN_MALFORMED = "grant_chain_malformed"
+GRANT_CHAIN_MALFORMED = 'grant_chain_malformed'
 #: A grant in the chain is past its validUntil.
-GRANT_EXPIRED = "grant_expired"
+GRANT_EXPIRED = 'grant_expired'
 #: A grant in the chain is valid for longer than request.max_grant_valid_seconds.
-GRANT_LIFETIME_TOO_LONG = "grant_lifetime_too_long"
+GRANT_LIFETIME_TOO_LONG = 'grant_lifetime_too_long'
 #: A grant in the chain names a different robot as its target.
-GRANT_NOT_FOR_THIS_ROBOT = "grant_not_for_this_robot"
+GRANT_NOT_FOR_THIS_ROBOT = 'grant_not_for_this_robot'
 #: The SDK's grant chain check refused the chain (signature, binding, non-expansion).
-GRANT_CHAIN_INVALID = "grant_chain_invalid"
+GRANT_CHAIN_INVALID = 'grant_chain_invalid'
 #: A grant's physicalScope or allowedTasks cannot be read.
-GRANT_SCOPE_MALFORMED = "grant_scope_malformed"
+GRANT_SCOPE_MALFORMED = 'grant_scope_malformed'
 #: A grant's physicalScope or allowedTasks is broader than what sits above it.
-GRANT_WIDENS_SCOPE = "grant_widens_scope"
+GRANT_WIDENS_SCOPE = 'grant_widens_scope'
 #: A grant's status list says it is revoked or suspended.
-GRANT_REVOKED = "grant_revoked"
+GRANT_REVOKED = 'grant_revoked'
 #: A grant's status list was reached but could not be trusted or read.
-GRANT_STATUS_INVALID = "grant_status_invalid"
+GRANT_STATUS_INVALID = 'grant_status_invalid'
 #: The action is inside the robot's scope but outside a grant's.
-OUTSIDE_GRANT = "outside_grant"
+OUTSIDE_GRANT = 'outside_grant'
 
 GRANT_REASONS = (
     GRANT_OPERATOR_NOT_TRUSTED,
@@ -77,16 +91,16 @@ GRANT_REASONS = (
 )
 
 #: The intent fields a grant uses to narrow the planner.
-GRANT_SCOPE_FIELD = "physicalScope"
-GRANT_TASKS_FIELD = "allowedTasks"
+GRANT_SCOPE_FIELD = 'physicalScope'
+GRANT_TASKS_FIELD = 'allowedTasks'
 
 #: The longest grant the gate accepts unless configured otherwise: one day.
 DEFAULT_MAX_GRANT_SECONDS = 24 * 60 * 60
 
 #: Grant status outcomes recorded in the black box.
-STATUS_CHECKED = "checked"
-STATUS_UNREACHABLE = "unreachable"
-STATUS_NOT_LISTED = "none"
+STATUS_CHECKED = 'checked'
+STATUS_UNREACHABLE = 'unreachable'
+STATUS_NOT_LISTED = 'none'
 
 
 # -- narrowing ----------------------------------------------------------------
@@ -126,8 +140,8 @@ def tasks_narrowing_problem(parent: Optional[List[str]], child: Any) -> Optional
 
 
 def status_list_filename(url: str) -> str:
-    """The file a synced copy of the status list at ``url`` is kept in."""
-    return hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json"
+    """Return the file name for a synced copy of the status list at ``url``."""
+    return hashlib.sha256(url.encode('utf-8')).hexdigest() + '.json'
 
 
 class StatusListUnreachable(Exception):
@@ -148,7 +162,7 @@ class StatusListSource:
 
     def __init__(
         self,
-        directory: str = "",
+        directory: str = '',
         *,
         network: bool = True,
         timeout_seconds: float = 2.0,
@@ -165,11 +179,11 @@ class StatusListSource:
         self._unreachable_until: Dict[str, float] = {}
 
     def get(self, url: str) -> Dict[str, Any]:
-        """The status list credential at ``url``. Raises StatusListUnreachable."""
+        """Return the status list credential at ``url``. Raises StatusListUnreachable."""
         if self.directory:
             path = os.path.join(self.directory, status_list_filename(url))
             if os.path.isfile(path):
-                with open(path, "r", encoding="utf-8") as handle:
+                with open(path, 'r', encoding='utf-8') as handle:
                     return json.load(handle)
         if not self.network:
             raise StatusListUnreachable(url)
@@ -206,7 +220,7 @@ def check_grant_status(
     :data:`STATUS_UNREACHABLE`. An unreachable list does not refuse: an
     offline robot relies on short grant lifetimes instead.
     """
-    if "credentialStatus" not in grant:
+    if 'credentialStatus' not in grant:
         return None, STATUS_NOT_LISTED
     unreachable: List[str] = []
 
@@ -233,28 +247,28 @@ def check_grant_status(
 
 
 __all__ = [
-    "DEFAULT_MAX_GRANT_SECONDS",
-    "GRANT_CHAIN_INVALID",
-    "GRANT_CHAIN_MALFORMED",
-    "GRANT_EXPIRED",
-    "GRANT_LIFETIME_TOO_LONG",
-    "GRANT_NOT_FOR_THIS_ROBOT",
-    "GRANT_OPERATOR_NOT_TRUSTED",
-    "GRANT_REASONS",
-    "GRANT_REVOKED",
-    "GRANT_SCOPE_FIELD",
-    "GRANT_SCOPE_MALFORMED",
-    "GRANT_STATUS_INVALID",
-    "GRANT_TASKS_FIELD",
-    "GRANT_WIDENS_SCOPE",
-    "OUTSIDE_GRANT",
-    "STATUS_CHECKED",
-    "STATUS_NOT_LISTED",
-    "STATUS_UNREACHABLE",
-    "StatusListSource",
-    "StatusListUnreachable",
-    "check_grant_status",
-    "scope_narrowing_problem",
-    "status_list_filename",
-    "tasks_narrowing_problem",
+    'DEFAULT_MAX_GRANT_SECONDS',
+    'GRANT_CHAIN_INVALID',
+    'GRANT_CHAIN_MALFORMED',
+    'GRANT_EXPIRED',
+    'GRANT_LIFETIME_TOO_LONG',
+    'GRANT_NOT_FOR_THIS_ROBOT',
+    'GRANT_OPERATOR_NOT_TRUSTED',
+    'GRANT_REASONS',
+    'GRANT_REVOKED',
+    'GRANT_SCOPE_FIELD',
+    'GRANT_SCOPE_MALFORMED',
+    'GRANT_STATUS_INVALID',
+    'GRANT_TASKS_FIELD',
+    'GRANT_WIDENS_SCOPE',
+    'OUTSIDE_GRANT',
+    'STATUS_CHECKED',
+    'STATUS_NOT_LISTED',
+    'STATUS_UNREACHABLE',
+    'StatusListSource',
+    'StatusListUnreachable',
+    'check_grant_status',
+    'scope_narrowing_problem',
+    'status_list_filename',
+    'tasks_narrowing_problem',
 ]
