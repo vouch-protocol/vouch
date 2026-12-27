@@ -2785,6 +2785,19 @@ def guard_server(
                 logger.warning("Vouch Protocol: %s", line)
         return out
 
+    def own_refused(name: str) -> Decision:
+        """The refusal for a tool that takes a credential of its own,
+        recorded in the guard's audit trail (with nothing of the call's
+        arguments) and logged as one line."""
+        shown = Call(name, "", transport="mcp", log_args="")
+        refused = guard._recorded(
+            Decision(False, REASON_NOT_PROTECTED, DETAIL_OWN_CREDENTIAL), shown
+        )
+        if refused.reason != REASON_NOT_PROTECTED:
+            guard._log(refused, shown)
+            return refused
+        return _not_protected(name, DETAIL_OWN_CREDENTIAL)
+
     async def own_credential(
         name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
     ) -> Tuple[Optional[Decision], bool]:
@@ -2803,14 +2816,14 @@ def guard_server(
         properties = schema.get("properties") if isinstance(schema, dict) else None
         if not isinstance(properties, dict) or CREDENTIAL_ARG not in properties:
             return None, False
-        return _not_protected(name, DETAIL_OWN_CREDENTIAL), False
+        return own_refused(name), False
 
     async def own_credential_after(name: str, context: Any = None) -> Optional[Decision]:
         """The same refusal, for a call the guard allowed to a tool the caller
         was not seen to list: read from the tool as the server holds it."""
         if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
             return None
-        return _not_protected(name, DETAIL_OWN_CREDENTIAL)
+        return own_refused(name)
 
     async def check(name: str, arguments: Dict[str, Any], meta: Any, context: Any) -> Any:
         if meta is None:

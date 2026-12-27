@@ -83,6 +83,10 @@
    "shown": "intent not fresh"
   },
   {
+   "reason": "audit not written",
+   "shown": "audit not written"
+  },
+  {
    "reason": "unknown did",
    "shown": "unknown did"
   },

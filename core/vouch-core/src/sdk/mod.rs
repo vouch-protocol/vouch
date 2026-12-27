@@ -71,7 +71,7 @@ pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Ne
 pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
 pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
 pub use guard::{
-    AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
+    Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
     MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
     ToolOptions,
 };

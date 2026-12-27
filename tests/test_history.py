@@ -710,6 +710,7 @@ def test_the_command_exits_1_on_a_failed_record(tmp_path, capsys):
 def test_the_command_refuses_bad_input(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("vouch.keys.KEYS_DIR", str(tmp_path / ".vouch" / "keys"))
+    monkeypatch.chdir(tmp_path)  # no guard's audit trail here to read by default
     code, out = run_cli(["history", "did:key:z6Mkx"], capsys)
     assert code == 2 and "name at least one source" in out.err
     code, out = run_cli(["history", "did:key:z6Mkx", "--key", "nokey", "--grants", "."], capsys)

@@ -35,8 +35,24 @@ internal sealed class RevokedList
     {
         _policyFile = policyFile;
         _named = named;
-        _folder = Directory.GetCurrentDirectory();
+        _folder = WorkingFolder(policyFile, named);
         _log = log;
+    }
+
+    /// <summary>The current folder. When it was removed, a list found from an absolute path does not need it: the folder of that path stands in.</summary>
+    private static string WorkingFolder(string? policyFile, string? named)
+    {
+        try
+        {
+            return Directory.GetCurrentDirectory();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            string? known = named is not null && Path.IsPathRooted(named) ? named
+                : policyFile is not null && Path.IsPathRooted(policyFile) ? policyFile : null;
+            return (known is null ? null : Path.GetDirectoryName(known))
+                ?? throw new IOException("the working directory is not known", e);
+        }
     }
 
     /// <summary>The list of a policy, or null for one that was written in code and names no list: it has no folder to look in.</summary>

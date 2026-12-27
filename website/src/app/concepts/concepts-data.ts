@@ -1212,7 +1212,7 @@ Two rarer answers: a credential that isn't readable JSON gets \`credential not r
         'It does not protect a database that agents can reach directly. It guards the door of the tool. An agent that holds the database password can walk around it, so keep that password on the server\'s side.',
         'It does not judge whether an allowed action is a good idea. If the rules allow deleting customers, a signed delete goes through.',
         'It does not sign anything, and it never holds the agent\'s key. The agent signs on its own side.',
-        'It does not keep a record nobody can edit. It writes one log line per call. For that record, see [Audit trails](/concepts/audit/).',
+        'It does not keep the call\'s arguments. It records each decision in a trail where a changed line shows. See [Audit trails](/concepts/audit/).',
       ],
       example: `
 Install Vouch Protocol, save this as \`guarded.py\`, and run \`python guarded.py\`. It was tested on release 4.4.1.
@@ -1690,7 +1690,7 @@ The first answer is a signed credential for paying from account 7. The second is
     question: 'What gets recorded, and who can check it?',
     line: 'A log nobody can quietly edit, and one agent\'s whole history in one command.',
     intro:
-      'An audit trail records who did what, to what, and when. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
+      'Yes, it is automatic. Each guard writes vouch-audit.jsonl next to your policy file. An audit trail records who did what, to what, and when. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
     flow: [
       { lane: 'server', text: 'The server adds an entry for each event: who did what, to what, and when.' },
       { lane: 'server', text: 'Each entry holds a fingerprint of the one before it, so the entries form a chain.' },
@@ -1698,6 +1698,23 @@ The first answer is a signed credential for paying from account 7. The second is
       { lane: 'owner', text: 'The owner, or anyone with the keeper\'s public key, checks the log against the head.', no: ['truncated', 'head_mismatch'], noNote: 'An edit in the middle breaks the chain at that entry.' },
     ],
     body: `
+## Every guard records by itself
+
+Yes, it is automatic. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused (new in 4.5.0).
+
+One line looks like this:
+
+\`\`\`json
+{"seq": 0, "timestamp": "2026-12-27T09:14:05Z", "action": "delete_file", "actor": "did:key:z6Mk...", "resource": "reports/q3.csv", "decision": "denied", "metadata": {"policyId": "sha256:9f2c4b7e...", "verified": true, "reason": "no matching rule", "credentialId": "urn:uuid:3f8a1c2e-..."}, "prev_hash": "0000...", "entry_hash": "227f3e77..."}
+\`\`\`
+
+It never holds the call's arguments or secrets.
+
+- **Read it:** \`vouch history did:key:z6Mk...\`
+- **Turn it off:** \`"audit": false\` in the policy file.
+- **Use another file:** \`"audit": {"file": "logs/audit.jsonl"}\`
+- **Refuse a call that cannot be recorded:** \`"audit": {"required": true}\`
+
 ## How it works
 
 Each entry records who did what, to what, and when. It also holds a fingerprint, called a hash, of the entry before it.
@@ -1758,7 +1775,7 @@ A signed record proves who wrote it, and that nobody changed it. It does not pro
 Entries count from 0, so entry 1 is the second one. A log alone can't show a cut end, because a shorter chain still checks out. That is what the signed head is for.
 `,
       notDo: [
-        'It does not record calls by itself. A guard writes one plain log line per call. You add entries to the trail.',
+        'It does not store the call\'s arguments. A guard records who asked, for what, and the answer.',
         'It does not prove that what an entry says happened. It proves who wrote it, and that nobody changed it.',
         'It does not catch a cut end without a signed head. Keep the head where the log\'s writer can\'t reach it.',
       ],

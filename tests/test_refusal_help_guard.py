@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -827,6 +828,10 @@ def test_help_is_never_in_what_the_core_answers_for_a_guard(core_traffic):
     assert all(d.help for d in decisions[1:])
     assert core_traffic
     for text in core_traffic:
+        if text.startswith('{"fn":"record"'):
+            # The audit entry keeps the server's own refusal code (for its own
+            # trail, never sent to a caller), and still never any help.
+            text = re.sub(r'"code":("[a-z_]+"|null)', "", text)
         _assert_no_help_in(text)
 
 

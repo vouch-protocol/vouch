@@ -3466,6 +3466,16 @@ pub fn guard_rules(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
+/// Where a guard records its decisions, and the entry for one (see
+/// `vouch_core::guard_audit::rules_json`): `{fn: "place" | "entry", ...}`.
+/// The browser build writes no file: Node writes the trail itself.
+#[wasm_bindgen(js_name = guardAudit)]
+pub fn guard_audit(request_json: &str) -> Result<String, JsError> {
+    vouch_core::guard_audit::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
 /// Run a rule whose request may hold a secret. The library wipes its own
 /// copies. JavaScript keeps the ones it has.
 fn secret_rule(

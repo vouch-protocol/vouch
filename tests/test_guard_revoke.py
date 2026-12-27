@@ -536,7 +536,9 @@ def test_a_lock_its_program_left_behind_is_taken_away(world):
     lock.write_text("1@another-computer/\n")
     _aged(lock, 120)
     assert world.guard().unrevoke(world.agent).changed
-    assert sorted(p.name for p in world.folder.iterdir()) == ["vouch-policy.json", LIST]
+    # Only the list and the policy are left, beside the guard's own audit trail.
+    left = sorted(p.name for p in world.folder.iterdir() if not p.name.startswith("vouch-audit"))
+    assert left == ["vouch-policy.json", LIST]
 
 
 @posix

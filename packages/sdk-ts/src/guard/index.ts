@@ -14,6 +14,8 @@ export {
   refusalPayload,
 } from './engine';
 export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, GuardOptions } from './engine';
+export { REASON_AUDIT_NOT_WRITTEN } from './audit';
+export type { AuditOptions, AuditSetting } from './audit';
 export type { RevocationCheck } from './engine';
 export { checkAgentCard, CARD_ACTION, CARD_RESOURCE, DETAIL_CARD_ADDRESS, DETAIL_CARD_CHANGED, DETAIL_CARD_FOREIGN } from './a2a';
 export type { CheckAgentCardOptions } from './a2a';

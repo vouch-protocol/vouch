@@ -837,6 +837,27 @@
       ]
     },
     {
+      "id": "guard.audit_by_default",
+      "what": "A guard records each decision in an audit trail next to its policy, before its answer goes back, and can be turned off, pointed at a file or made strict (new in 4.5.0).",
+      "names": {
+        "python": "vouch.guard.Guard.audit_path",
+        "typescript": "Guard",
+        "go": "signer.WithAudit",
+        "rust": "sdk::Audit",
+        "cpp": "vouch::Audit",
+        "dotnet": "Audit",
+        "java": "Audit",
+        "swift": "Audit"
+      },
+      "also": [
+        "Guard.audit_path", "Guard.AuditPath", "Guard.auditPath", "Audit.*", "Audit",
+        "AuditPolicy", "guard_audit", "guardAudit", "guard_audit::rules_json",
+        "guard_audit::rules_json_text", "guard_audit::cannot_record", "guard_audit::records_in",
+        "Audit.file", "Audit.off", "Audit.required", "GuardOptions::audit", "GuardOptions.Audit",
+        "Guard.Options.audit", "GuardAudit"
+      ]
+    },
+    {
       "id": "policy.revoke_from_code",
       "what": "Stop an agent or one grant at this server from code, and let it in again (new in 4.5.0).",
       "names": {

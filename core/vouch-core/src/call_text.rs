@@ -300,6 +300,13 @@ fn escaped(text: &str, codes: &[&str]) -> Option<usize> {
 // An MCP tools/call
 // ---------------------------------------------------------------------------
 
+/// Whether a log line and an audit entry show a resource a template made: at
+/// most 128 printable characters (letters of any language count). Every SDK
+/// follows this rule (test-vectors/guard-audit, "shown").
+pub(crate) fn shown_resource(resource: &str) -> bool {
+    resource.chars().count() <= 128 && resource.chars().all(is_printable)
+}
+
 /// `{"fn": "toolCall", "params": {...}, "resource": "reports/{path}" | null,
 /// "amount": "cost" | null, "inputSchema": the tool's | null}` to
 /// `{"credential", "call", "arguments"}`. A host that does not hand the schema
@@ -381,7 +388,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             }
             let made = tool.resource(template, &arguments, &sent);
             if let Ok(resource) = &made {
-                if resource.chars().count() <= 128 && resource.chars().all(is_printable) {
+                if shown_resource(resource) {
                     shown = Some(resource.clone());
                 }
             }
@@ -535,6 +542,19 @@ fn args_digest(arguments: &Map<String, Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resource_is_shown_as_the_shared_vector_says() {
+        let vector: Value =
+            serde_json::from_str(include_str!("../../../test-vectors/guard-audit/vector.json"))
+                .unwrap();
+        let cases = vector["shown"].as_array().unwrap();
+        assert!(cases.len() >= 10);
+        for case in cases {
+            let resource = case["resource"].as_str().unwrap();
+            assert_eq!(Value::Bool(shown_resource(resource)), case["shown"], "{resource:?}");
+        }
+    }
 
     fn args(value: Value) -> Map<String, Value> {
         value.as_object().cloned().unwrap()

@@ -2,6 +2,8 @@
 Shared pytest fixtures for Vouch Protocol tests.
 """
 
+from pathlib import Path
+
 import pytest
 from jwcrypto import jwk
 
@@ -14,8 +16,14 @@ from vouch.replay import MemoryNonceTracker
 
 
 def pytest_configure(config):
-    """Note the real Vouch Protocol folders before any test runs."""
+    """Note the real Vouch Protocol folders before any test runs, and start the
+    run with no audit trail in the repository folder: a guard whose rules are
+    written in code records there, so each run would add to the last one."""
     _own_home.note_real_folders(config)
+    repo = Path(__file__).resolve().parents[1]
+    if not hasattr(config, "workerinput") and Path.cwd().resolve() == repo:
+        for name in ("vouch-audit.jsonl", "vouch-audit.jsonl.lock"):
+            (repo / name).unlink(missing_ok=True)
 
 
 def pytest_sessionfinish(session, exitstatus):

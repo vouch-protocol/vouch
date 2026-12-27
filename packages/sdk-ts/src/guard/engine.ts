@@ -75,6 +75,7 @@ import {
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
+import { REASON_AUDIT_NOT_WRITTEN, record, startRecording, type AuditSetting, type Recording } from './audit';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
@@ -138,6 +139,7 @@ export const REASON_NO_SESSION = 'no live session';
 export const REASON_LOW_TRUST = 'trust below threshold';
 export const REASON_AUTHORITY = 'authority not fresh';
 export const REASON_INTENT = 'intent not fresh';
+export { REASON_AUDIT_NOT_WRITTEN };
 
 // The refusals over a status list that was not used, and what the log says
 // when one was fetched and nothing was wrong with the list itself.
@@ -280,6 +282,7 @@ export const REASONS: readonly string[] = [
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
   REASON_INTENT,
+  REASON_AUDIT_NOT_WRITTEN,
   ...RULE_REASONS,
 ];
 
@@ -475,6 +478,18 @@ export interface GuardOptions {
    * for a host's own logger.
    */
   log?: boolean | GuardLogSink;
+  /**
+   * Where the guard records each decision (new in 4.5.0). By default it
+   * writes one entry for each decision, allowed or refused, to
+   * `vouch-audit.jsonl` next to the policy file (or in the current folder for
+   * rules written in code), before the answer goes back, as the policy's
+   * `audit` says. This wins over the policy: `false` records nothing, a path
+   * records in that file, and `{ file?, required? }` with `required: true`
+   * also refuses a call whose entry could not be written (`audit not
+   * written`). Entries never hold call arguments or secrets. Read the trail
+   * with `vouch history <DID>`.
+   */
+  audit?: AuditSetting;
 }
 
 /** What a guard asks about each DID (see `GuardOptions.revocationRegistry`). */
@@ -698,6 +713,9 @@ export class Guard {
   private pending = 0;
   /** The actions whose spending cap rests on the caller's word, said once each. */
   private readonly uncounted = new Set<string>();
+  // The replay key each allowed decision marked, to take back when its entry
+  // could not be written.
+  private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
@@ -708,11 +726,14 @@ export class Guard {
   private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
+  /** Where each decision is recorded, or undefined when recording is off. */
+  private readonly recording: Recording | undefined;
 
   /**
    * @param given a Policy, a policy file, or a policy as an object. Left out:
    *   the file `VOUCH_POLICY` names, else `./vouch-policy.json`.
-   * @throws PolicyError the policy cannot protect anything as written.
+   * @throws PolicyError the policy cannot protect anything as written, or a
+   *   file named for the audit trail cannot be written.
    */
   constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
     const policy = resolvePolicy(given);
@@ -750,6 +771,17 @@ export class Guard {
     this.revokedCount = this.revokedList?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
     this.fenceNotes = fenceNotes(policy.rules);
+    // Where each decision is recorded. A file named on purpose that cannot be
+    // written stops the start.
+    this.recording = startRecording(policy, options.audit);
+  }
+
+  /**
+   * The file this guard records each decision in (new in 4.5.0), or null when
+   * recording is off. Read it with `vouch history <DID>`.
+   */
+  get auditPath(): string | null {
+    return this.recording?.path ?? null;
   }
 
   /**
@@ -886,8 +918,35 @@ export class Guard {
         code: codeFor(reason, detail),
       });
     }
+    const recorded = this.recorded(decision, call);
+    const key = this.marked.get(decision);
+    if (key !== undefined && !recorded.allowed) {
+      // Refused because its entry could not be written: the call never ran,
+      // so the credential is left unused, to be sent again. A replay store of
+      // your own keeps it marked.
+      (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+    }
+    decision = recorded;
     this.log(decision, call);
     return decision;
+  }
+
+  /**
+   * Write the decision to the audit trail, before it goes back. When the
+   * policy requires an entry and it could not be written, the answer is a
+   * refusal.
+   */
+  private recorded(decision: Decision, call: Call): Decision {
+    const recording = this.recording;
+    if (recording === undefined || !(recording.on || recording.required)) return decision;
+    if (record(recording, decision, call, () => this.now())) return decision;
+    if (!recording.required) return decision;
+    const refused: Decision = { allowed: false, reason: REASON_AUDIT_NOT_WRITTEN };
+    if (decision.issuer !== undefined) refused.issuer = decision.issuer;
+    refused.note = 'audit_not_written';
+    const help = helpFor(REASON_AUDIT_NOT_WRITTEN, undefined);
+    if (help !== undefined) refused.help = help;
+    return refused;
   }
 
   private take(hosts: string[], trusted: boolean): string | undefined {
@@ -1133,6 +1192,7 @@ export class Guard {
         const nowMs = this.now().getTime();
         const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
         first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
+        if (first === true) this.marked.set(allowed, replay.key);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,
@@ -1583,6 +1643,24 @@ export class Guard {
   }
 }
 
+/**
+ * Record a refusal an adapter made before asking the guard (a request it
+ * could not read, for example) in the guard's audit trail, then log it once,
+ * as the guard does its own. When the policy requires an entry and it could
+ * not be written, the answer is the refusal `audit not written`. For this
+ * package's adapters.
+ */
+export function recordRefusal(guard: Guard, decision: Decision, call: Call): Decision {
+  // With its help and code, as the guard's own refusals have them.
+  const { reason, detail } = decision;
+  const refused = decision.allowed
+    ? decision
+    : withExtra(decision, { help: helpFor(reason, detail, decision.helpCase, decision.helpTime), code: codeFor(reason, detail) });
+  const final = guard['recorded'](refused, call);
+  guard['log'](final, call);
+  return final;
+}
+
 const cut = (value: string, limit = 160): string => (value.length <= limit ? value : `${value.slice(0, limit - 3)}...`);
 
 /** `value` when it is plain printable text of at most `limit` characters, else a stand-in. */
@@ -1606,14 +1684,17 @@ function refusedResource(call: Call): string {
 }
 
 /**
- * What an allowed log line shows a call acts on: the text when it is plain
- * printable ASCII of at most 128 characters, else undefined. Every adapter in
- * this package uses this one rule. (Python also shows printable letters from
- * other languages.)
+ * What an allowed log line and an audit entry show a call acts on: the text
+ * when it is at most 128 printable characters (letters of any language count;
+ * tabs, line breaks and invisible format marks do not), else undefined. The
+ * same rule as the core and every SDK (test-vectors/guard-audit, "shown").
  */
 export function shortResource(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length <= 128 && /^[\x20-\x7e]*$/.test(value) ? value : undefined;
+  return typeof value === 'string' && [...value].length <= 128 && PRINTABLE.test(value) ? value : undefined;
 }
+
+/** Letters, marks, numbers, punctuation, symbols and the plain space: what Python's isprintable takes. */
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
 
 /**
  * A refused line's detail in fixed words, or undefined. The details built from

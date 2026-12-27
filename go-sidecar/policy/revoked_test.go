@@ -330,7 +330,8 @@ func TestAListThatNoLongerCountsIsNeverLeftBehindUnsaid(t *testing.T) {
 	start := func() string {
 		t.Helper()
 		said.Reset()
-		g, err := w.guard()
+		// Only what is said about the list: the audit trail is off.
+		g, err := w.guard(signer.WithAudit(signer.Audit{Off: true}))
 		must(t, g, err)
 		return said.String()
 	}
@@ -369,7 +370,8 @@ func TestAFileThatIsMountedByItself(t *testing.T) {
 			raw.WriteString("36 35 98:0 /a " + one + " rw,noatime master:1 - ext4 /dev/sda1 rw\n")
 		}
 		w.put(mounts, []byte(raw.String()+"junk\n"))
-		g, err := w.guard()
+		// Only what is said about the mounts: the audit trail is off.
+		g, err := w.guard(signer.WithAudit(signer.Audit{Off: true}))
 		must(t, g, err)
 		return said.String()
 	}
