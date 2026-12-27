@@ -72,6 +72,38 @@ Binary values are `Data`; credentials and proofs are JSON `String`s. The lower
 level UniFFI functions (`canonicalize(json:)`, `generateEd25519()`, ...) are also
 exported directly if you prefer them over the `Vouch` namespace.
 
+## Start here (new in the next release)
+
+Build the package as shown above, add it to your app, and put this in
+`main.swift`. It signs an action, checks it, gives a helper a permission, and
+guards a call.
+
+```swift
+import Foundation
+import VouchCore
+
+// Sign one action.
+let boss = try AgentIdentity.create()
+let credential = try boss.sign(action: "read_customer", target: "crm", resource: "customers/7")
+
+// Verify it.
+print(try boss.verify(credential))  // true
+
+// Delegate: the helper may read customers for you.
+let helper = try AgentIdentity.create()
+let grant = try boss.delegate(to: helper.did, action: "read_customer", target: "crm", resource: "customers")
+let asked = try helper.sign(
+    action: "read_customer", target: "crm", resource: "customers/7",
+    options: SignOptions(parentCredential: grant))
+
+// Guard: the closure runs only when the call is allowed.
+let gate = try Guard(
+    Rules(target: "crm", trustedRoot: boss.did)
+        .allow("read_customer", resource: "customers/**"))
+let row = try gate.run(asked, Call("read_customer", "customers/7")) { "customer 7" }
+print(row)  // customer 7
+```
+
 ## Guard a function
 
 A guard runs your function only when the caller's credential is genuine, is for this very call, is allowed by your policy, and was not used before.
@@ -230,10 +262,11 @@ print(try trail.verify()) // {"ok":true, ...}
 ## More examples
 
 Each block goes inside a function that can throw, with `import Foundation` and
-`import VouchCore`. Some of these names are new in 4.5.0. `Vouch.generateEd25519()` gives a fresh
+`import VouchCore`. A heading marked "new in the next release" uses names that 4.4.0 does not have.
+`Vouch.generateEd25519()` gives a fresh
 key pair with its `seed`, `publicKey` and `didKey`.
 
-### Identities and keys
+### Identities and keys (new in the next release)
 
 ```swift
 // An identity for your own domain, saved locked with a password.
@@ -254,7 +287,7 @@ let remote = try AgentIdentity.fromBackend(
 let paid = try remote.sign(action: "pay", target: "bank", resource: "accounts/7")
 ```
 
-### Say how much, and hand on a smaller permission
+### Say how much, and hand on a smaller permission (new in the next release)
 
 ```swift
 let boss = try AgentIdentity.create()
@@ -275,7 +308,7 @@ let outcome = try server.verify(credential, options: AgentVerifyOptions(trustedR
 print(outcome.valid, outcome.reason ?? "")
 ```
 
-### Read a credential, and sign any JSON document
+### Read a credential, and sign any JSON document (new in the next release)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -299,7 +332,7 @@ let good = try Vouch.verifyProof(signed, publicKey: key.publicKey)
 let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
 ```
 
-### Guard tool calls
+### Guard tool calls (new in the next release)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -336,7 +369,7 @@ let answer = hook.authenticate([])  // no credential: 401
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
 
-### More checks on a guard
+### More checks on a guard (new in the next release)
 
 Each is a function of yours, or a store you fill. A function that throws
 refuses the call.
@@ -367,7 +400,7 @@ let gate = try Guard(
     onSpan: { span in print(span) })
 ```
 
-### Sign the calls your agent makes
+### Sign the calls your agent makes (new in the next release)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -388,7 +421,7 @@ let session = McpSession(
 let result = try agent.call(session, "read_customer", arguments: #"{"id":"7"}"#, target: "crm")
 ```
 
-### Fetch safely, and sign through the sidecar
+### Fetch safely, and sign through the sidecar (new in the next release)
 
 `VouchNetwork.tls` takes your own TLS function for https, because this package
 adds no TLS library.
@@ -411,7 +444,7 @@ do {
 }
 ```
 
-### Cancelled credentials, narrowing and roots of trust
+### Cancelled credentials, narrowing and roots of trust (new in the next release)
 
 ```swift
 let issuer = try Vouch.generateEd25519()
@@ -455,7 +488,7 @@ let found = try RootOfTrust.verifyIdentityChain(
 print(found.ok, found.issuerDid ?? "")
 ```
 
-### Fleets of devices
+### Fleets of devices (new in the next release)
 
 ```swift
 let fleet = try AgentIdentity.create()
@@ -476,7 +509,7 @@ print(checked.ok, checked.reason ?? "")
 registry.revoke(device.did)
 ```
 
-### Keys, DIDs and times
+### Keys, DIDs and times (new in the next release)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -555,7 +588,7 @@ let parts = try Vouch.recoverySplitIdentity(key.seed.base64EncodedString(), thre
 let restored = try Vouch.recoveryRecoverIdentity(parts, did: key.didKey)
 ```
 
-### Records you can check later
+### Records you can check later (new in the next release)
 
 These take and give JSON text. The signer holds a key.
 
@@ -595,7 +628,7 @@ let waiting = try Reasoning.commitIntent(
         + #""reversibilityClass":"irreversible-financial","minSeconds":3600,"opensAt":"2026-07-01T00:00:00Z"}"#)
 ```
 
-### Reasons, sessions and authority
+### Reasons, sessions and authority (new in the next release)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -642,7 +675,7 @@ print(try verifyEquivocationProof(proofJson: json(proof), publicKey: publicKey))
 `Vouch.authorityStateRules(_:)` checks a signed authority state against the
 authorities you trust.
 
-### Robots, media and messages
+### Robots, media and messages (new in the next release)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -679,6 +712,73 @@ let envelope = try VouchTransport.buildEnvelope([
 let manager = try TransportManager([Http()])
 let delivered = try manager.dispatch(envelope["wire"] as! String)
 print(delivered.transport)
+```
+
+### Why a check failed (new in the next release)
+
+`Vouch.verifyDecision` takes one JSON request and answers in JSON. When the
+credential is refused for its dates, `cause` says if the signature holds, and
+`windowTime` is the signed time it ended or starts. When your revoked list
+refuses it, `revokedEntry` names what is on the list.
+
+```swift
+let agent = try AgentIdentity.create()
+let credential = try agent.sign(action: "read", target: "crm", resource: "customers/7")
+
+func decide(_ request: [String: Any]) throws -> [String: Any] {
+    let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+    let answer = try Vouch.verifyDecision(text)
+    return try JSONSerialization.jsonObject(with: Data(answer.utf8)) as! [String: Any]
+}
+
+// Check it as if it were years later, so it has ended.
+var request: [String: Any] = [
+    "credential": credential, "now": "2036-01-01T00:00:00Z",
+]
+let late = try decide(request)
+print(late["reason"]!, late["cause"]!, late["windowTime"]!)
+
+// The same credential, today, with its agent on your revoked list.
+request["now"] = ProtocolTime.formatProtocolTime(Date())
+request["revokedList"] =
+    #"{"version":1,"revoked":[{"did":"\#(agent.did)","at":"2026-07-01T00:00:00Z"}]}"#
+let stopped = try decide(request)
+print(stopped["reason"]!, stopped["revokedEntry"]!)
+```
+
+### Limit how long a grant lasts, and leave things out of a rule (new in the next release)
+
+`credential.maxGrantLifetime` in the policy sets the longest a grant may last.
+A rule's `except` list names what the rule does not cover. A policy file or
+`Policy.parse` takes both, and `Rules` takes `except:` too.
+
+```swift
+let boss = try AgentIdentity.create()
+let helper = try AgentIdentity.create()
+
+let policy = try Policy.parse(
+    #"{"version":1,"target":"crm","trust":{"roots":["\#(boss.did)"]},"#
+        + #""credential":{"maxGrantLifetime":"30d"},"rules":[{"did":"*","allow":["#
+        + #"{"action":"read","resource":"reports/**","except":["reports/pay/**"]}]}]}"#)
+
+// The "except" list, asked of the rules alone.
+print(policy.checkRules(did: boss.did, action: "read", target: "crm", resource: "reports/q1").allow)  // true
+print(policy.checkRules(did: boss.did, action: "read", target: "crm", resource: "reports/pay/7").allow)  // false
+
+// The same list on rules written in code.
+_ = try Rules(target: "crm", trustedRoot: boss.did)
+    .allow("read", resource: "reports/**", except: ["reports/pay/**"])
+
+// A grant for 90 days is longer than the limit, so the call is refused.
+let grant = try boss.delegate(
+    to: helper.did, action: "read", target: "crm", resource: "reports",
+    options: DelegateOptions(validSeconds: 90 * 86400))
+let asked = try helper.sign(
+    action: "read", target: "crm", resource: "reports/q1",
+    options: SignOptions(parentCredential: grant))
+
+let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
+print(decision.allowed, decision.detail ?? "")
 ```
 
 ## Interop

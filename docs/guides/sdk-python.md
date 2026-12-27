@@ -1,16 +1,16 @@
 # Vouch Protocol from Python: feature by feature
 
-The [README](../../README.md) shows how to sign, verify and guard. This page shows the rest, one short example each. Every block runs on its own.
+The [README](../../README.md) shows how to sign, verify, hand on a permission and guard a call. This page shows the rest, one short example each. Every block runs on its own, except the did:webvh one, which reads your own files.
 
 ```bash
 pip install vouch-protocol
 ```
 
-Names on this page follow the code in this repository. Some are newer than the last release.
+Most blocks use `AgentIdentity`, which is new in the next release. On 4.4.1 it is called `Agent`. Other names that 4.4.1 does not have are marked (new in the next release).
 
 ## Keys
 
-`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service. A did:key holds its own public key.
+`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service (giving it the raw public key bytes is new in the next release). A did:key holds its own public key.
 
 ```python
 import os
@@ -57,7 +57,7 @@ print(parse_protocol_time("2026-01-02T03:04:05Z").hour)  # 3
 
 ## Reading and looking at a credential
 
-`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next.
+`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next (new in the next release).
 
 ```python
 from vouch import AgentIdentity
@@ -94,7 +94,7 @@ asyncio.run(main())
 
 ## More checks a guard can make
 
-A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop.
+A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop. (`LIVE_PASS_META_KEY` is new in the next release.)
 
 ```python
 from vouch import AgentIdentity
@@ -111,7 +111,7 @@ registry = RevocationRegistry(check_remote=False)
 epochs = AuthorityEpochs({authority.did: authority.public_key_jwk})
 workloads = SpiffeBindings(trust_domains=["example.org"])
 rules = Rules(target="crm", issuers=[agent.did]).allow("read", resource="customers/**")
-gate = Guard(rules)
+gate = Guard(rules, revocation_registry=registry, authority_source=epochs, spiffe=workloads)
 
 print(call_resource({"number": "42"}, "invoice/{number}"))     # invoice/42
 print("no matching rule" in REASONS)                           # True
@@ -134,9 +134,53 @@ decision = policy.rules.check("did:key:z6MkExample", "read", "crm", "customers/7
 print(decision.allow)      # True
 ```
 
+## Why a check said no, how long a grant may last, and rules with exceptions
+
+A refusal says which check failed. `reason` is the fixed reason, and a guard's `detail` names the exact check. When a credential is checked outside its time, `window_time` is the time it was signed with. `cause` and `revoked_entry` say more when a grant, a status list or the policy's own revoked list said no.
+
+`credential.maxGrantLifetime` in the policy is the longest any grant in a chain may last. A rule's `except` list leaves part of what it allows out. All of these are new in the next release.
+
+```python
+from datetime import datetime, timedelta, timezone
+
+import vouch
+from vouch import AgentIdentity
+from vouch.guard import Call, Guard
+from vouch.policy import Rules
+
+boss = AgentIdentity(persist=False)
+helper = AgentIdentity(persist=False)
+
+# Why a check said no. For a credential checked after it ran out, window_time
+# is the end time it was signed with.
+credential = boss.sign(action="read", target="crm", resource="customers/7")
+later = datetime.now(timezone.utc) + timedelta(hours=1)
+outcome = vouch.verify(credential, boss.public_key_jwk, now=later)
+print(outcome.reason, outcome.window_time)
+
+# Grants may last one day at most here, and the rule leaves the VIP customers out.
+rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
+rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
+gate = Guard(rules)
+
+week = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+                     valid_seconds=7 * 86400)
+credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=week)
+no = gate.check(credential, Call(action="read", resource="customers/7"))
+print(no.allowed, no.reason, "/", no.detail)
+
+hour = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+                     valid_seconds=3600)
+credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=hour)
+print(gate.check(credential, Call(action="read", resource="customers/7")).allowed)
+vip = helper.sign(action="read", target="crm", resource="customers/vip/1", parent_credential=hour)
+no = gate.check(vip, Call(action="read", resource="customers/vip/1"))
+print(no.allowed, no.reason)
+```
+
 ## MCP servers
 
-`MCPServer` is a server class that checks every tool call by itself.
+`MCPServer` is a server class that checks every tool call by itself. It needs the MCP extra: `pip install "vouch-protocol[mcp]"`.
 
 ```python
 from vouch.guard.mcp import MCPServer
@@ -190,7 +234,7 @@ print(validate_chain([], now_iso="2026-01-01T00:00:00Z")["valid"])
 
 ## Live passes and authority
 
-A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands.
+A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands. (`vouch.heartbeat.live_pass` is new in the next release.)
 
 ```python
 from datetime import datetime, timezone

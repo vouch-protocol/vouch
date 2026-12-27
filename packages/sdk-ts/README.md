@@ -67,6 +67,98 @@ if (result.valid) {
 
 A verifier accepts each credential once, so verifying the same credential a second time returns `valid: false` with the reason "this credential was already used". To check one again in a demo, pass `replayStore: false` in the options: `verify(credential, key, { replayStore: false })`.
 
+## Delegate and guard a call
+
+One agent can hand another a smaller permission. A guard then lets a call run only when the permission covers it.
+
+(`AgentIdentity` and `Rules` are new in the next release)
+
+```typescript
+import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
+
+// Two agents, kept in memory only for this example
+const boss = await AgentIdentity.create(undefined, { persist: false });
+const helper = await AgentIdentity.create(undefined, { persist: false });
+
+// Delegate: the boss hands the helper a smaller permission
+const grant = await boss.delegate({ action: 'read', target: 'files', resource: 'reports', to: helper.did });
+const credential = await helper.sign({
+  action: 'read', target: 'files', resource: 'reports/q3', parentCredential: grant,
+});
+
+// Guard: only calls that start from the boss and match a rule may run
+const guard = new Guard(
+  new Rules({ target: 'files', trustedRoot: boss.did }).allow('read', { resource: 'reports/**' }),
+  { audit: false }, // leave this out to keep a record of every decision
+);
+const decision = await guard.check(credential, { action: 'read', resource: 'reports/q3' });
+console.log(decision.allowed); // true
+```
+
+### Why a check failed
+
+A failed check says which check it was in `reason`. When the signature holds and only the time is wrong, `windowTime` gives the signed time.
+
+(`windowTime` and `AgentIdentity` are new in the next release)
+
+```typescript
+import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
+
+const agent = await AgentIdentity.create(undefined, { persist: false });
+const credential = await agent.sign({
+  action: 'read', target: 'files', resource: 'reports/q3', validSeconds: 60,
+});
+
+// Check it as if an hour had passed
+const later = new Date(Date.now() + 3600_000);
+const result = await verify(credential, agent.publicKeyJwk, { now: later });
+
+console.log(result.valid); // false
+console.log(result.reason); // which check failed
+console.log(result.windowTime); // the signed end time
+console.log(result.cause); // more detail for your log, when there is any
+console.log(result.revokedEntry); // set when your own revoked list refused it
+```
+
+### Grant limits and exceptions
+
+A policy can cap how long a grant may last. An `except` list leaves resources out of a rule. Rules written in code take the same limit: `new Rules({ credential: { maxGrantLifetime: '1h' } })`.
+
+(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in the next release)
+
+```typescript
+import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+
+const boss = await AgentIdentity.create(undefined, { persist: false });
+const helper = await AgentIdentity.create(undefined, { persist: false });
+
+const guard = new Guard(policyFromObject({
+  version: 1,
+  target: 'files',
+  trust: { roots: [boss.did] },
+  credential: { maxGrantLifetime: '1h' }, // no grant may last longer than this
+  rules: [{
+    did: '*',
+    allow: [{ action: 'read', resource: 'reports/**', except: ['reports/private/**'] }],
+  }],
+}), { audit: false });
+
+const grant = await boss.delegate({
+  action: 'read', target: 'files', resource: 'reports', to: helper.did, validSeconds: 600,
+});
+for (const resource of ['reports/q3', 'reports/private/pay']) {
+  const credential = await helper.sign({ action: 'read', target: 'files', resource, parentCredential: grant });
+  const decision = await guard.check(credential, { action: 'read', resource });
+  console.log(resource, decision.allowed, decision.reason);
+}
+
+const long = await boss.delegate({
+  action: 'read', target: 'files', resource: 'reports', to: helper.did, validSeconds: 7200,
+});
+const credential = await helper.sign({ action: 'read', target: 'files', resource: 'reports/q3', parentCredential: long });
+console.log((await guard.check(credential, { action: 'read', resource: 'reports/q3' })).reason);
+```
+
 ## Verifying credentials
 
 A verdict of valid always means a signature was checked.
@@ -293,6 +385,8 @@ Each block here runs on its own. Save it as a `.mts` file and run it.
 
 `Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
 
+(`signTools` is new in the next release)
+
 ```typescript
 import * as crypto from 'node:crypto';
 import { Signer, encodeEd25519Public, ed25519KeyFromDidKey, signTools, verify } from '@vouch-protocol-official/sdk';
@@ -315,10 +409,12 @@ console.log(await tools.search({ q: 'vouch' }));
 
 `callResource` works out what a call must name as its resource. `REASONS` lists the fixed words a guard can give for a no. A live pass travels in an MCP call under `LIVE_PASS_META_KEY`. `safeFetchJson` fetches a document from the web and refuses private addresses.
 
+(`LIVE_PASS_META_KEY` is new in the next release)
+
 ```typescript
 import {
   callResource, REASONS, LIVE_PASS_META_KEY, safeFetchJson,
-  parseProtocolTime, enableTelemetry, disableTelemetry,
+  parseProtocolTime, enableTelemetry, disableTelemetry, Signer, generateIdentity,
 } from '@vouch-protocol-official/sdk';
 
 console.log(callResource({ number: '42' }, 'invoice/{number}')); // invoice/42
@@ -331,11 +427,14 @@ console.log(typeof refused); // string: the address is private
 
 // Hand in your OpenTelemetry tracer. This one only prints the span names.
 enableTelemetry({
-  startActiveSpan: (name: string, _options: unknown, run: (span: any) => any) => {
+  startActiveSpan: (name: string, run: (span: any) => any) => {
     console.log(name);
     return run({ setAttribute() {}, setStatus() {}, recordException() {}, end() {} });
   },
 } as never);
+const keys = await generateIdentity('agent.example.org');
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } }); // prints vouch.sign
 disableTelemetry();
 ```
 
@@ -373,7 +472,7 @@ console.log(epochs.publish(state)); // 2
 
 ### Proof that one key signed two versions of a session
 
-A vitals service gives you this proof when a key was copied. Check it with the agent's public key or its did:key.
+A vitals service gives you this proof when a key was copied. Check it with the agent's public key or its did:key. Here `equivocation-proof.json` holds `{ "proof": ..., "agentKey": "did:key:..." }`.
 
 ```typescript
 import * as fs from 'node:fs';
@@ -386,6 +485,8 @@ console.log(verifyEquivocationProof(proof, agentKey));
 ### Records, outcomes and waiting
 
 Say what you expect before an action, and sign what came of it after. A reasoned action seals the reason into the credential. A big action can wait, so a person can stop it.
+
+(`commitOutcome`, `signReasonedAction` and `commitIntent` are new in the next release)
 
 ```typescript
 import { generateDidKeyIdentity, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
@@ -452,7 +553,7 @@ console.log(verifyDualProof(signed, pair.publicKey, pq.publicKey)); // true
 
 ### Checking a did:webvh history
 
-`verifyDidWebvhLog` checks every entry of a did:webvh log and gives you the current DID document.
+`verifyDidWebvhLog` checks every entry of a did:webvh log and gives you the current DID document. Here `webvh.json` holds `{ "did": "did:webvh:...", "log": "<the text of did.jsonl>" }`.
 
 ```typescript
 import * as fs from 'node:fs';
@@ -463,6 +564,8 @@ console.log(verifyDidWebvhLog(did, Buffer.from(log)).document.id === did);
 ```
 
 ### Robots, signed media and messages
+
+(`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in the next release)
 
 ```typescript
 import * as crypto from 'node:crypto';

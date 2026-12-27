@@ -212,9 +212,156 @@ _, err = trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.exa
 
 ## Use each feature from Go
 
-The blocks below are the inside of a function. They use two small helpers, and import packages from `github.com/vouch-protocol/vouch/go-sidecar/...` (`signer`, `policy`, `help`, `attenuation`, `spiffe`, `robotics`, `media`, `transport`):
+Names marked (new in the next release) are not in `sidecar-v0.8.0`.
+
+### Install
+
+You need Go, Rust and a C compiler. Run these from an empty folder:
+
+```bash
+git clone https://github.com/vouch-protocol/vouch
+bash vouch/go-sidecar/build-native.sh
+mkdir myagent && cd myagent
+go mod init myagent
+go mod edit -require=github.com/vouch-protocol/vouch/go-sidecar@v0.0.0 -replace=github.com/vouch-protocol/vouch/go-sidecar=../vouch/go-sidecar
+```
+
+Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
+
+### Sign, verify, delegate and guard
+
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in the next release)
 
 ```go
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/vouch-protocol/vouch/go-sidecar/policy"
+    "github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    // Sign and verify
+    boss, err := signer.NewAgentIdentity("") // a new did:key
+    check(err)
+    own, err := boss.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q1"})
+    check(err)
+    ok, _, err := signer.VerifyWith(own, signer.WithPublicKey(boss.PublicKey()))
+    check(err)
+    fmt.Println(ok) // true
+
+    // Delegate: the boss hands the helper a smaller permission
+    helper, err := signer.NewAgentIdentity("")
+    check(err)
+    grant, err := boss.Delegate(signer.DelegateOptions{
+        Action: "read", Target: "files", Resource: "reports", To: helper.DID()})
+    check(err)
+    cred, err := helper.Sign(signer.SignOptions{
+        Action: "read", Target: "files", Resource: "reports/q3", ParentChain: grant})
+    check(err)
+
+    // Guard: only calls that start from the boss and match a rule may run
+    g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID())).
+        Allow("read", "reports/**").
+        Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
+    check(err)
+    d := g.Check(cred, signer.GuardCall{Action: "read", Resource: "reports/q3"})
+    fmt.Println(d.Allowed) // true
+}
+```
+
+### Why a check failed, grant limits and exceptions
+
+A failed check says which check it was. A policy can also cap how long a grant may last, and an `except` list leaves resources out of a rule. In code, `policy.WithSection("credential", map[string]any{"maxGrantLifetime": "1h"})` sets the same limit. Write an `except` list in the policy file.
+
+(`WindowTime`, `credential.maxGrantLifetime`, `except`, `NewAgentIdentity` and `Delegate` are new in the next release)
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+    "os"
+    "time"
+
+    "github.com/vouch-protocol/vouch/go-sidecar/policy"
+    "github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    boss, err := signer.NewAgentIdentity("")
+    check(err)
+    helper, err := signer.NewAgentIdentity("")
+    check(err)
+
+    // Why did a check fail? Verify as if an hour had passed.
+    cred, err := boss.Sign(signer.SignOptions{
+        Action: "read", Target: "files", Resource: "reports/q3", ValidSeconds: 60})
+    check(err)
+    later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+    out, err := signer.VerifyWithOutcome(cred, signer.WithPublicKey(boss.PublicKey()), signer.WithNow(later))
+    check(err)
+    fmt.Println(out.Valid)        // false
+    fmt.Println(out.Reason)       // which check failed
+    fmt.Println(out.WindowTime)   // the signed end time
+    fmt.Println(out.Cause)        // more detail for your log, when there is any
+    fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
+
+    // A limit on how long a grant may last, and an "except" rule
+    check(os.WriteFile("vouch-policy.json", []byte(`{
+  "version": 1, "target": "files", "audit": false,
+  "trust": {"roots": ["`+boss.DID()+`"]},
+  "credential": {"maxGrantLifetime": "1h"},
+  "rules": [{"did": "*", "allow": [
+    {"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}
+  ]}]
+}`), 0o600))
+    p, err := policy.Load("vouch-policy.json")
+    check(err)
+    g, err := p.Guard()
+    check(err)
+
+    try := func(grantSeconds int, resource string) {
+        grant, err := boss.Delegate(signer.DelegateOptions{
+            Action: "read", Target: "files", Resource: "reports", To: helper.DID(), ValidSeconds: grantSeconds})
+        check(err)
+        cred, err := helper.Sign(signer.SignOptions{
+            Action: "read", Target: "files", Resource: resource, ParentChain: grant})
+        check(err)
+        d := g.Check(cred, signer.GuardCall{Action: "read", Resource: resource})
+        fmt.Println(resource, d.Allowed, d.Reason, d.Detail)
+    }
+    try(600, "reports/q3")          // allowed
+    try(600, "reports/private/pay") // refused: left out by "except"
+    try(7200, "reports/q3")         // refused: the grant lasts too long
+}
+```
+
+### The shorter blocks below
+
+Each block below goes inside `main` of this file. Its first line lists the imports to add. `signer`, `policy` and the other Vouch Protocol packages start with `github.com/vouch-protocol/vouch/go-sidecar/`.
+
+```go
+package main
+
+import "log"
+
 func check(err error) {
     if err != nil {
         log.Fatal(err)
@@ -222,11 +369,18 @@ func check(err error) {
 }
 
 func must[T any](v T, err error) T { check(err); return v }
+
+func main() {
+    // paste a block here
+}
 ```
 
 ### Identity and keys
 
+(new in the next release: `NewAgentIdentity`, `LoadAgentIdentity`, `AgentIdentityFromBackend` and `Config.UseSaved`)
+
 ```go
+// import: crypto/ed25519, fmt, os, signer
 me := must(signer.NewAgentIdentity("")) // "" gives a did:key, a domain gives a did:web
 must(me.Save("a long passphrase", ""))  // "" keeps it in ~/.vouch/keys
 
@@ -250,9 +404,12 @@ fmt.Println(remote.DID()) // signer.NewBackend does the same for a signer.Signer
 
 ### Sign and delegate
 
+(new in the next release: `NewAgentIdentity`, `Delegate`, `SignTools` and `McpSession`)
+
 Grant resources are plain paths: a grant for `reports` covers `reports/q3`.
 
 ```go
+// import: context, crypto/ed25519, encoding/json, fmt, signer
 agent := must(signer.NewAgentIdentity(""))
 cred := must(agent.Sign(signer.SignOptions{ // signer.Signer.Sign takes the same options
     Intent: map[string]any{"action": "pay", "target": "billing", "resource": "invoice/7", "amount": 40},
@@ -301,7 +458,10 @@ fmt.Println(must(signer.VerifyDataIntegrityProof(doc, pub)))
 
 ### Verify
 
+(new in the next release: `NewAgentIdentity`, `Delegate`, `CheckStructureOnly` and `SafeFetchJSON`)
+
 ```go
+// import: context, fmt, signer
 agent := must(signer.NewAgentIdentity(""))
 cred := must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q3"}))
 
@@ -338,9 +498,12 @@ fmt.Println("refused:", err)
 
 ### Guard
 
+(new in the next release: `NewAgentIdentity`, `policy.NewRules` and its options, `GuardFunction`, `CallResource`, the tool call and agent card checks, and the Hasura hook)
+
 A guard answers one question: may this call run?
 
 ```go
+// import: context, fmt, net/http, signer, policy
 agent := must(signer.NewAgentIdentity(""))
 // The same file format as vouch-policy.json, here built in code
 g := must(policy.NewRules(
@@ -397,9 +560,12 @@ http.Handle("/hasura-auth", hook)
 
 ### More checks a guard can make
 
+(new in the next release: `NewAgentIdentity`, `policy.NewRules` and the revocation registry)
+
 A revocation registry, grant epochs, a SPIFFE workload check and a live session.
 
 ```go
+// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe
 agent := must(signer.NewAgentIdentity(""))
 ownerKey, ownerPriv, _ := ed25519.GenerateKey(nil)
 owner := must(signer.DIDKeyFromEd25519(ownerKey))
@@ -435,7 +601,10 @@ fmt.Println(d.Allowed, d.Reason, d.Detail)
 
 ### Policy
 
+(new in the next release: `NewAgentIdentity`, the `help` package, and `Revoke` and `Unrevoke`)
+
 ```go
+// import: fmt, os, signer, policy, help
 agent := must(signer.NewAgentIdentity(""))
 os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "billing",
@@ -468,7 +637,10 @@ must(g.Unrevoke(agent.DID()))
 
 ### Status lists, devices and chains
 
+(new in the next release: `NewAgentIdentity`)
+
 ```go
+// import: fmt, time, signer, attenuation
 root := must(signer.NewAgentIdentity(""))
 device := must(signer.NewAgentIdentity(""))
 
@@ -514,9 +686,12 @@ fmt.Println(verdict["valid"], verdict["code"])
 
 ### Live pass and authority
 
+(new in the next release: `VerifyLivePass` and `LivePassOptions`)
+
 This block reads two files you were sent: `live-pass.json` (a live pass from a vitals service you trust) and `proof.json` (a proof that one key signed two versions of a session).
 
 ```go
+// import: crypto/ed25519, encoding/json, fmt, os, time, signer
 // Check a live pass you were handed. Name the vitals services you trust.
 var livePass map[string]any
 check(json.Unmarshal(must(os.ReadFile("live-pass.json")), &livePass))
@@ -546,9 +721,12 @@ fmt.Println(result.IsValid(), must(signer.ReadAuthorityStatus(state)))
 
 ### Records and reasoning
 
+(new in the next release: the audit trail, commitments, capabilities and waiting actions in this block)
+
 The first part opens `audit.jsonl`. The package `rand` here is `crypto/rand`.
 
 ```go
+// import: crypto/ed25519, crypto/rand, encoding/base64, encoding/json, fmt, time, signer
 // A log where a changed or missing line shows
 trail := must(signer.OpenAuditTrail("audit.jsonl", "", ""))
 must(trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example", Resource: "invoice-7"}))
@@ -616,6 +794,7 @@ fmt.Println(must(signer.CheckExecution(ask)))
 ### Sealed reasons
 
 ```go
+// import: crypto/ed25519, fmt, time, signer
 pub, priv, _ := ed25519.GenerateKey(nil)
 did := "did:web:agent.example"
 // Seal the reason for an action when you sign it, and check the seal later
@@ -635,6 +814,7 @@ fmt.Printf("%q\n", signer.VerifyJustification(why, subject, func(ref string) any
 ### Recovery and threshold signing
 
 ```go
+// import: crypto/ed25519, encoding/base64, fmt, signer
 // Split an identity between 3 people. Any 2 bring it back.
 me := must(signer.GenerateIdentity("example.com"))
 shares := must(signer.SplitIdentity(me.Seed, 2, 3))
@@ -660,9 +840,12 @@ fmt.Println(ed25519.Verify(pub, msg, sig))
 
 ### DIDs and the organization behind an agent
 
+(new in the next release: `NewAgentIdentity`)
+
 `did.jsonl` is the history file of a did:webvh identity, and `WEBVH_DID` holds its DID.
 
 ```go
+// import: crypto/ed25519, fmt, os, time, signer
 // did:key: a public key as a DID, and back
 pub, _, _ := ed25519.GenerateKey(nil)
 did := must(signer.DIDKeyFromEd25519(pub))
@@ -694,9 +877,12 @@ fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
 
 ### Post-quantum, canonical JSON and time
 
+(new in the next release: `LoadAgentIdentity` and `SignPostQuantum`)
+
 `mldsa44` is `github.com/cloudflare/circl/sign/mldsa/mldsa44`. This block opens the identity saved on this computer.
 
 ```go
+// import: crypto/ed25519, fmt, signer, mldsa44
 // Ed25519 and ML-DSA-44 proofs side by side
 s := must(signer.LoadAgentIdentity(signer.Config{UseSaved: true})).Signer()
 cred := must(s.SignPostQuantum(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
@@ -726,7 +912,10 @@ fmt.Println(must(signer.ParseProtocolTime("2026-01-02T03:04:05Z")).Unix())
 
 ### Robotics
 
+(new in the next release: `NewAgentIdentity` and `CheckSignedPhysicalAction`)
+
 ```go
+// import: crypto/rand, fmt, time, signer, robotics
 robot := must(signer.NewAgentIdentity(""))
 seed := make([]byte, 32)
 rand.Read(seed)
@@ -766,9 +955,12 @@ fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 
 ### Media and transport
 
+(new in the next release: the `media` and `transport` packages)
+
 The type goes outside the function.
 
 ```go
+// import: context, fmt, signer, media, transport
 // demoRoute is one way to reach a peer. Yours would send over the network.
 type demoRoute struct{}
 
@@ -794,7 +986,10 @@ fmt.Println(sent.Transport)
 
 ### Sidecar client
 
+(new in the next release: `NewSidecarClient` and `SidecarSignOptions`)
+
 ```go
+// import: context, fmt, signer
 // The sidecar is running (see Run it above)
 client := signer.NewSidecarClient() // else VOUCH_SIDECAR_URL, VOUCH_SIDECAR_TOKEN
 ctx := context.Background()
@@ -806,9 +1001,12 @@ fmt.Println(cred.(map[string]any)["issuer"])
 
 ### Telemetry
 
+(new in the next release: `EnableTelemetry`, `DisableTelemetry` and `TelemetrySpan`)
+
 The types go outside the function.
 
 ```go
+// import: fmt, signer
 type printTracer struct{}
 type printSpan struct{}
 

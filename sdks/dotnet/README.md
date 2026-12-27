@@ -13,11 +13,19 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `VouchAgent.Verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.Trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Every Vouch Protocol SDK uses the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
 - `AgentIdentity.Load()` opens the identity `vouch init` saved. `AgentIdentity.FromBackend` signs with a key held in a key service.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`Call` / `CallLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
+
+## Install
+
+```
+dotnet add package VouchProtocol.Core
+```
+
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. For what is new in the next release, build from source.
 
 ## Build
 
@@ -33,27 +41,61 @@ package under `runtimes/<rid>/native`, so consumers need no extra setup.
 ## Use
 
 ```csharp
-using VouchProtocol.Core;
+using System;
 using System.Text.Json;
+using VouchProtocol.Core;
 
 using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
 var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
 var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
 var did  = kp.RootElement.GetProperty("did_key").GetString()!;
 
+var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+// AttachProof is new in the next release; in 4.4.0 it is Vouch.Sign
 var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
 bool ok = Vouch.VerifyProof(signed, pub);
-var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid, valid}
+var result = Vouch.Verify(signed, pub, "2026-04-26T10:00:00Z");  // JSON {proofValid, timeValid, valid}
+Console.WriteLine($"{ok} {result}");
 ```
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
 Methods throw `VouchException` on error.
 
-## Guard a call
+## Sign, verify and delegate (new in the next release)
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+var boss = AgentIdentity.Create();     // you
+var helper = AgentIdentity.Create();   // the agent you give work to
+
+// sign one action, then verify it
+string signed = boss.Sign("read", "crm", "customers/7");
+Console.WriteLine(boss.Verify(signed));   // True
+
+// give the helper part of your permission; the helper signs under it
+string grant = boss.Delegate(helper.Did, "read", "crm", "customers");
+string underGrant = helper.Sign("read", "crm", "customers/7",
+    new SignOptions { ParentCredential = grant });
+
+// check it, naming who may start the chain
+VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
+    new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
+Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
+```
+
+## Guard a call (new in the next release)
 
 A `Guard` decides whether a call may run. The credential must verify, come from someone your policy trusts, name exactly this call, be allowed by a rule, and not have been used before. Anything that goes wrong is a no.
 
 ```csharp
+using System;
+using VouchProtocol.Core;
+
 var agent = AgentIdentity.Create();   // the caller
 var gate = new Guard(new Rules(target: "crm", issuers: agent.Did)
     .Allow("read_customer", resource: "customers/**"));
@@ -72,19 +114,23 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 
 ### Where revocations are kept, and trace spans
 
-`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `IRevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. To keep them in Redis or a database, or to share them between servers, write your own `IRevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
 
-`Telemetry.Enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
+`Telemetry.Enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
 ```csharp
+using System;
+using VouchProtocol.Core;
+
 var gate = new Guard(Policy.Load());
-RevokeResult done = gate.Revoke("did:key:z6Mk...");   // refused from its next call on
+string bad = AgentIdentity.Create().Did;   // the DID of the agent to stop
+RevokeResult done = gate.Revoke(bad);   // refused from its next call on
 Console.WriteLine(done.Message);
-gate.Unrevoke("did:key:z6Mk...");                     // let it in again
+gate.Unrevoke(bad);                     // let it in again
 ```
 
 - `Revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a `FileInfo`: `gate.Revoke(new FileInfo("grant.json"))`. Stopping an agent also stops every grant under it.
@@ -98,7 +144,11 @@ gate.Unrevoke("did:key:z6Mk...");                     // let it in again
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
 ```csharp
-var gate = new Guard(Policy.Load());
+using System;
+using VouchProtocol.Core;
+
+var policy = Policy.Load();
+var gate = new Guard(policy);
 Console.WriteLine(gate.AuditPath);   // where it records, or null when it is off
 
 new Guard(policy, new GuardOptions { Audit = Audit.Off });                                    // record nothing
@@ -113,7 +163,7 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
-## Trust data
+## Trust data (new in the next release)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
@@ -126,10 +176,12 @@ The same thing has the same name in every Vouch Protocol SDK. The earlier names 
 - `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names. The positional `VerifyWithKeys`, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
-- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential. `Vouch.Sign` is its earlier name.
+- `Vouch.AttachProof` (new in the next release) adds one signature (Ed25519) to a finished credential. `Vouch.Sign` is its earlier name.
 - `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair. `Vouch.Slhdsa128Generate` is its earlier name.
 
 ```csharp
+using VouchProtocol.Core;
+
 string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
 {
     PublicKeyB64 = pub,
@@ -143,7 +195,7 @@ There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` alw
 
 A call that sends text holding a zero character, or half of a character pair, stops with a clear error.
 
-## Help for errors
+## Help for errors (new in the next release)
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.
 
@@ -152,6 +204,9 @@ When a chain of grants is refused, or a credential was already used, there is al
 ## Check a credential with your agent
 
 ```csharp
+using System;
+using VouchProtocol.Core;
+
 var agent = VouchAgent.Create("agent.example");
 agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
 
@@ -180,11 +235,15 @@ if (agent.Verify(credentialJson))
 
 `VouchAgent.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
-### Cancelled credentials
+### Cancelled credentials (new in the next release)
 
 An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
 ```csharp
+using System;
+using System.Collections.Generic;
+using VouchProtocol.Core;
+
 // You fetched the list. The URL is in credentialStatus.statusListCredential.
 VerifyOutcome outcome = agent.Verify(credentialJson,
     StatusCheck.Lists(new Dictionary<string, string> { [url] = listText }));
@@ -199,13 +258,16 @@ Fetch a list over https, and only from the website of an issuer you trust. `Veri
 
 `VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
-## Audit trail, history and actions that wait
+## Audit trail, history and actions that wait (new in the next release)
 
 Keep a log where a changed or missing line shows, look back at what an agent
 did, pass on a permission with limits, and make a big action wait so a person
 can stop it. The answers are the same as in Python.
 
 ```csharp
+using System;
+using VouchProtocol.Core;
+
 var trail = new AuditTrail("audit.jsonl");
 trail.Append("pay", "did:web:agent.example", "invoice-7");
 Console.WriteLine(trail.Verify()); // {"ok":true, ...}
@@ -213,11 +275,15 @@ Console.WriteLine(trail.Verify()); // {"ok":true, ...}
 
 ## Everything else, with examples
 
-Each block below ran against this SDK. Names it does not declare, such as `kms`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received.
+Each block needs `using VouchProtocol.Core;` and the usings shown at its top. A later block may use `me`, `boss` or an identity made in an earlier one. Names a block does not declare, such as `kms`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received.
 
-### Identities and signing
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in the next release, and so are `Vouch.AttachProof`, `Vouch.HelpFor` and `Vouch.GenerateSlhdsa128`. In 4.4.0, `Vouch.AttachProof` is `Vouch.Sign`.
+
+### Identities and signing (new in the next release)
 
 ```csharp
+using System;
+
 var me = AgentIdentity.Create("agent.example");
 me.Save(Environment.GetEnvironmentVariable("VOUCH_KEY_PASSPHRASE"));   // into your keystore
 var again = AgentIdentity.Load(me.Did);                                // Load(): the key VOUCH_KEY names, else the only one saved
@@ -256,10 +322,15 @@ string proof = Vouch.BuildProof(doc, seedB64, didKey + "#key-1", created);      
 string signedDoc = Vouch.AttachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
 ```
 
-### Signing tool calls
+### Signing tool calls (new in the next release)
 
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
 // MCP: you supply the two functions that talk to your MCP client.
+// The server's guard publishes what to sign for each tool.
 var session = new McpSession(mcpListTools, mcpCallTool);
 string result = await me.CallAsync(session, "read", "{\"id\":\"7\"}", new CallOptions { Target = "crm" });
 // mcpCallTool gets r.Name, r.Arguments and r.Meta. The signed credential is in r.Meta.
@@ -276,9 +347,12 @@ var pay = VouchTools.SignTools(me, tools, new SignToolsOptions
 await pay("{\"invoice\":\"42\",\"cost\":10}");
 ```
 
-### More guard checks
+### More guard checks (new in the next release)
 
 ```csharp
+using System;
+
+var boss = AgentIdentity.Create();   // the caller
 var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
 var registry = new RevocationRegistry();           // DIDs you revoked
 registry.Revoke("did:web:gone.example");
@@ -333,6 +407,10 @@ Decision card = g2.CheckAgentCard(signedCard);
 ### Fleets, status lists and proofs
 
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+
 // enroll devices, take one away
 var devices = new VouchFleet.DeviceRegistry();
 string deviceGrant = VouchFleet.EnrollDevice(root, device.Did, "read", "sensors", "line-1");
@@ -394,7 +472,7 @@ string canonical = Vouch.Canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":
 DateTimeOffset when = ProtocolTime.ParseProtocolTime("2026-04-26T10:00:00Z");
 ```
 
-### Records and reasons
+### Records and reasons (new in the next release)
 
 ```csharp
 // Accountability and Reasoning take JSON and give JSON.
@@ -437,6 +515,13 @@ string announced = Reasoning.CommitIntent("{\"signer\":{\"did\":\"" + did + "\",
 ### Backup, group and post-quantum keys
 
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 // split a key into 3 shares; any 2 bring it back
 string split = Vouch.RecoverySplitIdentity(seed, 2, 3);        // JSON array of shares
 string back = Vouch.RecoveryRecoverIdentity(split, didKey);    // pass 2 or more shares
@@ -471,13 +556,13 @@ string dual = Vouch.SignDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}
     mldsaSecret, mldsaPublic, didKey + "#key-1", didKey + "#key-2", "2026-04-26T10:00:00Z");
 bool both = Vouch.VerifyDual(dual, publicB64, mldsaPublic);
 
-// SLH-DSA-SHA2-128s
+// SLH-DSA-SHA2-128s (in 4.4.0 the first call is Vouch.Slhdsa128Generate)
 string slh = Vouch.GenerateSlhdsa128();                          // {secretKey, publicKey, publicKeyMultibase}
 using var slhKeys = JsonDocument.Parse(slh);
 string sig = Vouch.Slhdsa128Sign(slhKeys.RootElement.GetProperty("secretKey").GetString()!, "aGVsbG8=");
 ```
 
-### Sidecar and safe fetching
+### Sidecar and safe fetching (new in the next release)
 
 ```csharp
 // the sidecar holds the key; your app asks it to sign
@@ -485,12 +570,16 @@ var sidecar = new SidecarClient("http://127.0.0.1:8877", token);
 string signed = await sidecar.SignAsync("{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}");
 
 // fetch a status list or DID document over https, with private addresses refused
-string listJson = await VouchFetch.SafeFetchJsonAsync("https://vouch-protocol.org/.well-known/nothing.json");
+string listJson = await VouchFetch.SafeFetchJsonAsync("https://vouch-protocol.org/.well-known/did.json");
 ```
 
 ### Robots, media and delivery
 
+`VouchMedia` and `VouchTransport` are new in the next release.
+
 ```csharp
+using System.Text.Json.Nodes;
+
 // a robot's identity. attestation is its secure chip's signature over the robot's key.
 string parameters = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
@@ -518,6 +607,61 @@ string wire = (string)VouchTransport.BuildEnvelope(new JsonObject
 })["wire"]!;
 // Http is your class: ITransport has Name, CanRoute, ResolveAsync and SendAsync
 DeliveryResult sent = await new TransportManager(new Http()).DispatchAsync(wire);
+```
+
+### Why a credential was refused (new in the next release)
+
+`Vouch.VerifyDecision` answers in JSON. `reason` says which check failed. `windowTime` is the signed end or start time of a credential that is out of date. `revokedEntry` is what your own revoked list names. `cause`, when present, says more: for an out of date credential it confirms that the signature holds, and for a grant or status list it says which proof was the problem.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+var bot = AgentIdentity.Create();
+string old = bot.Sign("read", "crm", "customers/7", new SignOptions { ValidSeconds = 60 });
+
+var ask = new JsonObject
+{
+    ["credential"] = old,
+    ["publicKey"] = bot.Did.Substring("did:key:".Length),
+    ["now"] = ProtocolTime.FormatProtocolTime(DateTimeOffset.UtcNow.AddHours(1)),
+};
+JsonNode late = JsonNode.Parse(Vouch.VerifyDecision(ask.ToJsonString()))!;
+Console.WriteLine($"{late["reason"]} {late["windowTime"]}");
+
+ask["now"] = ProtocolTime.FormatProtocolTime(DateTimeOffset.UtcNow);
+ask["revokedList"] = "{\"version\":1,\"revoked\":[{\"did\":\"" + bot.Did + "\",\"at\":\"2026-01-01T00:00:00Z\"}]}";
+JsonNode stopped = JsonNode.Parse(Vouch.VerifyDecision(ask.ToJsonString()))!;
+Console.WriteLine($"{stopped["reason"]} {stopped["revokedEntry"]}");
+```
+
+### Limit how long a grant lasts, and leave things out (new in the next release)
+
+`maxGrantLifetime` refuses a grant that lasts longer than you allow. `except` cuts a part out of one rule. In `vouch-policy.json` they are `credential.maxGrantLifetime` and a rule's `except` list.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+var boss = AgentIdentity.Create();
+var helper = AgentIdentity.Create();
+
+var limited = new Rules(target: "crm", trustedRoot: boss.Did,
+        sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
+    .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
+var door = new Guard(limited);
+
+string shortGrant = boss.Delegate(helper.Did, "read", "crm", "customers",
+    new DelegateOptions { ValidSeconds = 600 });
+
+foreach (string name in new[] { "customers/7", "customers/vip/1" })
+{
+    string call = helper.Sign("read", "crm", name, new SignOptions { ParentCredential = shortGrant });
+    Decision answer = door.Check(call, new Call("read", name));
+    Console.WriteLine($"{name}: {answer.Allowed} {answer.Reason}");   // yes, then no
+}
 ```
 
 ## Interop

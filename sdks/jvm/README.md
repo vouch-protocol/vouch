@@ -13,12 +13,6 @@ Two entry points over the same native core:
 - **Kotlin**: the generated UniFFI binding `vouch_core.kt` (bundled), for Kotlin
   callers who want native types.
 
-### Where revocations are kept, and trace spans
-
-`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
-
-`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
-
 ## What you get
 
 - JCS canonicalization, Ed25519, did:key/multikey
@@ -26,12 +20,16 @@ Two entry points over the same native core:
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Every Vouch Protocol SDK uses the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
+
+## Install
+
+Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in the next release.
 
 ## Build
 
@@ -51,24 +49,78 @@ The host native library is bundled under `src/main/resources/<jna-platform>/`
 ```java
 import com.vouchprotocol.core.Vouch;
 
-String kp = Vouch.generateEd25519();           // JSON {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.attachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
-boolean ok = Vouch.verifyProof(signed, publicB64);
-String result = Vouch.verify(signed, publicB64, nowIso, 30);  // JSON {proofValid, timeValid, valid}
+public class SignAndVerify {
+    // reads one text value; use your JSON library in real code
+    static String field(String json, String name) {
+        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
+    }
+
+    public static void main(String[] args) {
+        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
+        String did = field(kp, "did_key");
+        String publicB64 = field(kp, "public_b64");
+
+        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+        // attachProof is new in the next release; in 4.4.0 it is Vouch.sign
+        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
+        boolean ok = Vouch.verifyProof(signed, publicB64);
+        String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
+        System.out.println(ok + " " + result);
+    }
+}
 ```
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
 
-## Guard a call (Java)
+## Sign, verify and delegate (new in the next release)
+
+```java
+import com.vouchprotocol.core.*;
+
+public class Delegate {
+    public static void main(String[] args) {
+        AgentIdentity boss = AgentIdentity.create((String) null);     // you
+        AgentIdentity helper = AgentIdentity.create((String) null);   // the agent you give work to
+
+        // sign one action, then verify it
+        String signed = boss.sign("read", "crm", "customers/7");
+        System.out.println(boss.verify(signed));   // true
+
+        // give the helper part of your permission; the helper signs under it
+        String grant = boss.delegate(helper.did(), "read", "crm", "customers");
+        String underGrant = helper.sign("read", "crm", "customers/7",
+            new VouchAgent.SignOptions().parentCredential(grant));
+
+        // check it, naming who may start the chain
+        VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
+            new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+        System.out.println(outcome.valid() ? "yes" : outcome.reason());
+    }
+}
+```
+
+## Guard a call (Java, new in the next release)
 
 Your server hands the guard the credential that came with a call. The guard checks who signed it, that it is for exactly this call, that the rules allow it, and that it was not used before.
 
 ```java
-Guard gate = new Guard(Policy.load());    // reads vouch-policy.json
-// or, with the rules in code:
-// Guard gate = new Guard(new Rules().target("crm").trustedRoot(boss.did()).allow("read_customer", "customers/**"));
+import com.vouchprotocol.core.*;
 
-String row = gate.run(credential, new Call("read_customer", "customers/7"), () -> readCustomer(7));
+public class GuardACall {
+    public static void main(String[] args) {
+        AgentIdentity agent = AgentIdentity.create((String) null);   // the caller
+        Guard gate = new Guard(new Rules().target("crm").issuers(agent.did())
+            .allow("read_customer", "customers/**"));
+        // to keep the rules in vouch-policy.json instead: new Guard(Policy.load())
+
+        String credential = agent.sign("read_customer", "crm", "customers/7");   // signs this one call
+        String row = gate.run(credential, new Call("read_customer", "customers/7"), () -> "customer 7");
+        System.out.println(row);
+    }
+}
 ```
 
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
@@ -77,15 +129,24 @@ A guard remembers used credentials in memory. If you run several servers, give t
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
+### Where revocations are kept, and trace spans
+
+`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+
+`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
 ```java
+import com.vouchprotocol.core.*;
+
 Guard gate = new Guard(Policy.load());
-RevokeResult done = gate.revoke("did:key:z6Mk...");   // refused from its next call on
+String bad = AgentIdentity.create((String) null).did();   // the DID of the agent to stop
+RevokeResult done = gate.revoke(bad);   // refused from its next call on
 System.out.println(done.message());
-gate.unrevoke("did:key:z6Mk...");                     // let it in again
+gate.unrevoke(bad);                     // let it in again
 ```
 
 - `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a `Path`: `gate.revoke(Path.of("grant.json"))`. Stopping an agent also stops every grant under it.
@@ -99,7 +160,10 @@ gate.unrevoke("did:key:z6Mk...");                     // let it in again
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
 ```java
-Guard gate = new Guard(Policy.load());
+import com.vouchprotocol.core.*;
+
+Policy policy = Policy.load();
+Guard gate = new Guard(policy);
 System.out.println(gate.auditPath());   // where it records, or null when it is off
 
 new Guard(policy, new Guard.Options().audit(Audit.off()));                                // record nothing
@@ -117,6 +181,8 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 ## Check a credential with your agent
 
 ```java
+import com.vouchprotocol.core.*;
+
 VouchAgent agent = VouchAgent.create("agent.example");
 agent.trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
 
@@ -144,11 +210,14 @@ if (agent.verify(credentialJson)) {
 
 `VouchAgent.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
-### Cancelled credentials
+### Cancelled credentials (new in the next release)
 
 An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
 ```java
+import com.vouchprotocol.core.*;
+import java.util.Map;
+
 // You fetched the list. The URL is in credentialStatus.statusListCredential.
 VerifyOutcome outcome = agent.verify(credentialJson, StatusCheck.lists(Map.of(url, listText)));
 
@@ -162,13 +231,15 @@ Fetch a list over https, and only from the website of an issuer you trust. `veri
 
 `VouchAgent.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchAgentException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
-## Audit trail, history and actions that wait
+## Audit trail, history and actions that wait (new in the next release)
 
 Keep a log where a changed or missing line shows, look back at what an agent
 did, pass on a permission with limits, and make a big action wait so a person
 can stop it. The answers are the same as in Python.
 
 ```java
+import com.vouchprotocol.core.*;
+
 AuditTrail trail = new AuditTrail("audit.jsonl");
 trail.append("pay", "did:web:agent.example", "invoice-7", null, null, null);
 System.out.println(trail.verify()); // {"ok":true, ...}
@@ -184,7 +255,7 @@ val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
 
-## Trust data
+## Trust data (new in the next release)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
@@ -197,7 +268,7 @@ The same thing has the same name in every Vouch Protocol SDK. The earlier names 
 - `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names. The positional `verifyWithKeys`, `verifyWithRoots` and `verifyWithRootKeys` are the earlier forms.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
-- `Vouch.attachProof` adds one signature (Ed25519) to a finished credential. `Vouch.sign` is its earlier name.
+- `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential. `Vouch.sign` is its earlier name.
 - `Vouch.generateSlhdsa128` makes an SLH-DSA key pair. `Vouch.slhdsa128Generate` is its earlier name.
 
 ```java
@@ -211,7 +282,7 @@ There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verifyWithKeys` alw
 
 A call that sends text holding a zero character, or half of a character pair, stops with a clear error. Text goes to the core as UTF-8 on every computer. A credential or answer is read as JSON only: a key named twice in one object is refused.
 
-## Help for errors
+## Help for errors (new in the next release)
 
 A `Vouch.VouchException` has a `help()` method that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.helpFor(reason, detail)` looks up the help for a reason you already have.
 
@@ -219,9 +290,11 @@ When a chain of grants is refused, or a credential was already used, there is al
 
 ## Everything else, with examples
 
-Each block below ran against this SDK. Names it does not declare, such as `keyService`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received. `field` reads one text value from a JSON answer. `object` reads JSON text into a `Map` and `json` writes it back, with the JSON library you already use.
+Each block needs `import com.vouchprotocol.core.*;` and the imports shown at its top. A later block may use `me`, `boss` or an identity made in an earlier one. Names a block does not declare, such as `keyService`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received. `field` reads one text value from a JSON answer. `object` reads JSON text into a `Map` and `json` writes it back, with the JSON library you already use.
 
-### Identities and signing
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in the next release, and so are `Vouch.attachProof`, `Vouch.helpFor` and `Vouch.generateSlhdsa128`. In 4.4.0, `Vouch.attachProof` is `Vouch.sign`.
+
+### Identities and signing (new in the next release)
 
 ```java
 AgentIdentity me = AgentIdentity.create("agent.example");
@@ -262,10 +335,14 @@ String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);      
 String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
 ```
 
-### Signing tool calls
+### Signing tool calls (new in the next release)
 
 ```java
+import java.util.*;
+import java.util.function.*;
+
 // MCP: you supply the two functions that talk to your MCP client.
+// The server's guard publishes what to sign for each tool.
 McpSession session = new McpSession(mcpListTools, mcpCallTool);
 String result = me.call(session, "read", "{\"id\":\"7\"}", "crm", null);
 // mcpCallTool gets r.name, r.arguments and r.meta. The signed credential is in r.meta.
@@ -278,9 +355,13 @@ Function<String, String> pay = VouchTools.signTools(me, tools, new VouchTools.Si
 pay.apply("{\"invoice\":\"42\",\"cost\":10}");
 ```
 
-### More guard checks
+### More guard checks (new in the next release)
 
 ```java
+import java.time.Instant;
+import java.util.*;
+
+AgentIdentity boss = AgentIdentity.create((String) null);   // the caller
 Rules rules = new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**");
 RevocationRegistry registry = new RevocationRegistry();    // DIDs you revoked
 registry.revoke("did:web:gone.example");
@@ -305,7 +386,7 @@ if (GuardReason.NO_CREDENTIAL.equals(gate.check(null, new Call("read_customer", 
 
 // the rules on their own, with no credential
 Policy policy = rules.policy();
-System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "customers/7", List.of()));
+System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "customers/7", List.of()).allow());
 
 // help text for any reason you hold
 System.out.println(Vouch.helpFor(GuardReason.ALREADY_USED, null));
@@ -333,6 +414,9 @@ Decision card = g2.checkAgentCard(signedCard);
 ### Fleets, status lists and proofs
 
 ```java
+import java.time.Instant;
+import java.util.*;
+
 // enroll devices, take one away
 VouchFleet.DeviceRegistry devices = new VouchFleet.DeviceRegistry();
 String deviceGrant = VouchFleet.enrollDevice(root, device.did(), "read", "sensors", "line-1");
@@ -386,7 +470,7 @@ RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, reco
 
 // check a did:webvh log you downloaded
 String resolved = Vouch.verifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"
-    + JsonParse.write(logText) + ",\"now\":\"2026-11-30T00:00:00Z\"}");
+    + json(logText) + ",\"now\":\"2026-11-30T00:00:00Z\"}");
 
 String didFromKey = DidKey.didKeyFromEd25519Public(publicBytes);
 String multikey = Multikey.encodeEd25519Public(publicBytes);
@@ -394,7 +478,7 @@ String canonical = Vouch.canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":
 Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
 ```
 
-### Records and reasons
+### Records and reasons (new in the next release)
 
 ```java
 // Accountability and Reasoning take JSON and give JSON.
@@ -437,6 +521,8 @@ String announced = Reasoning.commitIntent("{\"signer\":{\"did\":\"" + did + "\",
 ### Backup, group and post-quantum keys
 
 ```java
+import java.util.*;
+
 // split a key into 3 shares; any 2 bring it back
 String split = Vouch.recoverySplitIdentity(seed, 2, 3);        // JSON array of shares
 String back = Vouch.recoveryRecoverIdentity(split, didKey);    // pass 2 or more shares
@@ -469,12 +555,12 @@ String dual = Vouch.signDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}
     "2026-04-26T10:00:00Z");
 boolean both = Vouch.verifyDual(dual, publicB64, field(mldsa, "public_b64"));
 
-// SLH-DSA-SHA2-128s
+// SLH-DSA-SHA2-128s (in 4.4.0 the first call is Vouch.slhdsa128Generate)
 String slh = Vouch.generateSlhdsa128();                          // {secretKey, publicKey, publicKeyMultibase}
 String sig = Vouch.slhdsa128Sign("{\"secretKey\":\"" + field(slh, "secretKey") + "\",\"message\":\"aGVsbG8=\"}");
 ```
 
-### Sidecar and safe fetching
+### Sidecar and safe fetching (new in the next release)
 
 ```java
 // the sidecar holds the key; your app asks it to sign
@@ -482,12 +568,16 @@ SidecarClient sidecar = new SidecarClient("http://127.0.0.1:8877", token, 5, nul
 String signed = sidecar.sign("{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}");
 
 // fetch a status list or DID document over https, with private addresses refused
-String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-known/nothing.json");
+String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-known/did.json");
 ```
 
 ### Robots, media and delivery
 
+`VouchMedia` and `VouchTransport` are new in the next release.
+
 ```java
+import java.util.*;
+
 // a robot's identity. attestation is its secure chip's signature over the robot's key.
 String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
@@ -518,6 +608,56 @@ VouchTransport.Transport http = new VouchTransport.Transport() {
     public String send(String message, String where) { return "ok"; }   // your HTTP post
 };
 VouchTransport.DeliveryResult sent = new VouchTransport.TransportManager(List.of(http)).dispatch(wire);
+```
+
+### Why a credential was refused (new in the next release)
+
+`Vouch.verifyDecision` answers in JSON. `reason` says which check failed. `windowTime` is the signed end or start time of a credential that is out of date. `revokedEntry` is what your own revoked list names. `cause`, when present, says more: for an out of date credential it confirms that the signature holds, and for a grant or status list it says which proof was the problem.
+
+```java
+import com.vouchprotocol.core.*;
+import java.time.Instant;
+import java.util.*;
+
+AgentIdentity bot = AgentIdentity.create((String) null);
+String old = bot.sign("read", "crm", "customers/7", new VouchAgent.SignOptions().validSeconds(60));
+
+Map<String, Object> ask = new LinkedHashMap<>();
+ask.put("credential", old);
+ask.put("publicKey", bot.did().substring("did:key:".length()));
+ask.put("now", ProtocolTime.formatProtocolTime(Instant.now().plusSeconds(3600)));
+String late = Vouch.verifyDecision(json(ask));       // "reason" and "windowTime"
+
+ask.put("now", ProtocolTime.formatProtocolTime(Instant.now()));
+ask.put("revokedList", "{\"version\":1,\"revoked\":[{\"did\":\"" + bot.did() + "\",\"at\":\"2026-01-01T00:00:00Z\"}]}");
+String stopped = Vouch.verifyDecision(json(ask));    // "reason" and "revokedEntry"
+System.out.println(late + "\n" + stopped);
+```
+
+### Limit how long a grant lasts, and leave things out (new in the next release)
+
+`maxGrantLifetime` refuses a grant that lasts longer than you allow. `except` cuts a part out of one rule. In `vouch-policy.json` they are `credential.maxGrantLifetime` and a rule's `except` list.
+
+```java
+import com.vouchprotocol.core.*;
+import java.util.*;
+
+AgentIdentity boss = AgentIdentity.create((String) null);
+AgentIdentity helper = AgentIdentity.create((String) null);
+
+Rules limited = new Rules().target("crm").trustedRoot(boss.did())
+    .section("credential", Map.of("maxGrantLifetime", "1h"))
+    .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
+Guard door = new Guard(limited);
+
+String shortGrant = boss.delegate(helper.did(), "read", "crm", "customers",
+    new VouchAgent.DelegateOptions().validSeconds(600));
+
+for (String name : List.of("customers/7", "customers/vip/1")) {
+    String call = helper.sign("read", "crm", name, new VouchAgent.SignOptions().parentCredential(shortGrant));
+    Decision answer = door.check(call, new Call("read", name));
+    System.out.println(name + ": " + answer.allowed() + " " + answer.reason());   // yes, then no
+}
 ```
 
 ## Verified

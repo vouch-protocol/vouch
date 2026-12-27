@@ -10,33 +10,103 @@ and the refusal reasons are in the
 
 ## Install
 
-The SDK (`vouch_core::sdk`) is behind the `sdk` feature (new in 4.5.0).
+The SDK (`vouch_core::sdk`) is behind the `sdk` feature. It is new in the next
+release, and so is every example on this page that uses it.
 
 ```toml
 vouch-core = { version = "4", features = ["sdk"] }
 serde_json = "1"
 ```
 
-## Sign and check
+## Sign, verify, hand on a permission and guard a call
 
 ```rust
-use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
+use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules, SignOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let agent = AgentIdentity::create()?;
-    let rules = Rules::new("crm").trusted_root(agent.did());
+    // 1. Sign: an identity signs what it wants to do.
+    let boss = AgentIdentity::create()?;
+    let credential = boss.sign("read_customer", "crm", "customers/7")?;
+
+    // 2. Verify: anyone who trusts the boss's key can check it.
+    let mut reader = AgentIdentity::create()?;
+    reader.trust(boss.did(), &boss.public_key())?;
+    assert!(reader.verify(&credential).valid);
+
+    // 3. Hand on a permission: the helper may read customers, nothing else.
+    let helper = AgentIdentity::create()?;
+    let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let helper_credential = helper.sign_with(
+        "read_customer",
+        "crm",
+        "customers/9",
+        SignOptions { parent_credential: Some(&grant), ..Default::default() },
+    )?;
+
+    // 4. Guard a call: the server trusts the boss, so it accepts the helper.
+    let rules = Rules::new("crm").trusted_root(boss.did());
     let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
-
-    let credential = agent.sign("read_customer", "crm", "customers/7")?;
-    let call = Call::new("read_customer", "customers/7");
-
-    let row = gate.run(&credential, &call, || "customer 7")?;
-    assert_eq!(row, "customer 7");
+    let call = Call::new("read_customer", "customers/9");
+    let row = gate.run(&helper_credential, &call, || "customer 9")?;
+    assert_eq!(row, "customer 9");
 
     // A credential works once. `help` says what the caller can do next.
-    let no = gate.check(&credential, &call);
+    let no = gate.check(&helper_credential, &call);
     assert!(!no.allowed);
     println!("{:?} {:?}", no.reason, no.help);
+    Ok(())
+}
+```
+
+## Why a call was refused, how long a grant may last, and rules with exceptions
+
+A refused decision says why in `reason`, and which check said no in `detail`.
+`credential.maxGrantLifetime` in the policy limits how long any grant in the
+chain may last. A rule's `except` list leaves part of what it allows out.
+
+```rust
+use vouch_core::sdk::{AgentIdentity, Call, DelegateOptions, Guard, RuleOptions, Rules, SignOptions};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let boss = AgentIdentity::create()?;
+    let helper = AgentIdentity::create()?;
+
+    // Grants may last one hour at most here.
+    let policy = format!(
+        r#"{{"version": 1, "target": "crm", "trust": {{"roots": ["{}"]}},
+            "credential": {{"maxGrantLifetime": "1h"}}}}"#,
+        boss.did()
+    );
+    let options = RuleOptions { except: &["customers/vip/**"], ..Default::default() };
+    let rules = Rules::from_json(&policy)?.allow_with("read_customer", "customers/**", options)?;
+    let gate = Guard::new(rules)?;
+
+    // A grant for one day is longer than this server accepts.
+    let long = boss.delegate_with(
+        helper.did(),
+        "read_customer",
+        "crm",
+        "customers",
+        DelegateOptions { valid_seconds: Some(86_400), ..Default::default() },
+    )?;
+    let signed = |resource: &str, grant: &str| {
+        helper.sign_with(
+            "read_customer",
+            "crm",
+            resource,
+            SignOptions { parent_credential: Some(grant), ..Default::default() },
+        )
+    };
+    let no = gate.check(&signed("customers/7", &long)?, &Call::new("read_customer", "customers/7"));
+    assert!(!no.allowed);
+    println!("{:?}: {:?}", no.reason, no.detail);
+
+    // A short grant passes, except for what the rule leaves out.
+    let short = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let call = Call::new("read_customer", "customers/7");
+    assert!(gate.check(&signed("customers/7", &short)?, &call).allowed);
+    let vip = Call::new("read_customer", "customers/vip/1");
+    assert!(!gate.check(&signed("customers/vip/1", &short)?, &vip).allowed);
     Ok(())
 }
 ```
