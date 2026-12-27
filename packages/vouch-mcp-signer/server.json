@@ -1,12 +1,14 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.vouch-protocol/vouch-mcp-signer",
-  "description": "Sign and verify W3C Verifiable Credentials so AI agents can cryptographically authorize actions.",
+  "title": "Vouch Protocol MCP Signer",
+  "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "status": "active",
   "repository": {
     "url": "https://github.com/vouch-protocol/vouch",
     "source": "github"
   },
+  "websiteUrl": "https://vouch-protocol.org",
   "version": "4.4.0",
   "packages": [
     {

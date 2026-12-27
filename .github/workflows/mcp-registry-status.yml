@@ -1,0 +1,85 @@
+# Change the status of one of our servers in the official MCP registry
+# (registry.modelcontextprotocol.io), by hand from the Actions tab.
+#
+# Use it to retire an old name, for example the vouch-mcp server, which is
+# now vouch-mcp-signer:
+#   server:  io.github.vouch-protocol/vouch-mcp
+#   status:  deprecated   (still listed, with the message as a warning)
+#   message: Renamed to io.github.vouch-protocol/vouch-mcp-signer
+#
+# "deleted" hides it from listings and search; the record stays. "active"
+# undoes either.
+# Every version of the named server changes together.
+#
+# It logs in the same way as the publish workflow: GitHub OIDC, which lets
+# this repository manage io.github.vouch-protocol/* and nothing else. No
+# token is stored anywhere. mcp-publisher is the same pinned, hash-checked
+# release that publish-mcp-registry.yml uses; move both together.
+name: MCP registry status
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Server name in the registry"
+        required: true
+        default: "io.github.vouch-protocol/vouch-mcp"
+      status:
+        description: "New status for every version"
+        required: true
+        type: choice
+        options: [deprecated, deleted, active]
+      message:
+        description: "Why (shown with the entry; leave empty for active)"
+        required: false
+        default: "Renamed to io.github.vouch-protocol/vouch-mcp-signer"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-mcp-registry
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: "1.8.21"
+  MCP_PUBLISHER_SHA256: "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59"
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC login to the MCP registry
+    steps:
+      - name: Check the server name
+        env:
+          SERVER: ${{ inputs.server }}
+        run: |
+          case "$SERVER" in
+            io.github.vouch-protocol/*) ;;
+            *) echo "::error::Only io.github.vouch-protocol/* servers can be changed here"; exit 1 ;;
+          esac
+
+      - name: Install mcp-publisher (pinned, hash checked)
+        run: |
+          dir="$RUNNER_TEMP/mcp-publisher"
+          mkdir -p "$dir"
+          curl -sfL -o "$dir/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  $dir/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/mcp-publisher.tar.gz" -C "$dir" mcp-publisher
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Change the status
+        env:
+          SERVER: ${{ inputs.server }}
+          STATUS: ${{ inputs.status }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          mcp-publisher login github-oidc
+          if [ "$STATUS" = "active" ] || [ -z "$MESSAGE" ]; then
+            mcp-publisher status --status "$STATUS" --all-versions --yes "$SERVER"
+          else
+            mcp-publisher status --status "$STATUS" --message "$MESSAGE" --all-versions --yes "$SERVER"
+          fi

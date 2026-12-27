@@ -1,1 +1,1 @@
-Helps developers integrate the Vouch Protocol for signed AI agent actions. Covers SDKs on every major platform (Python, TypeScript, Go, Swift, JVM, .NET, C, WebAssembly) over one shared core; did:web identities; post-quantum signatures; delegation chains; revocation; and the Heartbeat Protocol.
+Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.

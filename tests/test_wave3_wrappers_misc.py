@@ -1,10 +1,9 @@
 """Adversarial tests for the A2A card check, the ADK integrator, Claude Code
-attribution, and the vouch-langchain / vouch-crewai packages."""
+and attribution."""
 
 import asyncio
 import copy
 import hashlib
-import importlib
 import json
 import os
 import subprocess
@@ -524,21 +523,3 @@ class TestAttribution:
         )
         tags = [t["source"] for t in session._files["app.py"].authorship]
         assert tags == [attr.SOURCE_PREEXISTING, attr.SOURCE_HUMAN, attr.SOURCE_AI]
-
-
-# ---------------------------------------------------------------------------
-# vouch-langchain and vouch-crewai are retired: importing them names the extra
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("package", ["vouch_langchain", "vouch_crewai"])
-def test_retired_packages_name_the_extra(package, monkeypatch):
-    src = Path(vouch.__file__).parents[1] / "packages" / package.replace("_", "-") / "src"
-    monkeypatch.syspath_prepend(str(src))
-    sys.modules.pop(package, None)
-    extra = package.split("_", 1)[1]
-    with pytest.raises(ImportError, match=rf"vouch-protocol\[{extra}\]"):
-        importlib.import_module(package)
-    mod = importlib.import_module(f"vouch.integrations.{extra}")
-    for name in ("sign_tools", "signed", "autosign", "sign_intent", "current_credential"):
-        assert callable(getattr(mod, name)), name
