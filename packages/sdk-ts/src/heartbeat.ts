@@ -72,11 +72,19 @@ function asText(heartbeat: string | Json): string {
  * `reasons` holds the codes, `answer` the service's whole answer.
  * @example
  * ```ts
+ * import { AgentIdentity, HeartbeatRefused, Vitals } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const heartbeat = await agent.heartbeat({ to: vitals.did });
+ * await vitals.check(heartbeat);
  * try {
- *   await vitals.check(heartbeat);
+ *   await vitals.check(heartbeat); // the same heartbeat twice
  * } catch (e) {
- *   if (e instanceof HeartbeatRefused) console.log(e.reasons, e.message);
+ *   if (!(e instanceof HeartbeatRefused)) throw e;
+ *   console.log(e.message); // why, in plain words
  * }
+ * agent.stopHeartbeats();
  * ```
  */
 export class HeartbeatRefused extends Error {
@@ -104,6 +112,8 @@ export interface CanaryStep {
  * second copy of the agent's key breaks the chain at once.
  * @example
  * ```ts
+ * import { CanaryChain } from '@vouch-protocol-official/sdk';
+ *
  * const chain = new CanaryChain();
  * const first = chain.next(); // a commitment, and no secret shown yet
  * const second = chain.next(); // shows the secret the first one promised
@@ -142,6 +152,10 @@ export class CanaryChain {
  * nothing: the next build makes the same heartbeat.
  * @example
  * ```ts
+ * import { AgentIdentity, HeartbeatSession, Vitals } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
  * const session = new HeartbeatSession(agent, vitals.did);
  * session.recordAction('submit_claim:HC-001');
  * const livePass = await vitals.check(await session.build());
@@ -271,8 +285,12 @@ export interface VitalsOptions {
  * own key, so an agent cannot vouch for itself.
  * @example
  * ```ts
+ * import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
  * const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+ * agent.stopHeartbeats();
  * ```
  */
 export class Vitals {
