@@ -207,6 +207,31 @@ A grant can also carry live conditions, such as "business hours only". Every age
         ],
       },
       {
+        q: 'I run 10 copies of my agent. Do they share one identity?',
+        a: `No. Give each copy its own identity.
+
+Each identity can hold only one live heartbeat session. Two copies on one DID look exactly like a stolen key, and your logs can't tell them apart.
+
+So your agent signs each copy a replica grant. The copy gets its own DID and may do only what the grant says. If one copy misbehaves, revoke that copy alone, and the other nine keep working.
+
+The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift).`,
+        helpLinks: [
+          { label: 'Copies of an agent', href: '/help/#replica-identities' },
+          { label: 'See it: one agent, many copies', href: '/demos/replicas/' },
+        ],
+      },
+      {
+        q: 'Can a copy of my agent hand its permission on?',
+        a: `No. A copy may act, and that's all.
+
+A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`.
+
+To give permission to another agent, issue the grant from your original agent.`,
+        helpLinks: [
+          { label: 'Copies of an agent', href: '/help/#replica-identities' },
+        ],
+      },
+      {
         q: 'What is the heartbeat?',
         a: `A renewal loop for agents that run for a long time.
 
@@ -356,6 +381,17 @@ Want a name on your own domain? There are two more options, and each needs one f
 - \`vouch init --domain agent.example.com\` makes a **did:web**. Verifiers read its key from \`https://agent.example.com/.well-known/did.json\`, and \`vouch did-document --out did.json\` writes that file for you.
 - \`vouch init --webvh agent.example.com\` makes a **did:webvh**. \`vouch did-log --out did.jsonl\` writes its signed history, which you upload to the address it prints.`,
         helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Can I make a did:webvh identity from TypeScript, Go or another language?',
+        a: `Yes, from any of them. It writes and signs the first entry of the history log for your Ed25519 key, and gives you the new DID and the \`did.jsonl\` to host.
+
+The same key, domain, path and time give the same DID in every language.
+
+The call: \`vouch.did.webvh.create_log\` (Python), \`createDidWebvhLog\` (TypeScript), \`signer.CreateDIDWebVHLog\` (Go), \`did_webvh::create_log\` (Rust), \`vouch::create_did_webvh_log\` (C++), \`DidWebvh.CreateLog\` (.NET), \`DidWebvh.createLog\` (Java, Swift). On the command line, \`vouch init --webvh\`.`,
+        helpLinks: [
+          { label: 'Creating one from any language', href: '/help/#create-did-webvh' },
+        ],
       },
       {
         q: 'Do I need to run the sidecar?',
@@ -690,15 +726,6 @@ Pick the mode with \`--session-lineage\`:
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
-        q: 'I run several copies of one agent. Do they share a key?',
-        a: `They shouldn't. Give each running copy its own replica identity (\`issue_replica_identity\` in \`vouch.delegation.replica\`, \`issueReplicaIdentity\` in TypeScript). Each copy gets its own DID, all under one grant from the agent.
-
-Then each copy has its own session chain, and two copies never look like a stolen key.
-
-If a key really is held twice, the vitals service freezes it. A reset never unfreezes a copied key. The agent's operator or its authority has to.`,
-        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
-      },
-      {
         q: 'An agent lost its mandate a second ago. What stops its live pass from still working?',
         a: `A counter kept by the agent's authority. This is called authority freshness.
 
@@ -714,6 +741,18 @@ You choose how strict to be for each action, in the \`freshness\` part of the po
         helpLinks: [
           { label: 'Authority freshness', href: '/help/#authority-freshness' },
           { label: 'See it: authority freshness', href: '/demos/authority-freshness/' },
+        ],
+      },
+      {
+        q: 'What is a live co-sign, and when do I need one?',
+        a: `It's your authority's group signing its current state at the moment of one action. Use it for your most serious actions, such as moving a large sum.
+
+The verifier sends a fresh one-time number, the nonce. The group signs its state with that number right now. The verifier accepts it only if the number matches, it's at most 30 seconds old, the group's key signed it and the status is active. So an old co-sign can't be used again. The group key can need 2 of 3 people.
+
+Anyone with the group's public key can check it. Make and check: \`build_live_authority_cosign\` and \`verify_live_authority_cosign\` (Python), \`buildLiveAuthorityCosign\` and \`verifyLiveAuthorityCosign\` (TypeScript), \`signer.BuildLiveAuthorityCosign\` and \`signer.VerifyLiveAuthorityCosign\` (Go), \`authority_state::build_live_cosign\` and \`verify_live_cosign\` (Rust), \`vouch::build_live_authority_cosign\` and \`verify_live_authority_cosign\` (C++), \`LiveCosign.Build\` and \`Verify\` (.NET), \`LiveCosign.build\` and \`verify\` (Java, Swift).`,
+        helpLinks: [
+          { label: 'Live co-sign for serious actions', href: '/help/#live-cosign' },
+          { label: 'Authority freshness', href: '/help/#authority-freshness' },
         ],
       },
       {

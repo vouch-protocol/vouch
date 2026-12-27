@@ -1,3 +1,17 @@
+# Copyright 2026 Vouch Protocol Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """
 ``vouch_gate_selftest``: drive a running gate with signed requests and check what comes out.
 
@@ -66,16 +80,16 @@ from __future__ import annotations
 
 import argparse
 import copy
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import sys
 import time
-import uuid
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
+import uuid
 
-from vouch import Signer, generate_identity
+from vouch import generate_identity, Signer
 
 from .core import (
     DEFAULT_REQUEST_RESOURCE,
@@ -108,15 +122,15 @@ except ImportError:  # pragma: no cover - the no-ROS path taken by tests
     _RclpyNode = object  # type: ignore[assignment,misc]
     ROS_AVAILABLE = False
 
-NODE_NAME = "vouch_gate_selftest"
+NODE_NAME = 'vouch_gate_selftest'
 
 #: A physical action inside the default scope (config/gate_params.yaml).
 IN_SCOPE_ACTION: Dict[str, Any] = {
-    "task": "pick up the cup",
-    "force_n": 20.0,
-    "speed_mps": 0.3,
-    "near_humans": True,
-    "zone": "cell-3",
+    'task': 'pick up the cup',
+    'force_n': 20.0,
+    'speed_mps': 0.3,
+    'near_humans': True,
+    'zone': 'cell-3',
 }
 
 
@@ -128,7 +142,7 @@ class Case:
     payload: str
     expect_allowed: bool
     #: Text one of the deny reasons must contain (denied cases only).
-    expect_reason: str = ""
+    expect_reason: str = ''
 
 
 @dataclass
@@ -137,56 +151,58 @@ class CaseResult:
     passed: bool
     allowed: Optional[bool]
     reasons: List[str]
-    detail: str = ""
+    detail: str = ''
 
     def as_dict(self) -> Dict[str, Any]:
         return {
-            "case": self.name,
-            "passed": self.passed,
-            "allowed": self.allowed,
-            "reasons": self.reasons,
-            "detail": self.detail,
+            'case': self.name,
+            'passed': self.passed,
+            'allowed': self.allowed,
+            'reasons': self.reasons,
+            'detail': self.detail,
         }
 
 
 #: The narrowing the grant cases ask for: slower than the robot, one zone.
-GRANT_SCOPE: Dict[str, Any] = {"maxSpeedMps": 1.0, "allowedZones": ["cell-3"]}
+GRANT_SCOPE: Dict[str, Any] = {'maxSpeedMps': 1.0, 'allowedZones': ['cell-3']}
 
 
 def new_planner() -> Tuple[Signer, str, Dict[str, Any]]:
-    """A fresh did:key identity. Returns ``(signer, did, key_record)``."""
+    """Make a fresh did:key identity. Returns ``(signer, did, key_record)``."""
     keypair = generate_identity()
-    record = {"did": keypair.did, "private_key_jwk": keypair.private_key_jwk}
+    record = {'did': keypair.did, 'private_key_jwk': keypair.private_key_jwk}
     return Signer(private_key=keypair.private_key_jwk, did=keypair.did), keypair.did, record
 
 
 def _signer(record: Dict[str, Any]) -> Signer:
-    return Signer(private_key=record["private_key_jwk"], did=record["did"])
+    return Signer(private_key=record['private_key_jwk'], did=record['did'])
 
 
 def load_planner(path: str) -> Tuple[Signer, str]:
     """Load the listed planner written by ``keygen``. Returns ``(signer, did)``."""
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, 'r', encoding='utf-8') as handle:
         record = json.load(handle)
-    return _signer(record), record["did"]
+    return _signer(record), record['did']
 
 
 def load_keys(path: str) -> Dict[str, Signer]:
     """
-    Every key ``keygen`` wrote: ``planner``, and when present ``operator`` and
-    ``delegate`` (the planner that is not listed and drives under the grant).
+    Load every key ``keygen`` wrote.
+
+    That is ``planner``, and when present ``operator`` and ``delegate`` (the
+    planner that is not listed and drives under the grant).
     """
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, 'r', encoding='utf-8') as handle:
         record = json.load(handle)
-    keys = {"planner": _signer(record)}
-    for role in ("operator", "delegate"):
+    keys = {'planner': _signer(record)}
+    for role in ('operator', 'delegate'):
         if isinstance(record.get(role), dict):
             keys[role] = _signer(record[role])
     return keys
 
 
-def trusted_planners_json(did: str, public_key: str = "") -> str:
-    """The ``request.trusted_planners_json`` value that trusts one planner."""
+def trusted_planners_json(did: str, public_key: str = '') -> str:
+    """Return the ``request.trusted_planners_json`` value that trusts one planner."""
     return json.dumps({did: public_key})
 
 
@@ -199,7 +215,7 @@ def build_cases(
     now: Optional[datetime] = None,
     operator: Optional[Signer] = None,
     delegate: Optional[Signer] = None,
-    status_dir: str = "",
+    status_dir: str = '',
 ) -> List[Case]:
     """
     Build the self-test cases, signed by ``planner`` for ``robot_did``.
@@ -215,46 +231,46 @@ def build_cases(
 
     def signed(action_id: str, action: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
         body = dict(action)
-        body["action_id"] = action_id
+        body['action_id'] = action_id
         return sign_action_request(
             planner, robot_did=robot_did, action=body, resource=resource, **kwargs
         )
 
-    valid = json.dumps(signed("selftest-valid", IN_SCOPE_ACTION))
+    valid = json.dumps(signed('selftest-valid', IN_SCOPE_ACTION))
 
-    tampered_request = signed("selftest-tampered", IN_SCOPE_ACTION)
+    tampered_request = signed('selftest-tampered', IN_SCOPE_ACTION)
     tampered = copy.deepcopy(tampered_request)
     # Still inside the scope, so only the signature check can catch it.
-    tampered["credentialSubject"]["intent"][REQUEST_ACTION_FIELD]["speed_mps"] = 0.45
+    tampered['credentialSubject']['intent'][REQUEST_ACTION_FIELD]['speed_mps'] = 0.45
 
     out_of_grant = dict(IN_SCOPE_ACTION)
-    out_of_grant["zone"] = "loading-bay"
+    out_of_grant['zone'] = 'loading-bay'
 
     expired = signed(
-        "selftest-expired",
+        'selftest-expired',
         IN_SCOPE_ACTION,
         valid_seconds=30,
         valid_from=moment - timedelta(minutes=10),
     )
 
     stranger_action = dict(IN_SCOPE_ACTION)
-    stranger_action["action_id"] = "selftest-untrusted"
+    stranger_action['action_id'] = 'selftest-untrusted'
     untrusted = sign_action_request(
         stranger, robot_did=robot_did, action=stranger_action, resource=resource
     )
 
     cases = [
-        Case("valid", valid, True),
-        Case("tampered", json.dumps(tampered), False, "signature"),
+        Case('valid', valid, True),
+        Case('tampered', json.dumps(tampered), False, 'signature'),
         Case(
-            "out_of_grant",
-            json.dumps(signed("selftest-out-of-grant", out_of_grant)),
+            'out_of_grant',
+            json.dumps(signed('selftest-out-of-grant', out_of_grant)),
             False,
-            "zone",
+            'zone',
         ),
-        Case("expired", json.dumps(expired), False, "expired"),
-        Case("replayed", valid, False, "already used"),
-        Case("untrusted_planner", json.dumps(untrusted), False, "not trusted"),
+        Case('expired', json.dumps(expired), False, 'expired'),
+        Case('replayed', valid, False, 'already used'),
+        Case('untrusted_planner', json.dumps(untrusted), False, 'not trusted'),
     ]
     if operator is not None and delegate is not None:
         cases.extend(
@@ -279,7 +295,7 @@ def _sign_under_expired_grant(
     moment: datetime,
 ) -> Dict[str, Any]:
     """
-    A fresh request under a grant that ended an hour ago, signed by hand.
+    Sign, by hand, a fresh request under a grant that ended an hour ago.
 
     The SDK's signer refuses to sign under an expired grant, so this builds
     the same links and proof a careless or hostile planner would.
@@ -297,34 +313,34 @@ def _sign_under_expired_grant(
         valid_from=moment - timedelta(hours=1),
     )
     intent = {
-        "action": REQUEST_ACTION,
-        "target": robot_did,
-        "resource": resource,
+        'action': REQUEST_ACTION,
+        'target': robot_did,
+        'resource': resource,
         REQUEST_ACTION_FIELD: dict(action),
     }
 
     def iso(value: datetime) -> str:
-        return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
     unsigned: Dict[str, Any] = {
-        "@context": [
-            "https://www.w3.org/ns/credentials/v2",
-            "https://vouch-protocol.com/contexts/v1",
+        '@context': [
+            'https://www.w3.org/ns/credentials/v2',
+            'https://vouch-protocol.com/contexts/v1',
         ],
-        "id": f"urn:uuid:{uuid.uuid4()}",
-        "type": ["VerifiableCredential", "VouchCredential"],
-        "issuer": delegate.get_did(),
-        "validFrom": iso(moment),
-        "validUntil": iso(moment + timedelta(seconds=30)),
-        "credentialSubject": {
-            "id": delegate.get_did(),
-            "vouchVersion": "1.0",
-            "intent": intent,
-            "delegationChain": chain_links([grant], intent),
+        'id': f'urn:uuid:{uuid.uuid4()}',
+        'type': ['VerifiableCredential', 'VouchCredential'],
+        'issuer': delegate.get_did(),
+        'validFrom': iso(moment),
+        'validUntil': iso(moment + timedelta(seconds=30)),
+        'credentialSubject': {
+            'id': delegate.get_did(),
+            'vouchVersion': '1.0',
+            'intent': intent,
+            'delegationChain': chain_links([grant], intent),
         },
     }
     signed = dict(unsigned)
-    signed["proof"] = data_integrity.build_proof(
+    signed['proof'] = data_integrity.build_proof(
         unsigned, delegate._credential_signer(), delegate.verification_method_id()
     )
     return signed
@@ -332,20 +348,22 @@ def _sign_under_expired_grant(
 
 def write_revoked_status_list(operator: Signer, status_dir: str) -> Dict[str, Any]:
     """
-    Make a status list with one revoked entry, signed by ``operator``, and save
-    it in ``status_dir`` where a gate with ``request.status_list_dir`` reads it.
-    Returns the ``credentialStatus`` entry to put on the grant.
+    Make a status list with one revoked entry and save it.
+
+    It is signed by ``operator`` and saved in ``status_dir``, where a gate with
+    ``request.status_list_dir`` reads it. Returns the ``credentialStatus`` entry
+    to put on the grant.
     """
     from vouch.status.list import StatusList, build_status_list_entry
 
-    url = f"https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}"
+    url = f'https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}'
     status_list = StatusList(status_list_id=url)
     index = status_list.allocate_index()
     status_list.revoke(index)
     published = operator.sign_status_list(status_list)
     os.makedirs(status_dir, exist_ok=True)
     path = os.path.join(status_dir, status_list_filename(url))
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, 'w', encoding='utf-8') as handle:
         json.dump(published, handle)
     return build_status_list_entry(status_list_credential=url, status_list_index=index)
 
@@ -357,19 +375,20 @@ def build_grant_cases(
     *,
     resource: str = DEFAULT_REQUEST_RESOURCE,
     now: Optional[datetime] = None,
-    status_dir: str = "",
+    status_dir: str = '',
 ) -> List[Case]:
     """
-    The operator-grant cases. ``delegate`` must not be on the gate's planner
-    list and ``operator`` must be on its operator list. The revoked case is
-    built only with ``status_dir``.
+    Build the operator-grant cases.
+
+    ``delegate`` must not be on the gate's planner list and ``operator`` must be
+    on its operator list. The revoked case is built only with ``status_dir``.
     """
     moment = now or datetime.now(timezone.utc)
     planner_did = delegate.get_did()
 
     def under(grant: Dict[str, Any], action_id: str, **changes: Any) -> str:
         body = dict(IN_SCOPE_ACTION, **changes)
-        body["action_id"] = action_id
+        body['action_id'] = action_id
         return json.dumps(
             sign_action_request(
                 delegate, robot_did=robot_did, action=body, resource=resource, parent=grant
@@ -378,46 +397,46 @@ def build_grant_cases(
 
     def grant(**kwargs: Any) -> Dict[str, Any]:
         options: Dict[str, Any] = {
-            "planner_did": planner_did,
-            "robot_did": robot_did,
-            "physical_scope": GRANT_SCOPE,
-            "resource": resource,
-            "valid_seconds": 3600,
+            'planner_did': planner_did,
+            'robot_did': robot_did,
+            'physical_scope': GRANT_SCOPE,
+            'resource': resource,
+            'valid_seconds': 3600,
         }
         options.update(kwargs)
-        signer = options.pop("signer", operator)
+        signer = options.pop('signer', operator)
         return sign_operator_grant(signer, **options)
 
     narrow = grant()
     stranger, _, _ = new_planner()
     cases = [
-        Case("grant_valid", under(narrow, "selftest-grant-valid"), True),
+        Case('grant_valid', under(narrow, 'selftest-grant-valid'), True),
         Case(
-            "grant_outside",
-            under(narrow, "selftest-grant-outside", speed_mps=1.2, near_humans=False),
+            'grant_outside',
+            under(narrow, 'selftest-grant-outside', speed_mps=1.2, near_humans=False),
             False,
             OUTSIDE_GRANT,
         ),
         Case(
-            "grant_widened",
-            under(grant(physical_scope={"maxSpeedMps": 5.0}), "selftest-grant-widened"),
+            'grant_widened',
+            under(grant(physical_scope={'maxSpeedMps': 5.0}), 'selftest-grant-widened'),
             False,
             GRANT_WIDENS_SCOPE,
         ),
         Case(
-            "grant_too_long",
-            under(grant(valid_seconds=2 * 24 * 3600), "selftest-grant-too-long"),
+            'grant_too_long',
+            under(grant(valid_seconds=2 * 24 * 3600), 'selftest-grant-too-long'),
             False,
             GRANT_LIFETIME_TOO_LONG,
         ),
         Case(
-            "grant_expired",
+            'grant_expired',
             json.dumps(
                 _sign_under_expired_grant(
                     operator,
                     delegate,
                     robot_did,
-                    dict(IN_SCOPE_ACTION, action_id="selftest-grant-expired"),
+                    dict(IN_SCOPE_ACTION, action_id='selftest-grant-expired'),
                     resource,
                     moment,
                 )
@@ -430,16 +449,16 @@ def build_grant_cases(
         entry = write_revoked_status_list(operator, status_dir)
         cases.append(
             Case(
-                "grant_revoked",
-                under(grant(credential_status=entry), "selftest-grant-revoked"),
+                'grant_revoked',
+                under(grant(credential_status=entry), 'selftest-grant-revoked'),
                 False,
                 GRANT_REVOKED,
             )
         )
     cases.append(
         Case(
-            "grant_unlisted_operator",
-            under(grant(signer=stranger), "selftest-grant-unlisted"),
+            'grant_unlisted_operator',
+            under(grant(signer=stranger), 'selftest-grant-unlisted'),
             False,
             GRANT_OPERATOR_NOT_TRUSTED,
         )
@@ -450,9 +469,9 @@ def build_grant_cases(
 def judge(case: Case, allowed: bool, reasons: List[str]) -> CaseResult:
     """Compare what the gate did with what the case expects."""
     if allowed != case.expect_allowed:
-        want = "allowed" if case.expect_allowed else "denied"
-        got = "allowed" if allowed else "denied"
-        return CaseResult(case.name, False, allowed, reasons, f"expected {want}, got {got}")
+        want = 'allowed' if case.expect_allowed else 'denied'
+        got = 'allowed' if allowed else 'denied'
+        return CaseResult(case.name, False, allowed, reasons, f'expected {want}, got {got}')
     if not allowed and case.expect_reason:
         if not any(case.expect_reason in reason for reason in reasons):
             return CaseResult(
@@ -460,7 +479,7 @@ def judge(case: Case, allowed: bool, reasons: List[str]) -> CaseResult:
                 False,
                 allowed,
                 reasons,
-                f"denied, but no reason mentions {case.expect_reason!r}",
+                f'denied, but no reason mentions {case.expect_reason!r}',
             )
     return CaseResult(case.name, True, allowed, reasons)
 
@@ -482,21 +501,21 @@ class GateSelfTest(_RclpyNode):
         planner: Signer,
         *,
         stranger: Optional[Signer] = None,
-        proposed_topic: str = "planner/proposed_action",
-        allowed_topic: str = "actuator/action",
-        denial_topic: str = "vouch/denials",
-        provenance_topic: str = "vouch/provenance",
-        head_topic: str = "vouch/blackbox_head",
+        proposed_topic: str = 'planner/proposed_action',
+        allowed_topic: str = 'actuator/action',
+        denial_topic: str = 'vouch/denials',
+        provenance_topic: str = 'vouch/provenance',
+        head_topic: str = 'vouch/blackbox_head',
         resource: str = DEFAULT_REQUEST_RESOURCE,
         case_timeout: float = 10.0,
         settle_seconds: float = 1.0,
         operator: Optional[Signer] = None,
         delegate: Optional[Signer] = None,
-        status_dir: str = "",
+        status_dir: str = '',
         **node_kwargs: Any,
     ) -> None:
         if not ROS_AVAILABLE:
-            raise ImportError("rclpy is not importable: source a ROS 2 install first")
+            raise ImportError('rclpy is not importable: source a ROS 2 install first')
         super().__init__(NODE_NAME, **node_kwargs)
         self._planner = planner
         self._stranger = stranger
@@ -530,9 +549,9 @@ class GateSelfTest(_RclpyNode):
 
     def _on_provenance(self, msg: Any) -> None:
         try:
-            self.robot_did = json.loads(msg.data)["credentialSubject"]["id"]
+            self.robot_did = json.loads(msg.data)['credentialSubject']['id']
         except (ValueError, KeyError, TypeError) as exc:
-            self.get_logger().error(f"unreadable provenance attestation: {exc}")
+            self.get_logger().error(f'unreadable provenance attestation: {exc}')
 
     def _on_head(self, msg: Any) -> None:
         try:
@@ -545,7 +564,7 @@ class GateSelfTest(_RclpyNode):
 
     def _on_denied(self, msg: Any) -> None:
         try:
-            reasons = [str(r) for r in json.loads(msg.data).get("reasons", [])]
+            reasons = [str(r) for r in json.loads(msg.data).get('reasons', [])]
         except (ValueError, AttributeError):
             reasons = [msg.data]
         self._outcome(False, reasons, msg.data)
@@ -557,8 +576,8 @@ class GateSelfTest(_RclpyNode):
         case = self._cases[self._index]
         result = judge(case, allowed, reasons)
         self.get_logger().info(
-            f"case {case.name}: {'allowed' if allowed else 'denied'} "
-            f"{reasons} -> {'PASS' if result.passed else 'FAIL ' + result.detail}"
+            f'case {case.name}: {"allowed" if allowed else "denied"} '
+            f'{reasons} -> {"PASS" if result.passed else "FAIL " + result.detail}'
         )
         self.results.append(result)
         self._index += 1
@@ -597,13 +616,13 @@ class GateSelfTest(_RclpyNode):
                 status_dir=self._status_dir,
             )
             self.get_logger().info(
-                f"gate found (robot {self.robot_did}); sending {len(self._cases)} cases"
+                f'gate found (robot {self.robot_did}); sending {len(self._cases)} cases'
             )
         if self._waiting_since is not None:
             if now - self._waiting_since > self._case_timeout:
                 case = self._cases[self._index]
                 self.results.append(
-                    CaseResult(case.name, False, None, [], "no output from the gate")
+                    CaseResult(case.name, False, None, [], 'no output from the gate')
                 )
                 self._index += 1
                 self._waiting_since = None
@@ -625,26 +644,26 @@ class GateSelfTest(_RclpyNode):
 
     def summary(self) -> Dict[str, Any]:
         return {
-            "passed": self.passed(),
-            "robotDid": self.robot_did,
-            "provenanceReceived": self.robot_did is not None,
-            "cases": [r.as_dict() for r in self.results],
-            "unexpectedMessages": self.unexpected,
-            "blackboxHead": self.head,
+            'passed': self.passed(),
+            'robotDid': self.robot_did,
+            'provenanceReceived': self.robot_did is not None,
+            'cases': [r.as_dict() for r in self.results],
+            'unexpectedMessages': self.unexpected,
+            'blackboxHead': self.head,
         }
 
 
-def _keygen(path: str, operators_out: str = "") -> int:
+def _keygen(path: str, operators_out: str = '') -> int:
     _, did, record = new_planner()
     _, operator_did, operator = new_planner()
     _, _, delegate = new_planner()
-    record["operator"] = operator
-    record["delegate"] = delegate
+    record['operator'] = operator
+    record['delegate'] = delegate
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
         json.dump(record, handle)
     if operators_out:
-        with open(operators_out, "w", encoding="utf-8") as handle:
+        with open(operators_out, 'w', encoding='utf-8') as handle:
             handle.write(trusted_planners_json(operator_did))
     print(trusted_planners_json(did))
     return 0
@@ -652,14 +671,14 @@ def _keygen(path: str, operators_out: str = "") -> int:
 
 def _run(args: argparse.Namespace) -> int:
     if not ROS_AVAILABLE:
-        print("rclpy is not importable: source a ROS 2 install first", file=sys.stderr)
+        print('rclpy is not importable: source a ROS 2 install first', file=sys.stderr)
         return 2
     keys = load_keys(args.planner)
     rclpy.init()
     node = GateSelfTest(
-        keys["planner"],
-        operator=keys.get("operator"),
-        delegate=keys.get("delegate"),
+        keys['planner'],
+        operator=keys.get('operator'),
+        delegate=keys.get('delegate'),
         status_dir=args.status_dir,
         proposed_topic=args.proposed_topic,
         allowed_topic=args.allowed_topic,
@@ -683,64 +702,67 @@ def _run(args: argparse.Namespace) -> int:
         if rclpy.ok():
             rclpy.shutdown()
     print(json.dumps(summary, indent=2))
-    if not summary["provenanceReceived"]:
-        print("no provenance attestation seen: is the gate running?", file=sys.stderr)
-    return 0 if summary["passed"] else 1
+    if not summary['provenanceReceived']:
+        print('no provenance attestation seen: is the gate running?', file=sys.stderr)
+    return 0 if summary['passed'] else 1
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Console entry point (``ros2 run vouch_ros2 vouch_gate_selftest``)."""
-    parser = argparse.ArgumentParser(prog="vouch_gate_selftest", description=__doc__.split("\n")[1])
-    sub = parser.add_subparsers(dest="command", required=True)
-    keygen = sub.add_parser("keygen", help="make a planner key and print the trust JSON")
-    keygen.add_argument("path", help="where to write the keys (mode 0600)")
-    keygen.add_argument(
-        "--operators-out",
-        default="",
-        help="also write the trusted-operator JSON for the gate to this file",
+    parser = argparse.ArgumentParser(
+        prog='vouch_gate_selftest', description=__doc__.split('\n')[1]
     )
-    run = sub.add_parser("run", help="send the cases to a running gate")
-    run.add_argument("--planner", required=True, help="planner key file from keygen")
-    run.add_argument("--proposed-topic", default="planner/proposed_action")
-    run.add_argument("--allowed-topic", default="actuator/action")
-    run.add_argument("--denial-topic", default="vouch/denials")
-    run.add_argument("--provenance-topic", default="vouch/provenance")
-    run.add_argument("--head-topic", default="vouch/blackbox_head")
-    run.add_argument("--resource", default=DEFAULT_REQUEST_RESOURCE)
-    run.add_argument("--timeout", type=float, default=60.0, help="overall seconds")
-    run.add_argument("--case-timeout", type=float, default=10.0)
+    sub = parser.add_subparsers(dest='command', required=True)
+    keygen = sub.add_parser('keygen', help='make a planner key and print the trust JSON')
+    keygen.add_argument('path', help='where to write the keys (mode 0600)')
+    keygen.add_argument(
+        '--operators-out',
+        default='',
+        help='also write the trusted-operator JSON for the gate to this file',
+    )
+    run = sub.add_parser('run', help='send the cases to a running gate')
+    run.add_argument('--planner', required=True, help='planner key file from keygen')
+    run.add_argument('--proposed-topic', default='planner/proposed_action')
+    run.add_argument('--allowed-topic', default='actuator/action')
+    run.add_argument('--denial-topic', default='vouch/denials')
+    run.add_argument('--provenance-topic', default='vouch/provenance')
+    run.add_argument('--head-topic', default='vouch/blackbox_head')
+    run.add_argument('--resource', default=DEFAULT_REQUEST_RESOURCE)
+    run.add_argument('--timeout', type=float, default=60.0, help='overall seconds')
+    run.add_argument('--case-timeout', type=float, default=10.0)
     run.add_argument(
-        "--status-dir",
-        default="",
+        '--status-dir',
+        default='',
         help="write the revoked-grant status list here (the gate's request.status_list_dir)",
     )
     # ros2 run appends --ros-args ...; leave those to rclpy.
-    known = [a for a in (sys.argv[1:] if argv is None else argv)]
-    if "--ros-args" in known:
-        known = known[: known.index("--ros-args")]
+    known = list(sys.argv[1:] if argv is None else argv)
+    if '--ros-args' in known:
+        end = known.index('--ros-args')
+        known = known[:end]
     args = parser.parse_args(known)
-    if args.command == "keygen":
+    if args.command == 'keygen':
         sys.exit(_keygen(args.path, args.operators_out))
     sys.exit(_run(args))
 
 
 __all__ = [
-    "Case",
-    "CaseResult",
-    "GRANT_SCOPE",
-    "GateSelfTest",
-    "IN_SCOPE_ACTION",
-    "build_cases",
-    "build_grant_cases",
-    "judge",
-    "load_keys",
-    "load_planner",
-    "main",
-    "new_planner",
-    "trusted_planners_json",
-    "write_revoked_status_list",
+    'Case',
+    'CaseResult',
+    'GRANT_SCOPE',
+    'GateSelfTest',
+    'IN_SCOPE_ACTION',
+    'build_cases',
+    'build_grant_cases',
+    'judge',
+    'load_keys',
+    'load_planner',
+    'main',
+    'new_planner',
+    'trusted_planners_json',
+    'write_revoked_status_list',
 ]
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
