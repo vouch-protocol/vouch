@@ -1553,7 +1553,7 @@ The server says what each tool acts on. You see it once, when you connect. It is
       { label: 'Help: a protected MCP server', href: '/help/#protected-mcp-server' },
     ],
     card: {
-      job: 'It sits between your AI assistant and a protected MCP server (such as one for your files or GitHub), and signs each tool call on its way out. The AI assistant never handles a credential.',
+      job: 'It sits between your AI assistant and a protected MCP server, and signs each tool call on its way out. The AI assistant never handles a credential.',
       who: 'The agent\'s side: the person who uses the AI assistant. They run it once to connect, and the AI assistant starts it from then on.',
       questions: [
         { ask: 'Is there an identity to sign with?', no: ['Error: no identity is saved: run `vouch init`'] },
