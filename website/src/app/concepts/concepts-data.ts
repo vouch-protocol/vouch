@@ -1690,9 +1690,10 @@ The first answer is a signed credential for paying from account 7. The second is
     question: 'What gets recorded, and who can check it?',
     line: 'A log nobody can quietly edit, and one agent\'s whole history in one command.',
     intro:
-      'Yes, it is automatic. Each guard writes vouch-audit.jsonl next to your policy file. An audit trail records who did what, to what, and when. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
+      'Every decision a guard makes: who asked, to do what, on what, when, and whether it was allowed. The guard writes it by itself, to `vouch-audit.jsonl` next to your policy file, before it answers. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
     flow: [
-      { lane: 'server', text: 'The server adds an entry for each event: who did what, to what, and when.' },
+      { lane: 'agent', text: 'The agent sends a signed call.', sends: 'call' },
+      { lane: 'server', text: 'The guard decides, then writes one entry to `vouch-audit.jsonl` before it answers: who asked, for what, and the answer.', no: ['audit not written'], noNote: 'Only when the policy says `"audit": {"required": true}`: a call that can\'t be recorded does not run. With `"audit": false`, the guard records nothing.' },
       { lane: 'server', text: 'Each entry holds a fingerprint of the one before it, so the entries form a chain.' },
       { lane: 'server', text: 'The keeper signs a head now and then: how many entries there are, and the last fingerprint.', sends: 'log + signed head' },
       { lane: 'owner', text: 'The owner, or anyone with the keeper\'s public key, checks the log against the head.', no: ['truncated', 'head_mismatch'], noNote: 'An edit in the middle breaks the chain at that entry.' },
@@ -1700,7 +1701,7 @@ The first answer is a signed credential for paying from account 7. The second is
     body: `
 ## Every guard records by itself
 
-Yes, it is automatic. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused (new in 4.5.0).
+You don't have to switch it on. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused, before it answers (new in 4.5.0).
 
 One line looks like this:
 
