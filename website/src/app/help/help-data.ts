@@ -8305,7 +8305,7 @@ A scope sets at least one limit, and uses only these names: \`maxForceN\`, \`max
 
 The move has to give every value the scope limits. If the scope caps force, the move says its force. If it lists zones, the move says its zone. A value left out comes back as \`field_missing: zone\` (or \`force_n\`, \`speed_mps\`, \`time_hm\`), and the move is refused. A limit the scope doesn't name isn't checked, by design.
 
-A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: false\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
+A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: Some(false)\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
 
 When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks. A child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
 
@@ -8333,7 +8333,9 @@ ok, subject = liveness.verify_robot_heartbeat(hb, robot_key)
 live = liveness.is_live(hb)                            # fresh AND within the limits
 \`\`\`
 
-\`is_live\` is true only while heartbeats keep arriving on time and the last one stayed within the limits. A stale heartbeat, a breach, or a heartbeat dated too far in the future all turn it false.
+\`is_live\` is true only while heartbeats keep arriving on time and the last one was checked against the limits and stayed within them. A stale heartbeat, a breach, or a heartbeat dated too far in the future all turn it false.
+
+So build the \`MotionCollector\` with the robot's limits. A heartbeat whose summary says \`scopeChecked\` false, or leaves it out, never counts as live. With no limits to check against, the summary says nothing about how the robot moved.
 
 ## Narrower limits as parts wear {#robotics-wear}
 

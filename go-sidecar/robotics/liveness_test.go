@@ -143,6 +143,61 @@ func TestIsLiveBreachNotLive(t *testing.T) {
 	}
 }
 
+func TestIsLiveNeedsACheckedDigest(t *testing.T) {
+	s := newRobot(t, "did:web:robot.example.com")
+	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	beat := func(d map[string]any) map[string]any {
+		cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
+			SessionID: "s", IntervalIndex: 0, MotionDigest: d, IntervalSeconds: 30, ValidFrom: issued,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred
+	}
+	live := func(cred map[string]any) bool {
+		ok, err := IsLive(cred, IsLiveOptions{Now: issued.Add(10 * time.Second)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	// No scope: within envelope, but nothing was checked.
+	unscoped := NewMotionCollector(nil)
+	_ = unscoped.Record(MotionRecord{ForceN: fptr(1.0), SpeedMps: fptr(0.1), NoHumansNear: true})
+	if d := unscoped.Digest(); d["scopeChecked"] != false {
+		t.Fatalf("expected scopeChecked false with no scope, got %v", d["scopeChecked"])
+	}
+	if live(beat(unscoped.Digest())) {
+		t.Fatal("a heartbeat with no scope must not be live")
+	}
+
+	checked := NewMotionCollector(vectorScope())
+	_ = checked.Record(MotionRecord{ForceN: fptr(1.0), SpeedMps: fptr(0.1), NoHumansNear: true, Zone: "cell-3"})
+	good := checked.Digest()
+	if !live(beat(good)) {
+		t.Fatal("a checked in-envelope heartbeat must be live")
+	}
+
+	// A signed digest that says false, or leaves the flag out, is not live.
+	said := map[string]any{}
+	left := map[string]any{}
+	for k, v := range good {
+		said[k] = v
+		if k != "scopeChecked" {
+			left[k] = v
+		}
+	}
+	said["scopeChecked"] = false
+	if live(beat(said)) {
+		t.Fatal("a digest with scopeChecked false must not be live")
+	}
+	if live(beat(left)) {
+		t.Fatal("a digest without scopeChecked must not be live")
+	}
+}
+
 func jsonRoundTrip(t *testing.T, v map[string]any) map[string]any {
 	t.Helper()
 	blob, err := json.Marshal(v)

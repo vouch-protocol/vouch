@@ -2604,7 +2604,8 @@ inline std::string verify_heartbeat(const std::string& credential_json, const st
   return detail::take(vouch_robotics_verify_heartbeat(detail::cstr(credential_json), detail::cstr(robot_public_key_b64), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
-// Core `robotics_is_live` over the C ABI.
+// Core `robotics_is_live` over the C ABI. A heartbeat is live only when its
+// motion summary says scopeChecked true.
 inline std::string is_live(const std::string& credential_json, const std::string& now_iso, int64_t interval_seconds, bool has_interval_seconds, int64_t grace_intervals) {
   char* err = nullptr;
   return detail::take(vouch_robotics_is_live(detail::cstr(credential_json), detail::cstr(now_iso), interval_seconds, has_interval_seconds, grace_intervals, &err), err);
@@ -3566,7 +3567,8 @@ inline std::string check_signed_physical_action(const std::string& scope_credent
 // check_signed_physical_action, which verifies the scope credential first.
 // scope_json is the physicalScope object (maxForceN, maxSpeedMps,
 // maxSpeedNearHumansMps, allowedZones, shiftWindows). action_json may hold
-// forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.
+// forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts
+// as a person near; send false to say no one is near. Returns JSON {ok, reasons}.
 inline std::string check_physical_action(const std::string& scope_json,
                                          const std::string& action_json) {
   const std::string request = "{\"scope\":" + internal::object_part(scope_json, "scope_json") +
