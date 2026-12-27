@@ -363,7 +363,7 @@ The same keys sign more than calls:
 - **A tool,** so a caller can check it before calling it. See [signed tools](/help/#envelopes-routes-tools).
 - **A sealed envelope,** which shows a credential arrived whole, and **a route record,** which says where an agent can be reached.
 
-All of these work in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
+All of these work in Python, and in TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release).
 
 ## An everyday picture
 
@@ -480,7 +480,7 @@ Each server keeps its own short list, on its own machine:
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
 - **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
-- **In another language:** the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
+- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
 
 Nobody else can add to your list.
 
@@ -776,7 +776,7 @@ Revoking does not stop a credential everywhere in the same second. Servers see i
 
 ## Stop an agent from your own code
 
-Your server's code can do what \`vouch revoke\` does:
+Your server's code can do what \`vouch revoke\` does (new in the next release, in every SDK):
 
 \`\`\`python
 guard.revoke("did:key:z6Mk...")     # stopped from its next call on
@@ -927,7 +927,7 @@ agent = AgentIdentity.load()
 
 With several identities saved, name one: \`AgentIdentity.load(did=...)\`, or set \`VOUCH_DID\`. A locked one opens with \`VOUCH_KEY_PASSPHRASE\`.
 
-Go, Rust, C++, .NET, Java and Swift open the same identity, with the same settings. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\`.
+Go, Rust, C++, .NET, Java and Swift open the same identity, with the same settings (new in the next release). In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\`.
 
 \`AgentIdentity\` is the new name for \`Agent\` (new in 4.5.0; on 4.4.1 use \`Agent\`). Both names are one class, so older code keeps working. The new name says what it does: it holds an identity and signs.
 
@@ -939,7 +939,7 @@ The key can stay in a cloud key service, a hardware key or another program. Give
 agent = AgentIdentity.from_backend("did:web:agent.example", public_key, service.sign)
 \`\`\`
 
-The key never enters your program. Every credential is checked against the public key before it is handed out, so a service that signs with the wrong key is caught at once. Every SDK has it, such as \`AgentIdentity.FromBackend\` in .NET.
+The key never enters your program. Every credential is checked against the public key before it is handed out, so a service that signs with the wrong key is caught at once. Every SDK has it, such as \`AgentIdentity.FromBackend\` in .NET (outside Python and TypeScript, new in the next release).
 
 ## Find a key that leaked
 
@@ -1202,7 +1202,7 @@ A call is then refused when any grant in its chain lasts longer than 30 days, or
 
 ## Rules in code
 
-You can write the same rules in code, with no JSON:
+You can write the same rules in code, with no JSON (new in the next release, in every SDK):
 
 \`\`\`python
 from vouch.policy import Rules
@@ -1347,7 +1347,7 @@ The same guard, and the same policy file, checks other kinds of calls too:
 
 ## In every language
 
-Python, TypeScript, Go, Rust, C++, .NET, Java and Swift each have a guard. They give the same answers, because they all run one shared core. In Java:
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift each have a guard (Rust, C++, .NET, Java and Swift new in the next release). They give the same answers, because they all run one shared core. In Java:
 
 \`\`\`java
 new Guard(Policy.load()).run(credential, call, () -> readReport());
@@ -1361,7 +1361,7 @@ The guard works with MCP 1.x and with the newest MCP, 2.x. On the newest MCP a t
 
 ## Traces
 
-A guard can hand a trace span for each decision to your own tracer, such as OpenTelemetry, in every language. In Python, TypeScript and Go, a refused call's span shows only the guard's fixed reason. Text a caller chose, and the call's arguments, stay off the trace.
+A guard can hand a trace span for each decision to your own tracer, such as OpenTelemetry, in every language (Rust, C++, .NET, Java and Swift new in the next release). In Python, TypeScript and Go, a refused call's span shows only the guard's fixed reason. Text a caller chose, and the call's arguments, stay off the trace.
 
 ## The attack
 
@@ -1526,7 +1526,7 @@ On the newest MCP, a server can answer a call with a question, and the call goes
 
 ## From your own code, in one line
 
-Your own program can do the same, with no assistant in between:
+Your own program can do the same, with no assistant in between (new in the next release, in every SDK):
 
 \`\`\`python
 answer = await agent.call(session, "read_customer", customer_id="42", target="customers")
@@ -1976,7 +1976,7 @@ A signed record proves who wrote it, and that nobody changed it. It does not pro
 
 ## In every language
 
-Python, TypeScript, Go, Rust, C++, .NET, Java and Swift can each keep an audit trail, say what they expect before an action and sign what came of it, and read an agent's history. For example, \`new AuditTrail('audit.jsonl')\` in TypeScript. Writers in different languages take turns on one file, so a Node program and a Python program can share a trail.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (all but Python new in the next release) can each keep an audit trail, say what they expect before an action and sign what came of it, and read an agent's history. For example, \`new AuditTrail('audit.jsonl')\` in TypeScript. Writers in different languages take turns on one file, so a Node program and a Python program can share a trail.
 `,
     related: [
       { label: 'Help: audit trails', href: '/help/#audit-trails' },
@@ -2086,7 +2086,7 @@ The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 - **A new setup:** \`vouch onboard --post-quantum\`.
 - **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
 
-In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both.
+In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both (outside Python, new in the next release).
 
 ## Grants and status lists too
 
@@ -2181,7 +2181,7 @@ A card machine that says "Card expired. Use another card" in place of a plain "D
 
 ## The same in every language
 
-Python, TypeScript and Go give the same words. Rust, C, C++, .NET, Java and Swift have the same \`help\` and \`code\`.
+Python, TypeScript and Go give the same words. Rust, C, C++, .NET, Java and Swift have the same \`help\` and \`code\`. The help and the codes are new in the next release.
 `,
     related: [
       { label: 'Help: reading a refusal', href: '/help/#reading-a-refusal' },
@@ -2435,7 +2435,7 @@ A cooling-off period on a big purchase. You sign, the shop waits a few days, and
 
 ## In every language
 
-Python, TypeScript, Go, Rust, C++, .NET, Java and Swift can make an announcement and check it: \`commit_intent\` in Python, \`commitIntent\` in TypeScript, \`CommitIntent\` in Go.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (all but Python new in the next release) can make an announcement and check it: \`commit_intent\` in Python, \`commitIntent\` in TypeScript, \`CommitIntent\` in Go.
 `,
     related: [
       { label: 'Help: accountable autonomy', href: '/help/#accountable-autonomy-overview' },
