@@ -70,6 +70,62 @@ final class LimitRules {
         return out;
     }
 
+    // -- JSON given as text --------------------------------------------------------
+
+    /** {@code text} as it was written, after checking that it is one JSON object. No number changes on the way. */
+    static String object(String text, String name) {
+        if (text == null) return "null";
+        try {
+            JsonReader.objectStrict(text);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            throw new IllegalArgumentException(name + " is not a JSON object");
+        }
+        return text;
+    }
+
+    /** A JSON array of the given objects, or null. */
+    static String objects(Iterable<String> texts, String name) {
+        if (texts == null) return null;
+        StringBuilder out = new StringBuilder("[");
+        for (String text : texts) {
+            if (out.length() > 1) out.append(',');
+            out.append(object(text, name));
+        }
+        return out.append(']').toString();
+    }
+
+    /** {@code request} with more members that are already JSON; a null one is left out. */
+    static String with(Map<String, Object> request, String... nameAndJson) {
+        StringBuilder out = new StringBuilder(GuardNative.write(request));
+        out.setLength(out.length() - 1);
+        for (int i = 0; i < nameAndJson.length; i += 2) {
+            if (nameAndJson[i + 1] == null) continue;
+            if (out.length() > 1) out.append(',');
+            out.append(GuardNative.write(nameAndJson[i])).append(':').append(nameAndJson[i + 1]);
+        }
+        return out.append('}').toString();
+    }
+
+    /** A member of an answer as JSON text, or null when it is null or missing. */
+    static String json(Object value) {
+        return value == null ? null : GuardNative.write(value);
+    }
+
+    static String text(Object value) {
+        if (!(value instanceof String)) throw noStep();
+        return (String) value;
+    }
+
+    static boolean bool(Object value) {
+        if (!(value instanceof Boolean)) throw noStep();
+        return (Boolean) value;
+    }
+
+    static double number(Object value) {
+        if (!(value instanceof Number)) throw noStep();
+        return ((Number) value).doubleValue();
+    }
+
     // -- answers ----------------------------------------------------------------
 
     static boolean allowed(Map<String, Object> answer) {

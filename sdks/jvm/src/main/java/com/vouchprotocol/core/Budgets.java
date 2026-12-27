@@ -176,19 +176,16 @@ public final class Budgets {
      */
     public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate,
             String budgetPublicKey, String agentDid, Instant now, String scope) {
-        String request = GuardNative.write(LimitRules.request("fn", "budget.mandate", "credential", credential,
-                "publicKey", budgetPublicKey, "agentDid", agentDid, "now", LimitRules.time(now), "scope", scope));
         // The mandate goes in as it was written, so no number changes on the way.
-        String said = "null";
-        if (mandate != null) {
-            try {
-                JsonReader.objectStrict(mandate);
-                said = mandate;
-            } catch (IllegalArgumentException e) {
-                said = "null";
-            }
+        String said;
+        try {
+            said = LimitRules.object(mandate, "mandate");
+        } catch (IllegalArgumentException e) {
+            said = "null";
         }
-        return new BudgetVerdict(LimitRules.askText(
-                request.substring(0, request.length() - 1) + ",\"mandate\":" + said + "}"));
+        return new BudgetVerdict(LimitRules.askText(LimitRules.with(
+                LimitRules.request("fn", "budget.mandate", "credential", credential, "publicKey", budgetPublicKey,
+                        "agentDid", agentDid, "now", LimitRules.time(now), "scope", scope),
+                "mandate", said)));
     }
 }
