@@ -178,6 +178,16 @@ public class GuardCallsTests
     }
 
     [Fact]
+    public void AReaderWithoutSpiffeBindingsStopsTheStart()
+    {
+        AgentIdentity agent = AgentIdentity.Create();
+        var error = Assert.Throws<PolicyException>(() => new Guard(
+            new Rules("crm", trustedRoot: agent.Did).Allow("read_customer", "customers/**").ToPolicy(),
+            new GuardOptions { Audit = Audit.Off, PeerCertificate = new PeerCertificate(Bundles()) }));
+        Assert.StartsWith("PeerCertificate says which workspace a call comes from, and the guard does not check it.", error.Message);
+    }
+
+    [Fact]
     public void AToolCallReadsTheCertificateToo()
     {
         var (agent, gate, _) = Gate(true);

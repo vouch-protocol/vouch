@@ -150,6 +150,21 @@ final class GuardCallsTests: XCTestCase {
         XCTAssertEqual(refused.detail, "no SPIFFE ID from the mTLS peer")
     }
 
+    func testAReaderWithoutSpiffeBindingsStopsTheStart() throws {
+        let keys = try Vouch.generateEd25519()
+        let rules = try Rules(target: "crm", trustedRoot: keys.didKey).allow("read_customer", resource: "customers/**")
+        XCTAssertThrowsError(
+            try Guard(
+                rules, replayStore: MemoryReplayStore(), peerCertificate: try PeerCertificate(bundles: bundles()),
+                log: { _ in }, audit: .off)
+        ) { error in
+            XCTAssertTrue(
+                "\(error)".hasPrefix(
+                    "peerCertificate says which workspace a call comes from, and the guard does not check it."),
+                "\(error)")
+        }
+    }
+
     func testAToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate() throws {
         let keys = try Vouch.generateEd25519()
         let agent = VouchAgent.load(did: keys.didKey, seed: keys.seed, publicKey: keys.publicKey)

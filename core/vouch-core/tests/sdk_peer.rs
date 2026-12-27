@@ -216,3 +216,20 @@ fn a_resumed_session_shows_the_leaf_alone_and_still_reads() {
     assert_eq!(reader.read_at(&full, at).unwrap(), AGENT);
     assert_eq!(reader.read_at(&full[..1], at).unwrap(), AGENT);
 }
+
+#[test]
+fn a_reader_without_spiffe_bindings_stops_the_start() {
+    let agent = AgentIdentity::create().unwrap();
+    let rules = Rules::new("crm")
+        .trusted_root(agent.did())
+        .allow("read_customer", "customers/**")
+        .unwrap();
+    let error = Guard::with_options(rules, GuardOptions::new().peer_certificate(reader()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with("peer_certificate says which workspace a call comes from, and the guard does not check it."),
+        "{error}"
+    );
+    assert!(error.contains("GuardOptions::new().spiffe("), "{error}");
+}

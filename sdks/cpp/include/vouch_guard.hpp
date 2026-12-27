@@ -1440,6 +1440,7 @@ struct GuardOptions {
   std::optional<SpiffeBindings> spiffe;
   // Read each caller's workload from its client certificate
   // (Call::peer_certificate). Then an ID your code passes in never counts.
+  // It needs spiffe.
   std::shared_ptr<const PeerCertificate> peer_certificate;
   // Gets one span for each decision, to put on your tracer, as JSON:
   // {"name", "attributes", "events"}. A span never changes a decision.
@@ -1571,6 +1572,13 @@ class Guard {
   explicit Guard(Policy policy, GuardOptions options = GuardOptions()) try
       : policy_(std::move(policy)), options_(std::move(options)) {
     using guard_detail::Json;
+    // What is read would be of no use, and a call would run whatever
+    // workspace it came from.
+    if (options_.peer_certificate && !options_.spiffe) {
+      throw PolicyError(
+          "peer_certificate says which workspace a call comes from, and the guard does not check it. Say which "
+          "workspace each agent may call from: options.spiffe = SpiffeBindings::from_file(\"bindings.json\")");
+    }
     if (!options_.replay_store) {
       // The address is not shown: it can hold a password.
       if (policy_.effective_.at("network").at("replayStore").as_text() != "memory") {

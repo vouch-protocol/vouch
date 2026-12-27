@@ -194,6 +194,21 @@ static void guard_reads_certificates(const fs::path& vectors) {
   const vouch::Decision refused = unread->check(credential("read_customer", "customers/7"), call);
   check(refused.detail() == "no SPIFFE ID from the mTLS peer", "no reader, so no workload");
 
+  // A reader on a guard that checks no workspace stops the start.
+  {
+    vouch::GuardOptions options;
+    options.audit = vouch::Audit::off();
+    options.peer_certificate = std::make_shared<const vouch::PeerCertificate>(bundles_of(vector));
+    std::string said;
+    try {
+      vouch::Guard unused(rules.policy(), options);
+    } catch (const vouch::PolicyError& e) {
+      said = e.what();
+    }
+    check(said.rfind("peer_certificate says which workspace a call comes from, and the guard does not check it.", 0) == 0,
+          "a reader needs SPIFFE bindings");
+  }
+
   // A tool call reads the certificate too.
   const std::string params = "{\"name\":\"read_customer\",\"arguments\":{\"id\":7},\"_meta\":{"
                              "\"com.vouch-protocol/credential\":" +

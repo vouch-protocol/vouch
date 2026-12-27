@@ -65,9 +65,10 @@ type RevocableAuthoritySource interface {
 // epoch or asks for a live co-sign needs it. Without WithGuardEpochs, grant
 // epochs come from the source: from its Epoch method when it has one (as an
 // *AuthorityEpochs does), else from its LastSeenEpoch when a tier checks the
-// epoch. Either way, what an authority on the guard's revoked list said does
-// not count when the source is an *AuthorityEpochs or a
-// RevocableAuthoritySource.
+// epoch. What an authority on the guard's revoked list said does not count
+// when the source is an *AuthorityEpochs, or a RevocableAuthoritySource with
+// no Epoch method of its own. A source of yours with its own Epoch method
+// answers grant epochs as it is.
 func WithGuardAuthority(source AuthoritySource) GuardOption {
 	return func(g *Guard) { g.authority = source }
 }

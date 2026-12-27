@@ -365,7 +365,8 @@ impl GuardOptions {
 
     /// Read each caller's workload from its client certificate
     /// ([`Call::peer_certificate`]), as your TLS layer gives it. A certificate
-    /// that does not pass gives no workload, so the call is refused.
+    /// that does not pass gives no workload, so the call is refused. It needs
+    /// [`Self::spiffe`].
     pub fn peer_certificate(mut self, reader: PeerCertificate) -> Self {
         self.peer_certificate = Some(reader);
         self
@@ -622,6 +623,15 @@ impl Guard {
     }
 
     fn start(policy: Policy, options: GuardOptions, core: Core) -> Result<Self, PolicyError> {
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        if options.peer_certificate.is_some() && options.spiffe.is_none() {
+            return Err(PolicyError::new(
+                "peer_certificate says which workspace a call comes from, and the guard does not \
+                 check it. Say which workspace each agent may call from: \
+                 GuardOptions::new().spiffe(SpiffeBindings::from_file(\"bindings.json\"))",
+            ));
+        }
         let store: Arc<dyn ReplayStore> = match &options.replay_store {
             Some(store) => store.clone(),
             None if policy.read.network.replay_store == "memory" => default_replay_store(),

@@ -264,7 +264,7 @@ public sealed class GuardOptions
 
     /// <summary>
     /// Read each caller's workload from its client certificate (<see cref="Call.PeerCertificate"/>).
-    /// Then an ID your code passes in never counts.
+    /// Then an ID your code passes in never counts. It needs <see cref="Spiffe"/>.
     /// </summary>
     public PeerCertificate? PeerCertificate { get; init; }
 
@@ -352,6 +352,11 @@ public sealed class Guard
         if (options.ReplayStore is null && policy.SharesReplayStore)
             throw new PolicyException("network.replayStore names a store that servers share, and this package has none built in: "
                 + "give the guard yours, new GuardOptions { ReplayStore = ... }");
+        // What is read would be of no use, and a call would run whatever workspace it came from.
+        if (options.PeerCertificate is not null && options.Spiffe is null)
+            throw new PolicyException("PeerCertificate says which workspace a call comes from, and the guard does not check it. "
+                + "Say which workspace each agent may call from: "
+                + "new GuardOptions { Spiffe = SpiffeBindings.FromFile(\"bindings.json\") }");
         _core = core;
         _policy = JsonEncodedText.Encode(policy.Text);
         _fetchBudget = policy.FetchBudget;

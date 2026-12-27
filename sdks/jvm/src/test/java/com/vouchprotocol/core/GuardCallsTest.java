@@ -176,6 +176,16 @@ class GuardCallsTest {
         assertEquals("no SPIFFE ID from the mTLS peer", refused.detail());
     }
 
+    @Test
+    void aReaderWithoutSpiffeBindingsStopsTheStart() throws IOException {
+        Guard.Options options = new Guard.Options().audit(Audit.off()).peerCertificate(new PeerCertificate(bundles()));
+        PolicyException error = assertThrows(PolicyException.class, () -> new Guard(
+                new Rules().target("crm").trustedRoot("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
+                        .allow("read_customer", "customers/**"), options));
+        assertTrue(error.getMessage().startsWith("peerCertificate says which workspace a call comes from, "
+                + "and the guard does not check it."), error.getMessage());
+    }
+
     private static String params(String tool, Object id, String credential) {
         Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("id", id);

@@ -87,6 +87,13 @@ public final class Guard {
      * @throws PolicyException when the policy cannot protect anything as it is written
      */
     public Guard(Policy policy, Options options) {
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        if (options.peerCertificate != null && options.spiffe == null) {
+            throw new PolicyException("peerCertificate says which workspace a call comes from, and the guard does not "
+                    + "check it. Say which workspace each agent may call from: "
+                    + "new Guard.Options().spiffe(SpiffeBindings.fromFile(Paths.get(\"bindings.json\")))");
+        }
         this.policy = policy.text();
         this.core = policy.core();
         this.store = storeFor(policy, options.replayStore);
@@ -1176,7 +1183,7 @@ public final class Guard {
         /**
          * Read each caller's workload from its client certificate
          * ({@link Call#peerCertificate}). Then an ID your code passes in never
-         * counts.
+         * counts. It needs {@link #spiffe}.
          *
          * @param reader the certificate reader
          * @return these options

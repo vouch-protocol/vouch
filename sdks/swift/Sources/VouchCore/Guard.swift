@@ -295,7 +295,7 @@ public final class Guard: @unchecked Sendable {
     ///   - authorityEpochs: the epochs each grant of a chain is checked against.
     ///   - spiffe: the SPIFFE bindings that say which workload may call.
     ///   - peerCertificate: reads each caller's workload from its client certificate.
-    ///     Then an ID your code passes in never counts.
+    ///     Then an ID your code passes in never counts. It needs `spiffe`.
     ///   - onSpan: takes one span for each decision, as JSON: `{"name", "attributes",
     ///     "events"}`. An error from it changes no decision.
     ///   - spanPartners: the DIDs whose refusals a span may name.
@@ -384,6 +384,14 @@ public final class Guard: @unchecked Sendable {
             throw PolicyError(
                 "\(policy.source): /network/replayStore: it names a store that servers share. Give the guard "
                     + "that store: Guard(policy, replayStore: ...)")
+        }
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        guard peerCertificate == nil || spiffe != nil else {
+            throw PolicyError(
+                "peerCertificate says which workspace a call comes from, and the guard does not check it. Say "
+                    + "which workspace each agent may call from: "
+                    + "Guard(policy, spiffe: try SpiffeBindings(file: \"bindings.json\"))")
         }
         self.policy = policy
         self.core = core
