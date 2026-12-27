@@ -267,6 +267,12 @@ const ARGUMENTS_NOTE: &str = ". The call is signed for its arguments as JSON, an
      path never covers those: say what the call acts on with a template such as \
      resource=\"{path}\", here and on the server's tool";
 
+/// Added to the resource refusal when the grant's resource holds a `*`. A
+/// grant is not a policy rule: `*` and `**` are ordinary characters in it.
+const STAR_NOTE: &str = ". In a grant, * is an ordinary character, not a wildcard. A grant \
+     already covers everything under its resource, so grant the name itself, such as \
+     reports and not reports/**";
+
 /// True for a resource that is a tool call's arguments: a JSON object.
 fn is_arguments(resource: &str) -> bool {
     resource.starts_with('{')
@@ -328,6 +334,8 @@ pub fn links_from_parent(
                 shown_resource(p),
                 if is_arguments(c) && !is_arguments(p) {
                     ARGUMENTS_NOTE
+                } else if p.contains('*') {
+                    STAR_NOTE
                 } else {
                     ""
                 },

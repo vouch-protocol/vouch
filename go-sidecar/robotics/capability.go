@@ -205,6 +205,11 @@ func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResul
 // the same text.
 const ReasonScopeNotVerified = "scope credential does not verify"
 
+// reasonPinAlone follows ReasonScopeNotVerified when the caller gave
+// PinnedDID and no key.
+const reasonPinAlone = "PinnedDID names the issuer and holds no key, and a scope needs the issuer's key: " +
+	"pass BareKey(key) or KeyFor(did, key)"
+
 // CheckSignedPhysicalAction checks a proposed physical action against a
 // signed scope credential.
 //
@@ -220,7 +225,8 @@ const ReasonScopeNotVerified = "scope credential does not verify"
 // credential must be about that robot. now is the verifier's clock (zero =
 // host clock). An action value that cannot be read gives the same reasons as
 // CheckPhysicalAction. A credential that does not verify gives OK false and
-// the one reason ReasonScopeNotVerified.
+// the one reason ReasonScopeNotVerified. PinnedDID alone is refused, as in
+// every Vouch Protocol SDK, with a second reason that says what to pass.
 func CheckSignedPhysicalAction(cred map[string]any, action PhysicalAction, keys Keys, subjectDID string, now time.Time) CheckResult {
 	// The action's own values are judged before any scope: the plain check
 	// runs against a stand-in scope and only its reasons about the action are
@@ -235,6 +241,10 @@ func CheckSignedPhysicalAction(cred map[string]any, action PhysicalAction, keys 
 		return CheckResult{OK: false, Reasons: unreadable}
 	}
 	refused := CheckResult{OK: false, Reasons: []string{ReasonScopeNotVerified}}
+	if keys.Pinned != "" && NoKeySource(keys) {
+		refused.Reasons = append(refused.Reasons, reasonPinAlone)
+		return refused
+	}
 	a, problems := actionJSON(action)
 	if len(problems) > 0 {
 		return refused

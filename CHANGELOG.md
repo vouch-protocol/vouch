@@ -314,6 +314,10 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **Go now says why `PinnedDID` cannot check a signed scope.** A scope is someone's say over your robot, so you need the signer's key, not only its name. Every language refuses this. Go now adds what to pass: `BareKey(key)` or `KeyFor(did, key)`.
+- **A refused `*` grant now says why, in every language.** In a grant, `*` is an ordinary character. A grant for `reports/**` does not cover `reports/q3`. Grant `reports` to cover everything under it.
+- **Java: `RootOfTrust.generateDidKeyIdentity()` now gives an `AgentIdentity`,** like the other languages. Old code that stores it as a `VouchAgent` still compiles.
+- **Rust: `CallOptions` and `CallError` can be imported from `vouch_core::sdk`,** next to the other call types.
 - **With `--lapse-requires-reset`, a lapsed heartbeat session waits for your reset.** Use it with `--session-lineage enforce`. A session that stays quiet for too long now counts as lapsed even if no late heartbeat arrives. It stays that way until you clear it with `POST /reset`, also after the vitals service restarts. A session that was still beating at the restart goes on as before. Agents you list in `heartbeat.vitalsService.agents` always have room. New agents you did not list are turned away while the room for them is full of lapsed sessions. To clear all of those at once, send `POST /reset` with `{"unlisted_lapsed": true}`.
 - **The sidecar's DID document lists every key it signs with.** Before, a post-quantum signature from a sidecar without `signing.hybrid`, or an SLH-DSA signature, used a key the document did not list.
 - **You can see that a guard let a call through.** In a Python program that sets up no logging, a guarded function showed a line for each call it turned down and nothing for the calls it let through. Now the first call it lets through shows one line too, with how to see every one: `logging.basicConfig(level=logging.INFO)`. This happens only when the program set up no logging at all. A program that adds a log handler or sets a log level sees no change, and so do MCP and HTTP servers.

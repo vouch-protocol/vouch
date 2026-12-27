@@ -66,8 +66,8 @@ public final class RootOfTrust {
     private RootOfTrust() {}
 
     /** A fresh did:key identity. */
-    public static VouchAgent generateDidKeyIdentity() {
-        return VouchAgent.create(null);
+    public static AgentIdentity generateDidKeyIdentity() {
+        return AgentIdentity.create((String) null);
     }
 
     /** The root's own credential. A null scope is ["ai-agent", "robot"]. */
