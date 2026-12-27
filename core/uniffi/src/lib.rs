@@ -39,7 +39,10 @@ pub(crate) fn error_words(text: String) -> String {
     while let Some(inner) = rest.strip_prefix(KIND) {
         rest = inner;
     }
-    if !rest.starts_with("json: ") && (read.is_some() || ends_at_a_position(rest)) {
+    // A name given twice is refused in the same words in every language, even
+    // though the JSON reader is what finds it.
+    let unreadable = ends_at_a_position(rest) && !rest.starts_with("duplicate key");
+    if !rest.starts_with("json: ") && (read.is_some() || unreadable) {
         format!("json: {rest}")
     } else {
         rest.to_string()
@@ -2904,6 +2907,10 @@ mod error_words_tests {
             (
                 "json error: json error: * means nothing special",
                 "* means nothing special",
+            ),
+            (
+                "json error: duplicate key \"a\" at line 1 column 10",
+                "duplicate key \"a\" at line 1 column 10",
             ),
             ("crypto error: bad key", "crypto error: bad key"),
         ] {
