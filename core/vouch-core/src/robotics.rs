@@ -672,13 +672,31 @@ pub struct ShiftWindow {
 
 /// A proposed actuation to check against a scope. `None` numerics mean "not
 /// specified" (a meaningful zero is still `Some(0.0)`).
-#[derive(Debug, Clone, Default)]
+///
+/// `PhysicalAction::default()` has `near_humans: true`, so an action that does
+/// not say whether a person is near is checked against the near-humans speed
+/// cap, the same as the JSON calls and every SDK.
+#[derive(Debug, Clone)]
 pub struct PhysicalAction {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
+    /// Whether a person is near. `true` (the default) applies the lower
+    /// near-humans speed cap; `false` says no person is near.
     pub near_humans: bool,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
+}
+
+impl Default for PhysicalAction {
+    fn default() -> Self {
+        Self {
+            force_n: None,
+            speed_mps: None,
+            near_humans: true,
+            zone: None,
+            time_hm: None,
+        }
+    }
 }
 
 /// The outcome of [`check_physical_action`].
@@ -728,10 +746,17 @@ pub fn build_physical_scope_credential(
             .collect();
         scope.insert("shiftWindows".into(), Value::Array(arr));
     }
+    // A scope that sets no limit, or a cap that is not a usable number, would
+    // never verify; refuse it here so the signer hears why.
+    let scope = Value::Object(scope);
+    let problems = scope_problems(&scope);
+    if !problems.is_empty() {
+        return Err(CoreError::Json(problems.join("; ")));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.subject_did));
-    subject.insert("physicalScope".into(), Value::Object(scope));
+    subject.insert("physicalScope".into(), scope);
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -790,8 +815,13 @@ pub fn valid_cap(v: &Value) -> bool {
 }
 
 /// `(start, end)` minutes of a `{"start", "end"}` window with start <= end.
+/// A window with any other member is malformed: an extra limit (a day list, a
+/// misspelt end) would be skipped if it were read past.
 pub fn parse_window(w: &Value) -> Option<(u32, u32)> {
     let o = w.as_object()?;
+    if o.keys().any(|k| k != "start" && k != "end") {
+        return None;
+    }
     let start = parse_hm(o.get("start")?.as_str()?)?;
     let end = parse_hm(o.get("end")?.as_str()?)?;
     (start <= end).then_some((start, end))
@@ -807,8 +837,12 @@ pub fn parse_zones(v: &Value) -> Option<Vec<&str>> {
     v.as_array()?.iter().map(|z| z.as_str()).collect()
 }
 
-/// Reasons the scope itself cannot be read; empty when every set dimension is
-/// well-formed.
+/// Reasons the scope itself cannot be read; empty when the scope is a plain
+/// object that sets at least one limit, every member is one of
+/// [`SCOPE_KEYS`], and every set dimension is well-formed. A member the
+/// check does not know (a misspelt cap, or a whole credential handed in where
+/// the scope goes) would limit nothing if it were skipped, so it is a
+/// problem. So is a scope with no limit at all.
 pub fn scope_problems(scope: &Value) -> Vec<String> {
     crate::nesting::deep_guard!(vec![crate::nesting::TOO_DEEP.into()]; scope);
     let o = match scope.as_object() {
@@ -816,6 +850,17 @@ pub fn scope_problems(scope: &Value) -> Vec<String> {
         None => return vec!["scope_malformed: not an object".into()],
     };
     let mut problems = Vec::new();
+    let mut unknown: Vec<&String> = o
+        .keys()
+        .filter(|k| !SCOPE_KEYS.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    for k in unknown {
+        problems.push(format!("scope_malformed: unknown member {k:?}"));
+    }
+    if !SCOPE_KEYS.iter().any(|k| o.contains_key(*k)) {
+        problems.push("scope_malformed: the scope sets no limit".into());
+    }
     for key in CAP_KEYS {
         if o.get(key).is_some_and(|v| !valid_cap(v)) {
             problems.push(format!(
@@ -860,22 +905,25 @@ pub fn verify_physical_scope_credential(
     if subject_did.is_some_and(|d| v.subject.get("id").and_then(|x| x.as_str()) != Some(d)) {
         return Ok(None);
     }
-    let scope = match v.subject.get("physicalScope") {
-        Some(sc @ Value::Object(o)) if o.keys().all(|k| SCOPE_KEYS.contains(&k.as_str())) => sc,
-        _ => return Ok(None),
-    };
-    if !scope_problems(scope).is_empty() {
-        return Ok(None);
+    match v.subject.get("physicalScope") {
+        Some(sc) if scope_problems(sc).is_empty() => Ok(Some(sc.clone())),
+        _ => Ok(None),
     }
-    Ok(Some(scope.clone()))
 }
 
 /// Check a proposed physical action against a physical scope object, returning
-/// ok plus a reason for each violation. A scope dimension that is set but
-/// malformed, and an action value that is not a finite non-negative number or
-/// not a strict `HH:MM`, are violations. An empty zone or shift-window list
-/// allows nothing. Near humans, the speed cap is the lower of `maxSpeedMps`
-/// and `maxSpeedNearHumansMps`.
+/// ok plus a reason for each violation. A scope that [`scope_problems`]
+/// refuses (not a plain object, a member it does not know, no limit at all,
+/// or a dimension that is set but malformed) allows nothing, and so does an
+/// action value that is not a finite non-negative number or not a strict
+/// `HH:MM`. The action must give every value the scope limits: `force_n` for
+/// `maxForceN`, `speed_mps` for either speed cap, `zone` for `allowedZones`
+/// and `time_hm` for `shiftWindows`. A value left out is refused as
+/// `field_missing`, because an action with no speed is unchecked, never
+/// "slow enough". An empty zone or shift-window list allows nothing. Near
+/// humans, the speed cap is the lower of `maxSpeedMps` and
+/// `maxSpeedNearHumansMps`. `near_humans: false` says no person is near;
+/// [`PhysicalAction::default()`] counts as near.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
     crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
@@ -896,6 +944,31 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
     }
     if !reasons.is_empty() {
         return CheckResult { ok: false, reasons };
+    }
+    // A value the scope limits but the action leaves out is unchecked, so it
+    // is refused (the same rule as the ROS 2 gate's missing fields).
+    let speed_capped = o.contains_key("maxSpeedMps") || o.contains_key("maxSpeedNearHumansMps");
+    for (set, given, name) in [
+        (
+            o.contains_key("maxForceN"),
+            action.force_n.is_some(),
+            "force_n",
+        ),
+        (speed_capped, action.speed_mps.is_some(), "speed_mps"),
+        (
+            o.contains_key("allowedZones"),
+            action.zone.is_some(),
+            "zone",
+        ),
+        (
+            o.contains_key("shiftWindows"),
+            action.time_hm.is_some(),
+            "time_hm",
+        ),
+    ] {
+        if set && !given {
+            reasons.push(format!("field_missing: {name}"));
+        }
     }
     let cap = |k: &str| o.get(k).and_then(|v| v.as_f64());
 
@@ -2466,13 +2539,30 @@ pub const DEFAULT_GRACE_INTERVALS: i64 = 2;
 
 /// One observed motion sample. `None` numerics mean "not specified" (a meaningful
 /// zero is still `Some(0.0)`), matching [`PhysicalAction`].
-#[derive(Debug, Clone, Default)]
+///
+/// `MotionSample::default()` has `near_humans: true`: a sample that does not
+/// say whether a person was near counts as near.
+#[derive(Debug, Clone)]
 pub struct MotionSample {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
+    /// Whether a person was near. `true` (the default) counts the sample
+    /// against the near-humans speed cap; `false` says no person was near.
     pub near_humans: bool,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
+}
+
+impl Default for MotionSample {
+    fn default() -> Self {
+        Self {
+            force_n: None,
+            speed_mps: None,
+            near_humans: true,
+            zone: None,
+            time_hm: None,
+        }
+    }
 }
 
 /// Collector for per-interval motion telemetry. It accumulates aggregates of what
@@ -2481,8 +2571,11 @@ pub struct MotionSample {
 /// physical analogue of the agent behavioral digest.
 ///
 /// With `scope` set to `None` the digest still reports observed maxima but cannot
-/// judge conformance, so it reports `withinEnvelope` true with a zero breach
-/// count, mirroring the Python `MotionCollector`.
+/// judge conformance: it reports a zero breach count and `scopeChecked` false,
+/// mirroring the Python `MotionCollector`. A scope the check cannot read in
+/// full also gives `scopeChecked` false (and every sample counts as a breach).
+/// Only a digest with `scopeChecked` true and at least one sample counts as
+/// monitoring evidence in a conformance check.
 #[derive(Debug, Clone, Default)]
 pub struct MotionCollector {
     scope: Option<Value>,
@@ -2568,7 +2661,16 @@ impl MotionCollector {
             "zoneBreaches": self.zone_breaches,
             "breachCount": self.breaches,
             "withinEnvelope": self.breaches == 0,
+            "scopeChecked": self.scope_readable(),
         })
+    }
+
+    /// True only when a scope was given and the check can read it in full
+    /// (see [`scope_problems`]). A scope it cannot read was never checked.
+    fn scope_readable(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|s| scope_problems(s).is_empty())
     }
 
     /// Clear all state. Call after submitting a heartbeat to start fresh.
@@ -2634,6 +2736,11 @@ pub fn validate_motion_digest(digest: &Value) -> Result<()> {
             ))
         }
     };
+    if obj.get("scopeChecked").is_some_and(|v| !v.is_boolean()) {
+        return Err(CoreError::Json(
+            "motionDigest.scopeChecked must be a boolean".into(),
+        ));
+    }
     let n = |k: &str| obj.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
     if within != (n("breachCount") == 0) {
         return Err(CoreError::Json(
@@ -3641,10 +3748,26 @@ pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease)
     if params.lease_id.is_empty() {
         return Err(CoreError::Json("lease_id is required".into()));
     }
+    // A lease with no readable window would never verify: say so here.
+    for (name, value) in [
+        ("valid_from", &params.valid_from),
+        ("valid_until", &params.valid_until),
+    ] {
+        if crate::time::parse_protocol_time_ns(value).is_err() {
+            return Err(CoreError::Json(format!(
+                "{name} must be a protocol time, got {value:?}"
+            )));
+        }
+    }
     if !params.scope.is_object() {
         return Err(CoreError::Json(
             "scope must be a physicalScope object".into(),
         ));
+    }
+    // A lease whose scope would not verify is refused here, with the reason.
+    let problems = scope_problems(&params.scope);
+    if !problems.is_empty() {
+        return Err(CoreError::Json(problems.join("; ")));
     }
 
     let mut subject = Map::new();
@@ -3713,7 +3836,7 @@ pub fn verify_delegation_lease(
         return Ok(None);
     }
     let scope = match v.subject.get("physicalScope") {
-        Some(sc) if sc.is_object() && scope_problems(sc).is_empty() => sc,
+        Some(sc) if scope_problems(sc).is_empty() => sc,
         _ => return Ok(None),
     };
     if parent_scope.is_some_and(|p| !attenuates(p, scope)) {
@@ -4852,7 +4975,7 @@ const ISO_TS_15066_REQUIREMENTS: &[ProfileRequirement] = &[
         title: "Continuous monitoring of the collaborative operation",
         credential: "RobotHeartbeatCredential",
         fields: &["motionDigest"],
-        expect_true: &["motionDigest.withinEnvelope"],
+        expect_true: &["motionDigest.withinEnvelope", "motionDigest.scopeChecked"],
         citation: CITATION_UNVERIFIED_SECONDARY,
         citation_note: Some(iso_paywall_note!()),
     },
@@ -5111,6 +5234,25 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
     }
     let empty = Value::Object(Map::new());
     let subject = credential.get("credentialSubject").unwrap_or(&empty);
+    // A limit only counts as evidence when the whole scope can be read: a
+    // scope with a member the check does not know, or a cap that is not a
+    // usable number, limits less than it seems to.
+    if requirement.credential == PHYSICAL_SCOPE_TYPE
+        && !subject
+            .get("physicalScope")
+            .is_some_and(|sc| scope_problems(sc).is_empty())
+    {
+        return false;
+    }
+    // Monitoring evidence must have watched something: a motion digest with
+    // no samples checked nothing, whatever its flags say.
+    if requirement.fields.contains(&"motionDigest")
+        && path_value(subject, "motionDigest.samples")
+            .and_then(|v| v.as_u64())
+            .is_none_or(|n| n < 1)
+    {
+        return false;
+    }
     for path in requirement.fields {
         match path_value(subject, path) {
             Some(v) if value_present(v) => {}
@@ -6651,6 +6793,9 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
             "operations must be a non-empty list".into(),
         ));
     }
+    if params.zone.as_deref() == Some("") {
+        return Err(CoreError::Json("zone must not be empty".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
@@ -6684,8 +6829,10 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
 /// (`operator_keys` is a `{did: key}` source, or the bare key of a did:key
 /// operator), validFrom and validUntil present strict protocol times with
 /// `now_iso` inside, a non-empty string `resource`, a non-empty list of string
-/// `operations`, and (when given) the operator in `trusted_operators`. Returns
-/// the credentialSubject on success, `None` if invalid.
+/// `operations`, a `zone` that (when present) is a non-empty string, no
+/// credentialSubject member besides `id`, `resource`, `operations` and `zone`,
+/// and (when given) the operator in `trusted_operators`. Returns the
+/// credentialSubject on success, `None` if invalid.
 pub fn verify_access_grant(
     credential: &Value,
     operator_keys: Keys<'_>,
@@ -6715,6 +6862,16 @@ pub fn verify_access_grant(
         Some(Value::Array(ops)) if !ops.is_empty() && ops.iter().all(|o| o.is_string()) => {}
         _ => return Ok(None),
     }
+    if v.subject.get("zone").is_some() && non_empty_str(&v.subject, "zone").is_none() {
+        return Ok(None);
+    }
+    // A member the grant does not define (a misspelt "zones") would be
+    // skipped, and the grant would allow more than its issuer wrote.
+    const ACCESS_GRANT_MEMBERS: [&str; 4] = ["id", "resource", "operations", "zone"];
+    match v.subject.as_object() {
+        Some(o) if o.keys().all(|k| ACCESS_GRANT_MEMBERS.contains(&k.as_str())) => {}
+        _ => return Ok(None),
+    }
     Ok(Some(v.subject))
 }
 
@@ -6728,10 +6885,13 @@ pub struct BuildAccessRequest {
     pub requested_at: String,
     /// A one-time value the resource remembers to refuse a replay.
     pub nonce: String,
+    /// The zone the robot is in. A grant limited to a zone authorizes only a
+    /// request that names that same zone.
+    pub zone: Option<String>,
 }
 
 /// Build a signed access request: the robot requests to perform `operation` on
-/// `resource`. Signed by the robot.
+/// `resource` (from `zone`, when given). Signed by the robot.
 pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> Result<Value> {
     if params.robot_did.is_empty() || params.resource.is_empty() || params.operation.is_empty() {
         return Err(CoreError::Json(
@@ -6741,12 +6901,18 @@ pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> R
     if params.nonce.is_empty() {
         return Err(CoreError::Json("nonce is required".into()));
     }
+    if params.zone.as_deref() == Some("") {
+        return Err(CoreError::Json("zone must not be empty".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
     subject.insert("resource".into(), json!(params.resource));
     subject.insert("operation".into(), json!(params.operation));
     subject.insert("nonce".into(), json!(params.nonce));
+    if let Some(zone) = &params.zone {
+        subject.insert("zone".into(), json!(zone));
+    }
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -6777,8 +6943,10 @@ pub struct AuthorizeResult {
 /// under the operator's key and be in window, the request must verify bound to
 /// the robot as issuer (and name it as subject) with validFrom no later than
 /// `now_iso` (keys are `{did: key}` sources, or bare keys of did:key parties), the grant and request must
-/// name the same robot and resource, and the requested operation must be permitted
-/// by the grant. Returns an [`AuthorizeResult`] with the reasons for any refusal.
+/// name the same robot and resource, the requested operation must be permitted
+/// by the grant, and a grant limited to a zone needs a request from that same
+/// zone (a request that names no zone is refused). Returns an
+/// [`AuthorizeResult`] with the reasons for any refusal.
 /// How old an access request may be by default (seconds).
 pub const DEFAULT_MAX_REQUEST_AGE_SECONDS: i64 = 60;
 
@@ -6888,6 +7056,14 @@ pub fn authorize_access(
     if !permitted {
         reasons.push("operation not permitted by the grant".into());
     }
+    // verify_access_grant made sure a present zone is a non-empty string.
+    if let Some(zone) = grant_subject.get("zone").and_then(|v| v.as_str()) {
+        match req_subject.get("zone").and_then(|v| v.as_str()) {
+            Some(z) if z == zone => {}
+            Some(_) => reasons.push("request is from a zone the grant does not allow".into()),
+            None => reasons.push("request does not name the zone the grant is limited to".into()),
+        }
+    }
     if reasons.is_empty() {
         if let Some(n) = nonce {
             replay.seen_nonces.insert(n);
@@ -6901,36 +7077,52 @@ pub fn authorize_access(
 }
 
 /// Return true if `child` is a valid attenuation of `parent`: the same resource, a
-/// subset of the operations, and the same zone (or the parent had no zone). A
-/// sub-grant may only narrow, never widen, the access it inherits.
+/// subset of the operations, and the same zone (or the parent had no zone). Both
+/// must be grant credentials with a `credentialSubject` object that names a
+/// non-empty string resource and a list of string operations (the child's not
+/// empty). A zone that is present but not a non-empty string is never an
+/// attenuation. A sub-grant may only narrow, never widen, the access it
+/// inherits.
 pub fn attenuates_grant(parent: &Value, child: &Value) -> bool {
     crate::nesting::deep_guard!(false; parent, child);
-    let p = parent.get("credentialSubject");
-    let c = child.get("credentialSubject");
-    let p_resource = p.and_then(|s| s.get("resource")).and_then(|v| v.as_str());
-    let c_resource = c.and_then(|s| s.get("resource")).and_then(|v| v.as_str());
-    if p_resource != c_resource {
-        return false;
+    let (p, c) = match (
+        parent.get("credentialSubject").filter(|s| s.is_object()),
+        child.get("credentialSubject").filter(|s| s.is_object()),
+    ) {
+        (Some(p), Some(c)) => (p, c),
+        _ => return false,
+    };
+    match (non_empty_str(p, "resource"), non_empty_str(c, "resource")) {
+        (Some(pr), Some(cr)) if pr == cr => {}
+        _ => return false,
     }
-    let p_ops: HashSet<&str> = p
-        .and_then(|s| s.get("operations"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|o| o.as_str()).collect())
-        .unwrap_or_default();
-    let c_ops: HashSet<&str> = c
-        .and_then(|s| s.get("operations"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|o| o.as_str()).collect())
-        .unwrap_or_default();
+    // Every operation must be a string: one that is not would be skipped and
+    // read as "nothing asked for".
+    fn ops_of(s: &Value) -> Option<HashSet<&str>> {
+        let list = s.get("operations")?.as_array()?;
+        list.iter().map(|o| o.as_str()).collect()
+    }
+    let (p_ops, c_ops) = match (ops_of(p), ops_of(c)) {
+        (Some(p_ops), Some(c_ops)) if !c_ops.is_empty() => (p_ops, c_ops),
+        _ => return false,
+    };
     if !c_ops.is_subset(&p_ops) {
         return false;
     }
-    let p_zone = p.and_then(|s| s.get("zone")).and_then(|v| v.as_str());
-    let c_zone = c.and_then(|s| s.get("zone")).and_then(|v| v.as_str());
-    if p_zone.is_some() && c_zone != p_zone {
-        return false;
+    // A zone that is present must be a non-empty string; any other value
+    // would read as "no zone" and let the child widen to everywhere.
+    fn zone_of(s: &Value) -> core::result::Result<Option<&str>, ()> {
+        match s.get("zone") {
+            None => Ok(None),
+            Some(Value::String(z)) if !z.is_empty() => Ok(Some(z.as_str())),
+            Some(_) => Err(()),
+        }
     }
-    true
+    match (zone_of(p), zone_of(c)) {
+        (Ok(None), Ok(_)) => true,
+        (Ok(Some(pz)), Ok(Some(cz))) => pz == cz,
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -8146,6 +8338,7 @@ mod tests {
                 speed_mps: Some(1.5),
                 zone: Some("warehouse-a".into()),
                 time_hm: Some("09:30".into()),
+                near_humans: false,
                 ..Default::default()
             },
         );
@@ -8155,6 +8348,10 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     force_n: Some(120.0),
+                    speed_mps: Some(1.5),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -8167,6 +8364,9 @@ mod tests {
                 &PhysicalAction {
                     speed_mps: Some(1.5),
                     near_humans: true,
+                    force_n: Some(50.0),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8178,6 +8378,9 @@ mod tests {
                 &PhysicalAction {
                     speed_mps: Some(1.5),
                     near_humans: false,
+                    force_n: Some(50.0),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8188,6 +8391,10 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     zone: Some("loading-bay-9".into()),
+                    force_n: Some(50.0),
+                    speed_mps: Some(1.5),
+                    time_hm: Some("09:30".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -8198,6 +8405,10 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     time_hm: Some("23:00".into()),
+                    force_n: Some(50.0),
+                    speed_mps: Some(1.5),
+                    zone: Some("warehouse-a".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -9300,6 +9511,8 @@ mod tests {
             &PhysicalAction {
                 force_n: Some(50.0),
                 zone: Some("warehouse-a".into()),
+                speed_mps: Some(1.0),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -9312,6 +9525,9 @@ mod tests {
             &subject,
             &PhysicalAction {
                 force_n: Some(120.0),
+                speed_mps: Some(1.0),
+                zone: Some("warehouse-a".into()),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -9336,6 +9552,7 @@ mod tests {
             &subject,
             &PhysicalAction {
                 force_n: Some(50.0),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -9955,9 +10172,22 @@ mod tests {
             .expect("monitoring requirement present");
         assert_eq!(monitoring["satisfied"], json!(false));
 
-        // The same heartbeat reporting no breach does satisfy it.
-        let mut clean = breaching;
-        clean["credentialSubject"]["motionDigest"]["withinEnvelope"] = json!(true);
+        // No breach from a collector that had no scope to check against is
+        // not evidence either.
+        let mut unchecked = breaching;
+        unchecked["credentialSubject"]["motionDigest"]["withinEnvelope"] = json!(true);
+        let report = check_conformance(core::slice::from_ref(&unchecked), "iso-ts-15066").unwrap();
+        let monitoring = report["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("iso15066-monitoring"))
+            .unwrap();
+        assert_eq!(monitoring["satisfied"], json!(false));
+
+        // The same heartbeat checked against a scope with no breach does.
+        let mut clean = unchecked;
+        clean["credentialSubject"]["motionDigest"]["scopeChecked"] = json!(true);
         let report = check_conformance(&[clean], "iso-ts-15066").unwrap();
         let monitoring = report["requirements"]
             .as_array()
@@ -11382,6 +11612,7 @@ mod port_hardening_tests {
     fn malformed_scope_fields_are_violations() {
         let force = PhysicalAction {
             force_n: Some(5000.0),
+            near_humans: false,
             ..Default::default()
         };
         for cap in [json!("100"), json!(null), json!(true), json!([100])] {
@@ -11400,6 +11631,7 @@ mod port_hardening_tests {
         assert!(!r.ok);
         let zone = PhysicalAction {
             zone: Some("A".into()),
+            near_humans: false,
             ..Default::default()
         };
         for zones in [json!("A"), json!({"A": true}), json!(7)] {
@@ -11407,6 +11639,7 @@ mod port_hardening_tests {
         }
         let late = PhysicalAction {
             time_hm: Some("23:00".into()),
+            near_humans: false,
             ..Default::default()
         };
         for ws in [
@@ -11423,6 +11656,7 @@ mod port_hardening_tests {
         // Native NaN in an action never passes a cap.
         let nan = PhysicalAction {
             force_n: Some(f64::NAN),
+            near_humans: false,
             ..Default::default()
         };
         assert!(!check_physical_action(&json!({"maxForceN": 10.0}), &nan).ok);

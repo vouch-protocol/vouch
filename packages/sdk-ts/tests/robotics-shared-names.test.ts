@@ -322,7 +322,7 @@ describe('checkSignedPhysicalAction', () => {
   const refused: CheckResult = { ok: false, reasons: [SCOPE_NOT_VERIFIED] };
 
   it('allows an action inside the signed scope', () => {
-    expect(signed(cred, { forceN: 10, speedMps: 1, zone: 'cell-1', timeHm: '07:30' }, keys)).toEqual({
+    expect(signed(cred, { forceN: 10, speedMps: 1, nearHumans: false, zone: 'cell-1', timeHm: '07:30' }, keys)).toEqual({
       ok: true,
       reasons: [],
     });
@@ -395,7 +395,8 @@ describe('checkSignedPhysicalAction', () => {
   }
 
   it('refuses the wrong robot', () => {
-    expect(signed(cred, { forceN: 1 }, keys, { subjectDid: ROBOT }).ok).toBe(true);
+    const full = { forceN: 1, speedMps: 0.1, zone: 'cell-1', timeHm: '07:30' };
+    expect(signed(cred, full, keys, { subjectDid: ROBOT }).ok).toBe(true);
     expect(signed(cred, { forceN: 1 }, keys, { subjectDid: 'did:web:other.example.com' })).toEqual(refused);
   });
 
@@ -433,7 +434,7 @@ describe('checkSignedPhysicalAction', () => {
     it(`gives the plain check's answer for an unreadable action: ${name}`, () => {
       const got = signed(cred, act as PhysicalAction, keys);
       expect(got.ok).toBe(false);
-      expect(got).toEqual(checkPhysicalAction({}, act as PhysicalAction));
+      expect(got).toEqual(checkPhysicalAction(cred.credentialSubject.physicalScope, act as PhysicalAction));
     });
   }
 
@@ -464,9 +465,8 @@ describe('checkSignedPhysicalAction', () => {
       if (t !== undefined) act.timeHm = t;
       const subjectDid = pick([undefined, ROBOT, 'did:web:other.example.com']);
       const got = checkSignedPhysicalAction(c, act, k, { subjectDid, now });
-      const own = checkPhysicalAction({}, act);
       const v = verifyPhysicalScopeCredential(c, k, { subjectDid, now });
-      const want = !own.ok ? own : !v.ok ? refused : checkPhysicalAction(v.scope!, act);
+      const want = !v.ok ? refused : checkPhysicalAction(v.scope!, act);
       expect(got).toEqual(want);
     }
   });

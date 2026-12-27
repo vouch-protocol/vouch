@@ -91,9 +91,10 @@ dock at chargers, and operate machines. This gives it a bounded, revocable,
 auditable way to do so. The infrastructure operator issues an access grant naming a
 resource, the permitted operations, an optional zone, and a time window, signed by
 the operator. The robot presents a signed access request for a specific operation on
-a specific resource, and the resource authorizes it offline: the grant must be valid
-and operator-signed, the request valid and robot-signed, the operation permitted, and
-the moment inside the window. The grant plus the request is a tamper-evident,
+a specific resource (from a named zone, when the grant has one), and the resource
+authorizes it offline: the grant must be valid and operator-signed, the request
+valid and robot-signed, the operation permitted, the zone the same as the grant's,
+and the moment inside the window. The grant plus the request is a tamper-evident,
 attributable record of the access.</p>
 
 <p>This is the open layer: signed grants and requests, an offline authorize decision,
@@ -191,7 +192,8 @@ layer.</p>
     
             <div class="docstring"><p>Build a signed access grant: the infrastructure operator grants <code>robot_did</code>
 permission to perform <code>operations</code> on <code>resource</code> (optionally within <code>zone</code>) for
-<code>valid_seconds</code>. Signed by the operator.</p>
+<code>valid_seconds</code>. Signed by the operator. A grant with a zone authorizes only
+a request that names that same zone (see <code><a href="#build_access_request">build_access_request()</a></code>).</p>
 </div>
 
 
@@ -229,7 +231,7 @@ that the operator is in <code>trusted_operators</code>.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -237,7 +239,9 @@ that the operator is in <code>trusted_operators</code>.</p>
     
             <div class="docstring"><p>Build a signed access request: the robot requests to perform <code>operation</code> on
 <code>resource</code>. Signed by the robot, timestamped, and carrying a one-time
-<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.</p>
+<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.
+<code>zone</code> is the zone the robot is in: a grant limited to a zone authorizes
+only a request that names that same zone.</p>
 </div>
 
 
@@ -261,8 +265,9 @@ party), be no older than <code>max_request_age_seconds</code> and not from the f
 (both with <code>clock_skew_seconds</code>), and carry a nonce that is not in
 <code>seen_nonces</code> (the resource's replay cache; the nonce is added when the
 access is allowed). The grant and request must name the same robot and
-resource, and the requested operation must be permitted by the grant.
-With no operator key, the grant verifies only when its did:key operator
+resource, and the requested operation must be permitted by the grant. A
+grant limited to a zone needs a request that names that same zone; a
+request that names no zone is refused. With no operator key, the grant verifies only when its did:key operator
 is in <code>trusted_operators</code>. With no robot key, the request verifies only
 when its issuer is the robot the verified grant names.</p>
 
@@ -286,8 +291,11 @@ when its issuer is the robot the verified grant names.</p>
     <a class="headerlink" href="#attenuates_grant"></a>
     
             <div class="docstring"><p>Return True if <code>child</code> is a valid attenuation of <code>parent</code>: the same resource, a
-subset of the operations, and the same zone (or the parent had no zone). A
-sub-grant may only narrow, never widen, the access it inherits.</p>
+subset of the operations, and the same zone (or the parent had no zone).
+Both must be grant credentials whose credentialSubject names a resource
+and a list of string operations (the child's not empty). A zone that is
+present but not a non-empty string is never an attenuation. A sub-grant
+may only narrow, never widen, the access it inherits.</p>
 </div>
 
 

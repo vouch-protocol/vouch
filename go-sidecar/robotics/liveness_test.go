@@ -23,7 +23,7 @@ func vectorScope() map[string]any {
 func TestMotionDigestMatchesVector(t *testing.T) {
 	v := loadVector(t)
 	c := NewMotionCollector(vectorScope())
-	if err := c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NearHumans: false, Zone: "cell-3"}); err != nil {
+	if err := c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Record(MotionRecord{ForceN: fptr(20.0), SpeedMps: fptr(0.2), NearHumans: true, Zone: "cell-3"}); err != nil {
@@ -39,7 +39,7 @@ func TestMotionDigestMatchesVector(t *testing.T) {
 func TestMotionDigestCountsBreaches(t *testing.T) {
 	c := NewMotionCollector(vectorScope())
 	// In-envelope.
-	_ = c.Record(MotionRecord{ForceN: fptr(10.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(10.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	// Over the force cap.
 	_ = c.Record(MotionRecord{ForceN: fptr(120.0), Zone: "cell-3"})
 	// Disallowed zone.
@@ -59,7 +59,7 @@ func TestMotionDigestCountsBreaches(t *testing.T) {
 func TestHeartbeatBuildVerifyRoundTrip(t *testing.T) {
 	s := newRobot(t, "did:web:robot.example.com")
 	c := NewMotionCollector(vectorScope())
-	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
 		SessionID:       "sess-1",
 		IntervalIndex:   3,
@@ -100,7 +100,7 @@ func TestHeartbeatWrongTypeRejected(t *testing.T) {
 func TestIsLiveFreshAndInEnvelope(t *testing.T) {
 	s := newRobot(t, "did:web:robot.example.com")
 	c := NewMotionCollector(vectorScope())
-	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
 		SessionID: "s", IntervalIndex: 0, MotionDigest: c.Digest(), IntervalSeconds: 30, ValidFrom: issued,

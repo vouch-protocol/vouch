@@ -134,13 +134,22 @@ describe('robot liveness', () => {
     expect(digest.withinEnvelope).toBe(false);
     expect(digest.breachCount).toBe(1);
     expect(digest.zoneBreaches).toBe(1);
+    expect(digest.scopeChecked).toBe(true);
+  });
+
+  it('says when it had no scope to check against', () => {
+    const collector = new MotionCollector();
+    collector.record({ forceN: 5000, speedMps: 50, nearHumans: true });
+    const digest = collector.digest();
+    expect(digest.breachCount).toBe(0);
+    expect(digest.scopeChecked).toBe(false);
   });
 
   it('is live only when fresh AND in-envelope', async () => {
     const { signer } = await newRobot();
     const issued = new Date('2026-01-01T00:00:00Z');
     const collector = new MotionCollector(VECTOR.physical_scope);
-    collector.record({ forceN: 12.0, speedMps: 0.4, zone: 'cell-3' });
+    collector.record({ forceN: 12.0, speedMps: 0.4, nearHumans: false, zone: 'cell-3' });
     const cred = await buildRobotHeartbeat(signer, {
       sessionId: 'sess-1',
       intervalIndex: 0,

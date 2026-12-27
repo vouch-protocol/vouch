@@ -368,8 +368,8 @@ static void scope_pairs() {
   check(plain.find("\"ok\":true") != std::string::npos, "check_physical_action allows");
   std::string plain_fast = rb::check_physical_action(kScopeObject, kFastAction);
   check(plain_fast == body(fast), "check_physical_action gives the same refusal as the signed check");
-  check(rb::check_physical_action("{}", kGoodAction).find("\"ok\":true") != std::string::npos,
-        "check_physical_action: an empty scope limits nothing");
+  check(rb::check_physical_action("{}", kGoodAction).find("\"ok\":false") != std::string::npos,
+        "check_physical_action: a scope with no limit allows nothing");
   check(rb::check_physical_action("{\"allowedZones\":[]}", kGoodAction).find("\"ok\":false") !=
             std::string::npos,
         "check_physical_action: an empty zone list allows nothing");

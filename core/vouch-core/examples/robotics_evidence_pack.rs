@@ -172,6 +172,7 @@ fn build_monitoring_credentials(scope_credential: &Value) -> Vec<Value> {
         .record(&MotionSample {
             force_n: Some(25.0),
             speed_mps: Some(1.1),
+            near_humans: false,
             zone: Some("cell-3".into()),
             ..Default::default()
         })

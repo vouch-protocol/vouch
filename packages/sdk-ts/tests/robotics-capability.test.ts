@@ -42,12 +42,28 @@ describe('physical capability scope', () => {
   });
 
   it('checks actions against the scope, including the slower cap near humans', () => {
-    expect(checkPhysicalAction(SCOPE, { forceN: 40, speedMps: 1.5, zone: 'zone-a', timeHm: '10:00' }).ok).toBe(true);
-    expect(checkPhysicalAction(SCOPE, { forceN: 60 }).ok).toBe(false); // force over cap
-    expect(checkPhysicalAction(SCOPE, { speedMps: 1.0, nearHumans: true }).ok).toBe(false); // 1.0 > 0.5 near humans
-    expect(checkPhysicalAction(SCOPE, { speedMps: 1.0, nearHumans: false }).ok).toBe(true); // 1.0 <= 2 normal
-    expect(checkPhysicalAction(SCOPE, { zone: 'zone-b' }).ok).toBe(false); // zone not allowed
-    expect(checkPhysicalAction(SCOPE, { timeHm: '20:00' }).ok).toBe(false); // outside shift window
+    const base = { forceN: 40, speedMps: 1.0, nearHumans: false, zone: 'zone-a', timeHm: '10:00' };
+    expect(checkPhysicalAction(SCOPE, { ...base, speedMps: 1.5 }).ok).toBe(true);
+    expect(checkPhysicalAction(SCOPE, { ...base, forceN: 60 }).reasons).toEqual(['force_exceeded: 60N > 50N']);
+    expect(checkPhysicalAction(SCOPE, { ...base, nearHumans: true }).ok).toBe(false); // 1.0 > 0.5 near humans
+    expect(checkPhysicalAction(SCOPE, base).ok).toBe(true); // 1.0 <= 2 normal
+    expect(checkPhysicalAction(SCOPE, { ...base, zone: 'zone-b' }).reasons).toEqual(['zone_not_allowed: zone-b']);
+    expect(checkPhysicalAction(SCOPE, { ...base, timeHm: '20:00' }).reasons).toEqual(['outside_shift_window: 20:00']);
+  });
+
+  it('refuses an action that leaves out a value the scope limits', () => {
+    expect(checkPhysicalAction(SCOPE, {}).reasons).toEqual([
+      'field_missing: force_n',
+      'field_missing: speed_mps',
+      'field_missing: zone',
+      'field_missing: time_hm',
+    ]);
+    const loud = { forceN: 5000, speedMps: 50, nearHumans: true };
+    expect(checkPhysicalAction({ allowedZones: [] }, loud).ok).toBe(false);
+    expect(checkPhysicalAction({ shiftWindows: [] }, loud).ok).toBe(false);
+    // Not saying whether a person is near counts as one being near.
+    expect(checkPhysicalAction({ maxSpeedNearHumansMps: 0.1 }, { speedMps: 3 }).ok).toBe(false);
+    expect(checkPhysicalAction({ maxSpeedNearHumansMps: 0.1 }, { speedMps: 3, nearHumans: false }).ok).toBe(true);
   });
 
   it('enforces attenuation: narrow never broaden', () => {

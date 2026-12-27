@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from vouch.profiles.robotics import _core
-from vouch.profiles.robotics.capability import PhysicalAction
+from vouch.profiles.robotics.capability import PhysicalAction, scope_problems
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch.profiles.robotics._verify import issuer_set
 
@@ -62,6 +62,9 @@ def build_delegation_lease(
         raise RoboticsError("lease_id is required")
     if not isinstance(scope, dict):
         raise RoboticsError("scope must be a physicalScope object")
+    problems = scope_problems(scope)
+    if problems:
+        raise RoboticsError("; ".join(problems))
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params = {
         "issuerDid": signer.get_did(),

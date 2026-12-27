@@ -268,7 +268,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             if params["created"] == nil && params["now"] == nil { params["now"] = doc["now"] }
             // JSONEncoder writes 9.0 as 9, so an integral float cannot reach the
             // core from here; the Rust tests check that case (the core refuses it).
-            if params["jsonNumberGrammar"] == .bool(true) { continue }
+            if c["jsonNumberGrammar"] == .bool(true) { continue }
             let got: VJ
             do {
                 let out: String
@@ -324,7 +324,10 @@ final class VouchRoboticsVectorTests: XCTestCase {
                 "toleranceM": c["toleranceM"], "threshold": c["threshold"], "targetDid": c["targetDid"],
                 "trustedIssuers": trusted, "now": now])
             return .obj(["confirmed": try VJ.parse(VouchRobotics.locationConfirmed(paramsJson: prm)),
-                         "count": try VJ.parse(VouchRobotics.countConsistent(paramsJson: prm))])
+                         "count": try VJ.parse(VouchRobotics.countConsistent(paramsJson: p([
+                             "observations": c["observations"], "publicKeys": c["keys"],
+                             "claimedPosition": c["claimedPosition"], "toleranceM": c["toleranceM"],
+                             "targetDid": c["targetDid"], "trustedIssuers": trusted, "now": now])))])
         case "bundle_custody":
             return .obj(["ok": try VJ.parse(VouchRobotics.custodyChainOk(paramsJson: p(["transfers": c["transfers"],
                 "publicKeys": c["keys"], "bundleId": c["bundleId"], "originator": c["originator"],

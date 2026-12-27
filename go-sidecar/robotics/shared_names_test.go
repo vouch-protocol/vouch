@@ -426,7 +426,7 @@ func snRefused(t *testing.T, label string, got CheckResult) {
 
 func TestSharedNameSignedScopeAllowsAnActionInside(t *testing.T) {
 	s := snScopeSetup(t)
-	act := PhysicalAction{ForceN: fptr(10), SpeedMps: fptr(1.0), Zone: "cell-1", TimeHm: "07:30"}
+	act := PhysicalAction{ForceN: fptr(10), SpeedMps: fptr(1.0), NoHumansNear: true, Zone: "cell-1", TimeHm: "07:30"}
 	if got := CheckSignedPhysicalAction(s.cred, act, s.keys, "", snNow); !got.OK || len(got.Reasons) != 0 {
 		t.Fatalf("want ok, got %+v", got)
 	}
@@ -459,7 +459,7 @@ func TestSharedNameSignedScopeRefusesAChangedOrForgedScope(t *testing.T) {
 
 func TestSharedNameSignedScopeNeedsAUsableKey(t *testing.T) {
 	s := snScopeSetup(t)
-	act := PhysicalAction{ForceN: fptr(1)}
+	act := PhysicalAction{ForceN: fptr(1), SpeedMps: fptr(0.1), Zone: "cell-1", TimeHm: "07:30"}
 	other := newRobot(t, "did:web:someone-else.example.com")
 	for label, keys := range map[string]Keys{
 		"none":             {},
@@ -487,7 +487,7 @@ func TestSharedNameSignedScopeNeedsAUsableKey(t *testing.T) {
 func TestSharedNameSignedScopeDidKeyMakerUnderItsOwnBareKey(t *testing.T) {
 	maker := didKeySigner(t, 0x64)
 	cred := snBuildScope(t, maker, 50)
-	act := PhysicalAction{ForceN: fptr(1)}
+	act := PhysicalAction{ForceN: fptr(1), SpeedMps: fptr(0.1), Zone: "cell-1", TimeHm: "07:30"}
 	if got := CheckSignedPhysicalAction(cred, act, BareKey(maker.PublicKeyEd25519()), "", snNow); !got.OK {
 		t.Fatalf("the did:key maker was refused: %+v", got)
 	}
@@ -497,7 +497,7 @@ func TestSharedNameSignedScopeDidKeyMakerUnderItsOwnBareKey(t *testing.T) {
 
 func TestSharedNameSignedScopeWindowAndRobot(t *testing.T) {
 	s := snScopeSetup(t)
-	act := PhysicalAction{ForceN: fptr(1)}
+	act := PhysicalAction{ForceN: fptr(1), SpeedMps: fptr(0.1), Zone: "cell-1", TimeHm: "07:30"}
 	snRefused(t, "early", CheckSignedPhysicalAction(s.cred, act, s.keys, "", snT0.Add(-5*time.Minute)))
 	snRefused(t, "late", CheckSignedPhysicalAction(s.cred, act, s.keys, "", snT0.Add(2*time.Hour)))
 	if got := CheckSignedPhysicalAction(s.cred, act, s.keys, snRobot, snNow); !got.OK {
@@ -548,7 +548,8 @@ func TestSharedNameSignedScopeUnreadableActionGivesThePlainAnswer(t *testing.T) 
 		"negative": {ForceN: fptr(-1)},
 	} {
 		got := CheckSignedPhysicalAction(s.cred, act, s.keys, "", snNow)
-		if got.OK || !snSameResult(got, CheckPhysicalAction(map[string]any{}, act)) {
+		scope := s.cred["credentialSubject"].(map[string]any)["physicalScope"].(map[string]any)
+		if got.OK || !snSameResult(got, CheckPhysicalAction(scope, act)) {
 			t.Errorf("%s: got %+v", label, got)
 		}
 	}
@@ -600,9 +601,7 @@ func TestSharedNameSignedScopeMatchesVerifyThenCheck(t *testing.T) {
 		subject := pick("", snRobot, "did:web:other.example.com").(string)
 		got := CheckSignedPhysicalAction(c, act, keys, subject, now)
 		var want CheckResult
-		if own := CheckPhysicalAction(map[string]any{}, act); !own.OK {
-			want = own
-		} else if ok, scope := VerifyPhysicalScopeCredential(c, keys, subject, now); !ok {
+		if ok, scope := VerifyPhysicalScopeCredential(c, keys, subject, now); !ok {
 			want = CheckResult{Reasons: []string{ReasonScopeNotVerified}}
 		} else {
 			want = CheckPhysicalAction(scope, act)
@@ -746,16 +745,13 @@ func TestSharedNameStatusNoEntryForThePurposeIsNotRevoked(t *testing.T) {
 	t.Fatal("no case without an entry for the purpose")
 }
 
-func TestSharedNameSignedScopeRefusesAnEmptyZoneOrTimeThatIsGiven(t *testing.T) {
+func TestSharedNameSignedScopeRefusesAnEmptyOrLeftOutZoneOrTime(t *testing.T) {
 	s := snScopeSetup(t)
 	scope := s.cred["credentialSubject"].(map[string]any)["physicalScope"].(map[string]any)
-	left := PhysicalAction{SpeedMps: fptr(0.1)}
-	if got := CheckSignedPhysicalAction(s.cred, left, s.keys, "", snNow); !got.OK {
-		t.Fatalf("zone and time left out: want ok, got %+v", got)
-	}
 	for label, act := range map[string]PhysicalAction{
-		"empty zone": {SpeedMps: fptr(0.1), ZoneGiven: true},
-		"empty time": {SpeedMps: fptr(0.1), TimeHmGiven: true},
+		"zone and time left out": {ForceN: fptr(1), SpeedMps: fptr(0.1)},
+		"empty zone":             {ForceN: fptr(1), SpeedMps: fptr(0.1), ZoneGiven: true, TimeHm: "07:30"},
+		"empty time":             {ForceN: fptr(1), SpeedMps: fptr(0.1), Zone: "cell-1", TimeHmGiven: true},
 	} {
 		signed := CheckSignedPhysicalAction(s.cred, act, s.keys, "", snNow)
 		plain := CheckPhysicalAction(scope, act)

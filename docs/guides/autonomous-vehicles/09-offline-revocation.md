@@ -81,9 +81,7 @@ lease = attach_credential_status(
     status_list_credential="https://fleet.example/status/1",
     status_list_index=index,
 )
-fresh = fleet.sign_status_list(
-    status, valid_from=now - timedelta(minutes=20)
-)
+fresh = fleet.sign_status_list(status, valid_from=now - timedelta(minutes=20))
 
 def resolver(issuer, _vm):
     return fleet_key.get(issuer)
@@ -118,9 +116,7 @@ print(
     judge(None, "critical"),
 )
 status.revoke(index)
-revoked = fleet.sign_status_list(
-    status, valid_from=now - timedelta(minutes=5)
-)
+revoked = fleet.sign_status_list(status, valid_from=now - timedelta(minutes=5))
 print("   fresh snapshot, lease revoked | routine:", judge(revoked, "routine"))
 ```
 

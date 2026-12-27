@@ -799,13 +799,55 @@
       }
     },
     {
-      "name": "an unconstrained domain allows anything",
+      "name": "a domain that limits nothing is out of domain",
       "kind": "check_in_domain",
       "domain": {},
       "observed": {},
       "expect": {
-        "ok": true,
-        "codes": []
+        "ok": false,
+        "codes": [
+          "domain_malformed"
+        ]
+      }
+    },
+    {
+      "name": "a time window with an extra member is out of domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00",
+            "days": [
+              "mon"
+            ]
+          }
+        ]
+      },
+      "observed": {
+        "timeHm": "10:00"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "domain_malformed"
+        ]
+      }
+    },
+    {
+      "name": "a domain with only an empty conditions object is out of domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "conditions": {}
+      },
+      "observed": {
+        "conditions": {}
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "domain_malformed"
+        ]
       }
     },
     {
@@ -1464,6 +1506,150 @@
       },
       "scope": {
         "maxForceN": "20"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a misspelt verifier scope fails closed",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceNN": 20.0
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "an empty verifier scope fails closed",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {},
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a verifier scope with no force or speed limit fails closed",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "allowedZones": [
+          "cell-1"
+        ]
       },
       "now": "2026-01-01T00:02:00Z",
       "expect": {
