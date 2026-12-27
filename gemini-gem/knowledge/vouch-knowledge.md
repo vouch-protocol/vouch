@@ -1104,6 +1104,31 @@ vouch delegate --to did:web:worker.example.com --action submit_claim --target cl
 vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
 
+### Replica grants (copies of an agent)
+
+When one agent runs as many copies, give each copy its own DID. One DID can hold only one live heartbeat session, and two copies on one DID look like a stolen key.
+
+The agent signs each copy a replica grant. It is an ordinary grant that names the copy as delegatee and carries `replicaOf`, the agent's own DID. The copy signs its calls with that grant as `parent_credential`. A grant lasts one day unless you set another length.
+
+```python
+from vouch.delegation.replica import issue_replica_identity
+
+# agent_signer is the agent's own Signer.
+copy, grant = issue_replica_identity(
+    agent_signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+call = copy.sign(
+    intent={"action": "read", "target": "shop", "resource": "https://shop.example.com/orders/17"},
+    parent_credential=grant,
+)
+```
+
+- The copy can never do more than the grant. The signer refuses, with "Delegation violates the non-expansion rule" or "resource-narrowing rule".
+- A copy cannot hand its permission on. A signer refuses to sign a grant under a replica grant, and every verifier refuses such a chain with `replica_chain_too_long`. Issue grants from the original agent instead.
+- One copy can be cut off alone: revoke that copy's DID or its grant (`vouch revoke <copy DID>` at a server). Or give the grant a `credential_status` entry when issuing it, and revoke it on your status list. The other copies keep working.
+
+In TypeScript it is `issueReplicaIdentity(agent, {action, target, resource})`. See "Language SDKs" for the other languages.
+
 ### Verification
 
 A chain has to start somewhere you trust, so you name that starting point. A bare domain means its did:web. A did:webvh root is always the exact DID, SCID included:
@@ -6167,6 +6192,8 @@ So the verifier requires a co-sign from an M-of-N quorum
 tied to the action by a nonce (a one-time number). The combined result is a
 standard Ed25519 signature. A verifier checks it with the ordinary verifier and
 needs no threshold-signing code of its own.
+
+**Making and checking a co-sign.** The group signs its epoch and status together with the verifier's nonce. The check passes only when the nonce matches, the co-sign is at most 30 seconds old (the default), the group's key signed it and the status is `active`. Refusals include `cosign_nonce_mismatch`, `cosign_stale` and `cosign_malformed`. Every language has both halves: Python `build_live_authority_cosign` / `verify_live_authority_cosign`, TypeScript `buildLiveAuthorityCosign` / `verifyLiveAuthorityCosign`, Go `signer.BuildLiveAuthorityCosign` / `signer.VerifyLiveAuthorityCosign`, Rust `authority_state::build_live_cosign` / `authority_state::verify_live_cosign`, C++ `vouch::build_live_authority_cosign` / `vouch::verify_live_authority_cosign`, .NET `LiveCosign.Build` / `LiveCosign.Verify`, Java and Swift `LiveCosign.build` / `LiveCosign.verify`. You pass your own signing function, so the group key can be a 2-of-3 threshold key.
 
 #### Using it
 
@@ -12716,7 +12743,7 @@ What Vouch Protocol supports for did:webvh:
 - The latest state as the DID document, with metadata: `versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`.
 - Resolver options that pick one version: `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
 - A record of the highest version seen per DID. So a log served later with fewer entries, or with a different history, is refused. When a verifier sees a log that ends in a deactivation, it records that version too. So the copy of the log from before the deactivation is refused afterwards. The Python verifiers keep one record for the whole program by default.
-- Creating a DID: the first log entry for an Ed25519 key, in Python (`vouch.did.webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
+- Creating a DID: the first log entry for an Ed25519 key, in every language (Python `vouch.did.webvh.create_log`, TypeScript `createDidWebvhLog`, Go `signer.CreateDIDWebVHLog`, Rust `did_webvh::create_log`, C++ `vouch::create_did_webvh_log`, .NET `DidWebvh.CreateLog`, Java and Swift `DidWebvh.createLog`) and on the command line (`vouch init --webvh`). The same key, domain, path and time give the same DID and the same bytes in every language. The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
 
 ### Refusals (the rules)
 
@@ -15690,7 +15717,78 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-### Step 8: Make every action say why
+### Step 8: Run one agent as many copies
+
+Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
+
+Demo: https://vouch-protocol.org/demos/replicas/ . Example file: `examples/demos/replicas.py`.
+
+```python
+"""One agent runs as three copies. Each copy gets an identity of its own, under
+a grant from the agent. A copy can't do more than the agent, can't pass its
+grant on, and can be stopped alone while the others keep working."""
+
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [
+    issue_replica_identity(agent, action="read", target="crm", resource="customers")
+    for _ in range(3)
+]
+assert len({copy.did for copy, _ in copies}) == 3  # three different identities
+
+
+def read(n, revoked=None):
+    """Copy n signs a call, and a verifier that trusts the agent checks it."""
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+
+
+for n in (1, 2, 3):
+    assert read(n).valid
+    print(f"copy {n} reads customers/42: allowed")
+
+# A copy can't do more than the agent gave it.
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+    raise AssertionError("a wider call was signed")
+except ValueError as no:
+    assert "non-expansion" in str(no)
+    print("copy 1 deletes: not signed")
+
+# A copy can't hand its grant on.
+helper = Agent(persist=False)
+try:
+    copy.sign(
+        intent={
+            "action": "read",
+            "target": "crm",
+            "resource": "customers",
+            "delegatee": helper.did,
+        },
+        parent_credential=grant,
+    )
+    raise AssertionError("a copy passed its grant on")
+except ValueError as no:
+    assert "replica_chain_too_long" in str(no)
+    print("copy 1 passes it on: not signed (replica_chain_too_long)")
+
+# Stop copy 3 alone, with the list `vouch revoke` keeps next to a server's policy.
+stop_copy_3 = json.dumps(
+    {"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]}
+)
+assert read(1, stop_copy_3).valid and read(2, stop_copy_3).valid
+assert not read(3, stop_copy_3).valid
+print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
+```
+
+### Step 9: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -15764,7 +15862,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-### Step 9: Make irreversible actions wait for a veto
+### Step 10: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -15833,7 +15931,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-### Step 10: Keep a rule binding two hops down
+### Step 11: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -15903,7 +16001,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-### Step 11: Recheck intent at the moment of action
+### Step 12: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -15977,7 +16075,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-### Step 12: A log nobody can rewrite
+### Step 13: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -16042,7 +16140,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-### Step 13: Prove where an output came from
+### Step 14: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -16099,7 +16197,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-### Step 14: Mark AI-made content
+### Step 15: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -16155,7 +16253,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-### Step 15: Robots that check before they act
+### Step 16: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -16219,7 +16317,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-### Step 16: A robot’s safety black box
+### Step 17: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 
