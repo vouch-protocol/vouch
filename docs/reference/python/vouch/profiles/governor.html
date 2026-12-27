@@ -395,7 +395,7 @@ A pinned value must be written in the owner's
 text (<code>owner</code>) or a signed peer's (<code>vouched</code>), and the record keeps
 the two apart. The worker signs every call under its tool's grant, with a
 Reasoned Action Proof saying why. At the tool, <code><a href="#TaskGrantGuard">TaskGrantGuard</a></code>
-enforces the grant through the guard, including the session voucher and
+enforces the grant through the guard, including the live pass and
 intent seal a high-consequence tier requires, the stated amount, and the
 rate limit (counted at the tool for now; the count may later move into
 the guard). A raised authority epoch (<code><a href="#end_worker_authority">end_worker_authority()</a></code>) ends
@@ -441,7 +441,7 @@ task's tools and argument rules, and the tool checks them before it runs
 <li>A hijacked worker repeating a call: each grant names one tool and allows
 <code>rate.limit</code> calls (default 1), counted at the tool.</li>
 <li>A task that must end early: the governor raises the worker's authority
-epoch. Tiers that check it refuse the worker's older vouchers, and a tool
+epoch. Tiers that check it refuse the worker's older live passes, and a tool
 that checks grant epochs refuses every grant issued before the raise.</li>
 <li>A worker that dates its own seals: the escrow stamps the seal time, so it
 runs outside the worker's runtime, with its own clock and key.</li>
@@ -451,7 +451,7 @@ whose amount argument differs from it (the tool's own <code>amounts</code> hold
 even when a governor names none).</li>
 <li>A widened, expired or reused grant: attenuation, the grant window (plus
 the clock skew), and the replay store (a call credential works once).</li>
-<li>A high-consequence call without live trust: the tier's session voucher
+<li>A high-consequence call without live trust: the tier's live pass
 and intent seal.</li>
 <li>Record tampering: one <code>eddsa-jcs-2022</code> proof by the named governor.</li>
 <li>A silent post-quantum downgrade: adding a justification re-signs with
@@ -796,7 +796,7 @@ request.</p>
     </div>
     <a class="headerlink" href="#EpochNotConfirmed"></a>
     
-            <div class="docstring"><p>The tools, or the heartbeat validator, did not say that they hold the
+            <div class="docstring"><p>The tools, or the heartbeat vitals service, did not say that they hold the
 worker's new epoch, so the worker's older grants may still work at a
 tool.</p>
 </div>
@@ -876,7 +876,7 @@ tool.</p>
 task grants under, published before it is used.</p>
 
 <p><code>publish(state)</code> delivers a signed AuthorityState to every tool (its
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat validator, and
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat vitals service, and
 <code><a href="#publish_to">publish_to()</a></code> makes one. It asks every tool first and returns what
 each tool's <code><a href="#WorkerEpochs">WorkerEpochs</a></code> answered: one epoch, or a list with one
 for each tool. It raises when a tool did not take the state. A worker's
@@ -917,7 +917,7 @@ ends up above every epoch the other copies gave out.</p>
 
 <p>Example::</p>
 
-<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator),
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, vitals),
                         store=FileLimitStore("/var/lib/governor/epochs.db"))
 issuing.start(worker_did)                     # epoch 0, once published
 plan = compile_task(..., worker_epoch=issuing.epoch(worker_did))
@@ -1448,7 +1448,7 @@ module docs for exactly what it enforces).</p>
 <ul>
 <li><strong>guard:</strong>  the tool's guard. Its policy names the owner in
 <code>trust.roots</code>, and gives each tool its consequence tier; a tier
-whose freshness settings require a session voucher
+whose freshness settings require a live pass
 (<code>requireSession</code>) or an intent seal (<code>intentSealMaxAge</code>) then
 requires them here. Its <code>credential.clockSkew</code> is how long past
 its end a grant is still honoured.</li>
@@ -1465,7 +1465,7 @@ the guard's replay store, through
 refused unless its task grant records exactly the worker's current
 epoch (<code>issue_task_grant(worker_epoch=...)</code>), on every tier, so a
 raised epoch ends the worker's earlier grants for good, and its older
-vouchers too. A grant that records no epoch, a worker whose epoch
+live passes too. A grant that records no epoch, a worker whose epoch
 this tool has not seen, and a grant ahead of the tool's epoch are
 refused too (the governor publishes before it issues:
 <code>~<a href="#IssuingEpochs">vouch.profiles.governor.IssuingEpochs</a></code>). When <code>guard</code> has
@@ -1493,7 +1493,7 @@ nothing live) checks grant epochs only when given <code>epochs</code>.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
+        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
 
         
     </div>
@@ -1794,7 +1794,7 @@ input by this value (its <code>ref</code>).</p>
     
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a voucher the worker holds from an earlier epoch
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a live pass the worker holds from an earlier epoch
 is then refused on every tier that checks the epoch.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -1917,32 +1917,32 @@ Level 1).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">publish_to</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">publish_to</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#publish_to"></a>
     
             <div class="docstring"><p>The <code>publish</code> function of an <code><a href="#IssuingEpochs">IssuingEpochs</a></code>, for tools and a
-heartbeat validator that this program can call.</p>
+heartbeat vitals service that this program can call.</p>
 
 <p>It gives the state to every tool first (<code>tool.publish(state)</code>, as
 <code><a href="#WorkerEpochs">WorkerEpochs</a></code> has it) and returns the epoch each one answered, in
-the order of <code>tools</code>. Then it gives the state to the validator
-(<code>validator.push_authority_state(state)</code>). A validator that already holds
+the order of <code>tools</code>. Then it gives the state to the vitals service
+(<code>vitals.push_authority_state(state)</code>). A vitals service that already holds
 this state, or a later one, counts as having it.</p>
 
-<p>When a tool or the validator did not take the state, all the others still
+<p>When a tool or the vitals service did not take the state, all the others still
 get it, and then the first failure is raised. So a cancel reaches every
 tool that can be reached.</p>
 
 <p>For tools on other computers, pass objects with the same <code>publish</code>
 method, or write your own function in this order: every tool first, then
-the validator, and return what the tools answered.</p>
+the vitals service, and return what the tools answered.</p>
 
 <p>Example::</p>
 
-<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator))
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, vitals))
 </code></pre>
 
 <h6 id="raises">Raises:</h6>
@@ -2062,7 +2062,7 @@ Level 1 span of the same request for the message to reach Level 1.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">validator_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -2074,7 +2074,7 @@ owner as root, require the full delegation chain, and give each tool in
 
 <ul>
 <li><code>routine</code>: the guard's checks and the task grant, nothing live;</li>
-<li><code>sensitive</code>: also a live session voucher from <code>validator_dids</code>,
+<li><code>sensitive</code>: also a live live pass from <code>vitals_dids</code>,
 minted under the worker's current authority epoch;</li>
 <li><code>critical</code>: also a fresh intent seal from the escrow, at most
 <code>seal_max_age</code> old.</li>
@@ -2092,7 +2092,7 @@ start without one. Other policy sections (<code>credential</code>, <code>network
 
 <ul>
 <li><strong>ValueError:</strong>  no tool, a tier that is not one of the three, or a
-sensitive or critical tool without validators.</li>
+sensitive or critical tool without vitals services.</li>
 </ul>
 </div>
 

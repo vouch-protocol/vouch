@@ -92,7 +92,7 @@
                                 <a class="variable" href="#Call.tier">tier</a>
                         </li>
                         <li>
-                                <a class="variable" href="#Call.session_voucher">session_voucher</a>
+                                <a class="variable" href="#Call.live_pass">live_pass</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Call.log_resource">log_resource</a>
@@ -272,7 +272,7 @@
                                 <a class="variable" href="#AuthorityFacts.trusted_authorities">trusted_authorities</a>
                         </li>
                         <li>
-                                <a class="variable" href="#AuthorityFacts.voucher_epoch">voucher_epoch</a>
+                                <a class="variable" href="#AuthorityFacts.live_pass_epoch">live_pass_epoch</a>
                         </li>
                         <li>
                                 <a class="variable" href="#AuthorityFacts.equivocations">equivocations</a>
@@ -317,7 +317,7 @@
                     <a class="variable" href="#CREDENTIAL_META_KEY">CREDENTIAL_META_KEY</a>
             </li>
             <li>
-                    <a class="variable" href="#SESSION_VOUCHER_META_KEY">SESSION_VOUCHER_META_KEY</a>
+                    <a class="variable" href="#LIVE_PASS_META_KEY">LIVE_PASS_META_KEY</a>
             </li>
             <li>
                     <a class="variable" href="#BODY_BOUND_METHODS">BODY_BOUND_METHODS</a>
@@ -433,7 +433,7 @@ every tier. The check is always on, with no way to turn it off, when
 the <code>authority_source</code> serves epochs: it has an <code>epoch</code> method
 (used as <code>epochs</code>), or the policy writes a tier that checks the
 epoch (then <code>epochs</code> is the <code>last_seen_epoch</code> the source gives
-for a DID asked with no voucher). Otherwise it runs only when
+for a DID asked with no live pass). Otherwise it runs only when
 <code>epochs</code> is given, so a guard that verifies offline with nothing
 live needs nothing.</li>
 </ul>
@@ -681,7 +681,7 @@ arguments as the caller sent them, before defaults were filled in.</li>
 published documents such as A2A cards).</li>
 <li><strong>tier:</strong>  the consequence tier; None means the allowing rule's, else the
 policy's default.</li>
-<li><strong>session_voucher:</strong>  a SessionVoucher that came with the call.</li>
+<li><strong>live_pass:</strong>  a LivePass that came with the call.</li>
 <li><strong>log_resource:</strong>  what the decision log line shows for what the call acts
 on. A refused line shows its digest. With <code><a href="#Call.log_args">log_args</a></code> set, None
 means the line shows the arguments' digest alone.</li>
@@ -730,7 +730,7 @@ credential that passed every other check.</li>
                             <div id="Call.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -809,14 +809,14 @@ credential that passed every other check.</li>
     
 
                             </div>
-                            <div id="Call.session_voucher" class="classattr">
+                            <div id="Call.live_pass" class="classattr">
                                 <div class="attr variable">
-            <span class="name">session_voucher</span><span class="annotation">: Optional[Any]</span>        =
+            <span class="name">live_pass</span><span class="annotation">: Optional[Any]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#Call.session_voucher"></a>
+    <a class="headerlink" href="#Call.live_pass"></a>
     
     
 
@@ -1580,10 +1580,10 @@ one in this program and its log.</p>
 <li><strong>live_cosign_ok:</strong>  whether a live co-sign came with the call and verified.</li>
 <li><strong>state:</strong>  the AuthorityState attached to the call (dict or JSON text).</li>
 <li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>; with it, <code><a href="#AuthorityFacts.state">state</a></code> must
-verify under a trusted authority and match the voucher's
+verify under a trusted authority and match the live pass's
 <code>authorityStateDigest</code>.</li>
-<li><strong>voucher_epoch:</strong>  the epoch the voucher was minted under, when the host
-knows it from elsewhere (otherwise it is read from a voucher that
+<li><strong>live_pass_epoch:</strong>  the epoch the live pass was minted under, when the host
+knows it from elsewhere (otherwise it is read from a live pass that
 records a verified state; a lone <code>authorityEpoch</code> never counts).</li>
 <li><strong>equivocations:</strong>  equivocation proofs the host holds
 (<code><a href="heartbeat/lineage.html">vouch.heartbeat.lineage</a></code>). A proof that holds for the caller, or for any DID
@@ -1597,7 +1597,7 @@ their DID.</li>
                             <div id="AuthorityFacts.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AuthorityFacts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">voucher_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocations</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocation_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">AuthorityFacts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocations</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocation_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1666,14 +1666,14 @@ their DID.</li>
     
 
                             </div>
-                            <div id="AuthorityFacts.voucher_epoch" class="classattr">
+                            <div id="AuthorityFacts.live_pass_epoch" class="classattr">
                                 <div class="attr variable">
-            <span class="name">voucher_epoch</span><span class="annotation">: Optional[Any]</span>        =
+            <span class="name">live_pass_epoch</span><span class="annotation">: Optional[Any]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#AuthorityFacts.voucher_epoch"></a>
+    <a class="headerlink" href="#AuthorityFacts.live_pass_epoch"></a>
     
     
 
@@ -1964,14 +1964,14 @@ same string with this function before it sends the request.</p>
     
 
                 </section>
-                <section id="SESSION_VOUCHER_META_KEY">
+                <section id="LIVE_PASS_META_KEY">
                     <div class="attr variable">
-            <span class="name">SESSION_VOUCHER_META_KEY</span>        =
-<span class="default_value">&#39;com.vouch-protocol/session-voucher&#39;</span>
+            <span class="name">LIVE_PASS_META_KEY</span>        =
+<span class="default_value">&#39;com.vouch-protocol/live-pass&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#SESSION_VOUCHER_META_KEY"></a>
+    <a class="headerlink" href="#LIVE_PASS_META_KEY"></a>
     
     
 

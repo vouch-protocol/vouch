@@ -77,6 +77,21 @@
                                 <a class="function" href="#Agent.add_post_quantum_key">add_post_quantum_key</a>
                         </li>
                         <li>
+                                <a class="function" href="#Agent.heartbeat">heartbeat</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.start_heartbeats">start_heartbeats</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.stop_heartbeats">stop_heartbeats</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Agent.live_pass">live_pass</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Agent.heartbeat_session">heartbeat_session</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Agent.verify">verify</a>
                         </li>
                         <li>
@@ -564,6 +579,148 @@ the key is held elsewhere.</li>
 cannot be read (locked, damaged).</li>
 <li><strong>OSError:</strong>  the store cannot be written.</li>
 </ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.heartbeat" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">heartbeat</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">to</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">retry</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.heartbeat"></a>
+    
+            <div class="docstring"><p>Make and sign this agent's next heartbeat, for a vitals service to check.</p>
+
+<p>A heartbeat tells a vitals service "I am still here". The vitals service answers
+with a live pass, which a guard asks for before it lets a call
+through::</p>
+
+<pre><code>live_pass = vitals.check(agent.heartbeat(to=vitals<a href="did.html">vouch.did</a>))
+</code></pre>
+
+<p>The agent keeps its heartbeat session between calls, so each
+heartbeat follows the one before it. There is one session per agent:
+name every vitals service in the first call (<code>to=[did_a, did_b]</code>). A later
+call may leave <code>to</code> out. To move to another vitals service, call
+<code><a href="#Agent.stop_heartbeats">stop_heartbeats()</a></code> first.</p>
+
+<p>For anything that runs longer than a test, use
+<code><a href="#Agent.start_heartbeats">start_heartbeats()</a></code>: it sends on a timer and also handles a lost
+answer, a lapsed session and a restart.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>to:</strong>  the vitals service's DID, the <code>~<a href="../vouch.html#Vitals">vouch.heartbeat.vitals.Vitals</a></code>,
+or a list of them. Needed on the first call.</li>
+<li><strong>retry:</strong>  send the last heartbeat again, signed with a later time, when
+the send failed or the answer was lost.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The signed heartbeat, as the dict that goes on the wire.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  <code>to</code> names this agent itself, or other vitals services
+than the session's, or the heartbeats run on a timer.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.start_heartbeats" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.start_heartbeats"></a>
+    
+            <div class="docstring"><p>Keep sending heartbeats on a timer, until <code><a href="#Agent.stop_heartbeats">stop_heartbeats()</a></code>.</p>
+
+<p>The latest live pass is in <code><a href="#Agent.live_pass">live_pass</a></code>; send it with each
+call. The timer runs on a thread of its own, so this works the same
+in a plain program and in an asyncio one. It resends after a lost
+answer, opens a new session after a lapse, and reports a second copy
+of the key (<code>HeartbeatScheduler</code> does all of this).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>to:</strong>  a vitals service's address (<code>https://...</code>, the <code>vouch vitals</code>
+service; its DID is read once from <code>GET /healthz</code>), a
+<code>~<a href="../vouch.html#Vitals">vouch.heartbeat.vitals.Vitals</a></code> in this program, or a
+list of them.</li>
+<li><strong>every:</strong>  seconds between heartbeats; the same as the vitals service's.</li>
+<li><strong>on_problem:</strong>  called with each problem the timer meets (a refused
+heartbeat, a vitals service out of reach). By default it is logged.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  the timer already runs, <code>to</code> cannot be used, or a
+vitals service's DID cannot be read.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.stop_heartbeats" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">stop_heartbeats</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.stop_heartbeats"></a>
+    
+            <div class="docstring"><p>Stop the heartbeats and end the session. It waits for the send in
+flight. The next heartbeat starts a new session that follows this
+one. Calling it when nothing runs does nothing.</p>
+</div>
+
+
+                            </div>
+                            <div id="Agent.live_pass" class="classattr">
+                                <div class="attr variable">
+            <span class="name">live_pass</span><span class="annotation">: Optional[Dict[str, Any]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.live_pass"></a>
+    
+            <div class="docstring"><p>The latest live pass from <code><a href="#Agent.start_heartbeats">start_heartbeats()</a></code>, or None when
+there is none or it has run out. Send it with each call:
+<code>Call(..., live_pass=agent.live_pass)</code>, the <code>Vouch-Live-Pass</code>
+header, or the MCP <code>_meta</code> key <code>com.vouch-protocol/live-pass</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="Agent.heartbeat_session" class="classattr">
+                                <div class="attr variable">
+            <span class="name">heartbeat_session</span><span class="annotation">: Any</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.heartbeat_session"></a>
+    
+            <div class="docstring"><p>The <code>~<a href="../vouch.html#HeartbeatSession">vouch.heartbeat.session.HeartbeatSession</a></code> under
+<code><a href="#Agent.heartbeat">heartbeat()</a></code>, for <code>record_action</code> and other advanced use, or
+None before the first heartbeat.</p>
 </div>
 
 

@@ -275,28 +275,28 @@
 <p>An agent's heartbeat sessions form a chain. The first heartbeat of a session
 (its opening, <code>interval_index</code> 0) names the session it follows in its signed
 body: <code>"predecessor": {"session": "&lt;previous session id&gt;"}</code>, or
-<code>"predecessor": "genesis"</code> for the agent's first session. A validator keeps
+<code>"predecessor": "genesis"</code> for the agent's first session. A vitals service keeps
 one chain head per agent DID: the session it accepted an opening for last.</p>
 
 <ul>
-<li>A validator that has never seen the DID takes any predecessor (first use)
+<li>A vitals service that has never seen the DID takes any predecessor (first use)
 and records it.</li>
 <li>An opening for the head's own session is a resend, never a conflict.</li>
 <li>An opening that names the head starts the next session. A live head is
 then superseded: its session is refused from now on (<code>session_superseded</code>).
 A lapsed head may be followed too (lapse is no evidence of a copy), unless
-the validator asks for an operator's reset first (<code>lapse_requires_reset</code>).</li>
+the vitals service asks for an operator's reset first (<code>lapse_requires_reset</code>).</li>
 <li>An opening that names anything else, "genesis" included, is refused
 (<code>predecessor_mismatch</code>), unless it carries the earlier openings
 (<code>lineage</code>, up to 4, outside the signed body: each is signed on its own)
-that link the head to it. A validator that missed some sessions (it failed
+that link the head to it. A vitals service that missed some sessions (it failed
 over, or lagged) catches up that way. The refusal carries the head and
 its signed opening (<code>lineage_head</code>), so an agent can tell its own head
 from another key holder's, and an agent that lost its lineage file can
 follow it.</li>
 <li>Two openings with the same subject, the same key and the same predecessor
 session but different session ids prove the key is held twice. The
-validator freezes the DID for that key (<code>agent_frozen</code>) and keeps both
+vitals service freezes the DID for that key (<code>agent_frozen</code>) and keeps both
 openings as an equivocation proof that anyone can check with
 <code><a href="#verify_equivocation_proof">verify_equivocation_proof</a></code>. Two openings that both name "genesis" are
 never a proof: an honest agent that starts again without its lineage file
@@ -315,11 +315,11 @@ refusing anything, and takes openings without a predecessor; <code>enforce</code
 refuses as described and asks every new session for a predecessor
 (<code>lineage_required</code>).</p>
 
-<p>Limits: heads are per validator, so a copy that uses other validators is not
-seen here (vouchers carry <code>sessionId</code> so verifiers can spot overlapping
+<p>Limits: heads are per vitals service, so a copy that uses other vitals services is not
+seen here (live_passes carry <code>sessionId</code> so verifiers can spot overlapping
 sessions). <code>GET /equivocations/{did}</code> publishes the signed heartbeats of the
 proof. Set <code>require_audience</code> so an opening cannot be replayed to another
-validator.</p>
+vitals service.</p>
 </div>
 
                 
@@ -641,25 +641,25 @@ validator.</p>
     </div>
     <a class="headerlink" href="#LineageRegistry"></a>
     
-            <div class="docstring"><p>A validator's lineage records: chain heads, successions, freezes with
+            <div class="docstring"><p>A vitals service's lineage records: chain heads, successions, freezes with
 their proofs, and the authority records of authority state by reference.</p>
 
-<p>Memory only, or kept in a journal file (<code>path</code>, in the validator's data
-directory) written and fsynced before the validator answers. A line torn
+<p>Memory only, or kept in a journal file (<code>path</code>, in the vitals service's data
+directory) written and fsynced before the vitals service answers. A line torn
 by a crash at the end of the journal is cut off at the next start; a
-damaged line anywhere else stops the validator from starting
+damaged line anywhere else stops the vitals service from starting
 (<code><a href="#LineageError">LineageError</a></code>), so no record is silently lost. Compaction writes a copy
 of the records to a new file off the request path and swaps it in.</p>
 
-<p>Heads of agents in <code>exempt</code> (the validator's listed agents) are never let
+<p>Heads of agents in <code>exempt</code> (the vitals service's listed agents) are never let
 go; heads of other agents are kept in a least-recently-used set of at
 most <code>max_heads</code>, whose opening text takes at most <code>max_unlisted_bytes</code>
 in all, and letting one go is a lineage reset for that agent (its next
-session is a first use). A HeartbeatValidator with <code>lapse_requires_reset</code>
+session is a first use). A HeartbeatVitals with <code>lapse_requires_reset</code>
 in enforce mode keeps every head it could still have to refuse a
 successor for (<code><a href="#LineageRegistry.keep_heads_of">keep_heads_of</a></code>): only a head whose session is still
 beating is let go. When none can go, <code><a href="#LineageRegistry.room_for">room_for</a></code> says so, and that
-validator refuses a new agent that is not listed instead. For an agent
+vitals service refuses a new agent that is not listed instead. For an agent
 that is not listed, only the
 opening of its last succession keeps its text. Freezes never run out: a
 freeze holds for each key proven to be held twice; those of agents not in
@@ -692,7 +692,7 @@ an operator's reset.</p>
     <a class="headerlink" href="#LineageRegistry.keep_heads_of"></a>
     
             <div class="docstring"><p>Never let go of a head <code>keep(did, head)</code> is true for. Each call
-adds one more rule, and a rule is never taken away, so validators
+adds one more rule, and a rule is never taken away, so vitals services
 that share this registry keep every head any of them needs.</p>
 </div>
 
@@ -865,7 +865,7 @@ is not.</p>
     </div>
     <a class="headerlink" href="#LineageRegistry.decide"></a>
     
-            <div class="docstring"><p>The lineage verdict for the first heartbeat this validator sees of
+            <div class="docstring"><p>The lineage verdict for the first heartbeat this vitals service sees of
 session <code>session_id</code>. <code>opening</code> is the heartbeat when it is an opening
 (it carries <code>predecessor</code>), else None. <code>head_state(session)</code> says
 whether a session is "lapsed", "broken", "superseded" or live (None).
@@ -1009,7 +1009,7 @@ issuer's). Returns how many were dropped.</p>
             <div class="docstring"><p>An agent's lineage on disk, one file per DID, held under a lock.</p>
 
 <p>The file keeps the agent's chain head (the session it opened last), the
-opening it sent for it and whether a validator confirmed it, the last
+opening it sent for it and whether a vitals service confirmed it, the last
 few openings (sent along as <code>lineage</code>), and the digests of the openings
 it signed (to tell its own openings in an equivocation proof from
 another key holder's). It is written and fsynced before an opening is
@@ -1020,7 +1020,7 @@ is refused (two processes with one key would fork the chain).</p>
 agent's key is made: the file then records that the agent starts at
 "genesis". Without it, a missing file means the agent's history is not
 known here (the file was lost, or never kept): its next session names no
-predecessor, and the scheduler follows the chain head a validator
+predecessor, and the scheduler follows the chain head a vitals service
 answers with.</p>
 
 <p>A store belongs to the process that opened it. A forked copy of that
@@ -1130,7 +1130,7 @@ the key (<code>create=True</code>) or holds an opening.</p>
     </div>
     <a class="headerlink" href="#AgentLineageStore.pending"></a>
     
-            <div class="docstring"><p>The last opening sent, when no validator confirmed it yet.</p>
+            <div class="docstring"><p>The last opening sent, when no vitals service confirmed it yet.</p>
 </div>
 
 
@@ -1182,7 +1182,7 @@ the key (<code>create=True</code>) or holds an opening.</p>
     </div>
     <a class="headerlink" href="#AgentLineageStore.confirm"></a>
     
-            <div class="docstring"><p>A validator accepted the opening of <code>session_id</code>.</p>
+            <div class="docstring"><p>A vitals service accepted the opening of <code>session_id</code>.</p>
 </div>
 
 
@@ -1294,7 +1294,7 @@ key holder, or this agent lost its lineage file), "unproven" otherwise.</p>
     </div>
     <a class="headerlink" href="#foreign_head_opening"></a>
     
-            <div class="docstring"><p>True when a validator's chain head (<code>{"session", "opening"}</code> from a
+            <div class="docstring"><p>True when a vitals service's chain head (<code>{"session", "opening"}</code> from a
 <code>predecessor_mismatch</code> answer) is an opening signed with this agent's key
 that this agent never signed: only another holder of the key can have
 made it. False when it cannot be shown (no opening, another key, or no

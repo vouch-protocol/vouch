@@ -101,7 +101,7 @@
                     <a class="function" href="#check_heartbeat">check_heartbeat</a>
             </li>
             <li>
-                    <a class="function" href="#check_validator_quorum">check_validator_quorum</a>
+                    <a class="function" href="#check_vitals_quorum">check_vitals_quorum</a>
             </li>
             <li>
                     <a class="variable" href="#LEVELS">LEVELS</a>
@@ -159,7 +159,7 @@ challenges so a result cannot be faked by replaying the public test vectors.</p>
                            behaviour, a hash-linked audit trail
   L3 State Verifiable + PQ plus the post-quantum proof set (eddsa-jcs-2022 and
                            mldsa44-jcs-2024), Heartbeat renewal chain, and an
-                           M-of-N validator quorum</p>
+                           M-of-N vitals service quorum</p>
 
 <p>Robotics is a SEPARATE profile (Robotics Conformant), not part of L1 to L3.</p>
 
@@ -481,17 +481,17 @@ advancing, and an unsigned heartbeat is refused.</p>
 
 
                 </section>
-                <section id="check_validator_quorum">
+                <section id="check_vitals_quorum">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_validator_quorum</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n"><a href="#CheckResult">CheckResult</a></span>:</span></span>
+        <span class="name">check_vitals_quorum</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n"><a href="#CheckResult">CheckResult</a></span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#check_validator_quorum"></a>
+    <a class="headerlink" href="#check_vitals_quorum"></a>
     
-            <div class="docstring"><p>Validator quorum: an M-of-N quorum approves at threshold, and denies when fewer approve.</p>
+            <div class="docstring"><p>Vitals service quorum: an M-of-N quorum approves at threshold, and denies when fewer approve.</p>
 </div>
 
 
@@ -500,7 +500,7 @@ advancing, and an unsigned heartbeat is refused.</p>
                     <div class="attr variable">
             <span class="name">LEVELS</span><span class="annotation">: Dict[str, List[Tuple[str, Callable[[], <a href="#CheckResult">CheckResult</a>]]]]</span>        =
 <input id="LEVELS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="LEVELS-view-value"></label><span class="default_value">{&#39;L1&#39;: [(&#39;canonicalization&#39;, &lt;function check_canonicalization&gt;), (&#39;sign_verify&#39;, &lt;function check_sign_verify&gt;), (&#39;validity_window&#39;, &lt;function check_validity_window&gt;), (&#39;nonce_replay&#39;, &lt;function check_nonce_replay&gt;)], &#39;L2&#39;: [(&#39;revocation&#39;, &lt;function check_revocation&gt;), (&#39;delegation_narrowing&#39;, &lt;function check_delegation_narrowing&gt;), (&#39;sidecar_allow_deny&#39;, &lt;function check_sidecar_allow_deny&gt;), (&#39;audit_trail&#39;, &lt;function check_audit_trail&gt;)], &#39;L3&#39;: [(&#39;hybrid_pq&#39;, &lt;function check_hybrid_pq&gt;), (&#39;heartbeat&#39;, &lt;function check_heartbeat&gt;), (&#39;validator_quorum&#39;, &lt;function check_validator_quorum&gt;)]}</span>
+            <label class="view-value-button pdoc-button" for="LEVELS-view-value"></label><span class="default_value">{&#39;L1&#39;: [(&#39;canonicalization&#39;, &lt;function check_canonicalization&gt;), (&#39;sign_verify&#39;, &lt;function check_sign_verify&gt;), (&#39;validity_window&#39;, &lt;function check_validity_window&gt;), (&#39;nonce_replay&#39;, &lt;function check_nonce_replay&gt;)], &#39;L2&#39;: [(&#39;revocation&#39;, &lt;function check_revocation&gt;), (&#39;delegation_narrowing&#39;, &lt;function check_delegation_narrowing&gt;), (&#39;sidecar_allow_deny&#39;, &lt;function check_sidecar_allow_deny&gt;), (&#39;audit_trail&#39;, &lt;function check_audit_trail&gt;)], &#39;L3&#39;: [(&#39;hybrid_pq&#39;, &lt;function check_hybrid_pq&gt;), (&#39;heartbeat&#39;, &lt;function check_heartbeat&gt;), (&#39;vitals_quorum&#39;, &lt;function check_vitals_quorum&gt;)]}</span>
 
         
     </div>

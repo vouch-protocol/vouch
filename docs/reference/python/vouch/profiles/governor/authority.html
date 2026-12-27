@@ -90,7 +90,7 @@
 end the worker's authority sooner (its task completed, or the owner
 cancelled it), the governor publishes a new AuthorityState for the worker
 with a higher <code>authorityEpoch</code> (<code><a href="#end_worker_authority">end_worker_authority()</a></code>). A tier
-that checks the epoch then refuses a session voucher minted under an older
+that checks the epoch then refuses a live pass minted under an older
 epoch, so the worker's next call on that tier is refused although its grant
 has not ended. The tool learns the epochs from the states the governor
 publishes, through <code><a href="#WorkerEpochs">WorkerEpochs</a></code>, its guard's authority source.</p>
@@ -108,8 +108,8 @@ no live co-sign.</li>
 <li>On those tiers a worker whose epoch the tool has never seen is refused
 (<code>authority_epoch_unknown</code>). So at setup the governor signs an epoch 0
 state for each worker (<code><a href="../../status/authority.html#sign_authority_state">vouch.status.authority.sign_authority_state()</a></code>)
-and publishes it to every tool and to the heartbeat validator
-(<code>push_authority_state</code>), which records it in the vouchers it mints for
+and publishes it to every tool and to the heartbeat vitals service
+(<code>push_authority_state</code>), which records it in the live passes it mints for
 that worker.</li>
 </ul>
 
@@ -121,15 +121,15 @@ wrap this source and set <code>requireLiveCosign</code> on its critical tier.</p
 
 <p>An epoch belongs to the worker, not to a task. Raising it ends all of that
 worker's live tasks: it is the cancel lever, while a task grant's <code>rate</code>
-is the per-task limit. The tiers check the epoch a session voucher was
+is the per-task limit. The tiers check the epoch a live pass was
 minted under, so on their own they act only on tiers that check the epoch
-(<code>routine</code> does not), and only until the worker holds a voucher minted
+(<code>routine</code> does not), and only until the worker holds a live pass minted
 under the new epoch; from then on its grants that are still live would work
 again. To end those grants for good, issue each with the worker's epoch
 (<code>compile_task(..., worker_epoch=...)</code>) and give the tool's
 <code>~<a href="../governor.html#TaskGrantGuard">vouch.profiles.governor.TaskGrantGuard</a></code> the same source
 (<code>epochs=</code>, the default on a guard with an authority source): it then
-refuses a grant issued under an older epoch, on every tier, whatever voucher
+refuses a grant issued under an older epoch, on every tier, whatever live pass
 the worker holds. It also refuses a grant ahead of the epoch it knows, so
 the governor publishes a new state to every tool before issuing grants
 under it; <code><a href="#IssuingEpochs">IssuingEpochs</a></code> keeps that order, and stores each epoch
@@ -165,7 +165,7 @@ The states are built and verified by <code><a href="../../status/authority.html"
     
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a voucher the worker holds from an earlier epoch
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a live pass the worker holds from an earlier epoch
 is then refused on every tier that checks the epoch.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -188,7 +188,7 @@ is then refused on every tier that checks the epoch.</p>
     </div>
     <a class="headerlink" href="#EpochNotConfirmed"></a>
     
-            <div class="docstring"><p>The tools, or the heartbeat validator, did not say that they hold the
+            <div class="docstring"><p>The tools, or the heartbeat vitals service, did not say that they hold the
 worker's new epoch, so the worker's older grants may still work at a
 tool.</p>
 </div>
@@ -208,32 +208,32 @@ tool.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">publish_to</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">publish_to</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#publish_to"></a>
     
             <div class="docstring"><p>The <code>publish</code> function of an <code><a href="#IssuingEpochs">IssuingEpochs</a></code>, for tools and a
-heartbeat validator that this program can call.</p>
+heartbeat vitals service that this program can call.</p>
 
 <p>It gives the state to every tool first (<code>tool.publish(state)</code>, as
 <code><a href="#WorkerEpochs">WorkerEpochs</a></code> has it) and returns the epoch each one answered, in
-the order of <code>tools</code>. Then it gives the state to the validator
-(<code>validator.push_authority_state(state)</code>). A validator that already holds
+the order of <code>tools</code>. Then it gives the state to the vitals service
+(<code>vitals.push_authority_state(state)</code>). A vitals service that already holds
 this state, or a later one, counts as having it.</p>
 
-<p>When a tool or the validator did not take the state, all the others still
+<p>When a tool or the vitals service did not take the state, all the others still
 get it, and then the first failure is raised. So a cancel reaches every
 tool that can be reached.</p>
 
 <p>For tools on other computers, pass objects with the same <code>publish</code>
 method, or write your own function in this order: every tool first, then
-the validator, and return what the tools answered.</p>
+the vitals service, and return what the tools answered.</p>
 
 <p>Example::</p>
 
-<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator))
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, vitals))
 </code></pre>
 
 <h6 id="raises">Raises:</h6>
@@ -259,7 +259,7 @@ the validator, and return what the tools answered.</p>
 task grants under, published before it is used.</p>
 
 <p><code>publish(state)</code> delivers a signed AuthorityState to every tool (its
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat validator, and
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat vitals service, and
 <code><a href="#publish_to">publish_to()</a></code> makes one. It asks every tool first and returns what
 each tool's <code><a href="#WorkerEpochs">WorkerEpochs</a></code> answered: one epoch, or a list with one
 for each tool. It raises when a tool did not take the state. A worker's
@@ -300,7 +300,7 @@ ends up above every epoch the other copies gave out.</p>
 
 <p>Example::</p>
 
-<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator),
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, vitals),
                         store=FileLimitStore("/var/lib/governor/epochs.db"))
 issuing.start(worker_did)                     # epoch 0, once published
 plan = compile_task(..., worker_epoch=issuing.epoch(worker_did))
