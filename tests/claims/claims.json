@@ -13073,6 +13073,30 @@
         "jvm",
         "swift"
       ]
+    },
+    {
+      "id": "cl-limits-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "line": 59,
+      "text": "They use the same names and refusal words as Python.",
+      "tests": [
+        "tests/test_limits_vectors.py::test_python_answers_as_the_shared_scenarios_say",
+        "core/vouch-core/src/sdk/budget.rs::the_shared_budget_vectors_hold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::holds the shared vectors",
+        "go-sidecar/signer::TestSharedBudgetVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::TheSharedScenarios",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::theSharedScenarios",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testSharedBudgetVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
     }
   ]
 }
