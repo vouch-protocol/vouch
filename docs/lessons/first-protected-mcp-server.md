@@ -375,7 +375,7 @@ python helper.py
 Expected output (your DIDs will be different):
 
 ```
-vouch.Agent minted identity did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa (did:key, in memory only, not persisted). It is lost when this process exits; call agent.save(...) or set a store/password to keep it.
+vouch.AgentIdentity minted identity did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa (did:key, in memory only, not persisted). It is lost when this process exits; call agent.save(...) or set a store/password to keep it.
 Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=0, roots=1, chain=required, replay=memory)
 ALLOW  did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa  read_customer  customers/42 args=sha256:1869d7833cb920d1
 5. helper reads customer 42: Ada Lovelace

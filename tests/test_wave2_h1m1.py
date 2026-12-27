@@ -868,10 +868,10 @@ def test_a_cold_start_follows_the_head_a_vitals_reports():
 
 def test_an_agent_issues_replicas_as_its_signer_does():
     import vouch
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.delegation.replica import issue_replica_identity
 
-    parent = Agent(persist=False)
+    parent = AgentIdentity(persist=False)
     replica, grant = issue_replica_identity(
         parent, action="read", target="inbox", resource="https://mail.example/inbox"
     )
@@ -883,7 +883,7 @@ def test_an_agent_issues_replicas_as_its_signer_does():
         resource="https://mail.example/inbox/1",
         parent_credential=grant,
     )
-    assert vouch.verify(call_cred, trusted_roots=[parent.did]).valid
+    assert vouch.verify(call_cred, trusted_root=[parent.did]).valid
     # A copy that tries to do more than its grant is refused at signing.
     try:
         replica.sign(

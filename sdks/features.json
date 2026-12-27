@@ -151,7 +151,7 @@
       "also": [
         "AgentIdentity.sign", "build_credential", "buildVouchCredential", "CheckLifetime",
         "checkValidSeconds", "credentials::*", "issuance::*", "issue_credential", "sign",
-        "sign_intent", "Signer", "Signer.attachProof",
+        "sign_intent", "Signer", "Signer.AttachHybridProof", "Signer.attachProof",
         "Signer.AttachProofSet", "Signer.CheckSignOptions", "Signer.DID", "Signer.from_keypair",
         "Signer.get_did", "Signer.get_public_key_jwk", "Signer.get_public_key_multikey",
         "Signer.has_saved_mldsa44_key", "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",

@@ -15705,10 +15705,10 @@ grant on, and can be stopped alone while the others keep working."""
 import json
 
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.delegation.replica import issue_replica_identity
 
-agent = Agent(persist=False)  # the agent you run three copies of
+agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [
     issue_replica_identity(agent, action="read", target="crm", resource="customers")
     for _ in range(3)
@@ -15737,7 +15737,7 @@ except ValueError as no:
     print("copy 1 deletes: not signed")
 
 # A copy can't hand its grant on.
-helper = Agent(persist=False)
+helper = AgentIdentity(persist=False)
 try:
     copy.sign(
         intent={
