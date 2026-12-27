@@ -47,7 +47,10 @@ let package = Package(
             // exact-numbers.json links test-vectors/exact-numbers/vector.json,
             // names.json links test-vectors/names/names.json,
             // agent-verify.json links test-vectors/agent-verify/vector.json,
-            // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json and
+            // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
+            // replica-identity.json links test-vectors/replica-identity/vector.json,
+            // live-cosign.json links test-vectors/live-cosign/vector.json,
+            // did-webvh.json links test-vectors/did-webvh/vector.json and
             // guard-audit.json links test-vectors/guard-audit/vector.json.
             resources: [
                 .process("Resources/vector.json"),
@@ -66,6 +69,11 @@ let package = Package(
                 .process("Resources/attenuation.json"),
                 .process("Resources/root-of-trust.json"),
                 .process("Resources/status-list.json"),
+                .process("Resources/replica-identity.json"),
+                .process("Resources/live-cosign.json"),
+                .process("Resources/did-webvh.json"),
+                .process("Resources/mt-vec1.json"),
+                .process("Resources/mt-vec2.json"),
             ]
         ),
     ]

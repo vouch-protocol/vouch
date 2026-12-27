@@ -21,9 +21,8 @@
 
 import type { Signer } from '../signer';
 
-import { checkPhysicalAction, type PhysicalAction } from './capability';
 import { RoboticsError } from './identity';
-import { coreMessage } from '../core';
+import { coreMessage, toJsonText } from '../core';
 
 import { isoSeconds, keyArgs, nowArg, rbool, rcall, rverify, signedBuild, wrapAs } from './core-bridge';
 import type { Keys } from './verify';
@@ -38,7 +37,8 @@ export const DEFAULT_GRACE_INTERVALS = 2;
 export interface MotionSample {
   forceN?: number;
   speedMps?: number;
-  nearHumans: boolean;
+  /** Left out when the sample did not say (it was checked as near a person). */
+  nearHumans?: boolean;
   zone?: string;
   timestampNs: number;
 }
@@ -51,12 +51,14 @@ export interface MotionDigest {
   zoneBreaches: number;
   breachCount: number;
   withinEnvelope: boolean;
+  /** True when the samples were checked against a scope. */
+  scopeChecked: boolean;
 }
 
 export interface RecordMotionOptions {
   forceN?: number;
   speedMps?: number;
-  nearHumans?: boolean;
+  nearHumans?: boolean | null;
   zone?: string;
   timeHm?: string;
 }
@@ -67,63 +69,102 @@ export interface RecordMotionOptions {
  * The collector accumulates aggregates of what the robot physically did over a
  * heartbeat interval and, when given the robot's physical scope, counts how many
  * samples fell outside the declared envelope. When the scope is omitted, the
- * digest still reports observed maxima but cannot judge conformance, so it
- * reports withinEnvelope true with a zero breach count.
+ * digest still reports observed maxima but cannot judge conformance: it
+ * reports a zero breach count and scopeChecked false. A scope given as null,
+ * or one the check cannot read in full, also gives scopeChecked false (and
+ * every sample counts as a breach). Only a digest with scopeChecked true and at least one sample counts
+ * as monitoring evidence in a conformance check.
  */
 export class MotionCollector {
-  private scope?: Record<string, unknown>;
+  private scope?: Record<string, unknown> | null;
   private _samples = 0;
   private _maxForce = 0.0;
   private _maxSpeed = 0.0;
   private _maxSpeedNear = 0.0;
   private _zoneBreaches = 0;
   private _breaches = 0;
+  private _allChecked = true;
   private _audit: MotionSample[] = [];
 
-  constructor(scope?: Record<string, unknown>) {
+  /**
+   * `scope` left out means no scope. A scope given as null is a scope that
+   * could not be read (one loaded from a file that had none, say): every
+   * sample then counts as a breach.
+   */
+  constructor(scope?: Record<string, unknown> | null) {
     this.scope = scope;
   }
 
-  /** Record a single observed motion sample. */
+  /**
+   * The core's digest of `samples` against the scope. A scope with no JSON
+   * form can never be read in full: every sample then counts as a breach and
+   * the digest says it was not checked.
+   */
+  private coreDigest(samples: Record<string, unknown>[]): MotionDigest {
+    let scope: unknown = null;
+    if (this.scope !== undefined) {
+      scope = 'unreadable';
+      if (this.scope !== null) {
+        try {
+          toJsonText(this.scope);
+          scope = this.scope;
+        } catch {
+          // keep 'unreadable'
+        }
+      }
+    }
+    try {
+      return rcall<MotionDigest>('motion_digest', { params: { scope, samples } });
+    } catch {
+      return rcall<MotionDigest>('motion_digest', { params: { scope: 'unreadable', samples } });
+    }
+  }
+
+  /**
+   * Record a single observed motion sample. A force or speed that is not a
+   * finite non-negative number, a nearHumans that is not true, false or null, or a
+   * zone or time that is not a string throws RoboticsError.
+   */
   record(opts: RecordMotionOptions = {}): void {
-    const { forceN, speedMps, nearHumans = false, zone, timeHm } = opts;
+    // nearHumans is passed on as given: left out, the core checks the sample
+    // as if a person were near, the same as checkPhysicalAction.
+    const { forceN, speedMps, nearHumans, zone, timeHm } = opts;
     if (forceN !== undefined && !(typeof forceN === 'number' && Number.isFinite(forceN) && forceN >= 0)) {
       throw new RoboticsError(`forceN must be a finite non-negative number, got ${forceN}`);
     }
     if (speedMps !== undefined && !(typeof speedMps === 'number' && Number.isFinite(speedMps) && speedMps >= 0)) {
       throw new RoboticsError(`speedMps must be a finite non-negative number, got ${speedMps}`);
     }
+    if (nearHumans !== undefined && nearHumans !== null && typeof nearHumans !== 'boolean') {
+      throw new RoboticsError(`nearHumans must be true, false or null, got ${String(nearHumans)}`);
+    }
+    if (zone !== undefined && typeof zone !== 'string') {
+      throw new RoboticsError(`zone must be a string, got ${String(zone)}`);
+    }
+    if (timeHm !== undefined && typeof timeHm !== 'string') {
+      throw new RoboticsError(`timeHm must be a string, got ${String(timeHm)}`);
+    }
 
+    const sample: Record<string, unknown> = {};
+    if (forceN !== undefined) sample.forceN = forceN;
+    if (speedMps !== undefined) sample.speedMps = speedMps;
+    // null, like undefined, means the sample did not say: checked as near.
+    if (nearHumans !== undefined && nearHumans !== null) sample.nearHumans = nearHumans;
+    if (zone !== undefined) sample.zone = zone;
+    if (timeHm !== undefined) sample.timeHm = timeHm;
+    // The core judges the sample (its maxima, whether it is a breach, and
+    // whether the scope could be read); the collector only adds them up.
+    const one = this.coreDigest([sample]);
     this._samples += 1;
-    if (forceN !== undefined) {
-      this._maxForce = Math.max(this._maxForce, forceN);
-    }
-    if (speedMps !== undefined) {
-      this._maxSpeed = Math.max(this._maxSpeed, speedMps);
-      if (nearHumans) {
-        this._maxSpeedNear = Math.max(this._maxSpeedNear, speedMps);
-      }
-    }
-
-    if (this.scope !== undefined) {
-      const action: PhysicalAction = { forceN, speedMps, nearHumans, zone, timeHm };
-      const result = checkPhysicalAction(this.scope, action);
-      if (!result.ok) {
-        this._breaches += 1;
-        if (result.reasons.some((r) => r.startsWith('zone_not_allowed'))) {
-          this._zoneBreaches += 1;
-        }
-      }
-    }
+    this._maxForce = Math.max(this._maxForce, one.maxForceN);
+    this._maxSpeed = Math.max(this._maxSpeed, one.maxSpeedMps);
+    this._maxSpeedNear = Math.max(this._maxSpeedNear, one.maxSpeedNearHumansMps);
+    this._zoneBreaches += one.zoneBreaches;
+    this._breaches += one.breachCount;
+    this._allChecked = this._allChecked && one.scopeChecked === true;
 
     if (this._audit.length < 4096) {
-      this._audit.push({
-        forceN: forceN !== undefined ? forceN : undefined,
-        speedMps: speedMps !== undefined ? speedMps : undefined,
-        nearHumans,
-        zone,
-        timestampNs: nowNs(),
-      });
+      this._audit.push({ forceN, speedMps, nearHumans: nearHumans ?? undefined, zone, timestampNs: nowNs() });
     }
   }
 
@@ -132,8 +173,13 @@ export class MotionCollector {
     return this._audit.map((s) => ({ ...s }));
   }
 
-  /** Return the motionDigest object for embedding in a heartbeat credential. */
+  /**
+   * Return the motionDigest object for embedding in a heartbeat credential.
+   * It equals the core's digest of the recorded samples: the core judged each
+   * sample as it was recorded.
+   */
   digest(): MotionDigest {
+    const base = this.coreDigest([]);
     return {
       samples: this._samples,
       maxForceN: this._maxForce,
@@ -142,6 +188,7 @@ export class MotionCollector {
       zoneBreaches: this._zoneBreaches,
       breachCount: this._breaches,
       withinEnvelope: this._breaches === 0,
+      scopeChecked: base.scopeChecked === true && this._allChecked,
     };
   }
 
@@ -153,6 +200,7 @@ export class MotionCollector {
     this._maxSpeedNear = 0.0;
     this._zoneBreaches = 0;
     this._breaches = 0;
+    this._allChecked = true;
     this._audit = [];
   }
 }

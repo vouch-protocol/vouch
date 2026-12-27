@@ -260,6 +260,58 @@ public class VouchAgent {
         return parsed;
     }
 
+    // One rule of the core, its refusal given back rather than thrown.
+    static Map<String, Object> coreRule(String request) {
+        String text = NativeText.check(request);
+        PointerByReference err = new PointerByReference();
+        Pointer result = Holder.CORE.vouch_identity_rules(text, err);
+        if (result == null) {
+            Pointer said = err.getValue();
+            String message = said == null ? "unknown error" : NativeText.read(said);
+            if (said != null) Holder.CORE.vouch_string_free(said);
+            throw new VouchAgentException(message);
+        }
+        String answer = NativeText.read(result);
+        Holder.CORE.vouch_string_free(result);
+        return JsonReader.objectStrict(answer);
+    }
+
+    static Map<String, Object> coreStore(Map<String, Object> request) {
+        return store(request);
+    }
+
+    // The grant to sign under, or null: the one given, else the one
+    // VOUCH_GRANT names.
+    final Object grantUnder(String given) {
+        if (given != null && !given.isEmpty()) return grantOf(given);
+        return store(request("fn", "grant", "did", did)).get("parentCredential");
+    }
+
+    /**
+     * Call {@code tool} on a guarded MCP server: sign exactly what the server
+     * publishes for it, then send it. {@code arguments} is a JSON object. What
+     * comes back is the result of tools/call; a refusal by the server comes
+     * back the same way.
+     *
+     * @throws CallNotSentException the call was not sent
+     */
+    public final String call(McpSession session, String tool, String arguments) {
+        return VouchCalls.call(this, session, tool, arguments, null, null);
+    }
+
+    /**
+     * {@link #call(McpSession, String, String)}, naming the target or the grant.
+     *
+     * @param target the name the server's policy checks calls against, or null
+     *     for the one your grant is for
+     * @param parentCredential the grant, or grant chain, to sign under, as
+     *     JSON, or null for the one VOUCH_GRANT names
+     */
+    public final String call(McpSession session, String tool, String arguments, String target,
+            String parentCredential) {
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential);
+    }
+
     private static Map<String, Object> rules(Map<String, Object> request) {
         return call(Holder.CORE::vouch_identity_rules, request);
     }
@@ -436,7 +488,18 @@ public class VouchAgent {
 
     // Sign what (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
-    private String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+    final String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+            String parentCredential, boolean postQuantum) {
+        String signed = null;
+        try {
+            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum);
+            return signed;
+        } finally {
+            Telemetry.signed(did, what, signed);
+        }
+    }
+
+    private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
             String parentCredential, boolean postQuantum) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
@@ -480,6 +543,77 @@ public class VouchAgent {
             }
         }
         return GuardNative.write(credential);
+    }
+
+    /** How long a replica grant lasts when nothing is said: one day. */
+    public static final int DEFAULT_REPLICA_SECONDS = 86400;
+
+    // A replica grant, signed by this identity alone. It is never signed under
+    // the grant VOUCH_GRANT names: the replica copies this identity, it is not
+    // a step further down a chain.
+    private String replicaGrant(String replicaDid, String action, String target, String resource, int validSeconds,
+            String credentialStatus) {
+        if (did.equals(replicaDid)) throw new VouchAgentException("a replica needs a DID of its own");
+        Map<String, Object> what = request("action", action, "target", target, "resource", resource,
+                "delegatee", replicaDid, "replicaOf", did, "validSeconds", (long) validSeconds);
+        if (credentialStatus != null) {
+            Object status;
+            try {
+                status = JsonReader.parseStrict(credentialStatus);
+            } catch (IllegalArgumentException e) {
+                status = null;
+            }
+            if (!(status instanceof Map) && !(status instanceof List)) {
+                throw new VouchAgentException("credentialStatus must be an object, or a list of them");
+            }
+            what.put("credentialStatus", status);
+        }
+        Object credential;
+        if (backend == null) {
+            credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
+                    "postQuantum", false)).get("credential");
+        } else {
+            Map<String, Object> prepared = prepare(what);
+            byte[] signature;
+            try {
+                signature = backend.apply(Base64.getDecoder().decode((String) prepared.get("signingInput")));
+            } catch (RuntimeException e) {
+                throw new VouchAgentException("the signing backend did not sign");
+            }
+            credential = rules(request("fn", "attach", "prepared", prepared.get("prepared"), "publicKey", publicB64,
+                    "signature", signature == null ? "" : Base64.getEncoder().encodeToString(signature)))
+                    .get("credential");
+        }
+        return GuardNative.write(credential);
+    }
+
+    /**
+     * Make a replica identity of this agent: a running copy with a DID of its
+     * own, and the grant it acts under. The replica may do this action, at this
+     * service, on this resource and what is under it, and no more. It signs with
+     * {@link Replica#grant()} as its parent credential. It cannot hand the grant
+     * on: every verifier refuses a chain that goes on past a replica grant
+     * ({@code replica_chain_too_long}).
+     *
+     * @throws VouchAgentException the replica has this identity's own DID, the
+     *     status entry is not a JSON object or list, or the core refuses to sign
+     */
+    public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options) {
+        ReplicaOptions o = options == null ? new ReplicaOptions() : options;
+        AgentIdentity replica = o.replica() != null ? o.replica() : AgentIdentity.create((String) null);
+        String grant = replicaGrant(replica.did(), action, target, resource,
+                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus());
+        return new Replica(replica, grant);
+    }
+
+    /** {@link #issueReplica(String, String, String, ReplicaOptions)} with a fresh did:key replica, for one day. */
+    public final Replica issueReplica(String action, String target, String resource) {
+        return issueReplica(action, target, resource, null);
+    }
+
+    // True when the Ed25519 key is held elsewhere, so no seed is here.
+    final boolean keyHeldElsewhere() {
+        return backend != null;
     }
 
     /**
@@ -627,9 +761,21 @@ public class VouchAgent {
         String validFrom = iso(now);
         String validUntil = iso(now.plusSeconds(validSeconds));
         String credentialId = "urn:uuid:" + UUID.randomUUID();
-        String unsigned = VouchCredentials.build(
-                did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, seedB64, signerMethod(did), validFrom);
+        String signed = null;
+        try {
+            String unsigned = VouchCredentials.build(
+                    did, action, target, resource, validFrom, validUntil, credentialId);
+            signed = Vouch.sign(unsigned, seedB64, signerMethod(did), validFrom);
+            return signed;
+        } finally {
+            if (Telemetry.enabled()) {
+                Map<String, Object> intent = new LinkedHashMap<>();
+                intent.put("action", action);
+                intent.put("target", target);
+                intent.put("resource", resource);
+                Telemetry.signed(did, intent, signed);
+            }
+        }
     }
 
     /**
@@ -685,9 +831,21 @@ public class VouchAgent {
         try {
             answer = Vouch.verifyDecision(request);
         } catch (RuntimeException e) {
-            return VerifyOutcome.refused(e.getMessage());
+            return spanned(VerifyOutcome.refused(e.getMessage()), null, credentialJson);
         }
-        return accept(answer);
+        return spanned(accept(answer), answer, credentialJson);
+    }
+
+    // Put the outcome on a span, and give it back unchanged.
+    private static VerifyOutcome spanned(VerifyOutcome outcome, String answer, String credential) {
+        if (Telemetry.enabled()) {
+            Object passport = null;
+            if (outcome.valid()) {
+                passport = JsonReader.member(JsonReader.parse(answer), "passport");
+            }
+            Telemetry.verified(outcome.valid(), outcome.reason(), passport, credential);
+        }
+        return outcome;
     }
 
     // The statusLists object of a request, as JSON text. A list that cannot be

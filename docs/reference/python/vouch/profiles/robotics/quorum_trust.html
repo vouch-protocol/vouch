@@ -393,9 +393,12 @@ own signatures by their type.</li>
 <li>The issuer is the same as the original's, or <code>authority_did</code> (the
 authority that pre-delegated the re-issuance).</li>
 <li>The subject is the same party and the types match.</li>
-<li>Every field of the reissued subject exists in the original and is no
-broader: a physicalScope must attenuate the original's, a list must be
-a subset, anything else must be equal.</li>
+<li>The reissued subject has exactly the original's fields (a dropped
+field could be a dropped limit), each no broader: a physicalScope must
+attenuate the original's, a list must be a subset, anything else must
+be the same JSON value. Two numbers are the same when their values
+are (<code>100</code> and <code>100.0</code> are one value, as every language reads
+them); <code>1</code> and <code>true</code> differ.</li>
 <li><code>credentialStatus</code> is kept unchanged (present with the same value,
 or absent in both), so the re-issued credential stays revocable.</li>
 <li>When the original has a validFrom, the reissued one has one too, no
@@ -404,6 +407,9 @@ earlier (a backdated credential would cover a past it never covered).</li>
 later.</li>
 <li>No other top-level field is added or changed.</li>
 </ul>
+
+<p>Decided by the core, the same rule every language uses. Input with no
+JSON form is never a narrowing.</p>
 </div>
 
 

@@ -69,12 +69,20 @@ def main() -> None:
 
     charger_seen = set()
     req = build_access_request(
-        car, robot_did=car.did, resource="depot-7/charger-bay-4", operation="start-charge"
+        car,
+        robot_did=car.did,
+        resource="depot-7/charger-bay-4",
+        operation="start-charge",
+        zone="bay-4",
     )
     res = authorize_access(charge_grant, req, key_of(depot), key_of(car), seen_nonces=charger_seen)
     print("   charger starts:", res.ok)
     req = build_access_request(
-        car, robot_did=car.did, resource="depot-7/charger-bay-4", operation="override-power-limit"
+        car,
+        robot_did=car.did,
+        resource="depot-7/charger-bay-4",
+        operation="override-power-limit",
+        zone="bay-4",
     )
     res = authorize_access(charge_grant, req, key_of(depot), key_of(car), seen_nonces=charger_seen)
     print("   car asks for an operation it was not granted:", res.ok, "|", res.reasons)
@@ -85,6 +93,7 @@ def main() -> None:
         robot_did=other_car.did,
         resource="depot-7/charger-bay-4",
         operation="start-charge",
+        zone="bay-4",
     )
     res = authorize_access(
         charge_grant, req, key_of(depot), key_of(other_car), seen_nonces=charger_seen

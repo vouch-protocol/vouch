@@ -128,15 +128,31 @@ describe('authorize decision', () => {
     robot: { signer: Signer },
     robotDid: string,
     operation = 'open',
-    resource = 'door-3'
+    resource = 'door-3',
+    zone: string | null = 'cell-3'
   ) {
     return buildAccessRequest(robot.signer, {
       robotDid,
       resource,
       operation,
       requestedAt: IN_WINDOW,
+      zone: zone ?? undefined,
     });
   }
+
+  it('needs a request from the zone a zoned grant names', async () => {
+    const { operator, robot, grant } = await setup();
+    const check = async (zone: string | null) => {
+      const req = await request(robot, ROBOT_A, 'open', 'door-3', zone);
+      return authorizeAccess(grant, req, kd(grant, operator.pub), kd(req, robot.pub), {
+        seenNonces: new Set<string>(),
+        now: IN_WINDOW,
+      });
+    };
+    expect((await check('cell-3')).ok).toBe(true);
+    expect((await check('cell-9')).reasons).toEqual(['request is from a zone the grant does not allow']);
+    expect((await check(null)).reasons).toEqual(['request does not name the zone the grant is limited to']);
+  });
 
   it('authorizes a permitted operation', async () => {
     const { operator, robot, grant } = await setup();

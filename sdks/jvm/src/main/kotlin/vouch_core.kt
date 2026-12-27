@@ -1364,6 +1364,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_code_for(`reason`: RustBuffer.ByValue,`detail`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_create_did_webvh_log(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_decode_multikey(`multikey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_delegation_links(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2084,6 +2086,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_code_for(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_create_did_webvh_log(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_decode_multikey(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_delegation_links(
@@ -2722,6 +2726,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_create_did_webvh_log() != 15663.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008.toShort()) {
@@ -4587,6 +4594,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_code_for(
         FfiConverterString.lower(`reason`),FfiConverterOptionalString.lower(`detail`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `createDidWebvhLog`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_create_did_webvh_log(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }

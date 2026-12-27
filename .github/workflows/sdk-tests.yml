@@ -23,6 +23,11 @@ on:
       - '**'
       - '!website/**'
       - '!docs/**'
+      - '!**/*.md'
+      - '!claude-skill/**'
+      - '!openai-gpt/**'
+      - '!gemini-gem/**'
+      - '!website-agent/**'
 
 # A newer push to the same pull request cancels the older run, so stale
 # checks do not hold runners. Other runs each get their own group, so runs
@@ -69,7 +74,7 @@ jobs:
             wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/)' \
             dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/)' \
-            swift='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/swift/)' \
+            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/workflows/sdk-tests\.yml)' \
             jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/)'
 
   go:
@@ -397,6 +402,8 @@ jobs:
         # The guard runs every shared guard vector, then again with the checks
         # for memory faults turned on.
         run: make -C sdks/cpp/test test_guard_memory && LD_LIBRARY_PATH=sdks/cpp/lib sdks/cpp/test/test_guard_memory
+      - name: Run replicas, live co-signs and did:webvh create with the checks for memory faults
+        run: make -C sdks/cpp/test replica_cosign_webvh_memory
 
   dotnet:
     name: .NET SDK

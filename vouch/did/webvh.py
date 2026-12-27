@@ -763,6 +763,7 @@ def _fetch_log(url: str, deadline: float, max_bytes: int, verify_ssl: bool) -> b
             max_redirects=0,
             accept=_ACCEPT,
             verify=verify_ssl,
+            framed=True,
         )
     except ssrf.SSRFError as e:
         raise _fail(FETCH_FAILED, "the DID log host does not resolve to a public address") from e

@@ -166,7 +166,7 @@ Change it in the policy file:
 
 - `"audit": false` turns it off.
 - `"audit": {"file": "logs/audit.jsonl"}` uses that file. A path that is not whole is read from the policy file's folder.
-- `"audit": {"required": true}` refuses a call whose entry could not be written, with the reason `audit not written`.
+- `"audit": {"required": true}` refuses a call whose entry could not be written, with the reason `audit not written`. A required trail also saves each decision to disk before the answer goes back, which is slower. Without it, each entry is handed to the system, which saves it to disk soon after.
 
 In code, pass `audit` in the server's options: `{ policy, audit: false }`, `{ policy, audit: 'logs/audit.jsonl' }` or `{ policy, audit: { required: true } }`. With a guard you built, set it on the guard instead: `{ guard: new Guard(policy, { audit: false }) }`. Code wins over the policy.
 

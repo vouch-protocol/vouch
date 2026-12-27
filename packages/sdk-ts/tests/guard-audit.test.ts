@@ -20,6 +20,7 @@ import {
   PolicyError,
   REASON_AUDIT_NOT_WRITTEN,
   Rules,
+  checkAgentCard,
   checkRequest,
   policyFromObject,
   requireGuard,
@@ -165,7 +166,8 @@ describe('by default', () => {
   });
 
   test('records a busy refusal and a refusal made before the guard was asked', async () => {
-    const guard = guardOf(policyFile);
+    const said: string[] = [];
+    const guard = guardOf(policyFile, { log: (line: string) => void said.push(line) });
     const request = new Request('https://files.example/reports/q3', {
       headers: { 'Vouch-Credential': 'x'.repeat(300_000) },
     });
@@ -174,6 +176,20 @@ describe('by default', () => {
     const got = entries(path.join(dir, 'vouch-audit.jsonl'));
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ action: 'read', resource: 'GET /reports/q3', decision: 'denied' });
+    // One log line for it, as for every decision.
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^DENY .*credential not readable/);
+  });
+
+  test('records an agent card refused before the guard was asked, on one log line', async () => {
+    const said: string[] = [];
+    const guard = guardOf(policyFile, { log: (line: string) => void said.push(line) });
+    const decision = await checkAgentCard(guard, 'not a card');
+    expect(decision).toMatchObject({ allowed: false, reason: 'credential not readable' });
+    const got = entries(path.join(dir, 'vouch-audit.jsonl'));
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ action: 'operate', resource: 'a2a:agent-card', decision: 'denied' });
+    expect(said).toHaveLength(1);
   });
 });
 
@@ -263,6 +279,21 @@ describe.skipIf(ROOT)('a place it cannot write', () => {
     fs.chmodSync(path.join(dir, 'vouch-audit.jsonl'), 0o600);
     expect(await ask(guard)).toBe('allowed');
     expect(entries(path.join(dir, 'vouch-audit.jsonl'))).toHaveLength(2);
+  });
+
+  test.skipIf(ROOT)('a required entry not written is one refusal, with its note, on one log line', async () => {
+    const said: string[] = [];
+    fs.chmodSync(dir, 0o500);
+    const guard = guardOf(policyFile, { audit: { required: true }, log: (line: string) => void said.push(line) });
+    const d = await guard.check(await agent.sign({ intent } as never), call);
+    expect(d).toMatchObject({ allowed: false, reason: 'audit not written', note: 'audit_not_written' });
+    const early = await checkRequest(guard, new Request('https://files.example/reports/q3', {
+      headers: { 'Vouch-Credential': 'x'.repeat(300_000) },
+    }), { action: 'read', resource: 'reports/q3' });
+    expect(early).toMatchObject({ allowed: false, reason: 'audit not written', note: 'audit_not_written' });
+    expect(said).toHaveLength(2);
+    for (const line of said) expect(line).toMatch(/^DENY .*audit not written \[audit_not_written\]$/);
+    fs.chmodSync(dir, 0o700);
   });
 });
 
@@ -421,20 +452,37 @@ describe('the policy file', () => {
 });
 
 describe('a trail on by default', () => {
-  /** Counts the times the whole file is read while `body` runs. */
+  /** Counts the times the whole file is checked while `body` runs. */
   function wholeReads(body: () => void): number {
-    const saved = trailFileIo.readWhole;
+    const saved = trailFileIo.scanned;
     let count = 0;
-    trailFileIo.readWhole = (fd: number) => {
-      count += 1;
-      return saved(fd);
+    trailFileIo.scanned = (whole: boolean) => {
+      if (whole) count += 1;
+      saved(whole);
     };
     try {
       body();
     } finally {
-      trailFileIo.readWhole = saved;
+      trailFileIo.scanned = saved;
     }
     return count;
+  }
+
+  /** A trail file with `count` entries in a good chain, each with `pad` letters in it. */
+  function chained(file: string, count: number, pad = 0): void {
+    const fd = fs.openSync(file, 'w', 0o600);
+    try {
+      let state: Obj | null = null;
+      const metadata = pad > 0 ? { pad: 'x'.repeat(pad) } : undefined;
+      for (let i = 0; i < count; i++) {
+        const entry: Obj = { timestamp: '2026-12-27T00:00:00Z', action: `a${i}`, ...(metadata ? { metadata } : {}) };
+        const got = ruleCall<Obj>('accountabilityRules', { fn: 'trailAppend', state, entry });
+        fs.writeSync(fd, `${got.line}\n`);
+        state = got.state;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 
   test('appends without reading the whole file while nobody else wrote', () => {
@@ -450,17 +498,139 @@ describe('a trail on by default', () => {
     expect(AuditTrail.read(file).state.count).toBe(7);
   });
 
-  test('reads it all again after another writer, and keeps one chain', () => {
+  test("takes in another writer's entries between two of its own, without reading it all", () => {
+    const file = path.join(newFolder(), 'audit.jsonl');
+    write(file, '');
+    const first = new AuditTrail(file);
+    const second = new AuditTrail(file);
+    expect(wholeReads(() => {
+      first.append({ action: 'a' });
+      second.append({ action: 'b' });
+      second.append({ action: 'c' });
+      first.append({ action: 'd' });
+      second.append({ action: 'e' });
+    })).toBe(0);
+    const read = AuditTrail.read(file);
+    expect(read.ok).toBe(true);
+    expect(read.state).toEqual(second.state());
+    expect(entries(file).map((e) => [e.seq, e.action])).toEqual([
+      [0, 'a'],
+      [1, 'b'],
+      [2, 'c'],
+      [3, 'd'],
+      [4, 'e'],
+    ]);
+  });
+
+  test('reads it all when it does not know the file, and keeps one chain', () => {
     const file = path.join(newFolder(), 'audit.jsonl');
     const first = new AuditTrail(file);
     const second = new AuditTrail(file);
     first.append({ action: 'a' });
+    // Opened before the file was there: read from the start.
     expect(wholeReads(() => second.append({ action: 'b' }))).toBe(1);
-    expect(wholeReads(() => first.append({ action: 'c' }))).toBe(1);
+    expect(wholeReads(() => first.append({ action: 'c' }))).toBe(0);
     expect(wholeReads(() => first.append({ action: 'd' }))).toBe(0);
     const read = AuditTrail.read(file);
     expect(read.ok).toBe(true);
     expect(read.state.count).toBe(4);
+  });
+
+  test('reads it all, and refuses, when its last line changed or the file got shorter', () => {
+    const folder = newFolder();
+    const file = path.join(folder, 'audit.jsonl');
+    // A good chain that is not this writer's: its first line is another one,
+    // so its last line is another one too.
+    const other = path.join(folder, 'other.jsonl');
+    const forged = new AuditTrail(other);
+    forged.append({ action: 'A' });
+    forged.append({ action: 'b' });
+    const writer = (): AuditTrail => {
+      fs.rmSync(file, { force: true });
+      const trail = new AuditTrail(file);
+      trail.append({ action: 'a' });
+      trail.append({ action: 'b' });
+      return trail;
+    };
+    let trail = writer();
+    fs.writeFileSync(file, fs.readFileSync(other));
+    expect(wholeReads(() => expect(() => trail.append({ action: 'x' })).toThrow(/does not verify: head_mismatch/))).toBe(1);
+    // Cut back to its first line: shorter, so read again, and refused.
+    trail = writer();
+    const kept = fs.readFileSync(file);
+    fs.writeFileSync(file, kept.subarray(0, kept.indexOf(0x0a) + 1));
+    expect(wholeReads(() => expect(() => trail.append({ action: 'x' })).toThrow(/does not verify: truncated/))).toBe(1);
+    // Put back as it was, it takes the next entry.
+    fs.writeFileSync(file, kept);
+    trail.append({ action: 'c' });
+    expect(AuditTrail.read(file).state.count).toBe(3);
+  });
+
+  test('opens a trail of any size, a part at a time, and takes an entry', async () => {
+    const folder = newFolder();
+    const file = path.join(folder, 'big.jsonl');
+    // About 70 MiB: past the 64 MiB a whole read takes.
+    chained(file, 700, 100_000);
+    expect(fs.statSync(file).size).toBeGreaterThan(64 * 1024 * 1024);
+    const trail = new AuditTrail(file);
+    expect(trail.state().count).toBe(700);
+    expect(wholeReads(() => trail.append({ action: 'more' }))).toBe(0);
+    expect(trail.state().count).toBe(701);
+    // A guard that records there opens it too, and writes on.
+    const guard = guardOf(policyFile, { audit: file });
+    expect(warnings).toEqual([]);
+    expect(await ask(guard, 'not a credential')).toBe('credential not readable');
+    // Opened again, the chain holds every entry.
+    expect(new AuditTrail(file).state().count).toBe(702);
+    fs.rmSync(file);
+  }, 60_000);
+
+  test('refuses a broken chain, a line that is not an entry, and a line too long, past the first part', () => {
+    const folder = newFolder();
+    const file = path.join(folder, 'big.jsonl');
+    chained(file, 200, 100_000);
+    const text = fs.readFileSync(file, 'utf8');
+    const lines = text.split('\n');
+    // An entry deep in the file changed: the chain breaks there.
+    const broken = [...lines];
+    broken[150] = broken[150].replace('"action": "a150"', '"action": "b150"');
+    fs.writeFileSync(file, broken.join('\n'));
+    expect(() => new AuditTrail(file)).toThrow(/does not verify: chain_broken_at_seq:150/);
+    // A line that does not parse, numbered from the file's first line.
+    const garbled = [...lines];
+    garbled[150] = 'not an entry';
+    fs.writeFileSync(file, garbled.join('\n'));
+    expect(() => new AuditTrail(file)).toThrow(/does not verify: line_malformed:151/);
+    // A last line with no end: open reads it as a line, an append refuses it.
+    fs.writeFileSync(file, `${text}{"seq": 200`);
+    expect(() => new AuditTrail(file)).toThrow(/does not verify: line_malformed:201/);
+    fs.rmSync(file);
+  }, 60_000);
+
+  test('a guard syncs each entry to disk only when the trail is required', async () => {
+    const saved = trailFileIo.sync;
+    let syncs = 0;
+    trailFileIo.sync = (fd: number) => {
+      syncs += 1;
+      saved(fd);
+    };
+    try {
+      const plain = guardOf(policyFile, { audit: path.join(dir, 'plain.jsonl') });
+      await ask(plain);
+      await ask(plain, 'not a credential');
+      expect(entries(path.join(dir, 'plain.jsonl'))).toHaveLength(2);
+      expect(syncs).toBe(0);
+      const strict = guardOf(policyFile, { audit: { file: path.join(dir, 'strict.jsonl'), required: true } });
+      await ask(strict);
+      await ask(strict, 'not a credential');
+      expect(entries(path.join(dir, 'strict.jsonl'))).toHaveLength(2);
+      expect(syncs).toBe(2);
+      // The trail itself syncs each entry, as before.
+      new AuditTrail(path.join(dir, 'own.jsonl')).append({ action: 'a' });
+      expect(syncs).toBe(3);
+    } finally {
+      trailFileIo.sync = saved;
+    }
   });
 
   test('still refuses a changed line, a half written tail and a second link', () => {

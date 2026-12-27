@@ -100,6 +100,11 @@ namespace vouch_core {
     // "entry"}}.
     [Throws=CoreError]
     string verify_did_webvh_log(string request_json);
+    // Create a did:webvh DID and its first log entry. Request JSON {"seed"
+    // (base64), "domain", "path" (null, text or list), "now"}; JSON {"did",
+    // "log", "url"} or {"error": {"code", "text"}}.
+    [Throws=CoreError]
+    string create_did_webvh_log(string request_json);
     // Verify a credential from a did:webvh issuer with its log. Request JSON
     // {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the
     // members of verify_credential_request; logs are checked against the

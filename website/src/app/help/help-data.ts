@@ -210,6 +210,8 @@ Where each one lives in code:
 
 \`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. (\`AgentIdentity\` is new in 4.5.0; on 4.4.1 use \`Agent\`. In TypeScript it is new in the next release; on 5.4.1 use \`Agent\`.)
 
+To call a tool on a guarded MCP server, use \`agent.call\` in Python and TypeScript, \`Call\` in Go, \`call\` in Rust, C++, Java and Swift, and \`CallAsync\` in .NET. To sign your own functions, use \`sign_tools\` (\`signTools\` or \`SignTools\`). For https, Rust (and Swift on Linux) needs a TLS function from you.
+
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
 Some extras need a newer Python than the core package:
@@ -3903,6 +3905,244 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 | AAT chains | \`verify_chain_file(path, expected_root=...)\` takes the root key from your own configuration. The MCP signer reads it from \`--aat-root-key\`. |
 | Transports | Outgoing requests go to the address that was checked. A rendezvous (a meeting point where agents find each other) keeps a record only when its sequence number is newer than the one it holds for that DID, and keeps a record for 24 hours at most. The client refuses a record for another facet, a record with no sequence number, and one older than the newest it has accepted. The server limits how fast one source can add new records (answering 429), reads at most 16 KiB per record and holds at most 100,000 records. An envelope's \`content_digest\` is a plain hash that catches accidental damage. The proof inside the payload is what proves who sent it. |
 | Claude Code attribution | The hooks sign each edit with an AI-session key kept in \`~/.vouch/attribution-keys/\`. \`vouch attribute verify --ai-key did:key:...\` pins the AI key you expect. |
+
+The agent card, OpenAI and Hasura checks are also in the TypeScript, Go, Rust, C++, .NET, Java and Swift SDKs, under each language's own spelling of the same names.
+`,
+      },
+      {
+        id: 'signed-media',
+        title: 'Sign pictures and sound',
+        summary:
+          'Sign a picture or a sound and check who made it, in any of eight languages.',
+        body: `
+This guide helps you sign a picture or a sound and check who made it. Use it when your agent or your app publishes media. It works in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).
+
+Signing gives you a signed record, a short text you keep beside the file. Anyone with the file and the record can check them. Your own code opens the pictures and sound, and Vouch Protocol signs and checks the bytes you give it.
+
+## Sign a picture and check it {#sign-media}
+
+Pass \`publicKey\` when you check, to name the signer you expect.
+
+### Python
+
+\`\`\`python
+# pip install "vouch-protocol[media]"
+from vouch.profiles.media.native import sign_image_native, verify_image_native
+
+signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
+print(verify_image_native(signed.output_path).is_valid)
+\`\`\`
+
+### TypeScript
+
+\`\`\`typescript
+import { signImageNative, verifyImageNative } from '@vouch-protocol-official/sdk';
+
+const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });   // seed: your 32-byte private key
+console.log(verifyImageNative(data, record).valid);
+\`\`\`
+
+### Go
+
+\`\`\`go
+// import "github.com/vouch-protocol/vouch/go-sidecar/media"
+signed, err := media.SignImageNative(data, seed, media.Members{"did": did, "displayName": "Ana"})
+answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, media.Host{})
+// answer["valid"]
+\`\`\`
+
+### Rust
+
+\`\`\`rust
+use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
+use vouch_core::serde_json::json;
+
+let signed = sign_image_native(&data, &seed, json!({"did": did, "displayName": "Ana"}))?;
+let record = signed["record"].as_str().unwrap_or_default();
+let answer = verify_image_native(&data, record, json!({}), &MediaHost::default())?;
+// answer["valid"]
+\`\`\`
+
+### C++
+
+\`\`\`cpp
+#include "vouch_media.hpp"
+
+vouch::Json members = vouch::Json::object();
+members.set("did", vouch::Json::text(did));
+members.set("displayName", vouch::Json::text("Ana"));
+auto signed_file = vouch::media::sign_image_native(data, seed, members);
+auto answer = vouch::media::verify_image_native(data, signed_file.at("record").as_text());
+// answer.at("valid").as_boolean()
+\`\`\`
+
+### .NET
+
+\`\`\`csharp
+var signed = VouchMedia.SignImageNative(data, seed, new JsonObject { ["did"] = did, ["displayName"] = "Ana" });
+var answer = VouchMedia.VerifyImageNative(data, (string)signed["record"]!);
+// answer["valid"]
+\`\`\`
+
+### Java
+
+\`\`\`java
+var signed = VouchMedia.signImageNative(data, seed, Map.of("did", did, "displayName", "Ana"));
+var answer = VouchMedia.verifyImageNative(data, (String) signed.get("record"));
+// answer.get("valid")
+\`\`\`
+
+### Swift
+
+\`\`\`swift
+let signed = try VouchMedia.signImageNative(data, seed: seed, members: ["did": did, "displayName": "Ana"])
+let answer = try VouchMedia.verifyImageNative(data, record: signed["record"] as! String)
+// answer["valid"]
+\`\`\`
+
+## More you can do with media {#more-media}
+
+| What you want to do | Names (TypeScript spelling) |
+|---|---|
+| Sign what made an AI output, and check it | \`signInferenceProvenance\`, \`verifyInferenceProvenance\`, \`checkReplay\` |
+| Say who wrote which line of a file | \`observeAttribution\`, \`recordAttributionEdit\`, \`finalizeAttribution\`, \`verifyAttributionManifest\`, \`blameAttribution\` |
+| Mark a sound, and find the mark | \`embedWatermark\`, \`detectWatermark\` |
+| Work with C2PA manifests and usage rules | \`mediaManifest\`, \`manifestStore\`, \`c2paStep\`, \`covenant\`, \`checkCovenantCompliance\` |
+
+Each language spells these its own way. For example \`embedWatermark\` is \`embed_watermark\` in Rust and C++, \`EmbedWatermark\` in Go and .NET, and \`embedWatermark\` in Java and Swift. A watermark shows that a sound was marked, and the signed record says who made it.
+`,
+      },
+      {
+        id: 'envelopes-routes-tools',
+        title: 'Envelopes, routes and signed tools',
+        summary:
+          'Send a credential in a sealed envelope, sign where an agent can be reached, and check a tool before you call it.',
+        body: `
+This guide helps you send a credential to another agent and check a tool before you call it. Use it when your agents talk to other people's agents or tools. It works in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).
+
+- A **sealed envelope** carries a credential with a seal that shows it arrived whole. The proof inside the credential says who sent it, so check it with your usual verify call.
+- A **route record** is where an agent can be reached, signed by the agent. Use \`acceptRouteRecord\` with the DID you are looking for.
+- A **signed tool** carries its publisher's proof over its name, description and input schema. Check it before you call it.
+
+The **transport manager** tries your transports in order and uses the first one that reaches the peer. You write the transports, so your code does the connecting. \`scanText\` finds private keys in a text before you send it.
+
+## Envelopes, routes and tools in each language {#envelope-code}
+
+In these examples, \`credentialJson\` is the signed credential as JSON text.
+
+### Python
+
+\`\`\`python
+from vouch.profiles.transport import build_envelope, build_route_record
+from vouch.profiles.transport.envelope import VouchEnvelope
+from vouch.tools.tool_registry import sign_tool, verify_tool
+
+envelope = build_envelope(from_did=did, to_did=peer_did, payload=credential)
+opened = VouchEnvelope.from_wire(envelope.to_wire())          # checks the seal
+
+route = build_route_record(did=did, endpoint="https://a.example/inbox", private_key=private_key)
+print(route.verify())
+
+tool = sign_tool(signer, {"name": "read", "description": "Reads."})
+print(verify_tool(tool, did))
+\`\`\`
+
+### TypeScript
+
+\`\`\`typescript
+import { buildEnvelope, openEnvelope, buildRouteRecord, verifyRouteRecord,
+  signTool, checkTool } from '@vouch-protocol-official/sdk';
+
+const { wire } = buildEnvelope({ from: did, to: peerDid, payload: JSON.stringify(credential) });
+const opened = openEnvelope(wire);                              // checks the seal
+
+const { record } = buildRouteRecord({ seedB64, did, endpoint: 'https://a.example/inbox' });
+console.log(verifyRouteRecord({ record }).valid);
+
+const { tool } = signTool({ seedB64, did, tool: JSON.stringify({ name: 'read', description: 'Reads.' }) });
+console.log(checkTool({ tool, publishers: { [did]: did } }).allowed);
+\`\`\`
+
+### Go
+
+\`\`\`go
+// import ".../go-sidecar/transport" and ".../go-sidecar/tools"
+built, err := transport.BuildEnvelope(transport.Members{"from": did, "to": peerDid, "payload": credentialJson})
+opened, err := transport.OpenEnvelope(built["wire"].(string))
+
+route, err := transport.BuildRouteRecord(transport.Members{"seedB64": seedB64, "did": did, "endpoint": "https://a.example/inbox"})
+checked, err := transport.VerifyRouteRecord(transport.Members{"record": route["record"]})
+
+signed, err := tools.SignTool(tools.Members{"seedB64": seedB64, "did": did, "tool": toolJSON})
+answer, err := tools.CheckTool(tools.Members{"tool": signed["tool"], "publishers": map[string]string{did: did}})
+\`\`\`
+
+### Rust
+
+\`\`\`rust
+use vouch_core::sdk;
+use vouch_core::serde_json::json;
+
+let built = sdk::build_envelope(json!({"from": did, "to": peer_did, "payload": credential_json}))?;
+let opened = sdk::open_envelope(built["wire"].as_str().unwrap_or_default())?;
+
+let route = sdk::build_route_record(json!({"seedB64": seed_b64, "did": did, "endpoint": "https://a.example/inbox"}))?;
+let checked = sdk::verify_route_record(json!({"record": route["record"]}))?;
+
+let signed = sdk::sign_tool(json!({"seedB64": seed_b64, "did": did, "tool": tool_json}))?;
+let answer = sdk::check_tool(json!({"tool": signed["tool"], "publishers": {did: did}}))?;
+\`\`\`
+
+### C++
+
+\`\`\`cpp
+// #include "vouch_media.hpp"; each call takes a vouch::Json object of members
+auto built = vouch::transport::build_envelope(envelope_members);   // from, to, payload
+auto opened = vouch::transport::open_envelope(built.at("wire").as_text());
+auto route = vouch::transport::build_route_record(route_members);  // seedB64, did, endpoint
+auto checked = vouch::transport::verify_route_record(check_members);  // record
+auto signed_tool = vouch::tools::sign_tool(tool_members);          // seedB64, did, tool
+auto answer = vouch::tools::check_tool(publisher_members);         // tool, publishers
+\`\`\`
+
+### .NET
+
+\`\`\`csharp
+var built = VouchTransport.BuildEnvelope(new JsonObject { ["from"] = did, ["to"] = peerDid, ["payload"] = credentialJson });
+var opened = VouchTransport.OpenEnvelope((string)built["wire"]!);
+
+var route = VouchTransport.BuildRouteRecord(new JsonObject { ["seedB64"] = seedB64, ["did"] = did, ["endpoint"] = "https://a.example/inbox" });
+var checkedRoute = VouchTransport.VerifyRouteRecord(new JsonObject { ["record"] = (string)route["record"]! });
+
+var signed = VouchTools.SignTool(new JsonObject { ["seedB64"] = seedB64, ["did"] = did, ["tool"] = toolJson });
+var answer = VouchTools.CheckTool(new JsonObject { ["tool"] = (string)signed["tool"]!, ["publishers"] = new JsonObject { [did] = did } });
+\`\`\`
+
+### Java
+
+\`\`\`java
+var built = VouchTransport.buildEnvelope(Map.of("from", did, "to", peerDid, "payload", credentialJson));
+var opened = VouchTransport.openEnvelope((String) built.get("wire"));
+
+var route = VouchTransport.buildRouteRecord(Map.of("seedB64", seedB64, "did", did, "endpoint", "https://a.example/inbox"));
+var checked = VouchTransport.verifyRouteRecord(Map.of("record", route.get("record")));
+
+var signed = VouchTools.signTool(Map.of("seedB64", seedB64, "did", did, "tool", toolJson));
+var answer = VouchTools.checkTool(Map.of("tool", signed.get("tool"), "publishers", Map.of(did, did)));
+\`\`\`
+
+### Swift
+
+\`\`\`swift
+let built = try VouchTransport.buildEnvelope(["from": did, "to": peerDid, "payload": credentialJson])
+let opened = try VouchTransport.openEnvelope(built["wire"] as! String)
+
+let route = try VouchTransport.buildRouteRecord(["seedB64": seedB64, "did": did, "endpoint": "https://a.example/inbox"])
+let checked = try VouchTransport.verifyRouteRecord(["record": route["record"]!])
+
+let signed = try VouchTools.signTool(["seedB64": seedB64, "did": did, "tool": toolJSON])
+let answer = try VouchTools.checkTool(["tool": signed["tool"]!, "publishers": [did: did]])
+\`\`\`
 `,
       },
       {
@@ -8091,11 +8331,16 @@ cred = build_physical_scope_credential(authority, subject_did=robot_did,
     max_force_n=80.0, max_speed_mps=2.0, max_speed_near_humans_mps=0.5, allowed_zones=["cell-3"])
 ok, scope = verify_physical_scope_credential(cred, authority_key)
 
-res = check_physical_action(scope, PhysicalAction(speed_mps=1.5, near_humans=True))
+res = check_physical_action(scope, PhysicalAction(force_n=20.0, speed_mps=1.5,
+                                                  near_humans=True, zone="cell-3"))
 # res.ok is False: 1.5 m/s is over the 0.5 m/s cap near people
 \`\`\`
 
-A limit that isn't set isn't checked, by design.
+A scope sets at least one limit, and uses only these names: \`maxForceN\`, \`maxSpeedMps\`, \`maxSpeedNearHumansMps\`, \`allowedZones\` and \`shiftWindows\`. A misspelt name or an empty scope allows nothing.
+
+The move has to give every value the scope limits. If the scope caps force, the move says its force. If it lists zones, the move says its zone. A value left out comes back as \`field_missing: zone\` (or \`force_n\`, \`speed_mps\`, \`time_hm\`), and the move is refused. A limit the scope doesn't name isn't checked, by design.
+
+A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: false\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
 
 When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks. A child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
 
@@ -8110,6 +8355,7 @@ Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summ
 - the peak speed near people
 - any zone breaches
 - one flag, \`withinEnvelope\`: did it stay inside its limits?
+- one flag, \`scopeChecked\`: was there a scope it could read in full to check against?
 
 \`\`\`python
 from vouch.profiles.robotics import liveness
@@ -8679,8 +8925,8 @@ Physical access is usually a shared badge, key or code. It can't be limited to o
 An access grant fixes that:
 
 1. The building operator signs an \`InfrastructureAccessGrant\` with \`build_access_grant\`: this robot, this resource, these operations, this zone, for this long.
-2. The robot signs an \`InfrastructureAccessRequest\` for one operation with \`build_access_request\`.
-3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check out, the grant is current, both name the same robot and resource, and the operation is allowed.
+2. The robot signs an \`InfrastructureAccessRequest\` for one operation with \`build_access_request\`, and names the zone it is in.
+3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check out, the grant is current, both name the same robot and resource, the operation is allowed, and the request comes from the grant's zone.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -8690,7 +8936,8 @@ from vouch.profiles.robotics import build_access_grant, build_access_request, au
 operator = Signer.from_keypair(generate_identity(domain="building.example.com"))
 grant = build_access_grant(operator, robot_did=robot_did, resource="door-3",
                            operations=["open", "close"], zone="cell-3", valid_seconds=3600)
-request = build_access_request(robot, robot_did=robot_did, resource="door-3", operation="open")
+request = build_access_request(robot, robot_did=robot_did, resource="door-3",
+                               operation="open", zone="cell-3")
 seen_nonces = set()   # the door's memory of used requests: each works once
 result = authorize_access(grant, request, {operator.did: operator.get_public_key_multikey()},
                           robot_key, seen_nonces=seen_nonces)   # result.ok is True

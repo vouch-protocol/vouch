@@ -75,6 +75,12 @@ right type carries a non-empty field at a path. It does not verify signatures
 *true*. A `maxForceN` of 80 N evidences that someone signed a declaration of
 80 N - not that the robot cannot exceed it.
 
+A `PhysicalCapabilityScope` counts as evidence only when the whole
+`physicalScope` can be read: it sets at least one of the five limits and uses
+only those names. The continuous-monitoring requirement needs a motion digest
+that was checked against a scope (`motionDigest.scopeChecked` is true) and
+stayed inside it (`motionDigest.withinEnvelope` is true).
+
 ---
 
 ## 1. `eu-ai-act-high-risk` - EU AI Act high-risk systems
@@ -234,8 +240,8 @@ See "Why nothing was changed in code" below.
 
 **P2, P3, P4 and P5 have since been implemented** (commit `30cc6344`).
 Requirements gained an `expect` map so a requirement can assert a *value* and not merely presence; the
-continuous-monitoring requirement now requires `motionDigest.withinEnvelope` to
-be true; the three records requirements require `logHead`; the two
+continuous-monitoring requirement now requires `motionDigest.withinEnvelope` and
+`motionDigest.scopeChecked` to be true; the three records requirements require `logHead`; the two
 hardware-binding requirements require `hardwareRoot.attestation`; and the
 ISO 10218 limits requirement requires `allowedZones`. All three
 `[demonstrated]` weaknesses above are closed, with the pinned interop digest

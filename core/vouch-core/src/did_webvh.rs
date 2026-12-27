@@ -83,6 +83,11 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::{jcs, keys, multikey, time};
 
+mod create;
+#[cfg(feature = "std")]
+pub use create::create_log_json_text;
+pub use create::{create_log, create_log_json, location, CreatePath, CreatedLog};
+
 /// Every did:webvh DID starts with this (the trailing colon included, so a
 /// did:web DID never matches it, nor it a did:web prefix check).
 pub const PREFIX: &str = "did:webvh:";

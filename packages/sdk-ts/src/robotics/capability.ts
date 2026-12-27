@@ -21,6 +21,7 @@ export const PHYSICAL_SCOPE_TYPE = 'PhysicalCapabilityScope';
 export interface PhysicalAction {
   forceN?: number;
   speedMps?: number;
+  /** Left out, the action is checked as if a person were near. Send false to say no one is near. */
   nearHumans?: boolean;
   zone?: string;
   timeHm?: string; // "HH:MM" local
@@ -88,6 +89,8 @@ export function validCap(v: unknown): boolean {
 export function parseWindow(w: unknown): [number, number] | null {
   if (w === null || typeof w !== 'object' || Array.isArray(w)) return null;
   const o = w as Record<string, unknown>;
+  // Any other member is malformed: an extra limit would be skipped if read past.
+  if (Object.keys(o).some((k) => k !== 'start' && k !== 'end')) return null;
   const start = parseHm(o.start);
   const end = parseHm(o.end);
   return start !== null && end !== null && start <= end ? [start, end] : null;
@@ -120,13 +123,23 @@ function jsonable(v: unknown): boolean {
   }
 }
 
-/** Reasons the scope itself cannot be read; empty when every set dimension is well-formed. The core checks. */
+/**
+ * Reasons the scope itself cannot be read; empty when the scope is a plain
+ * object that sets at least one limit, has only the five scope members, and
+ * every set dimension is well-formed. The core checks.
+ */
 export function scopeProblems(scope: unknown): string[] {
   if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) {
     return ['scope_malformed: not an object'];
   }
+  // A member set to undefined goes to the core as null (see rcall), so
+  // `{maxForceN: undefined}` is refused the way Python's None is.
   if (!jsonable(scope)) return ['scope_malformed: a value has no JSON form'];
-  return rcall<string[]>('scope_problems', { params: { scope } });
+  try {
+    return rcall<string[]>('scope_problems', { params: { scope } });
+  } catch {
+    return ['scope_malformed: a value has no JSON form'];
+  }
 }
 
 /**
@@ -143,31 +156,34 @@ export function verifyPhysicalScopeCredential(
 ): { ok: boolean; scope?: Record<string, unknown> } {
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
-  let r: CheckResult;
+  let scope: Record<string, unknown> | null;
   try {
-    r = rcall<CheckResult>('check_physical_action', {
-      scopeCredential: credential,
-      action: {},
+    scope = rcall<Record<string, unknown> | null>('verify_physical_scope_credential', {
+      credential,
       publicKey: k.publicKey,
       issuerDid: k.issuerDid,
-      robotDid: opts.subjectDid,
+      subjectDid: opts.subjectDid,
       now: nowArg(opts.now),
     });
   } catch {
     return { ok: false };
   }
-  if (!r.ok) return { ok: false };
-  const subject = credential.credentialSubject as Record<string, unknown>;
-  return { ok: true, scope: subject.physicalScope as Record<string, unknown> };
+  if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) return { ok: false };
+  return { ok: true, scope };
 }
 
 /**
  * Check a proposed physical action against a physical scope object, returning ok
- * plus a reason for each violation. A scope dimension that is set but
- * malformed, and an action value that is not a finite non-negative number or
- * not a strict HH:MM, are violations. An empty zone or shift-window list
- * allows nothing. Near humans, the speed cap is the lower of maxSpeedMps and
- * maxSpeedNearHumansMps. The rules run in the core.
+ * plus a reason for each violation. A scope the check cannot read in full (not
+ * a plain object, a member it does not know, no limit at all, or a dimension
+ * that is set but malformed) allows nothing, and so does an action value that
+ * is not a finite non-negative number or not a strict HH:MM. The action must
+ * give every value the scope limits (forceN for maxForceN, speedMps for either
+ * speed cap, zone for allowedZones, timeHm for shiftWindows); a value left out
+ * is refused as field_missing. Leaving out nearHumans counts as a person near,
+ * so the lower near-human speed cap applies. An empty zone or shift-window
+ * list allows nothing. Near humans, the speed cap is the lower of maxSpeedMps
+ * and maxSpeedNearHumansMps. The rules run in the core.
  */
 export function checkPhysicalAction(
   scope: Record<string, unknown>,
@@ -239,8 +255,12 @@ export function checkSignedPhysicalAction(
   keys: Keys,
   opts: CheckSignedPhysicalActionOptions = {}
 ): CheckResult {
-  const own = checkPhysicalAction({}, action);
-  if (!own.ok) return own;
+  // The action's own values are judged before any scope: the plain check runs
+  // against a stand-in scope and only its reasons about the action are kept.
+  const own = checkPhysicalAction({ maxForceN: 0 }, action).reasons.filter((x) =>
+    x.startsWith('action_malformed:')
+  );
+  if (own.length > 0) return { ok: false, reasons: own };
   const refused: CheckResult = { ok: false, reasons: [SCOPE_NOT_VERIFIED] };
   const k = keyArgs(credential, keys);
   if (!k) return refused;
@@ -275,6 +295,6 @@ export function attenuates(
   parent: Record<string, unknown>,
   child: Record<string, unknown>
 ): boolean {
-  if (!jsonable(parent) || !jsonable(child)) return false;
+  if (scopeProblems(parent).length > 0 || scopeProblems(child).length > 0) return false;
   return rbool('attenuates', { parent, child });
 }

@@ -27,6 +27,7 @@ on:
       - "tests/test_ros2_action_gate.py"
       - "vouch/profiles/robotics/**"
       - ".github/workflows/ros2.yml"
+      - "!**/*.md"
   push:
     branches: [main]
     paths:

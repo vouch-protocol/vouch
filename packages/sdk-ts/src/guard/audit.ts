@@ -321,7 +321,9 @@ export function record(recording: Recording, decision: Decided, call: Called, no
       if (here === undefined) throw new Error('there are no files here');
       state.trail = openTrail(here.fs, recording.path);
     }
-    state.trail.append(entry as unknown as Parameters<AuditTrail['append']>[0]);
+    // Each entry is synced to disk only when the trail is required: waiting
+    // for the disk on every decision is slow, and the system writes it soon.
+    state.trail['appendWith'](entry as unknown as Parameters<AuditTrail['append']>[0], recording.required);
     state.failing = false;
     return true;
   } catch (error) {

@@ -6,13 +6,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -60,6 +61,10 @@ public final class Guard {
     private final DidVersions versions;
     private final String escrowKey;
     private final long fetchBudget;
+    private final String target;
+    private final SpiffeBindings spiffe;
+    private final Consumer<Map<String, Object>> span;
+    private final List<String> partners;
     private volatile String told;
     private final Recording recording;
 
@@ -92,9 +97,14 @@ public final class Guard {
         this.escrowKey = options.escrowKey;
         this.fetchBudget = TimeUnit.SECONDS.toNanos(policy.fetchBudget());
         this.revoked = new RevokedList(policy.file(), policy.revokedList());
+        this.target = policy.target();
+        this.spiffe = options.spiffe;
+        this.span = options.span;
+        this.partners = options.partners;
         String listed = revoked.read();
         Map<String, Object> request = request("start");
         request.put("revokedList", listed);
+        if (spiffe != null) request.put("workspace", spiffe.toJson());
         GuardNative.askOrFail(core::guardRules, request, policy.source());
         sayAtStart(listed);
         this.recording = startRecording(policy, options.audit);
@@ -238,14 +248,153 @@ public final class Guard {
      * @return the decision
      */
     public Decision check(String credential, Call call) {
-        return decided(() -> call == null ? null : call.action(), () -> decide(credential, call.toJson(), null),
-                () -> shown("resource", call == null ? null : call.action(), call == null ? null : call.resource()));
+        Map<String, Object>[] sent = holder();
+        return spanned("function", sent, decided(() -> call == null ? null : call.action(),
+                () -> decide(credential, sent[0] = call.toJson(), null, null), () -> shown(sent[0])));
+    }
+
+    /**
+     * {@link #check} for a call whose amount only your tool can say. The
+     * amount is asked once every other check passed, so a refused call asks
+     * for nothing. A null refuses the call, and {@link Call#amount} is not used.
+     *
+     * @param credential the credential's JSON text as it was received, or null when none came
+     * @param call what the caller wants to do
+     * @param amount says what the call spends
+     * @return the decision
+     */
+    public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount) {
+        Objects.requireNonNull(amount, "amount");
+        Map<String, Object>[] sent = holder();
+        return spanned("function", sent, decided(() -> call == null ? null : call.action(), () -> {
+            Map<String, Object> read = call.toJson();
+            read.remove("amount");
+            return decide(credential, sent[0] = read, null, amount);
+        }, () -> shown(sent[0])));
+    }
+
+    /**
+     * Whether an A2A Agent Card's credential is good for the card. A card is
+     * shown to many, so its credential is not used up, unless
+     * {@code singleUse} is true.
+     *
+     * @param card the card, as the text you received
+     * @param singleUse use the credential up
+     * @return the decision
+     */
+    public Decision checkAgentCard(String card, boolean singleUse) {
+        Map<String, Object>[] sent = holder();
+        sent[0] = Map.of("action", "a2a.agent_card");
+        return spanned("a2a", sent, decided(() -> "a2a.agent_card", () -> {
+            Map<String, Object> input = new LinkedHashMap<>();
+            input.put("card", Objects.requireNonNull(card, "card"));
+            input.put("singleUse", singleUse);
+            return decide(input, singleUse, null, null, null);
+        }, () -> shown(sent[0])));
+    }
+
+    /** {@link #checkAgentCard} for a card whose credential is shown again and again. */
+    public Decision checkAgentCard(String card) {
+        return checkAgentCard(card, false);
+    }
+
+    /**
+     * Whether a tool call that an OpenAI model asked for may run.
+     *
+     * @param toolCall the model's tool call, as JSON text
+     * @param credential the credential that came beside it, or null when none came
+     * @param resource what the call acts on, as in {@link Tool#resource}, or null
+     * @param amount the argument that holds what the call spends, or null
+     * @return the decision. When it allows the call, give {@link Decision#arguments()} to the function.
+     */
+    public Decision checkOpenAIToolCall(String toolCall, String credential, String resource, String amount) {
+        // The call as the trail shows it: never its arguments. The core sets its logResource.
+        Map<String, Object>[] seen = holder();
+        return spanned("openai", holder(), decided(() -> null, () -> {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("fn", "openaiCall");
+            request.put("toolCall", toolCall);
+            request.put("resource", resource);
+            request.put("amount", amount);
+            Map<String, Object> read = GuardNative.ask(core::guardRules, request);
+            Map<String, Object> call = GuardNative.object(read.get("call"));
+            seen[0] = call;
+            Object arguments = read.get("arguments");
+            return decide(credential, call, arguments == null ? null : GuardNative.object(arguments), null);
+        }, () -> shownTool(seen[0])));
+    }
+
+    /** {@link #checkOpenAIToolCall} for a function whose credential is for exactly its arguments. */
+    public Decision checkOpenAIToolCall(String toolCall, String credential) {
+        return checkOpenAIToolCall(toolCall, credential, null, null);
     }
 
     /** {@link #check} for a call that is in the core's own form already. */
     Decision checkJson(String credential, Map<String, Object> call) {
-        return decided(() -> JsonReader.string(call, "action"), () -> decide(credential, call, null),
-                () -> shown("resource", text(call, "action"), text(call, "resource")));
+        return checkJson(credential, call, null);
+    }
+
+    Decision checkJson(String credential, Map<String, Object> call, Supplier<Double> amount) {
+        return spanned("function", holder(call),
+                decided(() -> JsonReader.string(call, "action"), () -> decide(credential, call, null, amount),
+                        () -> shown(call)));
+    }
+
+    /** The webhook's call, which the core made. */
+    Decision checkHasura(String credential, Map<String, Object> call) {
+        return spanned("hasura", holder(call),
+                decided(() -> JsonReader.string(call, "action"), () -> decide(credential, call, null, null),
+                        () -> shown(call)));
+    }
+
+    String target() {
+        return target;
+    }
+
+    GuardNative.Core core() {
+        return core;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object>[] holder() {
+        return (Map<String, Object>[]) new Map<?, ?>[1];
+    }
+
+    private static Map<String, Object>[] holder(Map<String, Object> call) {
+        Map<String, Object>[] held = holder();
+        held[0] = call;
+        return held;
+    }
+
+    /** Puts the decision on a span. A span never changes a decision. */
+    private Decision spanned(String transport, Map<String, Object>[] call, Decision d) {
+        if (span == null) {
+            return d;
+        }
+        try {
+            Map<String, Object> said = new LinkedHashMap<>();
+            said.put("action", call[0] == null ? null : call[0].get("action"));
+            said.put("tier", call[0] == null ? null : call[0].get("tier"));
+            Map<String, Object> decision = new LinkedHashMap<>();
+            decision.put("allowed", d.allowed());
+            decision.put("reason", d.reason());
+            decision.put("detail", d.detail());
+            decision.put("issuer", d.issuer());
+            decision.put("ruleId", d.ruleId());
+            decision.put("tier", d.tier());
+            decision.put("passport", d.passport());
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("fn", "span");
+            request.put("kind", "guard");
+            request.put("transport", transport);
+            request.put("recordRefusedIssuers", partners);
+            request.put("call", said);
+            request.put("decision", decision);
+            span.accept(GuardNative.ask(core::guardRules, request));
+        } catch (Throwable e) {
+            LOGGER.log(Level.FINE, "Vouch Protocol: no span ({0})", e.getClass().getSimpleName());
+        }
+        return d;
     }
 
     /**
@@ -302,8 +451,8 @@ public final class Guard {
     public Decision checkToolCall(String paramsJson, Tool tool) {
         String[] action = {null};
         // The call as the trail shows it: never its arguments.
-        String[] logResource = {null};
-        return decided(() -> action[0], () -> {
+        Map<String, Object>[] seen = holder();
+        return spanned("mcp", holder(), decided(() -> action[0], () -> {
             Map<String, Object> request = new LinkedHashMap<>();
             request.put("fn", "toolCall");
             request.put("params", JsonReader.objectStrict(paramsJson));
@@ -319,9 +468,9 @@ public final class Guard {
             // The call goes back to the core exactly as it came: it can say that it must be refused.
             Map<String, Object> call = GuardNative.object(read.get("call"));
             action[0] = JsonReader.string(call, "action");
-            logResource[0] = text(call, "logResource");
-            return decide((String) credential, call, GuardNative.object(read.get("arguments")));
-        }, () -> shown("logResource", action[0], logResource[0]));
+            seen[0] = call;
+            return decide((String) credential, call, GuardNative.object(read.get("arguments")), null);
+        }, () -> shownTool(seen[0])));
     }
 
     // -- the decision ---------------------------------------------------------
@@ -343,12 +492,14 @@ public final class Guard {
         } catch (Throwable e) {
             decision = Decision.unfinished(nameOf(e), action.get());
         }
+        // Recorded first, then logged once: a refusal for the trail is the one line.
+        decision = recorded(seen, decision);
         try {
             log.write(decision.log(), decision);
         } catch (Throwable e) {
             decision = Decision.unfinished("the log: " + nameOf(e), action.get());
         }
-        return recorded(seen, decision);
+        return decision;
     }
 
     // -- the audit trail ------------------------------------------------------
@@ -431,13 +582,7 @@ public final class Guard {
         if (written || !r.required) {
             return decision;
         }
-        Decision refused = Decision.auditNotWritten(decision);
-        try {
-            log.write(refused.log(), refused);
-        } catch (Throwable e) {
-            // It is a refusal either way.
-        }
-        return refused;
+        return Decision.auditNotWritten(decision);
     }
 
     /** Says what the core said about the audit trail, if anything, on the logger {@code vouch.audit}. */
@@ -451,12 +596,31 @@ public final class Guard {
         }
     }
 
-    /** The call as the audit trail shows it. */
-    private static Map<String, Object> shown(String name, String action, String resource) {
-        Map<String, Object> call = new LinkedHashMap<>();
-        call.put("action", action);
-        call.put(name, resource);
-        return call;
+    /**
+     * The call as the audit trail shows it: its action, and the resource a
+     * tool call's template made ({@code logResource}) or else its resource.
+     * A call not read yet shows neither.
+     */
+    private static Map<String, Object> shown(Map<String, Object> call) {
+        if (call != null && call.containsKey("logResource")) {
+            return shownTool(call);
+        }
+        Map<String, Object> seen = new LinkedHashMap<>();
+        seen.put("action", call == null ? null : text(call, "action"));
+        if (call == null) {
+            seen.put("logResource", null);
+        } else {
+            seen.put("resource", text(call, "resource"));
+        }
+        return seen;
+    }
+
+    /** A tool call as the audit trail shows it: never its arguments, only the resource its template made, or null. */
+    private static Map<String, Object> shownTool(Map<String, Object> call) {
+        Map<String, Object> seen = new LinkedHashMap<>();
+        seen.put("action", call == null ? null : text(call, "action"));
+        seen.put("logResource", call == null ? null : text(call, "logResource"));
+        return seen;
     }
 
     /** A member that is text, or null. */
@@ -470,13 +634,29 @@ public final class Guard {
      * This loop only brings what the core asks for, and the core sees all of it
      * again in each round.
      */
-    private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments) throws Exception {
+    private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments,
+            Supplier<Double> amount) throws Exception {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("credential", credential);
+        input.put("call", call);
+        String voucher = call.get("sessionVoucher") == null ? null : GuardNative.write(call.get("sessionVoucher"));
+        return decide(input, !Boolean.FALSE.equals(call.get("consume")), voucher, arguments, amount);
+    }
+
+    /**
+     * {@code input} says which call this is: {@code credential} and
+     * {@code call}, or {@code card} and {@code singleUse}. {@code consume}:
+     * the credential is used up.
+     */
+    @SuppressWarnings("unchecked")
+    private Decision decide(Map<String, Object> input, boolean consume, String voucher, Map<String, Object> arguments,
+            Supplier<Double> amount) throws Exception {
         Map<String, Object> request = request("step");
-        request.put("credential", credential);
-        request.put("call", call);
+        request.putAll(input);
         request.put("revokedList", revokedNow());
         if (escrowKey != null) request.put("escrowKey", escrowKey);
-        String voucher = call.get("sessionVoucher") == null ? null : GuardNative.write(call.get("sessionVoucher"));
+        if (spiffe != null) request.put("workspace", spiffe.toJson());
+        if (amount != null) ((List<String>) request.get("can")).add("amount");
         Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
         String[] trouble = {null}; // what went wrong here, after which no yes can follow
         long started = System.nanoTime();
@@ -488,7 +668,7 @@ public final class Guard {
             Map<String, Object> answer = GuardNative.ask(core::guardRules, request);
             String next = JsonReader.string(answer, "next");
             if ("fetch".equals(next)) {
-                fetch(GuardNative.object(answer.get("fetch")), answers, voucher, started);
+                fetch(GuardNative.object(answer.get("fetch")), answers, voucher, started, amount);
                 continue;
             }
             if (!keepVersions(GuardNative.object(answer.get("seen")))) {
@@ -497,7 +677,7 @@ public final class Guard {
             Decision decision;
             if ("done".equals(next)) {
                 decision = new Decision(noted(answer.get("decision"), trouble[0]), arguments);
-                if (decision.allowed() && !Boolean.FALSE.equals(call.get("consume"))) {
+                if (decision.allowed() && consume) {
                     throw new BadAnswer("the core allowed a call and did not mark its credential used");
                 }
             } else if ("mark".equals(next)) {
@@ -542,7 +722,19 @@ public final class Guard {
             return ifUsed;
         }
         // A slow store can forget a key that ends while it answers, and then call it new.
-        stillGood(now, expiresAt);
+        Instant after = stillGood(now, expiresAt);
+        // A binding may end while the store is asked.
+        Object bound = answer.get("bindingUntil");
+        if (bound != null) {
+            double until = ((Number) bound).doubleValue();
+            if (after.getEpochSecond() + after.getNano() / 1e9 > until) {
+                Decision ended = new Decision(answer.get("ifBindingEnded"), null);
+                if (ended.allowed()) {
+                    throw new BadAnswer("the core allowed a call whose binding had ended");
+                }
+                return ended;
+            }
+        }
         return ifFirst;
     }
 
@@ -569,11 +761,23 @@ public final class Guard {
 
     /** Brings what the core asked for. A null says that it could not be had. */
     private void fetch(Map<String, Object> wanted, Map<String, Map<String, Object>> answers,
-            String voucher, long started) {
+            String voucher, long started, Supplier<Double> amount) {
         if (wanted.isEmpty()) {
             throw new BadAnswer("the core asked for nothing");
         }
         for (Map.Entry<String, Object> kind : wanted.entrySet()) {
+            if (amount != null && kind.getKey().equals("amount")) {
+                Double said = null;
+                try {
+                    said = amount.get();
+                } catch (RuntimeException e) {
+                    // No amount: the core refuses the call.
+                }
+                Map<String, Object> call = new LinkedHashMap<>();
+                call.put("call", said == null || !Double.isFinite(said) ? null : said);
+                answers.put("amount", call);
+                continue;
+            }
             Ask from = sources.get(kind.getKey());
             if (from == null) {
                 throw new BadAnswer("the core asked for something this guard cannot fetch");
@@ -747,6 +951,9 @@ public final class Guard {
         DidVersions versions = DidVersions.SHARED;
         private String escrowKey;
         private Audit audit;
+        private SpiffeBindings spiffe;
+        private Consumer<Map<String, Object>> span;
+        private List<String> partners = Collections.emptyList();
 
         /** The settings a guard has by itself. */
         public Options() {}
@@ -850,6 +1057,67 @@ public final class Guard {
          */
         public Options escrowKey(String multikey) {
             this.escrowKey = Objects.requireNonNull(multikey, "multikey");
+            return this;
+        }
+
+        /**
+         * Ask whether a DID is on a revocation registry. The guard asks about
+         * the signer, and about who gave and who got each grant. A null or an
+         * exception refuses the call: not knowing is not a no.
+         *
+         * @param source the function
+         * @return this
+         */
+        public Options revocationRegistry(Source<Boolean> source) {
+            return source("registry", source, revoked -> revoked);
+        }
+
+        /**
+         * Ask a {@link RevocationRegistry}.
+         *
+         * @param registry the registry
+         * @return this
+         */
+        public Options revocationRegistry(RevocationRegistry registry) {
+            Objects.requireNonNull(registry, "registry");
+            return revocationRegistry((Source<Boolean>) registry::isRevoked);
+        }
+
+        /**
+         * Check each grant of a chain against these authority epochs.
+         *
+         * @param epochs the epochs
+         * @return this
+         */
+        public Options authorityEpochs(AuthorityEpochs epochs) {
+            Objects.requireNonNull(epochs, "epochs");
+            return source("epochs", epochs::said, by -> Collections.singletonMap("by", by));
+        }
+
+        /**
+         * Check which workload calls, against these bindings. A guard without
+         * them refuses a call that names a workload.
+         *
+         * @param bindings the bindings
+         * @return this
+         */
+        public Options spiffe(SpiffeBindings bindings) {
+            this.spiffe = Objects.requireNonNull(bindings, "bindings");
+            return this;
+        }
+
+        /**
+         * Take one span for each decision, to put on your tracer:
+         * {@code {"name", "attributes", "events"}}. An error from the hook
+         * changes no decision.
+         *
+         * @param hook the function
+         * @param partners the DIDs whose refusals a span may name
+         * @return this
+         */
+        public Options onSpan(Consumer<Map<String, Object>> hook, String... partners) {
+            this.span = Objects.requireNonNull(hook, "hook");
+            this.partners = Arrays.asList(partners.clone());
             return this;
         }
 

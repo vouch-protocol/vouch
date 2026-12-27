@@ -277,6 +277,110 @@ static void test_no_secrets() {
   }
 }
 
+// -- every door: one entry and one log line for each answer ---------------------------
+
+static void test_every_door() {
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const Folder folder;
+  const std::string did = agent.did();
+  const std::string policy = folder.write(
+      "vouch-policy.json",
+      "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + did + "\"]}, \"rules\": [{\"did\": \"" +
+          did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}, {\"action\": "
+                "\"hasura.request\", \"resource\": \"graphql/orders\"}]}]}");
+  std::vector<std::string> lines;
+  vouch::GuardOptions options;
+  options.log = [&](const std::string& line) { lines.push_back(line); };
+  std::optional<vouch::Guard> made;
+  said([&] { made.emplace(vouch::Policy::load(policy), options); });
+  const vouch::Guard& gate = *made;
+  const std::string secret = "4111-1111-1111-1111";
+  const std::string tool = "{\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"id\\\":7,\\\"card\\\":\\\"" +
+                           secret + "\\\"}\"}}";
+  const vouch::Decision openai = gate.check_openai_tool_call(tool, agent.sign("read", "crm", "customers/7"),
+                                                             "customers/{id}");
+  check(openai.allowed(), "an openai call: " + openai.reason() + " " + openai.note());
+  check(!gate.check_openai_tool_call(tool, ""), "an openai call with no credential");
+  check(!gate.check_openai_tool_call("[", ""), "an openai call that cannot be read");
+  check(!gate.check_agent_card("{}"), "a card that is no card");
+  vouch::HasuraWebhook webhook(gate, "graphql/orders");
+  check(webhook.authenticate({{"Vouch-Credential", agent.sign("hasura.request", "crm", "graphql/orders")}}).allowed,
+        "a hasura request");
+  check(!webhook.authenticate({}).allowed, "a hasura request with no credential");
+  check(!gate.check_with_amount("", kRead, [] { return std::optional<double>(1); }), "check with amount");
+  const std::vector<Json> got = entries(folder.trail());
+  check(got.size() == 7 && lines.size() == 7, "one entry and one line each: " + std::to_string(got.size()) + " " +
+                                                  std::to_string(lines.size()));
+  check(!contains(read_file(folder.trail()), secret), "no argument of an openai call in the trail");
+  if (got.size() == 7) {
+    check(got[0].at("action").as_text() == "read" && got[0].at("decision").as_text() == "allowed" &&
+              got[0].find("resource") == nullptr,
+          "the openai call shows no resource: the core sets none: " + got[0].dump());
+    const Json* unread = got[2].find("action");
+    check(unread == nullptr || unread->is_null(), "a call not read shows no action: " + got[2].dump());
+    check(got[3].at("action").as_text() == "operate", "the card's action: " + got[3].dump());
+    check(got[4].at("action").as_text() == "hasura.request" && got[4].at("decision").as_text() == "allowed",
+          "the hasura request: " + got[4].dump());
+    check(got[6].at("action").as_text() == "read" && got[6].at("resource").as_text() == "customers/7",
+          "check with amount: " + got[6].dump());
+  }
+}
+
+// -- required: the refusal's note and its one line ----------------------------------
+
+static void test_required_refusal_line() {
+  if (is_root()) {
+    std::printf("  skip: running as root, a read-only folder can still be written\n");
+    skipped++;
+    return;
+  }
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const Folder folder;
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did(), "{\"required\": true}"));
+  std::vector<std::string> lines;
+  vouch::GuardOptions options;
+  options.log = [&](const std::string& line) { lines.push_back(line); };
+  std::optional<vouch::Guard> gate;
+  said([&] { gate.emplace(vouch::Policy::load(policy), options); });
+  chmod(folder.path.c_str(), 0500);
+  const vouch::Decision no = gate->check(agent.sign("read", "crm", "customers/7"), kRead);
+  const vouch::Decision tool = gate->check_tool_call("{\"name\":\"read\",\"arguments\":{}}");
+  chmod(folder.path.c_str(), 0700);
+  check(!no.allowed() && no.reason() == vouch::REASON_AUDIT_NOT_WRITTEN && no.note() == "audit_not_written",
+        "the note: " + no.note());
+  check(tool.reason() == vouch::REASON_AUDIT_NOT_WRITTEN && tool.note() == "audit_not_written",
+        "a tool call: the same note");
+  check(lines.size() == 2, "one line for each refusal: " + std::to_string(lines.size()));
+  for (const std::string& line : lines) {
+    check(contains(line, "audit not written") && !contains(line, "ALLOW"), "only the refusal's line: " + line);
+  }
+}
+
+// -- a current folder that was removed -----------------------------------------------
+
+static void test_removed_folder() {
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const Folder folder;
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const fs::path back = fs::current_path();
+  std::string gone = (fs::temp_directory_path() / "vouch-gone-XXXXXX").string();
+  if (mkdtemp(&gone[0]) == nullptr) std::abort();
+  fs::current_path(gone);
+  fs::remove(gone);
+  std::string error;
+  try {
+    std::optional<vouch::Guard> gate;
+    said([&] { gate.emplace(vouch::Policy::load(policy)); });
+    check(gate->audit_path() == folder.trail(), "a policy file: its own folder");
+    check(gate->check(agent.sign("read", "crm", "customers/7"), kRead).allowed(), "it serves");
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  fs::current_path(back);
+  check(error.empty(), "a guard from a policy file starts with the current folder removed: " + error);
+  check(entries(folder.trail()).size() == 1, "and records");
+}
+
 // -- planted files ------------------------------------------------------------------
 
 static void test_planted() {
@@ -417,6 +521,9 @@ int main(int argc, char** argv) {
   test_planted();
   test_off();
   test_two_writers();
+  test_every_door();
+  test_required_refusal_line();
+  test_removed_folder();
   std::printf("guard audit: %d passed, %d failed, %d skipped\n", passed, failures, skipped);
   return failures == 0 ? 0 : 1;
 }

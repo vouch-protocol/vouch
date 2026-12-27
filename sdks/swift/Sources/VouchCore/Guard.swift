@@ -19,10 +19,15 @@ public struct Call: Sendable {
     /// Whether the credential works once. Leave it true for every call. False is
     /// for a published document that many may read.
     public var consume: Bool
+    /// The caller's workload, as your server read it from its mTLS certificate. A
+    /// guard with no ``SpiffeBindings`` refuses a call that has one.
+    public var peerSpiffeId: String?
+    /// A `VouchSpiffeBinding` that came with the call, as JSON.
+    public var spiffeBinding: String?
 
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
-        sessionVoucher: String? = nil, consume: Bool = true
+        sessionVoucher: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil
     ) {
         self.action = action
         self.resource = resource
@@ -31,6 +36,8 @@ public struct Call: Sendable {
         self.amount = amount
         self.sessionVoucher = sessionVoucher
         self.consume = consume
+        self.peerSpiffeId = peerSpiffeId
+        self.spiffeBinding = spiffeBinding
     }
 }
 
@@ -116,7 +123,7 @@ public struct Decision: Sendable {
         detail = nil
         help = Vouch.help(forReason: GuardReason.auditNotWritten, detail: nil)
         code = nil
-        note = "the audit trail could not be written"
+        note = "audit_not_written"
         issuer = was.issuer
         ruleId = nil
         tier = was.tier
@@ -230,7 +237,10 @@ public final class Guard: @unchecked Sendable {
     private let escrowKey: String?
     private let clock: () throws -> Date
     private let log: (String) throws -> Void
-    private let core: GuardCore
+    let core: GuardCore
+    private let spiffe: SpiffeBindings?
+    private let onSpan: ((String) throws -> Void)?
+    private let partners: [String]
     private let versions: SeenVersions
     private let listLock = NSLock()
     private var listProblem: String?
@@ -268,6 +278,14 @@ public final class Guard: @unchecked Sendable {
     ///     and the highest epoch it gave. A grant from another epoch is refused.
     ///   - escrowKey: the Ed25519 key, as Multikey text, of the escrow that seals
     ///     intents, for a tier that sets `intentSealMaxAge`.
+    ///   - revocationRegistry: says whether a DID is on a revocation registry, such as
+    ///     ``RevocationRegistry/isRevoked(_:)``. The guard asks about the signer, and
+    ///     about who gave and who got each grant. Nil or an error refuses the call.
+    ///   - authorityEpochs: the epochs each grant of a chain is checked against.
+    ///   - spiffe: the SPIFFE bindings that say which workload may call.
+    ///   - onSpan: takes one span for each decision, as JSON: `{"name", "attributes",
+    ///     "events"}`. An error from it changes no decision.
+    ///   - spanPartners: the DIDs whose refusals a span may name.
     ///   - clock: the time, for tests.
     ///   - log: gets one safe line for each decision. The default writes it to
     ///     standard error.
@@ -283,14 +301,28 @@ public final class Guard: @unchecked Sendable {
         fetchDidLog: Fetch? = nil, fetchStatusList: Fetch? = nil,
         authoritySource: ((_ did: String, _ sessionVoucher: String?) throws -> String?)? = nil,
         lastPulse: ((String) throws -> Date?)? = nil, epochs: ((String) throws -> [String: Int]?)? = nil,
-        escrowKey: String? = nil, clock: @escaping () throws -> Date = { Date() },
+        escrowKey: String? = nil, revocationRegistry: ((String) throws -> Bool?)? = nil,
+        authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
+        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        clock: @escaping () throws -> Date = { Date() },
         log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }, audit: Audit? = nil
     ) throws {
+        var sources = Guard.sources(
+            fetchDocument, fetchDidLog, fetchStatusList, authoritySource, lastPulse, epochs, .shared)
+        if let ask = revocationRegistry {
+            sources.append(("registry", { did, _ in try ask(did).map(Json.bool) ?? .null }))
+        }
+        if let kept = authorityEpochs {
+            sources.removeAll { $0.kind == "epochs" }
+            sources.append(("epochs", { did, _ in
+                let by = kept.said(did).map { Json.Member($0.key, .number(String($0.value))) }
+                return .object([Json.Member("by", .object(by))])
+            }))
+        }
         try self.init(
-            policy: policy.policy(), core: .native, replayStore: replayStore,
-            sources: Guard.sources(
-                fetchDocument, fetchDidLog, fetchStatusList, authoritySource, lastPulse, epochs, .shared),
-            escrowKey: escrowKey, clock: clock, log: log, audit: audit)
+            policy: policy.policy(), core: .native, replayStore: replayStore, sources: sources,
+            escrowKey: escrowKey, spiffe: spiffe, onSpan: onSpan, spanPartners: spanPartners, clock: clock, log: log,
+            audit: audit)
     }
 
     /// The functions a developer gave, each with the form its answers take. A text
@@ -330,9 +362,10 @@ public final class Guard: @unchecked Sendable {
 
     init(
         policy: Policy, core: GuardCore, replayStore: ReplayStore? = nil, sources: [Source] = [],
-        versions: SeenVersions = .shared, escrowKey: String? = nil, clock: @escaping () throws -> Date = { Date() },
-        log: @escaping (String) throws -> Void = { _ in }, audit: Audit? = nil,
-        say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError
+        versions: SeenVersions = .shared, escrowKey: String? = nil, spiffe: SpiffeBindings? = nil,
+        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
+        audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError
     ) throws {
         guard replayStore != nil || policy.replayStore == "memory" else {
             throw PolicyError(
@@ -345,6 +378,9 @@ public final class Guard: @unchecked Sendable {
         self.sources = sources
         self.versions = versions
         self.escrowKey = escrowKey
+        self.spiffe = spiffe
+        self.onSpan = onSpan
+        self.partners = spanPartners
         self.clock = clock
         self.log = log
         self.say = say
@@ -356,6 +392,7 @@ public final class Guard: @unchecked Sendable {
             try core.askGuard([
                 Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
                 Json.Member("revokedList", .text(list)), Json.Member("can", can),
+                Json.Member("workspace", spiffe?.json ?? .null),
             ])
         }
         guard answer["errors"] != nil else {
@@ -380,7 +417,7 @@ public final class Guard: @unchecked Sendable {
             try core.askAudit([
                 Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
                 Json.Member("policyFile", .text(policy.file)),
-                Json.Member("folder", .string(FileManager.default.currentDirectoryPath)),
+                Json.Member("folder", .text(Guard.workingFolder())),
                 Json.Member("given", audit?.given ?? .null),
             ])
         }
@@ -392,16 +429,25 @@ public final class Guard: @unchecked Sendable {
             on: isTrue(answer["ok"]))
     }
 
+    /// The working directory, or nil when it cannot be read, as when it was
+    /// removed. It counts only for a policy with no file, and the core refuses
+    /// only there.
+    private static func workingFolder() -> String? {
+        guard let path = getcwd(nil, 0) else { return nil }
+        defer { free(path) }
+        return String(cString: path)
+    }
+
     private static func isTrue(_ value: Json?) -> Bool {
         if case .bool(true)? = value { return true }
         return false
     }
 
     /// Write the decision to the audit trail, before it goes back. When the
-    /// policy requires an entry and it could not be written, the answer is a no.
-    /// A clock or a writer that fails is an entry not written.
-    private func recorded(_ call: [Json.Member], _ decision: Decision) -> Decision {
-        guard let recording = recording, recording.on || recording.required else { return decision }
+    /// policy requires an entry and it could not be written, gives the refusal
+    /// to answer instead. A clock or a writer that fails is an entry not written.
+    private func recorded(_ call: [Json.Member], _ decision: Decision) -> Decision? {
+        guard let recording = recording, recording.on || recording.required else { return nil }
         var written = false
         do {
             let answer = try core.askAudit([
@@ -422,10 +468,8 @@ public final class Guard: @unchecked Sendable {
         } catch {
             // Not written.
         }
-        if written || !recording.required { return decision }
-        let refused = Decision(auditNotWrittenAfter: decision)
-        try? log("DENY   -  -  -  \(GuardReason.auditNotWritten)")
-        return refused
+        if written || !recording.required { return nil }
+        return Decision(auditNotWrittenAfter: decision)
     }
 
     private var can: Json { .array(sources.map { .string($0.kind) }) }
@@ -437,22 +481,105 @@ public final class Guard: @unchecked Sendable {
     /// `credential` is the text the caller sent, unchanged, or nil when the caller
     /// sent none. After a yes the credential is used up.
     public func check(_ credential: String?, _ call: Call) -> Decision {
+        checked(credential, call, amount: nil)
+    }
+
+    /// The same as `check`, for a call whose amount only your tool can say.
+    /// `amount` is asked once every other check passed, so a refused call asks for
+    /// nothing. Nil refuses the call, and ``Call/amount`` is not used.
+    public func checkWithAmount(_ credential: String?, _ call: Call, amount: () -> Double?) -> Decision {
+        withoutActuallyEscaping(amount) { checked(credential, call, amount: $0) }
+    }
+
+    /// Whether an A2A Agent Card's credential is good for the card. `card` is the
+    /// text you received. A card is shown to many, so its credential is not used
+    /// up, unless `singleUse` is true.
+    public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision {
+        let call = Json.object([Json.Member("action", .string("a2a.agent_card"))])
+        return spanned("a2a", call) {
+            settled({ Guard.shown(call) }) {
+                try decide(
+                    input: [Json.Member("card", .string(card)), Json.Member("singleUse", .bool(singleUse))],
+                    consume: singleUse, voucher: nil, amount: nil)
+            }
+        }
+    }
+
+    /// Whether a tool call an OpenAI model asked for may run. `toolCall` is the
+    /// call as JSON text, and `credential` came beside it. `resource` and `amount`
+    /// are as in ``checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)``.
+    /// Run the function with ``Decision/arguments``.
+    public func checkOpenAIToolCall(
+        _ toolCall: String, credential: String?, resource: String? = nil, amount: String? = nil
+    ) -> Decision {
+        // The call as the trail shows it: never its arguments. The core sets its logResource.
+        var seen = Guard.shown(nil)
+        return spanned("openai", .null) {
+            settled({ seen }) {
+                let read = try core.askGuard([
+                    Json.Member("fn", .string("openaiCall")), Json.Member("toolCall", .string(toolCall)),
+                    Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
+                ])
+                guard let call = read["call"], call.members != nil, let arguments = read["arguments"] else {
+                    throw GuardFailure.badAnswer
+                }
+                seen = Guard.shown(tool: call)
+                var (decision, line) = try decide(credential, call)
+                if decision.allowed { decision.arguments = arguments.text }
+                return (decision, line)
+            }
+        }
+    }
+
+    private func checked(_ credential: String?, _ call: Call, amount: (() -> Double?)?) -> Decision {
+        var sent = Json.null
         let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
-        return recorded(seen, decided {
-            guard call.amount?.isFinite != false else { throw GuardFailure.badAmount }
+        let decision = settled({ seen }) {
+            guard call.amount?.isFinite != false || amount != nil else { throw GuardFailure.badAmount }
             var members = [
                 Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource)),
             ]
-            for (name, value) in [("target", call.target), ("tier", call.tier)] {
+            for (name, value) in [("target", call.target), ("tier", call.tier), ("peerSpiffeId", call.peerSpiffeId)] {
                 if let value = value { members.append(Json.Member(name, .string(value))) }
             }
-            if let amount = call.amount { members.append(Json.Member("amount", .number(String(amount)))) }
-            if let voucher = call.sessionVoucher {
-                members.append(Json.Member("sessionVoucher", try JsonReader.read(voucher)))
+            if amount == nil, let spent = call.amount { members.append(Json.Member("amount", .number(String(spent)))) }
+            for (name, value) in [("sessionVoucher", call.sessionVoucher), ("spiffeBinding", call.spiffeBinding)] {
+                if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
             members.append(Json.Member("consume", .bool(call.consume)))
-            return try decide(credential, .object(members))
-        })
+            sent = .object(members)
+            return try decide(credential, sent, amount: amount)
+        }
+        return spanned("function", sent) { decision }
+    }
+
+    /// Puts the decision on a span. A span never changes a decision.
+    func spanned(_ transport: String, _ call: Json, _ decide: () -> Decision) -> Decision {
+        let decision = decide()
+        guard let onSpan = onSpan else { return decision }
+        do {
+            let passport = try decision.passport.map(JsonReader.read) ?? .null
+            let span = try core.askGuard([
+                Json.Member("fn", .string("span")), Json.Member("kind", .string("guard")),
+                Json.Member("transport", .string(transport)),
+                Json.Member("recordRefusedIssuers", .array(partners.map(Json.string))),
+                Json.Member(
+                    "call",
+                    .object([Json.Member("action", call["action"] ?? .null), Json.Member("tier", call["tier"] ?? .null)])),
+                Json.Member(
+                    "decision",
+                    .object([
+                        Json.Member("allowed", .bool(decision.allowed)), Json.Member("reason", .text(decision.reason)),
+                        Json.Member("detail", .text(decision.detail)), Json.Member("issuer", .text(decision.issuer)),
+                        Json.Member("ruleId", .text(decision.ruleId)), Json.Member("tier", .text(decision.tier)),
+                        Json.Member("passport", passport),
+                    ])),
+            ])
+            try onSpan(span.text)
+        } catch {
+            // No span. The decision stands.
+        }
+        return decision
     }
 
     /// Decide an MCP `tools/call`, from its `params` as JSON. The credential is read
@@ -475,8 +602,9 @@ public final class Guard: @unchecked Sendable {
         schemaDefaults: String? = nil
     ) -> Decision {
         // The call as the trail shows it: never its arguments.
-        var seen = [Json.Member("action", .null), Json.Member("logResource", .null)]
-        let decision = decided {
+        var seen = Guard.shown(nil)
+        return spanned("mcp", .null) {
+            settled({ seen }) {
             let read = try core.askGuard([
                 Json.Member("fn", .string("toolCall")), Json.Member("params", try JsonReader.read(paramsJson)),
                 Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
@@ -487,15 +615,12 @@ public final class Guard: @unchecked Sendable {
                 let call = read["call"], call.members != nil,
                 let arguments = read["arguments"], arguments.members != nil
             else { throw GuardFailure.badAnswer }
-            seen = [
-                Json.Member("action", .text(call["action"]?.string)),
-                Json.Member("logResource", .text(call["logResource"]?.string)),
-            ]
+            seen = Guard.shown(tool: call)
             var (decision, line) = try decide(credential.string, call)
             if decision.allowed { decision.arguments = arguments.text }
             return (decision, line)
+            }
         }
-        return recorded(seen, decision)
     }
 
     /// Run `body` only when the call may run, and give back what it gives.
@@ -544,50 +669,93 @@ public final class Guard: @unchecked Sendable {
 
     // MARK: Deciding
 
-    /// The decision `work` reaches, once it is in the log and the audit trail.
-    func settled(_ work: () throws -> (Decision, line: String)) -> Decision {
-        recorded([Json.Member("action", .null)], decided(work))
-    }
-
-    /// The decision `work` reaches, once it is in the log. Anything thrown on the
-    /// way, by the log too, is a refusal.
-    private func decided(_ work: () throws -> (Decision, line: String)) -> Decision {
-        let decision: Decision
+    /// The decision `work` reaches, recorded in the audit trail and then logged
+    /// as one line. `seen` gives the call as the trail shows it, once the work is
+    /// done. Anything thrown on the way, by the log too, is a refusal.
+    func settled(
+        _ seen: () -> [Json.Member] = { Guard.shown(nil) }, _ work: () throws -> (Decision, line: String)
+    ) -> Decision {
+        var decision: Decision
+        var line: String
         do {
-            let (decided, line) = try work()
-            do {
-                try log(line)
-            } catch where !decided.allowed {
-                // It was refused already. The caller still hears why.
-            }
-            decision = decided
+            (decision, line) = try work()
         } catch {
-            let refusal = Decision(failure: error)
-            try? log("DENY   -  -  -  \(refusal.reason ?? "") [\(refusal.note ?? "")]")
-            decision = refusal
+            decision = Decision(failure: error)
+            line = Guard.failureLine(decision)
+        }
+        // Recorded first, then logged once: a refusal for the trail is the one line.
+        if let refused = recorded(seen(), decision) {
+            decision = refused
+            line = Guard.failureLine(refused)
+        }
+        do {
+            try log(line)
+        } catch where !decision.allowed {
+            // It was refused already. The caller still hears why.
+        } catch {
+            decision = Decision(failure: error)
+            try? log(Guard.failureLine(decision))
         }
         return decision
     }
 
+    /// The log line of a refusal of this SDK's own.
+    private static func failureLine(_ refusal: Decision) -> String {
+        "DENY   -  -  -  \(refusal.reason ?? "") [\(refusal.note ?? "")]"
+    }
+
+    /// What the audit trail shows of a call: its action, and the resource a tool
+    /// call's template made (`logResource`, never its arguments) or else the
+    /// resource. A call not read yet shows neither.
+    static func shown(_ call: Json?) -> [Json.Member] {
+        guard let call = call, call.members != nil else {
+            return [Json.Member("action", .null), Json.Member("logResource", .null)]
+        }
+        if call["logResource"] != nil { return shown(tool: call) }
+        return [
+            Json.Member("action", .text(call["action"]?.string)), Json.Member("resource", .text(call["resource"]?.string)),
+        ]
+    }
+
+    /// A tool call as the audit trail shows it: never its arguments, only the
+    /// resource its template made, or null.
+    static func shown(tool call: Json) -> [Json.Member] {
+        [Json.Member("action", .text(call["action"]?.string)), Json.Member("logResource", .text(call["logResource"]?.string))]
+    }
+
     /// Ask the core, fetch what it wants, and ask again, until it is done. `call` is
     /// handed over as it is.
-    func decide(_ credential: String?, _ call: Json) throws -> (Decision, line: String) {
+    func decide(_ credential: String?, _ call: Json, amount: (() -> Double?)? = nil) throws -> (Decision, line: String) {
         var usedOnce = true
         if case .bool(false)? = call["consume"] { usedOnce = false }
+        return try decide(
+            input: [Json.Member("credential", .text(credential)), Json.Member("call", call)], consume: usedOnce,
+            voucher: call["sessionVoucher"]?.text, amount: amount)
+    }
+
+    /// `input` says which call this is: `credential` and `call`, or `card` and
+    /// `singleUse`. `consume`: the credential is used up.
+    private func decide(
+        input: [Json.Member], consume usedOnce: Bool, voucher: String?, amount: (() -> Double?)?
+    ) throws -> (Decision, line: String) {
         let list = try revokedText()
         let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
         var answers = sources.map { (kind: $0.kind, held: [Json.Member]()) }
+        let workspace = spiffe?.json
+        var can = sources.map { Json.string($0.kind) }
+        if amount != nil { can.append(.string("amount")) }
         var now = Date.distantPast
         for _ in 0..<Guard.mostRounds {
             // The time of each round, which never goes back within one check.
             now = max(now, try time())
             var question = [
                 Json.Member("fn", .string("step")), Json.Member("policy", .string(policy.text)),
-                Json.Member("credential", .text(credential)), Json.Member("call", call),
                 Json.Member("now", .string(Guard.protocolTime(now))), Json.Member("revokedList", .text(list)),
-                Json.Member("can", can),
+                Json.Member("can", .array(can)),
                 Json.Member("answers", .object(answers.map { Json.Member($0.kind, .object($0.held)) })),
             ]
+            question += input
+            if let workspace = workspace { question.append(Json.Member("workspace", workspace)) }
             if let escrowKey = escrowKey { question.append(Json.Member("escrowKey", .string(escrowKey))) }
             let answer = try core.askGuard(question)
             let next = answer["next"]?.string
@@ -599,7 +767,7 @@ public final class Guard: @unchecked Sendable {
             case "mark":
                 return try mark(answer, now: now)
             case "fetch":
-                try fetch(answer["fetch"], voucher: call["sessionVoucher"]?.text, into: &answers, until: fetchUntil)
+                try fetch(answer["fetch"], voucher: voucher, amount: amount, into: &answers, until: fetchUntil)
             default:
                 throw GuardFailure.badAnswer
             }
@@ -637,18 +805,31 @@ public final class Guard: @unchecked Sendable {
             return try finished(answer["ifFailed"], yesMayStand: false)
         }
         guard firstUse else { return try finished(answer["ifUsed"], yesMayStand: false) }
-        _ = try timeNow()
+        let after = try timeNow()
+        // A binding may end while the store is asked.
+        if let bound = answer["bindingUntil"] {
+            guard case .number(let digits) = bound, let until = Double(digits) else { throw GuardFailure.badAnswer }
+            if after.timeIntervalSince1970 > until {
+                return try finished(answer["ifBindingEnded"], yesMayStand: false)
+            }
+        }
         return try finished(answer["ifFirst"], yesMayStand: true)
     }
 
     /// Fetch what the core asks for. What cannot be fetched is null, never left
     /// out.
     private func fetch(
-        _ wanted: Json?, voucher: String?, into answers: inout [(kind: String, held: [Json.Member])],
+        _ wanted: Json?, voucher: String?, amount: (() -> Double?)?, into answers: inout [(kind: String, held: [Json.Member])],
         until end: TimeInterval
     ) throws {
         guard let wanted = wanted?.members, !wanted.isEmpty else { throw GuardFailure.badAnswer }
         for member in wanted {
+            if let amount = amount, member.name == "amount" {
+                guard !answers.contains(where: { $0.kind == "amount" }) else { throw GuardFailure.badAnswer }
+                let said = amount().flatMap { $0.isFinite ? Json.number(String($0)) : nil }
+                answers.append((kind: "amount", held: [Json.Member("call", said ?? .null)]))
+                continue
+            }
             guard let names = member.value.strings, !names.isEmpty,
                 let index = sources.firstIndex(where: { $0.kind == member.name })
             else { throw GuardFailure.badAnswer }
@@ -699,7 +880,7 @@ public final class Guard: @unchecked Sendable {
 
     /// A time as the protocol writes it, in whole seconds. This writer always uses
     /// the same calendar, whatever the language and calendar of the device.
-    private static func protocolTime(_ time: Date) -> String {
+    static func protocolTime(_ time: Date) -> String {
         ISO8601DateFormatter.string(
             from: Date(timeIntervalSince1970: time.timeIntervalSince1970.rounded(.down)),
             timeZone: TimeZone(secondsFromGMT: 0)!, formatOptions: .withInternetDateTime)

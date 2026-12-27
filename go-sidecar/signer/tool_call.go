@@ -244,6 +244,7 @@ func (g *Guard) decideResource(credential any, call GuardCall, text, asSent stri
 // shows shown for the call, and the audit trail made (the resource a template
 // made, or nil): never the arguments themselves.
 func (g *Guard) concluded(call GuardCall, shown string, made *string, decide func() GuardDecision) (decision GuardDecision) {
+	end := startGuardSpan(call)
 	defer func() {
 		if r := recover(); r != nil {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
@@ -255,6 +256,7 @@ func (g *Guard) concluded(call GuardCall, shown string, made *string, decide fun
 		decision = g.recorded(decision, auditCall{action: call.Action, made: made, tool: true})
 		call.Resource = shown
 		g.log(decision, call)
+		end(decision)
 	}()
 	return decide()
 }

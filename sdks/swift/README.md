@@ -7,6 +7,12 @@ and .NET SDKs. Apache-2.0.
 
 **Reference:** the public classes and methods of this package, with their doc comments, are in the [.NET, JVM and Swift reference](https://vouch-protocol.org/reference/sdks/). The policy file, refusal reasons and the other languages are in the [developer reference](https://vouch-protocol.org/reference/).
 
+### Where revocations are kept, and trace spans
+
+`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+
+`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
+
 ## What you get
 
 - JCS canonicalization, Ed25519, did:key/multikey
@@ -91,6 +97,8 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 - Each credential works once. Every guard in one process shares one memory of used credentials. More than one server needs a store they share: write a `ReplayStore` and pass it as `replayStore:`.
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
 - Each decision is one line on standard error. Pass `log:` to send it to your own log.
+
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
 ## Stop an agent from code (new in 4.5.0)
 

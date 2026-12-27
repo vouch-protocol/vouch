@@ -372,7 +372,9 @@ def _signed(cred, action, keys, **kw):
 
 def test_an_action_inside_the_signed_scope_is_allowed(scope_setup):
     _, _, cred, keys = scope_setup
-    act = PhysicalAction(force_n=10, speed_mps=1.0, zone="cell-1", time_hm="07:30")
+    act = PhysicalAction(
+        force_n=10, speed_mps=1.0, near_humans=False, zone="cell-1", time_hm="07:30"
+    )
     assert _signed(cred, act, keys) == capability.CheckResult(ok=True, reasons=[])
 
 
@@ -451,7 +453,7 @@ def test_a_naive_clock_is_refused(scope_setup):
 
 def test_the_wrong_robot_is_refused(scope_setup):
     _, _, cred, keys = scope_setup
-    act = PhysicalAction(force_n=1)
+    act = PhysicalAction(force_n=1, speed_mps=0.1, zone="cell-1", time_hm="07:30")
     assert _signed(cred, act, keys, subject_did=ROBOT).ok is True
     assert _signed(cred, act, keys, subject_did="did:web:other.example.com").ok is False
 
@@ -507,7 +509,8 @@ def test_an_unreadable_action_gives_the_plain_checks_answer(scope_setup, act):
     _, _, cred, keys = scope_setup
     got = _signed(cred, act, keys)
     assert got.ok is False
-    assert got == capability.check_physical_action({}, act)
+    scope = cred["credentialSubject"]["physicalScope"]
+    assert got == capability.check_physical_action(scope, act)
 
 
 def test_the_answer_matches_verify_then_check_on_random_inputs(scope_setup):
@@ -533,10 +536,7 @@ def test_the_answer_matches_verify_then_check_on_random_inputs(scope_setup):
         subject = rng.choice([None, ROBOT, "did:web:other.example.com"])
         got = capability.check_signed_physical_action(c, act, k, subject_did=subject, now=now)
         ok, scope = capability.verify_physical_scope_credential(c, k, subject_did=subject, now=now)
-        own = capability.check_physical_action({}, act)
-        if not own.ok:
-            want = own
-        elif not ok:
+        if not ok:
             want = capability.CheckResult(ok=False, reasons=[SCOPE_NOT_VERIFIED])
         else:
             want = capability.check_physical_action(scope, act)

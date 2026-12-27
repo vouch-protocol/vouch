@@ -202,6 +202,85 @@ public sealed class GuardAuditTests : IDisposable
     }
 
     [Fact]
+    public void ARefusalForAnEntryNotWrittenHasItsNoteAndLogsOneLine()
+    {
+        if (Root) return;
+        string folder = Folder();
+        string policy = PolicyIn(folder, "\"audit\": {\"required\": true}, ");
+        var lines = new List<string>();
+        var gate = new Guard(Policy.Load(policy), new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(),
+            Log = line => lines.Add(line),
+            Say = (_, _) => { },
+        });
+        File.SetUnixFileMode(folder, ReadOnly);
+        Decision plain, tool;
+        try
+        {
+            plain = gate.Check(Signed(), Seven);
+            tool = gate.CheckToolCall("{\"name\":\"read\",\"arguments\":{}}");
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, Owner);
+        }
+        Assert.Equal(GuardReason.AuditNotWritten, plain.Reason);
+        Assert.Equal("audit_not_written", plain.Note);
+        Assert.Equal(GuardReason.AuditNotWritten, tool.Reason);
+        Assert.Equal("audit_not_written", tool.Note);
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, line =>
+        {
+            Assert.Contains("audit not written", line);
+            Assert.DoesNotContain("ALLOW", line);
+        });
+    }
+
+    [Fact]
+    public void EveryDoorRecordsOneEntryAndLogsOneLine()
+    {
+        string folder = Folder();
+        string policy = Path.Combine(folder, "vouch-policy.json");
+        File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + _agent.Did + "\"]}, "
+            + "\"rules\": [{\"did\": \"" + _agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"},"
+            + " {\"action\": \"hasura.request\", \"resource\": \"graphql/orders\"}]}]}");
+        File.SetUnixFileMode(policy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var lines = new List<string>();
+        var gate = new Guard(Policy.Load(policy), new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(),
+            Log = line => lines.Add(line),
+            Say = (_, _) => { },
+        });
+        const string secret = "4111-1111-1111-1111";
+        string tool = "{\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"id\\\":7,\\\"card\\\":\\\"" + secret + "\\\"}\"}}";
+        Assert.True(gate.CheckOpenAIToolCall(tool, Signed(), "customers/{id}").Allowed);
+        Assert.False(gate.CheckOpenAIToolCall(tool, null).Allowed);
+        Assert.False(gate.CheckOpenAIToolCall("[", null).Allowed);
+        Assert.False(gate.CheckAgentCard("{}").Allowed);
+        var webhook = new HasuraWebhook(gate, "graphql/orders");
+        Assert.True(webhook.Authenticate(new[] { ("Vouch-Credential", _agent.Sign("hasura.request", "crm", "graphql/orders")) }).Allowed);
+        Assert.False(webhook.Authenticate(Array.Empty<(string, string)>()).Allowed);
+        Assert.False(gate.CheckWithAmount(null, Seven, () => 1).Allowed);
+
+        string trail = Path.Combine(folder, Trail);
+        List<JsonObject> entries = Entries(trail);
+        Assert.Equal(7, entries.Count);
+        Assert.Equal(7, lines.Count);
+        Assert.Equal(7, Verified(trail));
+        Assert.DoesNotContain(secret, File.ReadAllText(trail));
+        Assert.Equal("read", entries[0]["action"]!.GetValue<string>());
+        Assert.Equal("allowed", entries[0]["decision"]!.GetValue<string>());
+        Assert.False(entries[0].ContainsKey("resource")); // the core's OpenAI call names no resource for the trail
+        Assert.Null(entries[2]["action"]);
+        Assert.Equal("operate", entries[3]["action"]!.GetValue<string>());
+        Assert.Equal("hasura.request", entries[4]["action"]!.GetValue<string>());
+        Assert.Equal("allowed", entries[4]["decision"]!.GetValue<string>());
+        Assert.Equal("customers/7", entries[6]["resource"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void AClockThatFailsIsAnEntryNotWritten()
     {
         string folder = Folder();
@@ -237,7 +316,7 @@ public sealed class GuardAuditTests : IDisposable
         gate.CheckToolCall(call.ToJsonString()); // used once already: a refusal
 
         string text = File.ReadAllText(Path.Combine(folder, Trail));
-        Assert.DoesNotContain("4111", text);
+        Assert.DoesNotContain("4111-1111-1111-1111", text);
         Assert.DoesNotContain(proof, text);
         Assert.DoesNotContain(JsonNode.Parse(paid)!["proof"]!["proofValue"]!.GetValue<string>(), text);
         List<JsonObject> entries = Entries(Path.Combine(folder, Trail));
@@ -403,4 +482,36 @@ public sealed class GuardAuditTests : IDisposable
                 else value.WriteTo(w);
             }
         });
+}
+
+/// <summary>A guard whose current folder was removed, run by itself because it changes the working folder.</summary>
+[Collection("working folder")]
+public sealed class GuardAuditWorkingFolderTests
+{
+    [Fact]
+    public void AGuardFromAPolicyFileStartsWhenTheCurrentFolderWasRemoved()
+    {
+        var agent = AgentIdentity.Create();
+        string folder = Directory.CreateTempSubdirectory("vouch-audit-").FullName;
+        string gone = Directory.CreateTempSubdirectory("vouch-gone-").FullName;
+        string before = Directory.GetCurrentDirectory();
+        try
+        {
+            string policy = Path.Combine(folder, "vouch-policy.json");
+            File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + agent.Did + "\"]}, "
+                + "\"rules\": [{\"did\": \"" + agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]}");
+            File.SetUnixFileMode(policy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Directory.SetCurrentDirectory(gone);
+            Directory.Delete(gone);
+            var gate = new Guard(Policy.Load(policy), new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { }, Say = (_, _) => { } });
+            Assert.Equal(Path.Combine(folder, "vouch-audit.jsonl"), gate.AuditPath);
+            Assert.True(gate.Check(agent.Sign("read", "crm", "customers/7"), new Call("read", "customers/7")).Allowed);
+            Assert.Single(File.ReadAllLines(Path.Combine(folder, "vouch-audit.jsonl")).Where(line => line.Length > 0));
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

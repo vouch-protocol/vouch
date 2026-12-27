@@ -31,11 +31,20 @@ export const trailLockIo = {
 };
 
 /**
- * How a trail file's whole text is read (`AuditTrail`). Tests put a stand-in
- * here to count the reads; nothing else changes it.
+ * How a trail file is read (`AuditTrail`). Tests put stand-ins here to count
+ * the reads; nothing else changes them.
  */
 export const trailFileIo = {
+  /** The whole text, for a read or an export. */
   readWhole: (fd: number): Buffer => fs.readFileSync(fd),
+  /** Bytes from `position` into `buffer`; how many were read. */
+  readAt: (fd: number, buffer: Buffer, position: number): number => fs.readSync(fd, buffer, 0, buffer.length, position),
+  /** Waits until what was written is on disk. */
+  sync: (fd: number): void => fs.fsyncSync(fd),
+  /** Told each time an open or an append checks the file: `whole` when from its first line on. */
+  scanned: (whole: boolean): void => {
+    void whole;
+  },
 };
 
 /**

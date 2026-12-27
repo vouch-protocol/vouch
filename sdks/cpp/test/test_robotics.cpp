@@ -620,6 +620,82 @@ static std::string with_members(const std::string& o, const std::vector<std::pai
   return out + "}";
 }
 
+// The scope and sub-grant checks are reached through the generic call: an
+// empty credential verifies to nothing, and a misspelt member is refused,
+// never skipped.
+static void scope_wrapper_checks() {
+  namespace r = vouch::robotics;
+  check(r::call("verify_physical_scope_credential", "{\"credential\":{},\"publicKey\":\"\"}") == "null",
+        "an empty scope credential verifies to nothing");
+  check(r::call("verify_geoscoped_sub_grant",
+                "{\"params\":{\"credential\":{},\"parent\":{},\"rootKeys\":{}}}") == "null",
+        "an empty sub-grant verifies to nothing");
+  auto refuses = [](const char* name, const char* request) {
+    try {
+      r::call(name, request);
+    } catch (const std::exception&) {
+      return true;
+    }
+    return false;
+  };
+  check(refuses("verify_geoscoped_sub_grant",
+                "{\"params\":{\"credential\":{},\"parent\":{},\"rootKeys\":{},\"parnet\":{}}}"),
+        "a sub-grant check with a misspelt parameter is refused");
+  check(refuses("verify_physical_scope_credential",
+                "{\"credential\":{},\"publicKey\":\"\",\"subjectDID\":\"did:web:x\"}"),
+        "a scope check with a misspelt subjectDid is refused");
+}
+
+// Run every case of the scope vector (test-vectors/robotics/scope_vector.json)
+// and its typed actions through the generic robotics call, the entry point the
+// named wrappers use: each answer must be the Python reference's answer, and a
+// case marked as an error must be refused.
+static void scope_vector_checks() {
+  std::string doc = read_file("../../../test-vectors/robotics/scope_vector.json");
+  int ran = 0, agreed = 0;
+  for (const std::string& c : array_elements(field(doc, "cases"))) {
+    std::string fn = top_field(c, "fn");
+    fn = fn.substr(1, fn.size() - 2);
+    std::string request = compact(top_field(c, "request"));
+    ran++;
+    if (top_field(c, "error") == "true") {
+      try {
+        vouch::robotics::call(fn, request);
+        std::printf("  scope case not refused: %s\n", top_field(c, "name").c_str());
+      } catch (const std::exception&) {
+        agreed++;
+      }
+      continue;
+    }
+    std::string got;
+    try {
+      got = vouch::robotics::call(fn, request);
+    } catch (const std::exception& e) {
+      got = std::string("error: ") + e.what();
+    }
+    if (compact(got) == compact(top_field(c, "expect"))) {
+      agreed++;
+    } else {
+      std::printf("  scope mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(ran > 140 && agreed == ran, "scope vector answers match the Python reference");
+
+  int typed = 0, typed_ok = 0;
+  for (const std::string& c : array_elements(field(doc, "typedActions"))) {
+    typed++;
+    std::string req = "{\"scope\":" + compact(top_field(c, "scope")) + ",\"action\":" +
+                      compact(top_field(c, "action")) + "}";
+    std::string got = vouch::robotics::call("check_physical_action_scope", req);
+    if (compact(got) == compact(top_field(c, "expect"))) {
+      typed_ok++;
+    } else {
+      std::printf("  typed action mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(typed > 0 && typed_ok == typed, "scope vector typed actions match the Python reference");
+}
+
 // Who a proof speaks for (test-vectors/proof-set/issuer.json). Every signature
 // in the file is a real one. A proof set verifies only when every proof in it
 // names a key of the credential's issuer; the one-proof check answers for the
@@ -1015,6 +1091,8 @@ int main() {
   parity_checks();
   edge_and_binding_checks();
   segment_vector_checks();
+  scope_wrapper_checks();
+  scope_vector_checks();
   proof_set_issuer_checks();
 
   if (failures == 0) {

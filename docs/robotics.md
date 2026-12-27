@@ -80,6 +80,26 @@ decision = check_physical_action(scope, PhysicalAction(force_n=50, speed_mps=1.5
 assert attenuates(parent_scope, child_scope)
 ```
 
+Pass the `physicalScope` object itself, as above. The check reads every member,
+so a scope must set at least one limit and use only the five names shown
+(`maxForceN`, `maxSpeedMps`, `maxSpeedNearHumansMps`, `allowedZones`,
+`shiftWindows`). Anything else allows nothing: a misspelt name such as
+`maxForceNN`, an empty scope `{}`, or a whole credential handed in where the
+scope goes. The result then says why, for example
+`scope_malformed: unknown member "maxForceNN"`.
+
+The request itself is read the same way. Each robotics call refuses a request
+member it does not read, with its name, so a misspelt pin such as `subjectDID`
+(for `subjectDid`) or `robotDID` (for `robotDid`) stops the call instead of
+being skipped. In TypeScript, a limit set to `undefined` inside any object is
+sent as `null`, so `{maxForceN: undefined}` is refused the same way as Python's
+`None`.
+
+The action must give every value the scope limits: a force for `maxForceN`, a
+speed for either speed cap, a zone for `allowedZones` and a time for
+`shiftWindows`. A value left out is refused, for example `field_missing: zone`,
+because a motion with no zone was never checked against the zones.
+
 ## 5.4 Robot-to-robot trust handshake (`vouch.profiles.robotics.handshake`)
 
 Two robots in different trust domains authenticate and establish a bounded-trust
@@ -157,11 +177,17 @@ fresh and in-envelope heartbeat exists, inverting "trusted until revoked" to
 from vouch.profiles.robotics import MotionCollector, build_robot_heartbeat, is_live
 
 col = MotionCollector(scope=scope["physicalScope"])
-col.record(force_n=12.0, speed_mps=0.4, near_humans=True, zone="cell-3")
+col.record(force_n=12.0, speed_mps=0.4, near_humans=True, zone="cell-3", time_hm="10:00")
 hb = build_robot_heartbeat(robot_signer, session_id="sess-1", interval_index=0,
                            motion_digest=col.digest(), interval_seconds=30)
 live = is_live(hb)                                    # fresh AND in-envelope
 ```
+
+The digest also says `scopeChecked`: true when the samples were checked against
+a scope the check can read in full. Only a checked digest with at least one
+sample counts as monitoring evidence in the ISO/TS 15066 conformance profile.
+A sample that does not say whether a person is near is checked against the
+near-humans cap; pass `near_humans=False` to say no person is near.
 
 ## 5.8 Credential revocation (`vouch.profiles.robotics.revocation`)
 
@@ -388,10 +414,11 @@ A robot in a warehouse, hospital, or building needs to open doors, call elevator
 dock at chargers, and operate machines. An infrastructure operator signs an
 `InfrastructureAccessGrant` naming the resource, the permitted operations, an
 optional zone, and a time window. The robot signs an `InfrastructureAccessRequest`
-for one operation on one resource. The resource runs `authorize_access` offline and
-allows the operation only when the grant verifies under the operator key and is in
-window, the request verifies under the robot key, the grant and request name the
-same robot and resource, and the operation is permitted. The grant plus the request
+for one operation on one resource, and names the zone it is in. The resource runs
+`authorize_access` offline and allows the operation only when the grant verifies
+under the operator key and is in window, the request verifies under the robot key,
+the grant and request name the same robot and resource, the operation is
+permitted, and, when the grant has a zone, the request names that same zone. The grant plus the request
 is a tamper-evident, attributable record of the access, and `attenuates_grant`
 confirms a sub-grant only narrows what it inherits.
 
@@ -399,7 +426,7 @@ confirms a sub-grant only narrows what it inherits.
 from vouch.profiles.robotics import build_access_grant, build_access_request, authorize_access
 
 grant = build_access_grant(operator, robot_did=robot_did, resource="door-3", operations=["open", "close"], zone="cell-3", valid_seconds=3600)
-request = build_access_request(robot, robot_did=robot_did, resource="door-3", operation="open")
+request = build_access_request(robot, robot_did=robot_did, resource="door-3", operation="open", zone="cell-3")
 result = authorize_access(grant, request, operator_key, robot_key, seen_nonces=seen_nonces)   # seen_nonces: a set you keep, so a request is accepted once
 ```
 
@@ -521,6 +548,16 @@ Two further primitives harden trust for moving nodes at the edge:
   by the holder against its own navigation state, instead of a wall-clock window a
   long-disconnected node cannot trust. `build_geoscoped_grant` / `verify_geoscoped_grant`
   / `geoscope_permits` verify offline and enforce shrink-only nesting over regions.
+  `verify_geoscoped_sub_grant` checks a sub-grant against its signed parent grant,
+  with two key sets. `root_keys` names who may issue a root grant: the parent must
+  verify under it, and must be a root grant itself. `holder_keys` holds the key of
+  the party the parent goes to (a did:key holder needs none). The sub-grant is
+  signed by that holder or by the parent's issuer, names the parent's grantId, has
+  a grant id of its own, ends no later than the parent, has a region inside the
+  parent's, and keeps or narrows the parent's physical limits. A holder key never
+  checks a root grant, so a holder cannot make a wider parent of her own. A grant
+  holds only `id`, `grantId`, `region`, `physicalScope` and `parentGrantId`, and
+  `geoscope_permits` allows no move for a subject with any other member.
 
 Both are disclosed as PAD-108 and PAD-109.
 

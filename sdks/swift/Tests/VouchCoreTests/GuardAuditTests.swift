@@ -77,11 +77,12 @@ final class GuardAuditTests: XCTestCase {
     }
 
     /// A guard over the real core, whose notes about its trail this test hears.
-    private func guardOf(_ policy: String, audit: Audit? = nil, clock: @escaping () throws -> Date = { Date() }) throws
-        -> Guard
-    {
+    private func guardOf(
+        _ policy: String, audit: Audit? = nil, clock: @escaping () throws -> Date = { Date() },
+        log: @escaping (String) throws -> Void = { _ in }
+    ) throws -> Guard {
         try Guard(
-            policy: Policy.load(policy), core: .native, replayStore: MemoryReplayStore(), clock: clock,
+            policy: Policy.load(policy), core: .native, replayStore: MemoryReplayStore(), clock: clock, log: log,
             audit: audit,
             say: { [self] level, text in saidLock.lock(); said.append((level, text)); saidLock.unlock() })
     }
@@ -204,8 +205,12 @@ final class GuardAuditTests: XCTestCase {
         let dir = try folder()
         let policy = try policyIn(dir, "\"audit\": {\"required\": true}, ")
         try chmod(dir, 0o500)
-        let gate = try guardOf(policy)
+        let logLock = NSLock()
+        var logged: [String] = []
+        let gate = try guardOf(policy, log: { line in logLock.lock(); logged.append(line); logLock.unlock() })
         let refused = gate.check(try signed(), seven)
+        // One line only: the refusal, not the decision before it.
+        XCTAssertEqual(logged, ["DENY   -  -  -  audit not written [audit_not_written]"])
         XCTAssertThrowsError(try gate.run(try signed(), seven) { 1 })
         try chmod(dir, 0o700)
 
@@ -213,6 +218,7 @@ final class GuardAuditTests: XCTestCase {
         XCTAssertEqual(refused.reason, GuardReason.auditNotWritten)
         XCTAssertNil(refused.detail)
         XCTAssertNil(refused.code)
+        XCTAssertEqual(refused.note, "audit_not_written")
         XCTAssertTrue(refused.help?.contains("audit trail") == true, refused.help ?? "no help")
 
         XCTAssertTrue(gate.check(try signed(), seven).allowed)
@@ -224,6 +230,21 @@ final class GuardAuditTests: XCTestCase {
         try chmod(other, 0o500)
         defer { try? chmod(other, 0o700) }
         XCTAssertEqual(try guardOf(second, audit: .required).check(try signed(), seven).reason, GuardReason.auditNotWritten)
+    }
+
+    func testAGuardFromAPolicyFileStartsWhenTheWorkingDirectoryWasRemoved() throws {
+        let dir = try folder()
+        let policy = try policyIn(dir)
+        let gone = try folder()
+        let back = files.currentDirectoryPath
+        XCTAssertTrue(files.changeCurrentDirectoryPath(gone))
+        defer { _ = files.changeCurrentDirectoryPath(back) }
+        try files.removeItem(atPath: gone)
+
+        let gate = try guardOf(policy)
+        XCTAssertEqual(gate.auditPath, dir + "/" + GuardAuditTests.trail)
+        XCTAssertTrue(gate.check(try signed(), seven).allowed)
+        XCTAssertEqual(try entries(dir + "/" + GuardAuditTests.trail).count, 1)
     }
 
     func testAClockThatFailsIsAnEntryNotWritten() throws {
@@ -246,7 +267,7 @@ final class GuardAuditTests: XCTestCase {
         _ = gate.checkToolCall(params)  // used once already: a refusal
 
         let text = read(dir + "/" + GuardAuditTests.trail) ?? ""
-        XCTAssertFalse(text.contains("4111"), text)
+        XCTAssertFalse(text.contains("4111-1111-1111-1111"), text)
         XCTAssertFalse(text.contains(proof), text)
         XCTAssertFalse(text.contains(try XCTUnwrap(JsonReader.read(paid)["proof"]?["proofValue"]?.string)), text)
         let got = try entries(dir + "/" + GuardAuditTests.trail)

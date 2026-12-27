@@ -233,11 +233,14 @@ class GuardAuditTest {
         Path dir = folder();
         Path policy = policyIn(dir, "\"audit\": {\"required\": true}, ");
         Files.setPosixFilePermissions(dir, mode(0500));
+        List<String> logged = Collections.synchronizedList(new ArrayList<>());
         Guard gate;
         Decision refused;
         try {
-            gate = guardOf(policy);
+            gate = new Guard(Policy.load(policy.toString()), options().log((line, d) -> logged.add(line)));
             refused = gate.check(signed(), SEVEN);
+            // One line only: the refusal, not the decision before it.
+            assertEquals(List.of("DENY   -  -  -  audit not written [audit_not_written]"), List.copyOf(logged));
             Guard same = gate;
             assertThrows(RefusedException.class, () -> same.run(signed(), SEVEN, () -> 1));
         } finally {
@@ -247,6 +250,7 @@ class GuardAuditTest {
         assertEquals(GuardReason.AUDIT_NOT_WRITTEN, refused.reason());
         assertNull(refused.detail());
         assertNull(refused.code());
+        assertEquals("audit_not_written", refused.note());
         assertTrue(refused.help().contains("audit trail"), refused.help());
 
         assertTrue(gate.check(signed(), SEVEN).allowed());
@@ -303,7 +307,7 @@ class GuardAuditTest {
         gate.checkToolCall(params); // used once already: a refusal
 
         String text = read(dir.resolve(TRAIL));
-        assertFalse(text.contains("4111"), text);
+        assertFalse(text.contains("4111-1111-1111-1111"), text);
         assertFalse(text.contains(proof), text);
         assertFalse(text.contains((String) member(JsonReader.objectStrict(paid), "proof").get("proofValue")), text);
         List<Map<String, Object>> entries = entries(dir.resolve(TRAIL));

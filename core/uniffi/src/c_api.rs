@@ -809,6 +809,27 @@ pub extern "C" fn vouch_verify_did_webvh_log(
     })
 }
 
+/// Create a new did:webvh DID for an Ed25519 key, with its log (spec 3.6.1,
+/// "Create (Register)"). request_json is {"seed" (the 32-byte Ed25519 seed,
+/// standard base64), "domain" ("example.com" or "example.com:8443"), "path"
+/// (null, a text such as "dids/issuer", or a list of texts), "now" (a
+/// protocol time: the entry's versionTime, in whole seconds)}. Returns JSON
+/// {"did", "log", "url"}: host the log (the did.jsonl text) at url. Returns
+/// {"error": {"code", "text"}} when the domain or path breaks a did:webvh
+/// rule. The library wipes its copies of the request; vouch_string_free
+/// wipes the answer. NULL (with *err_out set) on a malformed request.
+#[no_mangle]
+pub extern "C" fn vouch_create_did_webvh_log(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::did_webvh::create_log_json_text,
+    )
+}
+
 /// Verify a credential whose issuer is a did:webvh DID, with the issuer's
 /// log, which the caller fetched. The issuer's key comes from the latest
 /// verified state and must be listed in its assertionMethod; a state that
@@ -6334,7 +6355,7 @@ pub extern "C" fn vouch_revoked_list_file(
 /// - verifying: "verifyStep", asked again until its "next" is "done";
 /// - calls: "readListing", "toolCall", "functionCall";
 /// - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
-/// "sidecarRequest".
+/// "sidecarRequest", "nearbyAddresses".
 ///
 /// It reads no file, clock or network. The request and the answer may hold
 /// keys: the library wipes its copies, and vouch_string_free wipes the
@@ -6350,7 +6371,7 @@ pub extern "C" fn vouch_identity_rules(
 
 /// The saved identity on this machine (vouch_core::identity_store), one JSON
 /// request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
-/// "passphrase"?, "keyDir"?}) and "grant" ({"did"}). Each takes "env", a map
+/// "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
 /// of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
 /// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
 ///

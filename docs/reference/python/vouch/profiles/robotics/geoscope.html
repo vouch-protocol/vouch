@@ -47,6 +47,9 @@
                     <a class="function" href="#verify_geoscoped_grant">verify_geoscoped_grant</a>
             </li>
             <li>
+                    <a class="function" href="#verify_geoscoped_sub_grant">verify_geoscoped_sub_grant</a>
+            </li>
+            <li>
                     <a class="function" href="#geoscope_permits">geoscope_permits</a>
             </li>
     </ul>
@@ -85,6 +88,11 @@ the physical-scope attenuation of the delegation lease.</p>
 <p>{"type": "sphere", "centerM": [x, y, z], "radiusM": <number>}
   {"type": "box",    "minM": [x, y, z], "maxM": [x, y, z]}
   {"type": "altitudeBand", "minM": <number>, "maxM": <number>}   # altitude = z</p>
+
+<p>A region with a member its type does not define is refused: a misspelt bound
+would otherwise limit nothing. A grant's physicalScope, when present, follows
+the physical scope rules: a member the check does not know, or no limit at
+all, means the grant permits nothing.</p>
 
 <p>Positions are in one shared metric frame (meters); the caller is responsible for
 using a consistent frame across the grant and the navigation solution.</p>
@@ -171,10 +179,46 @@ sub-granting.</p>
             <div class="docstring"><p>Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
 to the issuer (<code>public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
 key of a did:key issuer), its validity window at <code>now</code> (a grant with no
-<code>validUntil</code> is refused), and
-(when <code>parent_region</code> is supplied) that this grant's region attenuates the
-parent. Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
+<code>validUntil</code> is refused), a credentialSubject with no member besides
+id, grantId, region, physicalScope and parentGrantId, and (when
+<code>parent_region</code> is supplied) that this grant's region lies inside it.
+Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
 action. Returns (ok, credentialSubject). No network call.</p>
+</div>
+
+
+                </section>
+                <section id="verify_geoscoped_sub_grant">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_geoscoped_sub_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">root_keys</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_geoscoped_sub_grant"></a>
+    
+            <div class="docstring"><p>Verify a geoscoped sub-grant against its parent grant credential
+(<code>parent</code>, the signed parent grant).</p>
+
+<p>Two key sources, for two different jobs:</p>
+
+<ul>
+<li><code>root_keys</code> holds the parties you trust to issue a root grant. The
+parent must verify under it and must be a root grant itself (no
+parentGrantId of its own). Only the parent's issuer is looked up in it.</li>
+<li><code>holder_keys</code> (optional) holds the key of the party the parent grants
+to (its credentialSubject id). A did:key holder needs no entry: its key
+is inside its DID. A holder key is never used to check a root grant.</li>
+</ul>
+
+<p>The sub-grant must be signed by the parent's issuer or by the parent's
+holder. It must name the parent's grantId as its parentGrantId (with a
+grantId of its own), end no later than the parent, sit inside the
+parent's region, and, when the parent carries a physicalScope, carry one
+that is no broader (see
+<code><a href="../robotics.html#attenuates">vouch.profiles.robotics.capability.attenuates()</a></code>).
+Returns (ok, credentialSubject). No network call.</p>
 </div>
 
 
@@ -190,7 +234,9 @@ action. Returns (ok, credentialSubject). No network call.</p>
     <a class="headerlink" href="#geoscope_permits"></a>
     
             <div class="docstring"><p>Decide whether a verified geoscoped grant permits action at <code>position</code>: the
-holder's navigation state must satisfy the grant's region.</p>
+holder's navigation state must satisfy the grant's region, and any
+physicalScope the grant carries must be one the scope check can read in
+full.</p>
 </div>
 
 

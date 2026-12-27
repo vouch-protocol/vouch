@@ -24,6 +24,19 @@ non-negative number (never a boolean, a string or NaN). Zones must be a list of
 strings. A shift window must have both "start" and "end" in strict 24-hour
 "HH:MM" form with start <= end. A dimension the scope sets but cannot be read is
 a violation, never "no limit". An empty zone or window list allows nothing.
+
+An action must give every value the scope limits: a force for a force cap, a
+speed for either speed cap, a zone for allowed zones and a time for shift
+windows. A value left out is refused as "field_missing", because an action
+with no speed is unchecked, never "slow enough". An action that does not say
+whether a person is near (``near_humans`` left as None) is checked as if one
+were, so the lower near-human speed cap applies. Set ``near_humans=False`` to
+say no person is near.
+
+A scope must be a plain object with only the members above, and it must set
+at least one of them. A scope with a member the check does not know (a
+misspelt cap, or a whole signed credential handed in where the scope goes),
+or with no limit at all, allows nothing.
 """
 
 from __future__ import annotations
@@ -35,6 +48,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -48,11 +62,15 @@ class PhysicalScopeError(Exception):
 
 @dataclass
 class PhysicalAction:
-    """A proposed physical action to check against a scope."""
+    """A proposed physical action to check against a scope.
+
+    ``near_humans`` left as None means the action does not say, and it is
+    checked as if a person were near. Pass False to say no person is near.
+    """
 
     force_n: Optional[float] = None
     speed_mps: Optional[float] = None
-    near_humans: bool = False
+    near_humans: Optional[bool] = None
     zone: Optional[str] = None
     time_hm: Optional[str] = None  # "HH:MM" local
 
@@ -75,7 +93,11 @@ def build_physical_scope_credential(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """Build a signed PhysicalCapabilityScope credential."""
+    """Build a signed PhysicalCapabilityScope credential.
+
+    Raises RoboticsError, with the reasons, when the limits given do not make
+    a scope the check can read (for example, no limit at all).
+    """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params: Dict[str, Any] = {
@@ -90,6 +112,10 @@ def build_physical_scope_credential(
     }
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    scope = {key: params[key] for key in SCOPE_KEYS if params[key] is not None}
+    problems = scope_problems(scope)
+    if problems:
+        raise RoboticsError("; ".join(problems))
     return _core.call(
         "build_physical_scope_credential",
         {"signerSeed": _core.seed_of(signer), "params": params},
@@ -120,8 +146,12 @@ def valid_cap(value: Any) -> bool:
 
 
 def parse_window(window: Any) -> "Optional[tuple[int, int]]":
-    """(start, end) minutes for a well-formed {"start","end"} window with start <= end."""
-    if not isinstance(window, dict):
+    """(start, end) minutes for a well-formed {"start","end"} window with start <= end.
+
+    A window with any other member is malformed: an extra limit would be
+    skipped if it were read past.
+    """
+    if not isinstance(window, dict) or set(window) - {"start", "end"}:
         return None
     start = parse_hm(window.get("start"))
     end = parse_hm(window.get("end"))
@@ -151,7 +181,12 @@ def parse_zones(zones: Any) -> "Optional[List[str]]":
 
 
 def scope_problems(scope: Any) -> List[str]:
-    """Reasons the scope itself cannot be read. Empty when every set dimension is well-formed."""
+    """Reasons the scope itself cannot be read.
+
+    Empty when the scope is a plain object that sets at least one limit, has
+    no member outside :data:`SCOPE_KEYS`, and every set dimension is
+    well-formed.
+    """
     if not isinstance(scope, dict):
         return ["scope_malformed: not an object"]
     try:
@@ -186,20 +221,19 @@ def verify_physical_scope_credential(
     key = _core.issuer_key(credential, public_key)
     if key is None:
         return False, None
-    res = _core.check(
-        "check_physical_action",
+    scope = _core.check(
+        "verify_physical_scope_credential",
         {
-            "scopeCredential": credential,
-            "action": {},
+            "credential": credential,
             "publicKey": key[0],
             "issuerDid": key[1],
-            "robotDid": subject_did,
+            "subjectDid": subject_did,
         },
         now,
     )
-    if not isinstance(res, dict) or res.get("ok") is not True:
+    if not isinstance(scope, dict):
         return False, None
-    return True, credential["credentialSubject"]["physicalScope"]
+    return True, scope
 
 
 def _action_problems(action: PhysicalAction) -> List[str]:
@@ -208,7 +242,7 @@ def _action_problems(action: PhysicalAction) -> List[str]:
     for name, value in (("force_n", action.force_n), ("speed_mps", action.speed_mps)):
         if value is not None and (not finite_number(value) or value < 0):
             reasons.append(f"action_malformed: {name} is not a finite non-negative number")
-    if type(action.near_humans) is not bool:
+    if action.near_humans is not None and type(action.near_humans) is not bool:
         reasons.append("action_malformed: near_humans is not a boolean")
     return reasons
 
@@ -216,9 +250,15 @@ def _action_problems(action: PhysicalAction) -> List[str]:
 def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> CheckResult:
     """Check a proposed physical action against a physical scope object.
 
-    A scope dimension that is set but malformed, and an action value that is
-    not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
-    are violations. An empty zone or shift-window list allows nothing.
+    A scope that :func:`scope_problems` refuses (not a plain object, a member
+    the check does not know, no limit at all, or a dimension that is set but
+    malformed) allows nothing. So does an action value that is not a finite
+    number (NaN, infinity, a string) or not a strict "HH:MM". The action must
+    give every value the scope limits (``force_n`` for ``maxForceN``,
+    ``speed_mps`` for either speed cap, ``zone`` for ``allowedZones`` and
+    ``time_hm`` for ``shiftWindows``); a value left out is refused as
+    ``field_missing``. An action whose ``near_humans`` is None is checked as
+    if a person were near. An empty zone or shift-window list allows nothing.
     """
     reasons: List[str] = scope_problems(scope)
     if reasons:
@@ -246,6 +286,16 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
 #: The one reason when the scope credential is refused. These are the core's
 #: own words, so every Vouch Protocol SDK gives the same text.
 SCOPE_NOT_VERIFIED = "scope credential does not verify"
+
+
+def _unreadable_action(action: PhysicalAction) -> List[str]:
+    """Why an action's values cannot be read, before any scope is looked at.
+
+    The plain check runs against a stand-in scope, and only its reasons about
+    the action itself are kept.
+    """
+    res = check_physical_action({"maxForceN": 0}, action)
+    return [r for r in res.reasons if r.startswith(("action_malformed:", "zone_not_allowed:"))]
 
 
 def check_signed_physical_action(
@@ -283,9 +333,9 @@ def check_signed_physical_action(
         verify gives ok False and the one reason "scope credential does not
         verify".
     """
-    own = check_physical_action({}, action)
-    if not own.ok:
-        return own
+    unreadable = _unreadable_action(action)
+    if unreadable:
+        return CheckResult(ok=False, reasons=unreadable)
     refused = CheckResult(ok=False, reasons=[SCOPE_NOT_VERIFIED])
     request = _core.action_json(action)
     key = _core.issuer_key(credential, public_key)

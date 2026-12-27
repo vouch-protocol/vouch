@@ -506,6 +506,15 @@ pub fn verify_did_webvh_log(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::did_webvh::verify_log_json(&parse(&request_json)?)?.to_string())
 }
 
+/// Create a new did:webvh DID for an Ed25519 key, with its log. The request
+/// is JSON `{"seed", "domain", "path", "now"}` (see
+/// `vouch_create_did_webvh_log`). Returns JSON `{"did", "log", "url"}` or
+/// `{"error": {"code", "text"}}`. The request and the answer hold the seed's
+/// work: every copy the library made is wiped.
+pub fn create_did_webvh_log(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::did_webvh::create_log_json_text)
+}
+
 /// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
 /// (fetched by the caller): the issuer's key comes from the latest verified
 /// state, listed in its assertionMethod, and a state that lists an ML-DSA-44

@@ -185,6 +185,9 @@ export {
   checkAmount,
   callSpend,
   GRANT_EPOCH_KEY,
+  checkAgentCard,
+  checkToolCall,
+  HasuraWebhook,
 } from './guard/index';
 export type {
   AuthorityFacts,
@@ -201,10 +204,25 @@ export type {
   EpochSource,
   AuditOptions,
   AuditSetting,
+  RevocationCheck,
+  CheckAgentCardOptions,
+  CheckToolCallOptions,
+  HasuraHeaders,
+  HasuraWebhookOptions,
+  RoleMapping,
 } from './guard/index';
 // Every decision recorded in an audit trail by default (new in 4.5.0): the
 // refusal when the policy requires an entry and it could not be written.
 export { REASON_AUDIT_NOT_WRITTEN } from './guard/index';
+// Which DIDs are revoked: a registry of your own and the domain's published list.
+export {
+  RevocationRegistry,
+  MemoryRevocationStore,
+  HTTPRevocationStore,
+  RevocationUnavailable,
+} from './revocation-registry';
+export type { RevocationRecord, RevocationStore } from './revocation-registry';
+
 // Stop an agent, or one grant, at this server from code, and let it in again
 // (new in 4.5.0, Node only): the same list `vouch revoke` changes.
 export { revoke, unrevoke, revoked } from './guard/index';
@@ -1074,6 +1092,7 @@ export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integra
 // Mastra tools, signed before they run (`@mastra/core` is an optional peer
 // dependency; this module never imports it).
 export { signMastraTools } from './integrations/mastra';
+export { signTools, type SignableTool } from './sign-tools';
 export type { MastraSignOptions } from './integrations/mastra';
 
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.
@@ -1103,6 +1122,15 @@ export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
 export { issueReplicaIdentity } from './replica';
 export type { ReplicaOptions, ReplicaParent } from './replica';
 
+// A live authority co-sign: the authority's quorum signs one action as it happens.
+export {
+  buildLiveAuthorityCosign,
+  verifyLiveAuthorityCosign,
+  LIVE_COSIGN_TYPE,
+  DEFAULT_COSIGN_MAX_AGE_SECONDS,
+} from './live-cosign';
+export type { LiveAuthorityCosign, LiveCosignOptions, LiveCosignResult, CosignSign } from './live-cosign';
+
 // Policy rules written in code, and one signed call to a guarded MCP server.
 export { Rules, type RuleOptions, type RulesOptions } from './policy/builder';
 export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
@@ -1110,3 +1138,7 @@ export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from '.
 // The audit trail, outcomes, history, limits on a permission and actions that wait.
 export * from './accountability';
 export * from './reasoning';
+// Media, transport and tool checks (also at ./media, ./transport and ./tools).
+export * from './media';
+export * from './transport';
+export * from './tools';

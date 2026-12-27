@@ -298,6 +298,8 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (n
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
+Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [
           { label: 'TypeScript quickstart', href: '/help/#quickstart-typescript' },
@@ -1134,6 +1136,17 @@ On a laptop, a software stand-in plays the chip, so you can build and test with 
           { label: 'Limits, stops and live trust', href: '/help/#robotics-safe-actions' },
           { label: 'Revoking a robot', href: '/help/#robotics-revocation' },
         ],
+      },
+      {
+        q: 'What happens if a robot\'s limits have a typo, or a move leaves a value out?',
+        a: `The move is refused.
+
+A robot's limits use five names: \`maxForceN\`, \`maxSpeedMps\`, \`maxSpeedNearHumansMps\`, \`allowedZones\` and \`shiftWindows\`. Limits that set none of them, or that spell one wrong, allow nothing. So \`{"maxForceNN": 20}\` stops the robot, and the reason says which name is unknown.
+
+A move has to give each value its limits name. If the limits cap force, the move says its force. If they list zones, the move says its zone. A move that leaves one out comes back as \`field_missing\`. A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: false\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
+
+The same rules hold for leases, grants for a region, operating domains and handovers, in every language. A check also stops when its request spells a name wrong, such as \`subjectDID\` for \`subjectDid\`, so a pin on the robot is never skipped.`,
+        helpLinks: [{ label: 'Physical limits', href: '/help/#robotics-capability' }],
       },
       {
         q: 'Can a robot be trusted with no connection home?',

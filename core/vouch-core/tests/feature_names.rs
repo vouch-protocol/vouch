@@ -5,12 +5,14 @@
 #![allow(unused_imports)]
 
 use vouch_core::attenuation::validate_chain as _;
+use vouch_core::authority_state::build_live_cosign as _;
 use vouch_core::authority_state::verify as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
 use vouch_core::decision::passport as _;
 use vouch_core::decision::structure_only_json as _;
+use vouch_core::did_webvh::create_log as _;
 use vouch_core::did_webvh::verify_log as _;
 use vouch_core::fleet::verify_delegated_chain as _;
 use vouch_core::help::help_for as _;
@@ -29,6 +31,12 @@ use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::safe_fetch_json as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_image_native as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_tools as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::verify_capability as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
@@ -39,6 +47,8 @@ use vouch_core::sdk::Audit as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuditTrail as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::AuthorityEpochs as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
@@ -48,10 +58,22 @@ use vouch_core::sdk::Guard as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::RevocationRegistry as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::SidecarClient as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::SpiffeBindings as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::StatusList as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::TransportManager as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::threshold::sign_share as _;
@@ -60,6 +82,10 @@ use vouch_core::time::parse_protocol_time_ns as _;
 #[test]
 fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::rules::RuleSet::check;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::call;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::issue_replica;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
     #[cfg(feature = "sdk")]
@@ -70,6 +96,10 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::verify_with;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check_agent_card;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check_openai_tool_call;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_tool_call;
     #[cfg(feature = "sdk")]

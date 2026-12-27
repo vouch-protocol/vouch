@@ -19,7 +19,7 @@ import subprocess
 import sys
 import textwrap
 from fnmatch import fnmatchcase
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 
 from public_names import REPO, Names, public_names, source_files, uniffi_names
 
@@ -273,9 +273,13 @@ def _only_its_type(name: str, folder: str, ending: str) -> bool:
     return any(re.search(generic, text) for _, text in source_files(folder, ending))
 
 
-def _rustfmt_order(name: str) -> List[Tuple[bool, str]]:
-    """The order rustfmt keeps: small letters come before capitals."""
-    return [(part[:1].isupper(), part) for part in name.split("::")]
+def sorted_uses(uses: Dict[str, str]) -> List[str]:
+    """The ``use`` lines in rustfmt's order, so the made file stays as formatted."""
+
+    def order(path: str) -> list:
+        return [(not part[:1].islower(), part) for part in path.split("::")]
+
+    return [uses[path] for path in sorted(uses, key=order)]
 
 
 def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str]:
@@ -285,15 +289,19 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
     rust = [f"//! {note}", "//! It compiles only when every name exists.", ""]
     rust += ['#![cfg(feature = "std")]', "#![allow(unused_imports)]", ""]
     methods = []
-    for name in sorted(_used_names(listed, "rust"), key=_rustfmt_order):
+    uses = {}  # path -> its lines, written in the order rustfmt keeps them
+    for name in _used_names(listed, "rust"):
         only = '#[cfg(feature = "sdk")]\n' if name.startswith("sdk::") else ""
         is_method = name.split("::")[-2][0].isupper()
         if is_method and _only_its_type(name, "core/vouch-core/src", ".rs"):
-            rust.append(f"{only}use vouch_core::{name.rpartition('::')[0]} as _;")
+            path = name.rpartition("::")[0]
+            uses[path + " " + name] = f"{only}use vouch_core::{path} as _;"
         elif is_method:
             methods.append(f"{'    ' + only if only else ''}    let _ = vouch_core::{name};")
         else:
-            rust.append(f"{only}use vouch_core::{name} as _;")
+            uses[name + " " + name] = f"{only}use vouch_core::{name} as _;"
+    # rustfmt puts a snake_case name before a CamelCase one.
+    rust += sorted_uses(uses)
     rust += ["", "#[test]", "fn every_name_in_the_feature_list_exists() {", *methods, "}", ""]
 
     cpp = [f"// {note}", "// It compiles only when every name exists.", ""]
