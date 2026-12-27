@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+using Xunit;
+
+namespace VouchProtocol.Core.Tests;
+
+public class LimitReputationTests
+{
+    // Every member expected is there; numbers agree within 1e-12.
+    private static void Holds(JsonElement want, JsonElement got, string where)
+    {
+        if (want.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty p in want.EnumerateObject())
+            {
+                Assert.True(got.TryGetProperty(p.Name, out JsonElement value), $"{where} lacks {p.Name}: {got}");
+                Holds(p.Value, value, where + "." + p.Name);
+            }
+        }
+        else if (want.ValueKind == JsonValueKind.Array)
+        {
+            Assert.Equal(want.GetArrayLength(), got.GetArrayLength());
+            for (int i = 0; i < want.GetArrayLength(); i++) Holds(want[i], got[i], $"{where}[{i}]");
+        }
+        else if (want.ValueKind == JsonValueKind.Number)
+        {
+            Assert.True(Math.Abs(want.GetDouble() - got.GetDouble()) <= 1e-12, $"{where}: {want} {got}");
+        }
+        else
+        {
+            Assert.Equal(want.ValueKind, got.ValueKind);
+            if (want.ValueKind == JsonValueKind.String) Assert.Equal(want.GetString(), got.GetString());
+        }
+    }
+
+    [Fact]
+    public void TheSharedVectors()
+    {
+        var stores = new Dictionary<string, ILimitStore>();
+        int cases = 0;
+        foreach (JsonElement one in LimitShared.Vector("reputation").GetProperty("cases").EnumerateArray())
+        {
+            var request = (JsonObject)JsonNode.Parse(one.GetProperty("request").GetRawText())!;
+            string name = one.GetProperty("name").GetString()!;
+            JsonElement want = one.GetProperty("expect");
+            JsonObject got;
+            try
+            {
+                if (one.TryGetProperty("store", out JsonElement s) && s.ValueKind == JsonValueKind.String)
+                {
+                    if (!stores.TryGetValue(s.GetString()!, out ILimitStore? store)) stores[s.GetString()!] = store = new MemoryLimitStore();
+                    got = LimitRules.Run(store, request);
+                }
+                else
+                {
+                    got = LimitRules.Ask(request);
+                }
+            }
+            catch (VouchException e)
+            {
+                got = new JsonObject { ["error"] = e.Message };
+            }
+            if (want.TryGetProperty("error", out _)) Assert.True(got.ContainsKey("error"), name);
+            else Holds(want, LimitRules.Element(got)!.Value, name);
+            cases++;
+        }
+        Assert.True(cases > 0);
+    }
+
+    [Fact]
+    public void AKeptScoreSurvivesARestartAndADeadStoreIsNoScore()
+    {
+        string file = Path.Combine(LimitShared.Folder(), "scores.json");
+        Assert.Equal(48.0, new ReputationEngine(new FileLimitStore(file)).RecordFailure("did:web:a.example").Score);
+        var again = new ReputationEngine(new FileLimitStore(file));
+        Assert.Equal(48.0, again.GetScore("did:web:a.example").Score);
+        Assert.Throws<ArgumentException>(() => again.Slash("did:web:a.example", double.NaN));
+        Assert.Throws<LimitRefusedException>(() => new ReputationEngine(new LimitShared.Down()).GetScore("did:web:a.example"));
+    }
+
+    [Fact]
+    public void AReceiptCountsOnceAndAnUpheldDisputeLeavesItOut()
+    {
+        AgentIdentity bank = AgentIdentity.Create();
+        AgentIdentity arbiter = AgentIdentity.Create();
+        const string agent = "did:web:agent.example";
+        var ledger = new ReputationLedger(did => did == bank.Did ? LimitShared.Key(bank) : null);
+        string receipt = Reputation.BuildStateReceipt(bank, agent, "i-1", "pay", "success", true);
+        Assert.True(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(bank)).Allowed);
+        Assert.False(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(arbiter)).Allowed);
+        Assert.True(ledger.Append(receipt));
+        Assert.False(ledger.Append(receipt));
+        Assert.Throws<LimitRefusedException>(() => ledger.Append(receipt.Replace("i-1", "i-2")));
+        Assert.Equal(1, ledger.Count(agent));
+        Assert.NotNull(ledger.Root(agent));
+
+        string snapshot = ledger.Snapshot(bank, agent, 600);
+        RecordCheck check = Reputation.VerifyReputationCredential(snapshot, LimitShared.Key(bank), agent);
+        Assert.True(check.Allowed, string.Join(",", check.Reasons));
+        Assert.True(Reputation.EvaluateReputation(snapshot, LimitShared.Key(bank), new ReputationPolicy(1), agent).Allowed);
+        Assert.False(Reputation.EvaluateReputation(snapshot, LimitShared.Key(bank),
+            new ReputationPolicy(1, new Dictionary<string, double> { ["safety"] = 90 }), agent).Allowed);
+
+        string dispute = Reputation.BuildDispute(arbiter, receipt, "not me");
+        Assert.True(Reputation.VerifyDispute(dispute, LimitShared.Key(arbiter)).Allowed);
+        string resolution = Reputation.BuildDisputeResolution(arbiter, dispute, true);
+        Assert.Throws<LimitRefusedException>(() => ledger.ApplyResolution(resolution, LimitShared.Key(bank)));
+        Assert.True(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter)));
+        Assert.Equal(0, ledger.Count(agent));
+        Assert.Contains(Reputation.ReceiptDigest(receipt), resolution);
+
+        string proof = Reputation.BuildReputationProof(bank, agent, """{"composite":80,"dimensions":{}}""",
+            """[{"path":"composite","op":">=","value":70}]""", validSeconds: 600);
+        RecordCheck shown = Reputation.VerifyReputationProof(proof, LimitShared.Key(bank), agent);
+        Assert.True(shown.Allowed, string.Join(",", shown.Reasons));
+    }
+}
