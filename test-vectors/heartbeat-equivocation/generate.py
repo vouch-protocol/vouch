@@ -131,7 +131,7 @@ def main() -> None:
         (
             "same_session_audience_only",
             first,
-            _beat(agent, session=s1, predecessor=prev, audience="did:web:validator.example"),
+            _beat(agent, session=s1, predecessor=prev, audience="did:web:vitals.example"),
         ),
         (
             "same_session_redated_resend",

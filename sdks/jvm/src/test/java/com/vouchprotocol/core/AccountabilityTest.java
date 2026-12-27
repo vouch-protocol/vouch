@@ -79,7 +79,7 @@ class AccountabilityTest {
         String folder = VECTORS.resolve("agent-history") + "/";
         Map<String, String> names = Map.of("audit_trails", "auditTrails", "audit_heads", "auditHeads",
                 "audit_head_key", "auditHeadKey", "flight_recorders", "flightRecorders",
-                "validator_dirs", "validatorDirs", "log_public_key", "logPublicKey");
+                "vitals_dirs", "vitalsDirs", "live_passes", "livePasses", "log_public_key", "logPublicKey");
         for (Object item : (List<?>) vector.get("cases")) {
             Map<String, Object> request = new LinkedHashMap<>();
             request.put("did", vector.get("did"));

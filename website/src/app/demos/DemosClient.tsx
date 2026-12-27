@@ -355,10 +355,10 @@ export function AuthorityFreshness() {
   const [fired, setFired] = useState(false);
   const [tier, setTier] = useState<'sensitive' | 'critical'>('sensitive');
 
-  // The voucher never changes: it is time-valid the whole time, minted under
+  // The live pass never changes: it is time-valid the whole time, minted under
   // authority epoch 5. Only the authority's state moves. These verdicts mirror
   // the reason codes the real verifier emits (vouch.status.authority).
-  const voucherEpoch = 5;
+  const livePassEpoch = 5;
   const seenEpoch = fired ? 6 : 5; // a mandate suspension bumps the epoch
   const status = fired ? 'suspended' : 'active';
 
@@ -367,10 +367,10 @@ export function AuthorityFreshness() {
   if (tier === 'sensitive') {
     if (fired) {
       ok = false;
-      reason = `authority_epoch_stale:seen=${seenEpoch},voucher=${voucherEpoch}`;
+      reason = `authority_epoch_stale:seen=${seenEpoch},live_pass=${livePassEpoch}`;
     } else {
       ok = true;
-      reason = `epoch ${voucherEpoch} ≥ last-seen ${seenEpoch} · authority state fresh`;
+      reason = `epoch ${livePassEpoch} ≥ last-seen ${seenEpoch} · authority state fresh`;
     }
   } else {
     // critical: never trusts the cached epoch; reads a live M-of-N co-sign now.
@@ -388,15 +388,15 @@ export function AuthorityFreshness() {
       <div>
         <p className="text-ink-soft leading-relaxed mb-4">
           Freshness is <b className="text-ink">time and state and consequence</b>, not time alone. A timestamp tells you when a
-          voucher was minted. It never tells you whether the authority behind it has changed since, so a verifier working from
+          livePass was minted. It never tells you whether the authority behind it has changed since, so a verifier working from
           time alone has to guess a staleness window. A counter that only goes up carries what a clock cannot, because a new
           value is proof that a real transition happened, published and signed by the authority.
         </p>
         <p className="text-ink-soft leading-relaxed mb-5">
-          Walk it through a treasury agent. At 10:00:00 it holds a voucher minted under epoch 7 and everything is valid. At
+          Walk it through a treasury agent. At 10:00:00 it holds a live pass minted under epoch 7 and everything is valid. At
           10:00:04 a fraud signal fires and the authority republishes at epoch 8. At 10:00:06 the agent asks for a transfer. The
-          voucher is six seconds old and its time-decay trust still passes, so on time alone the money moves. Because this
-          verifier has seen epoch 8, it refuses the <b className="text-ink">same time-valid voucher</b> as stale. The honest
+          livePass is six seconds old and its time-decay trust still passes, so on time alone the money moves. Because this
+          verifier has seen epoch 8, it refuses the <b className="text-ink">same time-valid livePass</b> as stale. The honest
           limit is that this only bites once the verifier has learned of the newer epoch, which is why the top tier stops
           trusting cached state and reads a live quorum co-sign instead.
         </p>
@@ -409,8 +409,8 @@ export function AuthorityFreshness() {
       </div>
       <div>
         <div className="demo-ledger" style={{ minHeight: '150px' }}>
-          <div className="demo-line"><span className="k">voucher</span> transfer_funds · usd:5000 · time-decay trust 0.98 ✓</div>
-          <div className="demo-line"><span className="k">mintedUnder</span> authorityEpoch {voucherEpoch}</div>
+          <div className="demo-line"><span className="k">livePass</span> transfer_funds · usd:5000 · time-decay trust 0.98 ✓</div>
+          <div className="demo-line"><span className="k">mintedUnder</span> authorityEpoch {livePassEpoch}</div>
           <div className="demo-line"><span className="k">verifier</span> last-seen epoch {seenEpoch} {fired ? '· suspension bumped it ✗' : '✓'}</div>
           <div className="demo-line"><span className="k">authority</span> status {status} {fired ? '✗' : '✓'}</div>
           {tier === 'critical' && <div className="demo-line"><span className="k">cosign</span> {fired ? 'quorum reads suspended · refuses to sign' : 'quorum signs · read at action time'}</div>}

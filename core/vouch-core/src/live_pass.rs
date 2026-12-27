@@ -1,10 +1,10 @@
-//! SessionVoucher verification and the guard's freshness checks, as the
-//! Python reference decides them (`vouch.heartbeat.voucher`,
+//! LivePass verification and the guard's freshness checks, as the
+//! Python reference decides them (`vouch.heartbeat.live_pass`,
 //! `vouch.heartbeat.trust`, `vouch.guard._freshness`).
 //!
-//! A SessionVoucher is a short-lived credential a heartbeat validator issues
+//! A LivePass is a short-lived credential a heartbeat vitals service issues
 //! to an agent that keeps proving it is live. A verifier checks it was issued
-//! by a validator it trusts (one, or M of N), is inside its window, was not
+//! by a vitals service it trusts (one, or M of N), is inside its window, was not
 //! issued by the agent to itself, and that its trust, which decays with time,
 //! still reaches the threshold the action needs.
 //!
@@ -25,13 +25,13 @@ use crate::grant_chain::{py_repr, py_repr_float};
 use crate::revoked_list::RevokedList;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
-/// The credential type every SessionVoucher carries.
-pub const SESSION_VOUCHER_TYPE: &str = "SessionVoucher";
-/// At most this many proofs on a voucher, and copies in a quorum check.
-pub const MAX_VOUCHER_PROOFS: usize = 64;
+/// The credential type every LivePass carries.
+pub const LIVE_PASS_TYPE: &str = "LivePass";
+/// At most this many proofs on a live pass, and copies in a quorum check.
+pub const MAX_LIVE_PASS_PROOFS: usize = 64;
 /// The guard's refusal when no live session backs the call.
 pub const REASON_NO_SESSION: &str = "no live session";
-/// The guard's refusal when the voucher's decayed trust is too low.
+/// The guard's refusal when the live pass's decayed trust is too low.
 pub const REASON_LOW_TRUST: &str = "trust below threshold";
 /// The guard's refusal when the caller's authority is not fresh.
 pub const REASON_AUTHORITY: &str = "authority not fresh";
@@ -76,7 +76,7 @@ fn float_member(subject: &Map<String, Value>, name: &str) -> Result<f64> {
     }
 }
 
-/// What [`compute_trust_at`] reads from a voucher.
+/// What [`compute_trust_at`] reads from a live pass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrustInputs {
     pub initial_trust: f64,
@@ -85,25 +85,22 @@ pub struct TrustInputs {
     pub issued_at_us: i128,
 }
 
-/// The trust parameters of a voucher, refused as the reference refuses them
+/// The trust parameters of a live pass, refused as the reference refuses them
 /// (the error text is the reference's `TrustEntropyError`).
-pub fn trust_inputs(voucher: &Value) -> Result<TrustInputs> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
-    let obj = voucher
+pub fn trust_inputs(live_pass: &Value) -> Result<TrustInputs> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    let obj = live_pass
         .as_object()
-        .ok_or_else(|| bad("session_voucher must be a dict"))?;
+        .ok_or_else(|| bad("live_pass must be a dict"))?;
     let types: Vec<Value> = match obj.get("type") {
         None => Vec::new(),
         Some(Value::String(s)) => vec![Value::String(s.clone())],
         Some(Value::Array(a)) => a.clone(),
         Some(other) => vec![other.clone()],
     };
-    if !types
-        .iter()
-        .any(|t| t.as_str() == Some(SESSION_VOUCHER_TYPE))
-    {
+    if !types.iter().any(|t| t.as_str() == Some(LIVE_PASS_TYPE)) {
         return Err(bad(format!(
-            "credential type must include {SESSION_VOUCHER_TYPE}, got {}",
+            "credential type must include {LIVE_PASS_TYPE}, got {}",
             py_repr(Some(&Value::Array(types)))
         )));
     }
@@ -277,15 +274,15 @@ fn det_scalbn(x: f64, mut n: i32) -> f64 {
     y * f64::from_bits(((0x3ff + n) as u64) << 52)
 }
 
-/// The voucher's trust at `at_us`: initialTrust * exp(-decayLambda *
+/// The live pass's trust at `at_us`: initialTrust * exp(-decayLambda *
 /// seconds since validFrom) (Specification 11.5).
-pub fn compute_trust_at(voucher: &Value, at_us: i128) -> Result<f64> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
-    let inputs = trust_inputs(voucher)?;
+pub fn compute_trust_at(live_pass: &Value, at_us: i128) -> Result<f64> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    let inputs = trust_inputs(live_pass)?;
     Ok(trust_of(&inputs, elapsed_seconds(&inputs, at_us)))
 }
 
-/// The trust a voucher has at a moment, and whether it reaches a threshold.
+/// The trust a live pass has at a moment, and whether it reaches a threshold.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrustEvaluation {
     pub trust: f64,
@@ -298,15 +295,15 @@ pub struct TrustEvaluation {
 }
 
 /// [`compute_trust_at`] with the parameters that gave it.
-pub fn evaluate_trust(voucher: &Value, threshold: f64, at_us: i128) -> Result<TrustEvaluation> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
+pub fn evaluate_trust(live_pass: &Value, threshold: f64, at_us: i128) -> Result<TrustEvaluation> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
     if threshold < 0.0 {
         return Err(bad(format!(
             "threshold must be non-negative, got {}",
             py_repr_float(threshold)
         )));
     }
-    let inputs = trust_inputs(voucher)?;
+    let inputs = trust_inputs(live_pass)?;
     let elapsed = elapsed_seconds(&inputs, at_us);
     let trust = trust_of(&inputs, elapsed);
     Ok(TrustEvaluation {
@@ -341,12 +338,12 @@ pub fn key_from_json(v: &Value) -> Option<(Vec<u8>, Option<String>)> {
     }
 }
 
-/// The trusted validators, `{DID: key}` (a key may be null for a did:key,
+/// The trusted vitals services, `{DID: key}` (a key may be null for a did:key,
 /// whose key is read from the DID) or a list of did:key DIDs, as
-/// `validator_key_map` reads them: every entry is a DID with a usable key,
-/// the key given for a did:key is the key it carries, and no two validators
+/// `vitals_key_map` reads them: every entry is a DID with a usable key,
+/// the key given for a did:key is the key it carries, and no two vitals services
 /// share a key.
-pub fn validator_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
+pub fn vitals_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     let items: Vec<(String, Option<&Value>)> = match value {
         Value::Object(m) => m.iter().map(|(d, k)| (d.clone(), Some(k))).collect(),
@@ -355,25 +352,27 @@ pub fn validator_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
             .map(|d| match d.as_str() {
                 Some(s) => Ok((s.to_string(), None)),
                 None => Err(bad(format!(
-                    "expected validator {} is not a DID",
+                    "expected vitals service {} is not a DID",
                     py_repr(Some(d))
                 ))),
             })
             .collect::<Result<_>>()?,
         _ => {
             return Err(bad(
-                "expected validators must be a {DID: key} mapping or a list of did:keys",
+                "expected vitals services must be a {DID: key} mapping or a list of did:keys",
             ))
         }
     };
     if items.is_empty() {
-        return Err(bad("expected validators must name at least one validator"));
+        return Err(bad(
+            "expected vitals services must name at least one vitals service",
+        ));
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
     for (did, given) in items {
         if !did.starts_with("did:") {
             return Err(bad(format!(
-                "expected validator {} is not a DID",
+                "expected vitals service {} is not a DID",
                 crate::grant_chain::py_repr_str(&did)
             )));
         }
@@ -388,7 +387,7 @@ pub fn validator_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
         };
         let Some(key) = key else {
             return Err(bad(format!(
-                "no usable Ed25519 key for expected validator {did}"
+                "no usable Ed25519 key for expected vitals service {did}"
             )));
         };
         if let Some(own) = &own {
@@ -407,18 +406,18 @@ pub fn validator_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
 }
 
 // ---------------------------------------------------------------------------
-// Verifying a voucher
+// Verifying a live pass
 // ---------------------------------------------------------------------------
 
-fn issuer_list(voucher: &Map<String, Value>) -> Vec<Value> {
-    match voucher.get("issuer") {
+fn issuer_list(live_pass: &Map<String, Value>) -> Vec<Value> {
+    match live_pass.get("issuer") {
         Some(Value::Array(a)) => a.clone(),
         other => vec![other.cloned().unwrap_or(Value::Null)],
     }
 }
 
-fn proofs_of(voucher: &Map<String, Value>) -> Vec<Value> {
-    match voucher.get("proof") {
+fn proofs_of(live_pass: &Map<String, Value>) -> Vec<Value> {
+    match live_pass.get("proof") {
         Some(Value::Array(a)) => a.clone(),
         other => vec![other.cloned().unwrap_or(Value::Null)],
     }
@@ -429,36 +428,36 @@ fn is_epoch(v: &Value) -> bool {
         || v.as_i64().is_some_and(|e| e == 0)
 }
 
-/// The shape checks both voucher checks share: Err(reason) or the window
+/// The shape checks both live pass checks share: Err(reason) or the window
 /// in microseconds.
-fn voucher_basics(voucher: &Value, at_us: i128) -> core::result::Result<(i128, i128), String> {
-    let Some(obj) = voucher.as_object() else {
-        return Err("voucher_malformed:not an object".into());
+fn live_pass_basics(live_pass: &Value, at_us: i128) -> core::result::Result<(i128, i128), String> {
+    let Some(obj) = live_pass.as_object() else {
+        return Err("live_pass_malformed:not an object".into());
     };
-    if let Err(e) = compute_trust_at(voucher, at_us) {
-        return Err(format!("voucher_malformed:{}", short(&message(&e), 200)));
+    if let Err(e) = compute_trust_at(live_pass, at_us) {
+        return Err(format!("live_pass_malformed:{}", short(&message(&e), 200)));
     }
     let until = match obj.get("validUntil") {
         Some(Value::String(s)) if !s.is_empty() => s,
-        _ => return Err("voucher_malformed:validUntil is required".into()),
+        _ => return Err("live_pass_malformed:validUntil is required".into()),
     };
     let from = obj.get("validFrom").and_then(Value::as_str).unwrap_or("");
     let read = |t: &str| micros_of(t).map_err(|_| not_a_time(t));
     let (from, until) = match read(from).and_then(|f| Ok((f, read(until)?))) {
         Ok(w) => w,
-        Err(e) => return Err(format!("voucher_malformed:{}", short(&e, 200))),
+        Err(e) => return Err(format!("live_pass_malformed:{}", short(&e, 200))),
     };
-    if proofs_of(obj).len() > MAX_VOUCHER_PROOFS {
-        return Err("voucher_malformed:too many proofs".into());
+    if proofs_of(obj).len() > MAX_LIVE_PASS_PROOFS {
+        return Err("live_pass_malformed:too many proofs".into());
     }
     let subject = obj.get("credentialSubject");
     if let Some(epoch) = subject.and_then(|s| s.get("authorityEpoch")) {
         if !is_epoch(epoch) {
-            return Err("voucher_malformed:authorityEpoch must be 0 to 2^53 - 1".into());
+            return Err("live_pass_malformed:authorityEpoch must be 0 to 2^53 - 1".into());
         }
     }
-    if let Some(problem) = subject.and_then(authority_state::voucher_authority_problem) {
-        return Err(format!("voucher_malformed:{problem}"));
+    if let Some(problem) = subject.and_then(authority_state::live_pass_authority_problem) {
+        return Err(format!("live_pass_malformed:{problem}"));
     }
     Ok((from, until))
 }
@@ -483,24 +482,28 @@ fn short(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-fn subject_id(voucher: &Value) -> Option<&str> {
-    voucher.get("credentialSubject")?.get("id")?.as_str()
+fn subject_id(live_pass: &Value) -> Option<&str> {
+    live_pass.get("credentialSubject")?.get("id")?.as_str()
 }
 
-/// True when the voucher's subject is one of its own issuers.
-fn self_issued(voucher: &Map<String, Value>) -> bool {
-    let subject = voucher
+/// True when the live pass's subject is one of its own issuers.
+fn self_issued(live_pass: &Map<String, Value>) -> bool {
+    let subject = live_pass
         .get("credentialSubject")
         .and_then(|s| s.get("id"))
         .and_then(Value::as_str);
-    subject.is_some_and(|id| issuer_list(voucher).iter().any(|i| i.as_str() == Some(id)))
+    subject.is_some_and(|id| {
+        issuer_list(live_pass)
+            .iter()
+            .any(|i| i.as_str() == Some(id))
+    })
 }
 
-/// The keys the voucher's subject (the agent) signs with: the one the
+/// The keys the live pass's subject (the agent) signs with: the one the
 /// caller passed, and the key a did:key subject carries.
-fn subject_keys(voucher: Option<&Value>, subject_key: Option<&[u8]>) -> Vec<Vec<u8>> {
+fn subject_keys(live_pass: Option<&Value>, subject_key: Option<&[u8]>) -> Vec<Vec<u8>> {
     let mut keys: Vec<Vec<u8>> = subject_key.map(|k| vec![k.to_vec()]).unwrap_or_default();
-    if let Some(id) = voucher.and_then(subject_id) {
+    if let Some(id) = live_pass.and_then(subject_id) {
         if id.starts_with("did:key:") {
             let did = id.split('#').next().unwrap_or(id);
             if let Some(k) = authority_state::did_key_ed25519(did) {
@@ -513,7 +516,7 @@ fn subject_keys(voucher: Option<&Value>, subject_key: Option<&[u8]>) -> Vec<Vec<
 
 /// True when a proof's own times hold at `at_us`: a `created` or `expires`
 /// that is present must be a protocol time, a proof must not expire before
-/// it is created, and it must not have expired (beyond the skew). A voucher
+/// it is created, and it must not have expired (beyond the skew). A live pass
 /// is checked against its own validity window for when it starts, so its
 /// proof's `created` is not compared with now.
 fn proof_times_ok(p: &Map<String, Value>, at_us: i128, skew_ns: i128) -> bool {
@@ -585,46 +588,48 @@ fn window_reason(from: i128, until: i128, at_us: i128, skew: i128) -> Option<&'s
     // `skew` is in nanoseconds (check_clock_skew).
     let skew_us = skew / 1000;
     if at_us - until > skew_us {
-        return Some("voucher_expired");
+        return Some("live_pass_expired");
     }
     if from - at_us > skew_us {
-        return Some("voucher_not_yet_valid");
+        return Some("live_pass_not_yet_valid");
     }
     None
 }
 
-fn unsigned_of(voucher: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = voucher.clone();
+fn unsigned_of(live_pass: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = live_pass.clone();
     out.remove("proof");
     out
 }
 
-/// One validator's voucher: `Ok(Ok(()))`, `Ok(Err(reason))`, or an error
-/// for a caller mistake (a skew outside 0..120). `validator_key` is the
+/// One vitals service's live pass: `Ok(Ok(()))`, `Ok(Err(reason))`, or an error
+/// for a caller mistake (a skew outside 0..120). `vitals_key` is the
 /// key as given (a did:key DID, a Multikey or a JWK); `subject_key` is the
 /// agent's own key (the key its credential verified under).
-pub fn verify_session_voucher(
-    voucher: &Value,
-    validator_key: Option<&Value>,
+pub fn verify_live_pass(
+    live_pass: &Value,
+    vitals_key: Option<&Value>,
     at_us: i128,
     clock_skew_seconds: i64,
     allow_self_issued: bool,
     subject_key: Option<&[u8]>,
 ) -> Result<core::result::Result<(), String>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher, validator_key);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass, vitals_key);
     let skew = check_clock_skew(clock_skew_seconds)?;
-    let agent_keys = subject_keys(Some(voucher), subject_key);
-    let (from, until) = match voucher_basics(voucher, at_us) {
+    let agent_keys = subject_keys(Some(live_pass), subject_key);
+    let (from, until) = match live_pass_basics(live_pass, at_us) {
         Ok(w) => w,
         Err(reason) => return Ok(Err(reason)),
     };
-    let obj = voucher.as_object().expect("checked by voucher_basics");
-    let Some(given) = validator_key.filter(|k| !k.is_null()) else {
-        return Ok(Err("voucher_unverified:no validator key supplied".into()));
+    let obj = live_pass.as_object().expect("checked by live_pass_basics");
+    let Some(given) = vitals_key.filter(|k| !k.is_null()) else {
+        return Ok(Err(
+            "live_pass_unverified:no vitals service key supplied".into()
+        ));
     };
     let Some((key, key_did)) = key_from_json(given) else {
         return Ok(Err(
-            "voucher_unverified:validator key is not an Ed25519 key".into(),
+            "live_pass_unverified:vitals service key is not an Ed25519 key".into(),
         ));
     };
     if !proof_verifies(
@@ -636,53 +641,53 @@ pub fn verify_session_voucher(
         at_us,
         skew,
     ) {
-        return Ok(Err("voucher_signature_invalid".into()));
+        return Ok(Err("live_pass_signature_invalid".into()));
     }
     if let Some(reason) = window_reason(from, until, at_us, skew) {
         return Ok(Err(reason.into()));
     }
     if !allow_self_issued && (self_issued(obj) || agent_keys.contains(&key)) {
-        return Ok(Err("voucher_self_issued".into()));
+        return Ok(Err("live_pass_self_issued".into()));
     }
     Ok(Ok(()))
 }
 
-/// At least `threshold` of the trusted validators signed the voucher (one
-/// voucher with a proof set, or a list of copies of one voucher, each with
+/// At least `threshold` of the trusted vitals services signed the live pass (one
+/// live pass with a proof set, or a list of copies of one live pass, each with
 /// its own proofs). Errors for a caller mistake: a skew outside 0..120, a
-/// validator map that cannot be read, a threshold outside 1..N.
-pub fn verify_session_voucher_quorum(
-    voucher: &Value,
-    validators: &[(String, Vec<u8>)],
+/// vitals service map that cannot be read, a threshold outside 1..N.
+pub fn verify_live_pass_quorum(
+    live_pass: &Value,
+    vitals_services: &[(String, Vec<u8>)],
     threshold: i64,
     at_us: i128,
     clock_skew_seconds: i64,
     subject_key: Option<&[u8]>,
 ) -> Result<core::result::Result<(), String>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
     let skew = check_clock_skew(clock_skew_seconds)?;
-    if threshold < 1 || threshold as usize > validators.len() {
+    if threshold < 1 || threshold as usize > vitals_services.len() {
         return Err(bad(format!(
             "threshold must be a whole number from 1 to {}",
-            validators.len()
+            vitals_services.len()
         )));
     }
-    let copies: Vec<&Value> = match voucher {
-        Value::Object(_) => vec![voucher],
+    let copies: Vec<&Value> = match live_pass {
+        Value::Object(_) => vec![live_pass],
         Value::Array(a) if !a.is_empty() => a.iter().collect(),
         _ => {
             return Ok(Err(
-                "voucher_malformed:not an object or a list of copies".into()
+                "live_pass_malformed:not an object or a list of copies".into()
             ))
         }
     };
-    if copies.len() > MAX_VOUCHER_PROOFS || !copies.iter().all(|c| c.is_object()) {
+    if copies.len() > MAX_LIVE_PASS_PROOFS || !copies.iter().all(|c| c.is_object()) {
         return Ok(Err(
-            "voucher_malformed:copies must be 1 to 64 objects".into()
+            "live_pass_malformed:copies must be 1 to 64 objects".into()
         ));
     }
     let base = copies[0];
-    let (from, until) = match voucher_basics(base, at_us) {
+    let (from, until) = match live_pass_basics(base, at_us) {
         Ok(w) => w,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -692,11 +697,11 @@ pub fn verify_session_voucher_quorum(
     for other in &copies[1..] {
         let other = unsigned_of(other.as_object().expect("checked above"));
         if crate::jcs::canonicalize(&Value::Object(other)) != canonical {
-            return Ok(Err("voucher_copies_differ".into()));
+            return Ok(Err("live_pass_copies_differ".into()));
         }
     }
     if self_issued(base_obj) {
-        return Ok(Err("voucher_self_issued".into()));
+        return Ok(Err("live_pass_self_issued".into()));
     }
     let mut agent_keys = subject_keys(None, subject_key);
     agent_keys.extend(subject_keys(Some(base), None));
@@ -704,23 +709,23 @@ pub fn verify_session_voucher_quorum(
         .iter()
         .flat_map(|c| proofs_of(c.as_object().expect("checked above")))
         .collect();
-    if proofs.len() > MAX_VOUCHER_PROOFS {
-        return Ok(Err("voucher_malformed:too many proofs".into()));
+    if proofs.len() > MAX_LIVE_PASS_PROOFS {
+        return Ok(Err("live_pass_malformed:too many proofs".into()));
     }
     let issuers = issuer_list(base_obj);
     let mut count = 0i64;
-    for (did, key) in validators {
+    for (did, key) in vitals_services {
         if issuers.iter().any(|i| i.as_str() == Some(did.as_str()))
             && proof_verifies(&unsigned, &proofs, &issuers, key, Some(did), at_us, skew)
         {
             if agent_keys.contains(key) {
-                return Ok(Err("voucher_self_issued".into()));
+                return Ok(Err("live_pass_self_issued".into()));
             }
             count += 1;
         }
     }
     if count < threshold {
-        return Ok(Err(format!("voucher_quorum_not_met:{count}<{threshold}")));
+        return Ok(Err(format!("live_pass_quorum_not_met:{count}<{threshold}")));
     }
     if let Some(reason) = window_reason(from, until, at_us, skew) {
         return Ok(Err(reason.into()));
@@ -748,45 +753,45 @@ fn refuse(reason: &str, note_text: impl Into<String>) -> Refusal {
 }
 
 /// The session part of the guard's freshness step
-/// (`vouch.guard._freshness._session_refusal`). `voucher` is None when the
-/// call came with none. `validators` are the trusted validators' keys;
+/// (`vouch.guard._freshness._session_refusal`). `live_pass` is None when the
+/// call came with none. `vitals` are the trusted vitals services' keys;
 /// `issuer_key` is the key the caller's credential verified under.
 #[allow(clippy::too_many_arguments)]
 pub fn session_refusal(
     require_session: bool,
     trust_threshold: f64,
-    voucher: Option<&Value>,
+    live_pass: Option<&Value>,
     issuer: &str,
     issuer_key: Option<&[u8]>,
-    validators: &[(String, Vec<u8>)],
+    vitals_services: &[(String, Vec<u8>)],
     quorum: i64,
     at_us: i128,
     clock_skew_seconds: i64,
 ) -> Refusal {
-    crate::nesting::deep_guard!(refuse(REASON_NO_SESSION, crate::nesting::TOO_DEEP); voucher);
-    let Some(voucher) = voucher else {
+    crate::nesting::deep_guard!(refuse(REASON_NO_SESSION, crate::nesting::TOO_DEEP); live_pass);
+    let Some(live_pass) = live_pass else {
         return if require_session {
-            refuse(REASON_NO_SESSION, "voucher_missing")
+            refuse(REASON_NO_SESSION, "live_pass_missing")
         } else {
             None
         };
     };
-    if validators.is_empty() {
+    if vitals_services.is_empty() {
         return refuse(
             REASON_NO_SESSION,
-            "voucher_unverified:no validator key supplied",
+            "live_pass_unverified:no vitals service key supplied",
         );
     }
-    let one = match voucher {
+    let one = match live_pass {
         Value::Array(a) if !a.is_empty() => &a[0],
         v => v,
     };
-    let verdict = if validators.len() == 1 && quorum <= 1 && !voucher.is_array() {
-        let (did, key) = &validators[0];
+    let verdict = if vitals_services.len() == 1 && quorum <= 1 && !live_pass.is_array() {
+        let (did, key) = &vitals_services[0];
         let key_text =
             Value::String(crate::multikey::encode_ed25519_public(key).unwrap_or_default());
-        verify_session_voucher(
-            voucher,
+        verify_live_pass(
+            live_pass,
             Some(&key_text),
             at_us,
             clock_skew_seconds,
@@ -795,18 +800,18 @@ pub fn session_refusal(
         )
         .map(|r| {
             r.and_then(|()| {
-                let issuers = voucher.as_object().map(issuer_ids).unwrap_or_default();
+                let issuers = live_pass.as_object().map(issuer_ids).unwrap_or_default();
                 if issuers.iter().any(|i| i == did) {
                     Ok(())
                 } else {
-                    Err("voucher_signature_invalid".to_string())
+                    Err("live_pass_signature_invalid".to_string())
                 }
             })
         })
     } else {
-        verify_session_voucher_quorum(
-            voucher,
-            validators,
+        verify_live_pass_quorum(
+            live_pass,
+            vitals_services,
             quorum,
             at_us,
             clock_skew_seconds,
@@ -814,19 +819,19 @@ pub fn session_refusal(
         )
     };
     match verdict {
-        Err(_) => return refuse(REASON_NO_SESSION, "voucher_malformed:ValueError"),
+        Err(_) => return refuse(REASON_NO_SESSION, "live_pass_malformed:ValueError"),
         Ok(Err(why)) => return refuse(REASON_NO_SESSION, note(&why)),
         Ok(Ok(())) => {}
     }
     let subject = subject_id(one).filter(|s| !s.is_empty());
     let Some(subject) = subject else {
-        return refuse(REASON_NO_SESSION, "voucher_subject_missing");
+        return refuse(REASON_NO_SESSION, "live_pass_subject_missing");
     };
     if subject != issuer {
-        return refuse(REASON_NO_SESSION, "voucher_subject_mismatch");
+        return refuse(REASON_NO_SESSION, "live_pass_subject_mismatch");
     }
     match evaluate_trust(one, trust_threshold, at_us) {
-        Err(_) => refuse(REASON_NO_SESSION, "voucher_malformed:TrustEntropyError"),
+        Err(_) => refuse(REASON_NO_SESSION, "live_pass_malformed:TrustEntropyError"),
         Ok(e) if !e.passed => refuse(
             REASON_LOW_TRUST,
             format!(
@@ -839,9 +844,9 @@ pub fn session_refusal(
     }
 }
 
-/// The issuer DIDs of a voucher: strings, or the `id` of issuer objects.
-fn issuer_ids(voucher: &Map<String, Value>) -> Vec<String> {
-    issuer_list(voucher)
+/// The issuer DIDs of a live pass: strings, or the `id` of issuer objects.
+fn issuer_ids(live_pass: &Map<String, Value>) -> Vec<String> {
+    issuer_list(live_pass)
         .iter()
         .filter_map(|i| match i {
             Value::String(s) => Some(s.clone()),
@@ -860,7 +865,7 @@ pub struct AuthorityFacts {
     pub live_cosign_ok: Option<bool>,
     pub state: Option<Value>,
     pub trusted_authorities: Option<Value>,
-    pub voucher_epoch: Option<Value>,
+    pub live_pass_epoch: Option<Value>,
     pub equivocations: Option<Value>,
     pub equivocation_keys: BTreeMap<String, Value>,
 }
@@ -920,11 +925,11 @@ fn state_object(state: &Value) -> Option<Value> {
 }
 
 /// The AuthorityState attached to a call, checked against the trusted
-/// authorities and the voucher: Err(reason) or (epoch, status).
+/// authorities and the live pass: Err(reason) or (epoch, status).
 fn attached_authority(
     state: Option<&Value>,
     trusted: Option<&Value>,
-    voucher: Option<&Value>,
+    live_pass: Option<&Value>,
     caller: &str,
     now: &str,
     skew: i64,
@@ -942,7 +947,7 @@ fn attached_authority(
     Ok(authority_state::check_attached_authority_state(
         Some(&parsed),
         &keys,
-        voucher,
+        live_pass,
         Some(caller),
         now,
         skew,
@@ -952,16 +957,16 @@ fn attached_authority(
 
 /// The authority part of the guard's freshness step
 /// (`vouch.guard._freshness._authority_refusal`), after the host asked its
-/// authority source. `voucher` is the call's voucher (the first copy of a
+/// authority source. `live_pass` is the call's live pass (the first copy of a
 /// list); `chain` is the verified passport's delegation links (issuer,
 /// subject). What an authority on the server's own `revoked` list signed, or
-/// a voucher took from it, refuses the call on a tier that asks for an
+/// a live pass took from it, refuses the call on a tier that asks for an
 /// authority. On another tier a state it signed counts as nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn authority_refusal(
     tier: &str,
     rule: FreshnessRule,
-    voucher: Option<&Value>,
+    live_pass: Option<&Value>,
     issuer: &str,
     issuer_key: Option<&[u8]>,
     chain: &[(String, String)],
@@ -970,7 +975,7 @@ pub fn authority_refusal(
     now: &str,
     clock_skew_seconds: i64,
 ) -> Result<Refusal> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher, facts);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass, facts);
     if let Some(proofs) = facts.equivocations.as_ref().filter(|p| truthy(p)) {
         if let Some(problem) =
             equivocated(proofs, issuer, issuer_key, chain, &facts.equivocation_keys)
@@ -991,7 +996,7 @@ pub fn authority_refusal(
         if !asks && stated {
             return Ok(None); // as if it said nothing
         }
-        let vouched = voucher.and_then(authority_state::voucher_authority);
+        let vouched = live_pass.and_then(authority_state::live_pass_authority);
         if asks && (stated || vouched.is_some_and(|v| list.names(&v.issuer))) {
             return Ok(refuse(REASON_AUTHORITY, AUTHORITY_REVOKED));
         }
@@ -1007,10 +1012,10 @@ pub fn authority_refusal(
         last_seen = v.as_i64();
     }
     let mut status = facts.current_status.clone();
-    let voucher_epoch: Option<i64>;
+    let live_pass_epoch: Option<i64>;
     let trusted = facts.trusted_authorities.as_ref().filter(|t| !t.is_null());
     if trusted.is_some() || state.is_some() {
-        match attached_authority(state, trusted, voucher, issuer, now, clock_skew_seconds)? {
+        match attached_authority(state, trusted, live_pass, issuer, now, clock_skew_seconds)? {
             Err(problem) => {
                 if tier != authority_state::CONSEQUENCE_ROUTINE || state.is_some() {
                     return Ok(refuse(REASON_AUTHORITY, problem));
@@ -1018,7 +1023,7 @@ pub fn authority_refusal(
                 return Ok(None);
             }
             Ok((epoch, stated_status)) => {
-                voucher_epoch = Some(epoch);
+                live_pass_epoch = Some(epoch);
                 if last_seen.is_none() {
                     last_seen = Some(epoch);
                 }
@@ -1028,19 +1033,19 @@ pub fn authority_refusal(
             }
         }
     } else {
-        match facts.voucher_epoch.as_ref().filter(|v| !v.is_null()) {
+        match facts.live_pass_epoch.as_ref().filter(|v| !v.is_null()) {
             Some(v) if !is_epoch(v) => {
                 let seen = last_seen.map_or("?".to_string(), |s| s.to_string());
                 return Ok(refuse(
                     REASON_AUTHORITY,
-                    format!("authority_epoch_unknown:voucher=?,seen={seen}"),
+                    format!("authority_epoch_unknown:live_pass=?,seen={seen}"),
                 ));
             }
-            Some(v) => voucher_epoch = v.as_i64(),
+            Some(v) => live_pass_epoch = v.as_i64(),
             None => {
-                voucher_epoch = voucher
+                live_pass_epoch = live_pass
                     .filter(|v| v.is_object())
-                    .and_then(authority_state::voucher_authority)
+                    .and_then(authority_state::live_pass_authority)
                     .map(|r| r.epoch);
             }
         }
@@ -1052,7 +1057,7 @@ pub fn authority_refusal(
     policy.insert(tier.to_string(), rule);
     let verdict = authority_state::evaluate_authority_freshness_with(
         tier,
-        voucher_epoch,
+        live_pass_epoch,
         last_seen,
         status.as_deref(),
         facts.live_cosign_ok,
@@ -1145,9 +1150,9 @@ fn refusal_json(r: Refusal) -> Value {
 }
 
 /// [`session_refusal`] as JSON: `{"requireSession", "trustThreshold",
-/// "voucher", "issuer", "issuerKey", "validators" ({DID: key} or a list of
+/// "livePass", "issuer", "issuerKey", "vitals services" ({DID: key} or a list of
 /// did:keys), "revokedList" (the text of the server's own
-/// [`crate::revoked_list`]: a validator it names does not count), "quorum",
+/// [`crate::revoked_list`]: a vitals service it names does not count), "quorum",
 /// "now", "clockSkewSeconds"}` to `{"refusal": null or {"reason", "note"}}`.
 pub fn session_refusal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -1156,42 +1161,42 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("the request must be a JSON object"))?;
     let (_, at) = now_us(obj)?;
     let skew = skew_of(obj)?;
-    let validators = match obj.get("validators").filter(|v| !v.is_null()) {
+    let vitals_services = match obj.get("vitals").filter(|v| !v.is_null()) {
         None => Vec::new(),
         Some(Value::Object(m)) if m.is_empty() => Vec::new(),
         Some(Value::Array(a)) if a.is_empty() => Vec::new(),
-        Some(v) => validator_key_map(v)?,
+        Some(v) => vitals_key_map(v)?,
     };
-    // With validators named, the threshold and the quorum decide whether a
-    // voucher counts, so each must be given; a wrong type is never read as
+    // With vitals services named, the threshold and the quorum decide whether a
+    // live pass counts, so each must be given; a wrong type is never read as
     // a default.
-    let required = |name: &str| bad(format!("{name} is required when validators are named"));
+    let required = |name: &str| bad(format!("{name} is required when vitals services are named"));
     let threshold = match strict_number(obj, "trustThreshold")? {
         Some(t) => t,
-        None if validators.is_empty() => 0.0,
+        None if vitals_services.is_empty() => 0.0,
         None => return Err(required("trustThreshold")),
     };
     let quorum = match strict_whole(obj, "quorum")? {
         Some(q) if q >= 1 => q,
         Some(_) => return Err(bad("quorum must be a whole number of at least 1")),
-        None if validators.is_empty() => 1,
+        None if vitals_services.is_empty() => 1,
         None => return Err(required("quorum")),
     };
     let revoked = RevokedList::of_request(obj.get("revokedList")).map_err(bad)?;
-    let validators: Vec<_> = validators
+    let vitals_services: Vec<_> = vitals_services
         .into_iter()
         .filter(|(did, _)| !revoked.as_ref().is_some_and(|list| list.names(did)))
         .collect();
     let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
-    let voucher = obj.get("voucher").filter(|v| !v.is_null());
+    let live_pass = obj.get("livePass").filter(|v| !v.is_null());
     Ok(refusal_json(session_refusal(
         require_session,
         threshold,
-        voucher,
+        live_pass,
         issuer,
         opt_key(obj, "issuerKey")?.as_deref(),
-        &validators,
+        &vitals_services,
         quorum,
         at,
         skew,
@@ -1199,9 +1204,9 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
 }
 
 /// [`authority_refusal`] as JSON: `{"tier", "enforceEpoch",
-/// "requireLiveCosign", "voucher", "issuer", "issuerKey", "chain" ([{issuer,
+/// "requireLiveCosign", "livePass", "issuer", "issuerKey", "chain" ([{issuer,
 /// subject}]), "facts" ({lastSeenEpoch, currentStatus, liveCosignOk, state,
-/// trustedAuthorities, voucherEpoch, equivocations, equivocationKeys}),
+/// trustedAuthorities, livePassEpoch, equivocations, equivocationKeys}),
 /// "revokedList" (as for [`session_refusal_json`]: an authority it names does
 /// not count), "now", "clockSkewSeconds"}` to `{"refusal"}`.
 pub fn authority_refusal_json(request: &Value) -> Result<Value> {
@@ -1236,15 +1241,15 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
         live_cosign_ok: member("liveCosignOk").and_then(|v| v.as_bool()),
         state: member("state"),
         trusted_authorities: member("trustedAuthorities"),
-        voucher_epoch: member("voucherEpoch"),
+        live_pass_epoch: member("livePassEpoch"),
         equivocations: member("equivocations"),
         equivocation_keys: member("equivocationKeys")
             .and_then(|v| v.as_object().cloned())
             .map(|m| m.into_iter().collect())
             .unwrap_or_default(),
     };
-    let voucher = obj
-        .get("voucher")
+    let live_pass = obj
+        .get("livePass")
         .filter(|v| !v.is_null())
         .map(|v| match v {
             Value::Array(a) if !a.is_empty() => &a[0],
@@ -1256,7 +1261,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
     Ok(refusal_json(authority_refusal(
         tier,
         rule,
-        voucher,
+        live_pass,
         issuer,
         opt_key(obj, "issuerKey")?.as_deref(),
         &chain,
@@ -1267,30 +1272,30 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
     )?))
 }
 
-/// A voucher on its own, for any verifier: `{"voucher", "validators" ({DID:
+/// A live pass on its own, for any verifier: `{"livePass", "vitals" ({DID:
 /// key} or a list of did:keys), "threshold" (default 1), "subjectKey",
 /// "now", "clockSkewSeconds", "allowSelfIssued"}` to `{"ok", "reason"}`.
-/// With one validator, a threshold of 1 and a single voucher, the voucher's
-/// one proof is checked (`verify_session_voucher`); otherwise M of N.
-pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
+/// With one vitals service, a threshold of 1 and a single live pass, the live pass's
+/// one proof is checked (`verify_live_pass`); otherwise M of N.
+pub fn verify_live_pass_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
     let (_, at) = now_us(obj)?;
     let skew = skew_of(obj)?;
-    let voucher = obj.get("voucher").cloned().unwrap_or(Value::Null);
+    let live_pass = obj.get("livePass").cloned().unwrap_or(Value::Null);
     let subject = opt_key(obj, "subjectKey")?;
-    let validators_value = obj.get("validators").cloned().unwrap_or(Value::Null);
+    let vitals_value = obj.get("vitals").cloned().unwrap_or(Value::Null);
     let threshold = strict_whole(obj, "threshold")?.unwrap_or(1);
     let allow_self_issued = strict_bool(obj, "allowSelfIssued")?.unwrap_or(false);
-    let single = match &validators_value {
-        Value::String(_) => Some(validators_value.clone()),
+    let single = match &vitals_value {
+        Value::String(_) => Some(vitals_value.clone()),
         _ => None,
     };
     let verdict = if let Some(key) = single {
-        verify_session_voucher(
-            &voucher,
+        verify_live_pass(
+            &live_pass,
             Some(&key),
             at,
             skew,
@@ -1298,10 +1303,10 @@ pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
             subject.as_deref(),
         )?
     } else {
-        let validators = validator_key_map(&validators_value)?;
-        verify_session_voucher_quorum(
-            &voucher,
-            &validators,
+        let vitals_services = vitals_key_map(&vitals_value)?;
+        verify_live_pass_quorum(
+            &live_pass,
+            &vitals_services,
             threshold,
             at,
             skew,
@@ -1309,12 +1314,12 @@ pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
         )?
     };
     Ok(match verdict {
-        Ok(()) => json!({"ok": true, "reason": "voucher_ok"}),
+        Ok(()) => json!({"ok": true, "reason": "live_pass_ok"}),
         Err(reason) => json!({"ok": false, "reason": reason}),
     })
 }
 
-/// [`evaluate_trust`] as JSON: `{"voucher", "threshold", "now"}` to
+/// [`evaluate_trust`] as JSON: `{"livePass", "threshold", "now"}` to
 /// `{"trust", "threshold", "passed", "elapsedSeconds", "initialTrust",
 /// "decayLambda"}`. Errors with the reference's `TrustEntropyError` text.
 pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
@@ -1323,9 +1328,9 @@ pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
     let (_, at) = now_us(obj)?;
-    let voucher = obj.get("voucher").cloned().unwrap_or(Value::Null);
+    let live_pass = obj.get("livePass").cloned().unwrap_or(Value::Null);
     let threshold = strict_number(obj, "threshold")?.ok_or_else(|| bad("threshold is required"))?;
-    let e = evaluate_trust(&voucher, threshold, at)?;
+    let e = evaluate_trust(&live_pass, threshold, at)?;
     Ok(json!({
         "trust": e.trust,
         "threshold": e.threshold,
@@ -1337,7 +1342,7 @@ pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
 }
 
 // What the no_std depth guard checks in the JSON these types carry.
-crate::nesting::nested_fields!(AuthorityFacts; last_seen_epoch, state, trusted_authorities, voucher_epoch, equivocations, equivocation_keys);
+crate::nesting::nested_fields!(AuthorityFacts; last_seen_epoch, state, trusted_authorities, live_pass_epoch, equivocations, equivocation_keys);
 
 #[cfg(test)]
 mod tests {
@@ -1356,16 +1361,16 @@ mod tests {
         )
     }
 
-    fn voucher(validator: &str, seed: &[u8; 32], subject: &str) -> Value {
+    fn live_pass(vitals: &str, seed: &[u8; 32], subject: &str) -> Value {
         let unsigned = json!({
             "@context": ["https://www.w3.org/ns/credentials/v2"],
-            "type": ["VerifiableCredential", "SessionVoucher"],
-            "issuer": validator,
+            "type": ["VerifiableCredential", "LivePass"],
+            "issuer": vitals,
             "validFrom": "2026-01-01T00:00:00Z",
             "validUntil": "2026-01-01T00:05:00Z",
             "credentialSubject": {"id": subject, "initialTrust": 1.0, "decayLambda": 0.001},
         });
-        let opts = BuildProofOptions::new(format!("{validator}#key-1"), "2026-01-01T00:00:00Z");
+        let opts = BuildProofOptions::new(format!("{vitals}#key-1"), "2026-01-01T00:00:00Z");
         data_integrity::sign(&unsigned, seed, &opts).unwrap()
     }
 
@@ -1396,42 +1401,42 @@ mod tests {
     }
 
     #[test]
-    fn one_validator() {
+    fn one_vitals() {
         let (v, vs) = did_key(1);
         let (agent, _) = did_key(2);
-        let doc = voucher(&v, &vs, &agent);
+        let doc = live_pass(&v, &vs, &agent);
         let key = json!(v.clone());
         let now = at("2026-01-01T00:01:00Z");
         assert_eq!(
-            verify_session_voucher(&doc, Some(&key), now, 30, false, None).unwrap(),
+            verify_live_pass(&doc, Some(&key), now, 30, false, None).unwrap(),
             Ok(())
         );
         let late = at("2026-01-01T00:06:00Z");
         assert_eq!(
-            verify_session_voucher(&doc, Some(&key), late, 30, false, None).unwrap(),
-            Err("voucher_expired".into())
+            verify_live_pass(&doc, Some(&key), late, 30, false, None).unwrap(),
+            Err("live_pass_expired".into())
         );
         let (other, _) = did_key(3);
         assert_eq!(
-            verify_session_voucher(&doc, Some(&json!(other)), now, 30, false, None).unwrap(),
-            Err("voucher_signature_invalid".into())
+            verify_live_pass(&doc, Some(&json!(other)), now, 30, false, None).unwrap(),
+            Err("live_pass_signature_invalid".into())
         );
         let mut tampered = doc.clone();
         tampered["credentialSubject"]["initialTrust"] = json!(0.99);
         assert_eq!(
-            verify_session_voucher(&tampered, Some(&key), now, 30, false, None).unwrap(),
-            Err("voucher_signature_invalid".into())
+            verify_live_pass(&tampered, Some(&key), now, 30, false, None).unwrap(),
+            Err("live_pass_signature_invalid".into())
         );
     }
 
     #[test]
     fn self_issued_is_refused() {
         let (agent, seed) = did_key(4);
-        let doc = voucher(&agent, &seed, &agent);
+        let doc = live_pass(&agent, &seed, &agent);
         let now = at("2026-01-01T00:01:00Z");
         assert_eq!(
-            verify_session_voucher(&doc, Some(&json!(agent)), now, 30, false, None).unwrap(),
-            Err("voucher_self_issued".into())
+            verify_live_pass(&doc, Some(&json!(agent)), now, 30, false, None).unwrap(),
+            Err("live_pass_self_issued".into())
         );
     }
 
@@ -1439,11 +1444,21 @@ mod tests {
     fn guard_session_checks() {
         let (v, vs) = did_key(5);
         let (agent, _) = did_key(6);
-        let doc = voucher(&v, &vs, &agent);
-        let validators = validator_key_map(&json!([v])).unwrap();
+        let doc = live_pass(&v, &vs, &agent);
+        let vitals_services = vitals_key_map(&json!([v])).unwrap();
         let now = at("2026-01-01T00:01:00Z");
         assert_eq!(
-            session_refusal(true, 0.5, Some(&doc), &agent, None, &validators, 1, now, 30),
+            session_refusal(
+                true,
+                0.5,
+                Some(&doc),
+                &agent,
+                None,
+                &vitals_services,
+                1,
+                now,
+                30
+            ),
             None
         );
         let (stranger, _) = did_key(7);
@@ -1454,14 +1469,14 @@ mod tests {
                 Some(&doc),
                 &stranger,
                 None,
-                &validators,
+                &vitals_services,
                 1,
                 now,
                 30
             )
             .unwrap()
             .1,
-            "voucher_subject_mismatch"
+            "live_pass_subject_mismatch"
         );
         let low = session_refusal(
             true,
@@ -1469,7 +1484,7 @@ mod tests {
             Some(&doc),
             &agent,
             None,
-            &validators,
+            &vitals_services,
             1,
             now,
             30,
@@ -1477,13 +1492,13 @@ mod tests {
         .unwrap();
         assert_eq!(low.0, REASON_LOW_TRUST);
         assert_eq!(
-            session_refusal(true, 0.5, None, &agent, None, &validators, 1, now, 30)
+            session_refusal(true, 0.5, None, &agent, None, &vitals_services, 1, now, 30)
                 .unwrap()
                 .1,
-            "voucher_missing"
+            "live_pass_missing"
         );
         assert_eq!(
-            session_refusal(false, 0.5, None, &agent, None, &validators, 1, now, 30),
+            session_refusal(false, 0.5, None, &agent, None, &vitals_services, 1, now, 30),
             None
         );
     }
@@ -1491,7 +1506,7 @@ mod tests {
     #[test]
     fn trust_decays() {
         let doc = json!({
-            "type": ["VerifiableCredential", "SessionVoucher"],
+            "type": ["VerifiableCredential", "LivePass"],
             "validFrom": "2026-01-01T00:00:00Z",
             "credentialSubject": {"initialTrust": 1.0, "decayLambda": 0.01},
         });
@@ -1508,14 +1523,14 @@ mod tests {
             ("decayLambda", json!("inf")),
         ] {
             let mut doc = json!({
-                "type": ["VerifiableCredential", "SessionVoucher"],
+                "type": ["VerifiableCredential", "LivePass"],
                 "validFrom": "2026-01-01T00:00:00Z",
                 "credentialSubject": {"initialTrust": 1.0, "decayLambda": 0.0},
             });
             doc["credentialSubject"][name] = value;
             let err = compute_trust_at(&doc, at("2026-01-01T00:01:00Z")).unwrap_err();
             assert!(err.to_string().contains("must be a finite number"), "{err}");
-            let request = json!({"voucher": doc, "threshold": 0.5, "now": "2026-01-01T00:01:00Z"});
+            let request = json!({"livePass": doc, "threshold": 0.5, "now": "2026-01-01T00:01:00Z"});
             assert!(evaluate_trust_json(&request).is_err());
         }
     }
@@ -1523,12 +1538,12 @@ mod tests {
     #[test]
     fn evaluate_trust_threshold_is_read_strictly() {
         let doc = json!({
-            "type": ["VerifiableCredential", "SessionVoucher"],
+            "type": ["VerifiableCredential", "LivePass"],
             "validFrom": "2026-01-01T00:00:00Z",
             "credentialSubject": {"initialTrust": 1.0, "decayLambda": 0.01},
         });
         let ask = |threshold: Option<Value>| {
-            let mut request = json!({"voucher": doc.clone(), "now": "2026-01-01T00:01:00Z"});
+            let mut request = json!({"livePass": doc.clone(), "now": "2026-01-01T00:01:00Z"});
             if let Some(t) = threshold {
                 request["threshold"] = t;
             }
@@ -1551,17 +1566,17 @@ mod tests {
         let (v1, s1) = did_key(8);
         let (v2, _) = did_key(9);
         let (agent, _) = did_key(10);
-        let doc = voucher(&v1, &s1, &agent);
+        let doc = live_pass(&v1, &s1, &agent);
         let ask = |threshold: Option<Value>| {
             let mut request = json!({
-                "voucher": doc.clone(),
-                "validators": [v1.clone(), v2.clone()],
+                "livePass": doc.clone(),
+                "vitals": [v1.clone(), v2.clone()],
                 "now": "2026-01-01T00:01:00Z",
             });
             if let Some(t) = threshold {
                 request["threshold"] = t;
             }
-            verify_session_voucher_json(&request)
+            verify_live_pass_json(&request)
         };
         assert_eq!(ask(None).unwrap()["ok"], json!(true));
         assert_eq!(ask(Some(json!(2))).unwrap()["ok"], json!(false));
@@ -1574,13 +1589,13 @@ mod tests {
     fn guard_session_options_are_read_strictly() {
         let (v, vs) = did_key(11);
         let (agent, _) = did_key(12);
-        let doc = voucher(&v, &vs, &agent);
+        let doc = live_pass(&v, &vs, &agent);
         let base = json!({
             "requireSession": true,
             "trustThreshold": 0.5,
-            "voucher": doc,
+            "livePass": doc,
             "issuer": agent,
-            "validators": [v],
+            "vitals": [v],
             "quorum": 1,
             "now": "2026-01-01T00:01:00Z",
             "clockSkewSeconds": 30,
@@ -1611,19 +1626,19 @@ mod tests {
         ] {
             assert!(with(name, value.clone()).is_err(), "{name} {value:?}");
         }
-        // A validator the server revoked does not count.
+        // A vitals service the server revoked does not count.
         for (did, counts) in [(&v, false), (&agent, true)] {
             let list = json!({"version": 1, "revoked": [{"did": did}]}).to_string();
             let answer = with("revokedList", Some(json!(list))).unwrap();
             assert_eq!(answer["refusal"].is_null(), counts, "{answer}");
         }
-        // With no validators named, the threshold and quorum may be left out.
+        // With no vitals services named, the threshold and quorum may be left out.
         let mut none = base.clone();
         let m = none.as_object_mut().unwrap();
-        m.remove("validators");
+        m.remove("vitals");
         m.remove("trustThreshold");
         m.remove("quorum");
-        m.remove("voucher");
+        m.remove("livePass");
         m.insert("requireSession".into(), json!(false));
         assert_eq!(session_refusal_json(&none).unwrap()["refusal"], Value::Null);
     }
@@ -1631,15 +1646,15 @@ mod tests {
     #[test]
     fn what_a_revoked_authority_said_does_not_count() {
         let state = json!({"issuer": "did:web:boss.example"});
-        let voucher = json!({"credentialSubject": {
+        let live_pass = json!({"credentialSubject": {
             "authorityStateDigest": "uX", "authorityEpoch": 1,
             "authorityStatus": "active", "authorityIssuer": "did:web:boss.example",
         }});
-        let ask = |state: Value, voucher: &Value, enforce: bool, list: Value| {
+        let ask = |state: Value, live_pass: &Value, enforce: bool, list: Value| {
             authority_refusal_json(&json!({
                 "tier": "sensitive",
                 "enforceEpoch": enforce,
-                "voucher": voucher,
+                "livePass": live_pass,
                 "issuer": "did:web:a.example",
                 "facts": {"state": state, "lastSeenEpoch": 1},
                 "revokedList": list,
@@ -1658,22 +1673,22 @@ mod tests {
                 true,
                 boss.clone(),
             ),
-            ask(none.clone(), &voucher, true, boss.clone()),
-            ask(none.clone(), &json!([voucher]), true, boss.clone()),
+            ask(none.clone(), &live_pass, true, boss.clone()),
+            ask(none.clone(), &json!([live_pass]), true, boss.clone()),
         ] {
             let said = said.unwrap();
             assert_eq!(said["refusal"]["note"], AUTHORITY_REVOKED, "{said}");
         }
-        let fine = ask(none.clone(), &voucher, true, other.clone()).unwrap();
+        let fine = ask(none.clone(), &live_pass, true, other.clone()).unwrap();
         assert_eq!(fine["refusal"], Value::Null);
         // A tier that asks nothing of an authority does not look at one.
         for state in [&none, &state] {
-            let unasked = ask(state.clone(), &voucher, false, boss.clone()).unwrap();
+            let unasked = ask(state.clone(), &live_pass, false, boss.clone()).unwrap();
             assert_eq!(unasked["refusal"], Value::Null);
         }
         // But the state another authority signed is checked there as ever.
         let by_another = json!({"issuer": "did:web:good.example"});
-        let checked = ask(by_another, &voucher, false, boss.clone()).unwrap();
+        let checked = ask(by_another, &live_pass, false, boss.clone()).unwrap();
         assert_eq!(
             checked["refusal"]["note"],
             authority_state::AUTHORITY_ISSUER_UNTRUSTED
@@ -1681,7 +1696,7 @@ mod tests {
         let untrusted = ask(state, &none, true, other).unwrap();
         assert_ne!(untrusted["refusal"]["note"], AUTHORITY_REVOKED);
         for broken in [json!("{"), json!(""), json!({"version": 1, "revoked": []})] {
-            assert!(ask(none.clone(), &voucher, true, broken).is_err());
+            assert!(ask(none.clone(), &live_pass, true, broken).is_err());
         }
     }
 
@@ -1691,7 +1706,7 @@ mod tests {
             json!({
                 "tier": "critical",
                 "enforceEpoch": flag,
-                "voucher": null,
+                "livePass": null,
                 "issuer": "did:web:a.example",
                 "facts": {},
                 "now": "2026-01-01T00:01:00Z",
@@ -1771,13 +1786,13 @@ mod tests {
     }
 
     #[test]
-    fn quorum_larger_than_the_validator_set_is_refused() {
+    fn quorum_larger_than_the_vitals_set_is_refused() {
         let (v1, s1) = did_key(21);
         let (v2, s2) = did_key(22);
         let (agent, _) = did_key(23);
         let unsigned = json!({
             "@context": ["https://www.w3.org/ns/credentials/v2"],
-            "type": ["VerifiableCredential", "SessionVoucher"],
+            "type": ["VerifiableCredential", "LivePass"],
             "issuer": [v1.clone(), v2.clone()],
             "validFrom": "2026-01-01T00:00:00Z",
             "validUntil": "2026-01-01T00:05:00Z",
@@ -1796,23 +1811,43 @@ mod tests {
         )
         .unwrap();
         let doc = json!([p1, p2]);
-        let validators = validator_key_map(&json!([v1, v2])).unwrap();
+        let vitals_services = vitals_key_map(&json!([v1, v2])).unwrap();
         let now = at("2026-01-01T00:01:00Z");
         assert_eq!(
-            session_refusal(true, 0.5, Some(&doc), &agent, None, &validators, 2, now, 30),
+            session_refusal(
+                true,
+                0.5,
+                Some(&doc),
+                &agent,
+                None,
+                &vitals_services,
+                2,
+                now,
+                30
+            ),
             None
         );
-        let refused = session_refusal(true, 0.5, Some(&doc), &agent, None, &validators, 3, now, 30);
+        let refused = session_refusal(
+            true,
+            0.5,
+            Some(&doc),
+            &agent,
+            None,
+            &vitals_services,
+            3,
+            now,
+            30,
+        );
         assert_eq!(refused.unwrap().0, REASON_NO_SESSION);
     }
 
     #[test]
-    fn a_voucher_proof_past_its_expiry_is_refused() {
+    fn a_live_pass_proof_past_its_expiry_is_refused() {
         let (v, vs) = did_key(24);
         let (agent, _) = did_key(25);
         let unsigned = json!({
             "@context": ["https://www.w3.org/ns/credentials/v2"],
-            "type": ["VerifiableCredential", "SessionVoucher"],
+            "type": ["VerifiableCredential", "LivePass"],
             "issuer": v.clone(),
             "validFrom": "2026-01-01T00:00:00Z",
             "validUntil": "2026-01-01T00:05:00Z",
@@ -1822,31 +1857,24 @@ mod tests {
         let key = json!(v.clone());
         let early = at("2026-01-01T00:00:05Z");
         assert_eq!(
-            verify_session_voucher(&doc, Some(&key), early, 0, false, None).unwrap(),
+            verify_live_pass(&doc, Some(&key), early, 0, false, None).unwrap(),
             Ok(())
         );
         let late = at("2026-01-01T00:02:00Z");
+        assert!(verify_live_pass(&doc, Some(&key), late, 0, false, None)
+            .unwrap()
+            .is_err());
+        let vitals_services = vitals_key_map(&json!([v])).unwrap();
         assert!(
-            verify_session_voucher(&doc, Some(&key), late, 0, false, None)
+            verify_live_pass_quorum(&json!([doc.clone()]), &vitals_services, 1, late, 0, None)
                 .unwrap()
                 .is_err()
         );
-        let validators = validator_key_map(&json!([v])).unwrap();
-        assert!(verify_session_voucher_quorum(
-            &json!([doc.clone()]),
-            &validators,
-            1,
-            late,
-            0,
-            None
-        )
-        .unwrap()
-        .is_err());
         // A proof whose created is not a time.
         let mut bad_created = doc.clone();
         bad_created["proof"]["created"] = json!("not-a-time");
         assert!(
-            verify_session_voucher(&bad_created, Some(&key), early, 0, false, None)
+            verify_live_pass(&bad_created, Some(&key), early, 0, false, None)
                 .unwrap()
                 .is_err()
         );

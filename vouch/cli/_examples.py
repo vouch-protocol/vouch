@@ -126,7 +126,7 @@ EXAMPLES: Dict[str, List[Example]] = {
     "history": [
         Example(
             "vouch history did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-            "Show one agent's timeline from this machine's flight recorder and validator data.",
+            "Show one agent's timeline from this machine's flight recorder and vitals service data.",
         ),
         Example(
             "vouch history did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
@@ -360,14 +360,14 @@ EXAMPLES: Dict[str, List[Example]] = {
             "Run it with a key file, on another port.",
         ),
     ],
-    "validator": [
+    "vitals": [
         Example(
-            "vouch validator --dev --did did:web:localhost",
-            "Run a heartbeat validator with a throwaway key, for a local trial.",
+            "vouch vitals --dev --did did:web:localhost",
+            "Run a heartbeat vitals service with a throwaway key, for a local trial.",
         ),
         Example(
-            "vouch validator --policy vouch-policy.json --host 0.0.0.0 --port 8090",
-            "Run a validator for agents on other machines, behind a TLS proxy.",
+            "vouch vitals --policy vouch-policy.json --host 0.0.0.0 --port 8090",
+            "Run a vitals service for agents on other machines, behind a TLS proxy.",
         ),
     ],
     "onboard": [

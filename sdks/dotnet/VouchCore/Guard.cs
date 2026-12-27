@@ -28,8 +28,8 @@ public sealed record Call(string Action, string Resource)
     /// <summary>Whether a yes uses the credential up. False only for a document that is shown many times, such as an agent card.</summary>
     public bool Consume { get; init; } = true;
 
-    /// <summary>The session voucher that came with the call, as JSON.</summary>
-    public string? SessionVoucher { get; init; }
+    /// <summary>The live pass that came with the call, as JSON.</summary>
+    public string? LivePass { get; init; }
 
     internal void Write(Utf8JsonWriter writer)
     {
@@ -45,7 +45,7 @@ public sealed record Call(string Action, string Resource)
             else writer.WriteString("amount", "not a number");
         }
         writer.WriteBoolean("consume", Consume);
-        if (SessionVoucher is not null) writer.WriteJson("sessionVoucher", SessionVoucher);
+        if (LivePass is not null) writer.WriteJson("livePass", LivePass);
         writer.WriteEndObject();
     }
 }
@@ -187,7 +187,7 @@ public sealed class GuardOptions
 
     /// <summary>
     /// Gives what you know about the authority of a DID, as a JSON object, for a tier
-    /// that checks it. It is handed the DID, and the session voucher that came with
+    /// that checks it. It is handed the DID, and the live pass that came with
     /// the call as JSON, or null when none came. Say who said an epoch:
     /// <c>{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}</c>. What an
     /// authority on this server's own revoked list said does not count.
@@ -244,7 +244,7 @@ public sealed class Guard
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<string> _log;
     private readonly SeenVersions _seen;
-    // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's session voucher.
+    // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's live pass.
     private readonly Dictionary<string, Func<string, string?, JsonNode?>> _fetch = new(StringComparer.Ordinal);
 
     /// <summary>A guard for rules written in code.</summary>
@@ -281,7 +281,7 @@ public sealed class Guard
             _fetch["logs"] = (did, _) => Text(didLog(did)) is JsonNode text ? new JsonObject { ["text"] = text, ["seen"] = _seen.Get(did) } : null;
         if (options.FetchStatusList is { } statusList) _fetch["statusLists"] = (url, _) => Text(statusList(url));
         if (options.AuthoritySource is { } authority)
-            _fetch["authority"] = (did, voucher) => authority(did, voucher) is string facts ? JsonNode.Parse(facts) : null;
+            _fetch["authority"] = (did, livePass) => authority(did, livePass) is string facts ? JsonNode.Parse(facts) : null;
         if (options.LastPulse is { } pulse)
             _fetch["lastPulse"] = (did, _) => new JsonObject { ["at"] = pulse(did) is DateTimeOffset at ? Time(at) : null };
         if (options.Epochs is { } epochs)
@@ -313,7 +313,7 @@ public sealed class Guard
         => Answer(call?.Action, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(credential, call.Write, call.SessionVoucher, call.Consume, default);
+            return Decide(credential, call.Write, call.LivePass, call.Consume, default);
         });
 
     /// <summary>
@@ -407,15 +407,15 @@ public sealed class Guard
     /// <summary>Decide a call the core has written, handed back to it exactly as it came. Its credential is good for one call.</summary>
     internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments)
     {
-        string? voucher = GuardNative.Parse(callJson).TryGetProperty("sessionVoucher", out JsonElement sent) ? sent.GetRawText() : null;
-        return Decide(credential, w => w.WriteJson("call", callJson), voucher, true, arguments);
+        string? livePass = GuardNative.Parse(callJson).TryGetProperty("livePass", out JsonElement sent) ? sent.GetRawText() : null;
+        return Decide(credential, w => w.WriteJson("call", callJson), livePass, true, arguments);
     }
 
     /// <summary>
     /// Ask the core until it is done. The core keeps the order of the checks. This
     /// only fetches what it asks for, and marks the credential used when it says so.
     /// </summary>
-    private Decision Decide(string? credential, Action<Utf8JsonWriter> call, string? voucher, bool consume, JsonElement arguments)
+    private Decision Decide(string? credential, Action<Utf8JsonWriter> call, string? livePass, bool consume, JsonElement arguments)
     {
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
@@ -440,7 +440,7 @@ public sealed class Guard
             switch (answer.Text("next"))
             {
                 case "fetch":
-                    Fetch(answer.GetProperty("fetch"), voucher, answers, spent);
+                    Fetch(answer.GetProperty("fetch"), livePass, answers, spent);
                     break;
                 case "mark":
                     if (!KeepSeen(answer)) throw new InvalidOperationException(OldLog);
@@ -459,7 +459,7 @@ public sealed class Guard
     }
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
-    private void Fetch(JsonElement wanted, string? voucher, JsonObject answers, Stopwatch spent)
+    private void Fetch(JsonElement wanted, string? livePass, JsonObject answers, Stopwatch spent)
     {
         bool anything = false;
         foreach (JsonProperty kind in wanted.EnumerateObject())
@@ -474,7 +474,7 @@ public sealed class Guard
                 if (spent.Elapsed > _fetchBudget || !_fetch.TryGetValue(kind.Name, out Func<string, string?, JsonNode?>? fetch)) continue;
                 try
                 {
-                    found[name] = fetch(name, voucher);
+                    found[name] = fetch(name, livePass);
                 }
                 catch (Exception)
                 {

@@ -3,7 +3,7 @@
 //!
 //! An agent makes a fresh secret of 32 random bytes for each heartbeat and
 //! sends only its commitment (the SHA-256 of the bytes). The next heartbeat
-//! shows the secret itself (its reveal). A validator checks that the reveal
+//! shows the secret itself (its reveal). A vitals service checks that the reveal
 //! opens the commitment it saw last. So a heartbeat that never came cannot be
 //! covered up later, and a second sender who has only the agent's key breaks
 //! the chain at once (Specification 11.7).
@@ -145,7 +145,7 @@ pub fn verify_reveal(revealed: &str, prior_commitment: &str) -> Result<bool> {
     Ok(decode_hash(prior_commitment).is_some_and(|prior| same_hash(&expected, &prior)))
 }
 
-/// What a validator keeps of one canary chain: the commitment it saw last,
+/// What a vitals service keeps of one canary chain: the commitment it saw last,
 /// whether the next heartbeat must reveal it, and whether the chain broke.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VerifierState {
@@ -213,7 +213,7 @@ impl VerifierState {
     }
 }
 
-/// One heartbeat seen by a validator: true while the chain holds, with the
+/// One heartbeat seen by a vitals service: true while the chain holds, with the
 /// state to keep. The first heartbeat of a chain may leave out its reveal.
 /// Every later one must reveal the secret behind the last commitment. A
 /// missing or wrong reveal breaks the chain, and a broken chain stays broken:
@@ -278,7 +278,7 @@ fn text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a st
 /// * `verifyReveal` `{reveal, commitment}` -> `{matches}`. A reveal that is
 ///   not a canary value is an error.
 /// * `observe` `{verifier?, commitment, reveal?}` -> `{intact, verifier}`:
-///   one heartbeat seen by a validator ([`observe`]). `verifier` is the state
+///   one heartbeat seen by a vitals service ([`observe`]). `verifier` is the state
 ///   the last call gave back, or null for a new chain.
 pub(crate) fn canary_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);

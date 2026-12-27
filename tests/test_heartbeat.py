@@ -15,12 +15,12 @@ from vouch.heartbeat.session import (
     HeartbeatSession,
 )
 from vouch.heartbeat.scheduler import HeartbeatScheduler
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
 
 
 AGENT_DID = "did:web:agent.example.com"
-VALIDATOR_DID = "did:web:validator.example.com"
+VITALS_DID = "did:web:vitals.example.com"
 
 
 class TestHeartbeatRequestSerialization:
@@ -117,102 +117,102 @@ class TestHeartbeatSession:
         assert second.behavioral_digest["tokensConsumed"] == 0
 
 
-class TestHeartbeatValidator:
-    def test_first_heartbeat_validates_and_issues_voucher(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+class TestHeartbeatVitals:
+    def test_first_heartbeat_validates_and_issues_live_pass(self):
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
         req = session.build_request().to_dict()
 
-        result = validator.validate(req)
+        result = vitals.validate(req)
         assert result.ok is True
         assert result.reasons == []
-        assert result.session_voucher is not None
-        assert result.session_voucher["issuer"] == [VALIDATOR_DID]
-        assert "SessionVoucher" in result.session_voucher["type"]
-        assert result.session_voucher["credentialSubject"]["id"] == AGENT_DID
+        assert result.live_pass is not None
+        assert result.live_pass["issuer"] == [VITALS_DID]
+        assert "LivePass" in result.live_pass["type"]
+        assert result.live_pass["credentialSubject"]["id"] == AGENT_DID
 
     def test_chain_of_heartbeats_validates(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
         for _ in range(5):
             req = session.build_request().to_dict()
-            result = validator.validate(req)
+            result = vitals.validate(req)
             assert result.ok is True
 
     def test_skipped_canary_reveal_breaks_chain(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
-        validator.validate(session.build_request().to_dict())
+        vitals.validate(session.build_request().to_dict())
 
         # Build a second request and strip the reveal: simulating either
         # a malicious agent or a chain restart attempt. The agent re-signs its
         # own edited request, so only the canary check can catch it.
         req2 = session.build_request()
         req2.canary_reveal = None
-        result = validator.validate(req2.to_dict(resign=session.signer))
+        result = vitals.validate(req2.to_dict(resign=session.signer))
         assert result.ok is False
         assert any("canary_chain_broken" in r for r in result.reasons)
 
     def test_forged_reveal_rejected(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
-        validator.validate(session.build_request().to_dict())
+        vitals.validate(session.build_request().to_dict())
 
         req2 = session.build_request()
         # Replace canaryReveal with a wrong-but-well-formatted multibase value,
         # re-signed by the agent itself, so only the canary check can catch it.
         req2.canary_reveal = "u" + "A" * 43
-        result = validator.validate(req2.to_dict(resign=session.signer))
+        result = vitals.validate(req2.to_dict(resign=session.signer))
         assert result.ok is False
         assert any("canary_chain_broken" in r for r in result.reasons)
 
     def test_stale_interval_index_rejected(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
         first = session.build_request().to_dict()
         second = session.build_request().to_dict()
-        validator.validate(first)
-        validator.validate(second)
+        vitals.validate(first)
+        vitals.validate(second)
         # Replay the first request -> interval_index already seen.
-        result = validator.validate(first)
+        result = vitals.validate(first)
         assert result.ok is False
         assert any("stale_interval_index" in r for r in result.reasons)
 
     def test_malformed_request_rejected(self):
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
-        result = validator.validate({"type": "garbage"})
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
+        result = vitals.validate({"type": "garbage"})
         assert result.ok is False
         assert any("schema_invalid" in r for r in result.reasons)
 
-    def test_voucher_carries_configured_trust_parameters(self):
-        validator = HeartbeatValidator(
+    def test_live_pass_carries_configured_trust_parameters(self):
+        vitals = HeartbeatVitals(
             key_resolver=resolve,
-            validator_did=VALIDATOR_DID,
+            vitals_did=VITALS_DID,
             initial_trust=0.9,
             decay_lambda=0.002,
-            voucher_valid_seconds=300,
+            live_pass_valid_seconds=300,
             scope=["read", "write"],
         )
         session = signed_session(AGENT_DID)
         req = session.build_request().to_dict()
-        result = validator.validate(req)
+        result = vitals.validate(req)
         assert result.ok is True
-        cs = result.session_voucher["credentialSubject"]
+        cs = result.live_pass["credentialSubject"]
         assert cs["initialTrust"] == 0.9
         assert cs["decayLambda"] == 0.002
         assert cs["scope"] == ["read", "write"]
 
     def test_session_isolation(self):
         """Two sessions for the same agent must not cross-contaminate canary state."""
-        validator = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         s1 = signed_session(AGENT_DID)
         s2 = signed_session(AGENT_DID)
         assert s1.session_id != s2.session_id
-        assert validator.validate(s1.build_request().to_dict()).ok
-        assert validator.validate(s2.build_request().to_dict()).ok
+        assert vitals.validate(s1.build_request().to_dict()).ok
+        assert vitals.validate(s2.build_request().to_dict()).ok
         # Both sessions can progress independently.
-        assert validator.validate(s1.build_request().to_dict()).ok
-        assert validator.validate(s2.build_request().to_dict()).ok
+        assert vitals.validate(s1.build_request().to_dict()).ok
+        assert vitals.validate(s2.build_request().to_dict()).ok
 
 
 class TestHeartbeatScheduler:
@@ -281,67 +281,63 @@ class TestHeartbeatScheduler:
 
 
 class TestEndToEndFlow:
-    def test_agent_validator_flow_over_multiple_intervals(self):
-        validator = HeartbeatValidator(
+    def test_agent_vitals_flow_over_multiple_intervals(self):
+        vitals = HeartbeatVitals(
             key_resolver=resolve,
-            validator_did=VALIDATOR_DID,
+            vitals_did=VITALS_DID,
             initial_trust=1.0,
             decay_lambda=0.01,
-            voucher_valid_seconds=60,
+            live_pass_valid_seconds=60,
         )
         session = signed_session(AGENT_DID)
 
-        vouchers = []
+        live_passes = []
         for i in range(10):
             session.record_action(f"action_{i}".encode())
             session.collector.record_api_call(f"/op/{i}", tokens=5)
             req = session.build_request().to_dict()
-            result = validator.validate(req)
+            result = vitals.validate(req)
             assert result.ok, f"interval {i} failed: {result.reasons}"
-            vouchers.append(result.session_voucher)
+            live_passes.append(result.live_pass)
 
-        # Every voucher should have the agent as subject and validator as issuer.
-        for v in vouchers:
+        # Every live pass should have the agent as subject and vitals service as issuer.
+        for v in live_passes:
             assert v["credentialSubject"]["id"] == AGENT_DID
-            assert v["issuer"] == [VALIDATOR_DID]
+            assert v["issuer"] == [VITALS_DID]
 
 
 class TestPluggableStore:
     """
-    Verifies that HeartbeatValidator supports custom storage backends via
+    Verifies that HeartbeatVitals supports custom storage backends via
     HeartbeatStoreInterface. Default MemoryHeartbeatStore preserves the
     pre-refactor behavior; production backends (Redis, Postgres, Kafka,
-    S3) plug in here without touching validator code.
+    S3) plug in here without touching vitals service code.
     """
 
     def test_default_uses_memory_store(self):
-        from vouch.heartbeat.validator import MemoryHeartbeatStore
+        from vouch.heartbeat.vitals import MemoryHeartbeatStore
 
-        v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        v = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         assert isinstance(v.store, MemoryHeartbeatStore)
 
-    def test_validator_survives_restart_when_state_is_persisted(self):
+    def test_vitals_survives_restart_when_state_is_persisted(self):
         """
-        Simulate validator restart by creating a second validator that
-        shares the same store. The second validator MUST continue the
+        Simulate vitals service restart by creating a second vitals service that
+        shares the same store. The second vitals service MUST continue the
         canary chain from where the first one left off.
         """
-        from vouch.heartbeat.validator import MemoryHeartbeatStore
+        from vouch.heartbeat.vitals import MemoryHeartbeatStore
 
         shared_store = MemoryHeartbeatStore()
 
-        v1 = HeartbeatValidator(
-            key_resolver=resolve, validator_did=VALIDATOR_DID, store=shared_store
-        )
+        v1 = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID, store=shared_store)
         session = signed_session(AGENT_DID)
 
         first = session.build_request().to_dict()
         assert v1.validate(first).ok
 
-        # "Restart" the validator with the same backing store.
-        v2 = HeartbeatValidator(
-            key_resolver=resolve, validator_did=VALIDATOR_DID, store=shared_store
-        )
+        # "Restart" the vitals service with the same backing store.
+        v2 = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID, store=shared_store)
         second = session.build_request().to_dict()
         result = v2.validate(second)
         assert result.ok, f"v2 rejected after restart: {result.reasons}"
@@ -354,7 +350,7 @@ class TestPluggableStore:
         test wraps a plain dict, demonstrating that the contract is
         the small JSON-serializable state-dict shape.
         """
-        from vouch.heartbeat.validator import HeartbeatStoreInterface
+        from vouch.heartbeat.vitals import HeartbeatStoreInterface
 
         class DictStore(HeartbeatStoreInterface):
             def __init__(self):
@@ -373,7 +369,7 @@ class TestPluggableStore:
                 return list(self.d.keys())
 
         store = DictStore()
-        v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID, store=store)
+        v = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID, store=store)
         session = signed_session(AGENT_DID)
 
         for _ in range(3):
@@ -387,7 +383,7 @@ class TestPluggableStore:
         assert state["last_commitment"] is not None
 
     def test_reset_session_removes_state_from_store(self):
-        v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
+        v = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
         session = signed_session(AGENT_DID)
         v.validate(session.build_request().to_dict())
         assert len(v.known_sessions()) == 1
@@ -398,10 +394,10 @@ class TestPluggableStore:
         """The state-dict contract must be JSON-serializable so production
         backends (Redis SET, Postgres jsonb column, S3 object) can store it."""
         import json
-        from vouch.heartbeat.validator import MemoryHeartbeatStore
+        from vouch.heartbeat.vitals import MemoryHeartbeatStore
 
         store = MemoryHeartbeatStore()
-        v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID, store=store)
+        v = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID, store=store)
         session = signed_session(AGENT_DID)
         v.validate(session.build_request().to_dict())
 

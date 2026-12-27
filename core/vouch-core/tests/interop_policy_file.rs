@@ -156,7 +156,7 @@ fn the_smallest_policy_gets_every_default() {
             "fetchBudget": "20s", "allowedHosts": [], "allowedOrigins": [],
             "workers": 8, "maxPending": 64, "maxPendingPerHost": 4,
         },
-        "heartbeat": {"trustedValidators": [], "quorum": 1, "client": {"interval": "1m"}},
+        "heartbeat": {"vitals": [], "quorum": 1, "client": {"interval": "1m"}},
         "signing": {
             "defaultValidity": "5m", "maxValidity": "1h", "hybrid": false,
             "consent": "never", "allowAnyAction": false, "allowGrants": false,
@@ -224,9 +224,9 @@ fn the_examples_load_with_their_meaning() {
     assert!(critical.require_session);
     assert!(critical.authority_rule().enforce_epoch);
     assert!(!critical.authority_rule().require_live_cosign);
-    let validator = b.heartbeat.validator.as_ref().unwrap();
-    assert_eq!((validator.interval, validator.voucher_validity), (30, 45));
-    assert!(validator.require_audience);
+    let vitals = b.heartbeat.vitals_service.as_ref().unwrap();
+    assert_eq!((vitals.interval, vitals.live_pass_validity), (30, 45));
+    assert!(vitals.require_audience);
 
     // The filled-in policy is a policy too, and reads back the same.
     for policy in [a, b] {
@@ -243,7 +243,7 @@ fn every_problem_comes_back_at_once_in_the_order_of_the_reference() {
         "trust": {"issuers": ["bogus", "bogus"], "keys": {"nohost": 5}, "roots": [NaN]},
         "credential": {"maxLifetime": 3600, "maxBytes": 99999999999999999999},
         "checks": {"chain": "required"},
-        "heartbeat": {"quorum": 2, "validator": {"interval": "5m"}}
+        "heartbeat": {"quorum": 2, "vitalsService": {"interval": "5m"}}
     }"#;
     let want = [
         r#"/: duplicate key "version""#,
@@ -258,9 +258,9 @@ fn every_problem_comes_back_at_once_in_the_order_of_the_reference() {
         "/trust/roots/0: is not a DID or a domain name",
         r#"/credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d""#,
         "/credential/maxBytes: must be between 1024 and 4194304",
-        "/heartbeat/validator/voucherValidity: a voucher must last at least one interval",
+        "/heartbeat/vitalsService/livePassValidity: a live pass must last at least one interval",
         "/checks/chain: a chain is required but trust.roots is empty, so nothing says where a chain may start",
-        "/heartbeat/quorum: quorum is larger than the number of trusted validators",
+        "/heartbeat/quorum: quorum is larger than the number of trusted vitals services",
     ];
     let want: Vec<String> = want
         .iter()
@@ -768,11 +768,11 @@ fn full() -> Value {
             "workers": 3, "maxPending": 9, "maxPendingPerHost": null,
         },
         "heartbeat": {
-            "trustedValidators": ["did:web:v.example", "did:web:w.example"], "quorum": 2,
-            "client": {"validator": "https://v.example", "interval": "30s"},
-            "validator": {
+            "vitals": ["did:web:v.example", "did:web:w.example"], "quorum": 2,
+            "client": {"vitals": "https://v.example", "interval": "30s"},
+            "vitalsService": {
                 "agents": ["did:web:a.example"], "acceptAnyDidKey": true, "interval": "30s", "maxMissed": 0,
-                "voucherValidity": "45s", "requireAudience": false,
+                "livePassValidity": "45s", "requireAudience": false,
                 "quorumMembers": ["did:web:v.example", "did:web:w.example"],
                 "initialTrust": 0.5, "decayLambda": 1e-5, "maxTtl": "2h", "scope": ["a", "b"],
                 "maxRequestAge": "1m", "requireActionLeafHashes": false,

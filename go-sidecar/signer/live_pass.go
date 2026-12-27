@@ -7,12 +7,12 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// SessionVoucherOptions are the settings of VerifySessionVoucher.
-type SessionVoucherOptions struct {
-	// Threshold is how many of the validators must have signed (default 1).
+// LivePassOptions are the settings of VerifyLivePass.
+type LivePassOptions struct {
+	// Threshold is how many of the vitals services must have signed (default 1).
 	Threshold int
 	// SubjectKey is the agent's own key (Multikey or did:key), the key its
-	// credential verified under, so a voucher the agent issued to itself is
+	// credential verified under, so a live pass the agent issued to itself is
 	// refused.
 	SubjectKey string
 	// Now is when to check (default now).
@@ -21,16 +21,16 @@ type SessionVoucherOptions struct {
 	ClockSkewSeconds *int64
 }
 
-// SessionVoucherVerdict is a voucher check's answer: OK with reason
-// "voucher_ok", or the refusal (voucher_malformed:..., voucher_unverified:...,
-// voucher_signature_invalid, voucher_copies_differ, voucher_self_issued,
-// voucher_quorum_not_met:..., voucher_expired, voucher_not_yet_valid).
-type SessionVoucherVerdict struct {
+// LivePassVerdict is a live pass check's answer: OK with reason
+// "live_pass_ok", or the refusal (live_pass_malformed:..., live_pass_unverified:...,
+// live_pass_signature_invalid, live_pass_copies_differ, live_pass_self_issued,
+// live_pass_quorum_not_met:..., live_pass_expired, live_pass_not_yet_valid).
+type LivePassVerdict struct {
 	OK     bool   `json:"ok"`
 	Reason string `json:"reason"`
 }
 
-// TrustEvaluation is a voucher's decayed trust at a moment, against a
+// TrustEvaluation is a live pass's decayed trust at a moment, against a
 // threshold.
 type TrustEvaluation struct {
 	Trust          float64 `json:"trust"`
@@ -41,23 +41,23 @@ type TrustEvaluation struct {
 	DecayLambda    float64 `json:"decayLambda"`
 }
 
-// VerifySessionVoucher checks a SessionVoucher (Specification 11.5) on the
+// VerifyLivePass checks a LivePass (Specification 11.5) on the
 // Rust core, the same rules as the Python and TypeScript SDKs: issued by
-// validators this verifier trusts (one, or Threshold of them), inside its
+// vitals services this verifier trusts (one, or Threshold of them), inside its
 // window, and not issued by the agent to itself.
 //
-// voucher is the voucher (a JSON object, or a list of copies each signed by
-// one validator). validators maps each trusted validator's DID to its key (a
+// live pass is the live pass (a JSON object, or a list of copies each signed by
+// one vitals service). vitals services maps each trusted vitals service's DID to its key (a
 // Multikey, or "" for a did:key, whose key is read from the DID).
 //
-// The error is for a caller mistake (no validators, a bad key, a threshold
+// The error is for a caller mistake (no vitals services, a bad key, a threshold
 // out of range), never a verdict.
-func VerifySessionVoucher(voucher any, validators map[string]string, opts SessionVoucherOptions) (SessionVoucherVerdict, error) {
-	if len(validators) == 0 {
-		return SessionVoucherVerdict{}, errors.New("VerifySessionVoucher needs at least one trusted validator")
+func VerifyLivePass(livePass any, vitalsServices map[string]string, opts LivePassOptions) (LivePassVerdict, error) {
+	if len(vitalsServices) == 0 {
+		return LivePassVerdict{}, errors.New("VerifyLivePass needs at least one trusted vitals service")
 	}
 	keys := map[string]any{}
-	for did, key := range validators {
+	for did, key := range vitalsServices {
 		if key == "" {
 			keys[did] = nil
 		} else {
@@ -76,14 +76,14 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 	if now.IsZero() {
 		now = time.Now()
 	}
-	// A voucher with no exact JSON form (core.CheckExactJSON) goes over as none, so it
+	// A live pass with no exact JSON form (core.CheckExactJSON) goes over as none, so it
 	// is refused as malformed.
-	if core.CheckExactJSON(voucher) != nil {
-		voucher = nil
+	if core.CheckExactJSON(livePass) != nil {
+		livePass = nil
 	}
 	request := map[string]any{
-		"voucher":          voucher,
-		"validators":       keys,
+		"livePass":         livePass,
+		"vitals":           keys,
 		"threshold":        threshold,
 		"now":              formatProtocolTime(now),
 		"clockSkewSeconds": skew,
@@ -91,29 +91,29 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 	if opts.SubjectKey != "" {
 		request["subjectKey"] = opts.SubjectKey
 	}
-	answer, err := core.VerifySessionVoucher(request)
+	answer, err := core.VerifyLivePass(request)
 	if err != nil {
-		return SessionVoucherVerdict{}, coreError(err)
+		return LivePassVerdict{}, coreError(err)
 	}
-	var verdict SessionVoucherVerdict
+	var verdict LivePassVerdict
 	if err := core.Into(answer, &verdict); err != nil {
-		return SessionVoucherVerdict{}, err
+		return LivePassVerdict{}, err
 	}
 	return verdict, nil
 }
 
-// EvaluateTrust is a voucher's decayed trust at now: initialTrust *
+// EvaluateTrust is a live pass's decayed trust at now: initialTrust *
 // exp(-decayLambda * seconds since validFrom), and whether it reaches
-// threshold. Run it only on a voucher that verified.
-func EvaluateTrust(voucher any, threshold float64, now time.Time) (TrustEvaluation, error) {
+// threshold. Run it only on a live pass that verified.
+func EvaluateTrust(livePass any, threshold float64, now time.Time) (TrustEvaluation, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	if err := core.CheckExactJSON(voucher); err != nil {
+	if err := core.CheckExactJSON(livePass); err != nil {
 		return TrustEvaluation{}, err
 	}
 	answer, err := core.EvaluateTrust(map[string]any{
-		"voucher":   voucher,
+		"livePass":  livePass,
 		"threshold": threshold,
 		"now":       formatProtocolTime(now),
 	})

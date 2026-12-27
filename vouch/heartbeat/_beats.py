@@ -6,12 +6,12 @@ Each agent DID has one heartbeat session in a process. It lives here, in
 memory, so every heartbeat follows the one before it, whichever `Agent`
 object of that DID makes it. The session's lineage (which session follows
 which) is one chain per DID, so one agent never runs two sessions side by
-side: several watchers are named together, `to=[a, b]`.
+side: several vitals services are named together, `to=[a, b]`.
 
 A saved identity keeps its lineage in a file next to its keys (see
 `vouch.heartbeat.lineage.AgentLineageStore`), so a restarted agent's new
 session names the one it had before, and its last opening is sent again
-when no watcher confirmed it.
+when no vitals service confirmed it.
 """
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ from vouch.heartbeat.session import MAX_AUDIENCE, HeartbeatError, HeartbeatSessi
 
 log = logging.getLogger("vouch.heartbeat")
 
-#: How long `start_heartbeats` waits for a watcher's `GET /healthz`.
+#: How long `start_heartbeats` waits for a vitals service's `GET /healthz`.
 HEALTHZ_TIMEOUT_SECONDS = 10.0
-#: How long one heartbeat send to a watcher may take.
+#: How long one heartbeat send to a vitals service may take.
 SEND_TIMEOUT_SECONDS = 30.0
 #: How long `stop_heartbeats` waits for the send in flight.
 STOP_TIMEOUT_SECONDS = 35.0
@@ -45,22 +45,22 @@ _ended: Dict[str, str] = {}
 
 def _self_message(did: str) -> str:
     return (
-        f"An agent cannot be its own watcher: {_plain(did)} would sign its own live pass, "
-        "and every guard refuses that. Use a watcher with its own identity."
+        f"An agent cannot be its own vitals service: {_plain(did)} would sign its own live pass, "
+        "and every guard refuses that. Use a vitals service with its own identity."
     )
 
 
-def _other_watcher_message(current: List[str]) -> str:
+def _other_vitals_message(current: List[str]) -> str:
     named = ", ".join(_plain(d) for d in current)
     return (
-        f"This agent already sends its heartbeats to {named}. To use several watchers, name "
+        f"This agent already sends its heartbeats to {named}. To use several vitals services, name "
         "them all in the first call: agent.heartbeat(to=[did_a, did_b]). To move to another "
-        "watcher, call agent.stop_heartbeats() first."
+        "vitals service, call agent.stop_heartbeats() first."
     )
 
 
-def _watcher_dids(to: Any) -> List[str]:
-    """The DIDs `to` names: a DID, a Watcher (anything with a `did`), or a
+def _vitals_dids(to: Any) -> List[str]:
+    """The DIDs `to` names: a DID, a Vitals service (anything with a `did`), or a
     list of them."""
     items = list(to) if isinstance(to, (list, tuple)) else [to]
     dids: List[str] = []
@@ -68,13 +68,13 @@ def _watcher_dids(to: Any) -> List[str]:
         did = item if isinstance(item, str) else getattr(item, "did", None)
         if not isinstance(did, str) or not did.startswith("did:"):
             raise HeartbeatError(
-                "to must be the watcher's DID, the Watcher, or a list of them: "
-                "agent.heartbeat(to=watcher.did)"
+                "to must be the vitals service's DID, the Vitals service, or a list of them: "
+                "agent.heartbeat(to=vitals.did)"
             )
         if did not in dids:
             dids.append(did)
     if not 1 <= len(dids) <= MAX_AUDIENCE:
-        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} watchers")
+        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} vitals services")
     return dids
 
 
@@ -126,7 +126,7 @@ class _Beats:
             session.attach_lineage = True
         return session
 
-    def same_watchers(self, dids: List[str]) -> bool:
+    def same_vitals(self, dids: List[str]) -> bool:
         return sorted(dids) == self.dids
 
     def close(self) -> None:
@@ -139,11 +139,11 @@ class _Beats:
 
 def _beats_for(agent: Any, to: Any) -> _Beats:
     """The agent's session, made on the first call. `to` must name the same
-    watchers as the session's, when it is given."""
+    vitals services as the session's, when it is given."""
     did = getattr(agent, "did", None)
     if not isinstance(did, str) or not did:
         raise HeartbeatError("the agent has no DID")
-    dids = _watcher_dids(to) if to is not None else None
+    dids = _vitals_dids(to) if to is not None else None
     if dids is not None and did in dids:
         raise HeartbeatError(_self_message(did))
     with _lock:
@@ -151,12 +151,12 @@ def _beats_for(agent: Any, to: Any) -> _Beats:
         if beats is None:
             if dids is None:
                 raise HeartbeatError(
-                    "Name the watcher on the first heartbeat: agent.heartbeat(to=watcher.did)"
+                    "Name the vitals service on the first heartbeat: agent.heartbeat(to=vitals.did)"
                 )
             beats = _Beats(agent, dids)
             _beats[did] = beats
-        elif dids is not None and not beats.same_watchers(dids):
-            raise HeartbeatError(_other_watcher_message(beats.dids))
+        elif dids is not None and not beats.same_vitals(dids):
+            raise HeartbeatError(_other_vitals_message(beats.dids))
         return beats
 
 
@@ -185,27 +185,27 @@ def session_of(agent: Any) -> Optional[HeartbeatSession]:
 
 
 def _healthz_did(url: str) -> str:
-    """The watcher's DID, as its `GET /healthz` names it."""
+    """The vitals service's DID, as its `GET /healthz` names it."""
     import httpx
 
     try:
         response = httpx.get(f"{url}/healthz", timeout=HEALTHZ_TIMEOUT_SECONDS)
         response.raise_for_status()
-        did = response.json().get("validator")
+        did = response.json().get("vitals")
     except Exception as e:  # noqa: BLE001 - said plainly, with what to check
         raise HeartbeatError(
-            f"Could not read the watcher's DID from {_plain(url)}/healthz "
-            f"({type(e).__name__}). Check the address and that the watcher runs."
+            f"Could not read the vitals service's DID from {_plain(url)}/healthz "
+            f"({type(e).__name__}). Check the address and that the vitals service runs."
         ) from None
     if not isinstance(did, str) or not did.startswith("did:"):
-        raise HeartbeatError(f"{_plain(url)}/healthz does not name the watcher's DID")
+        raise HeartbeatError(f"{_plain(url)}/healthz does not name the vitals service's DID")
     return did
 
 
 def _base_url(url: str) -> str:
     if not url.startswith(("http://", "https://")):
         raise HeartbeatError(
-            "to must be a Watcher, a watcher's address (http:// or https://), or a list of "
+            "to must be a Vitals service, a vitals service's address (http:// or https://), or a list of "
             "addresses"
         )
     url = url.rstrip("/")
@@ -305,7 +305,7 @@ def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> N
         raise HeartbeatError("on_problem must be a function that takes the problem")
     items = list(to) if isinstance(to, (list, tuple)) else [to]
     if not 1 <= len(items) <= MAX_AUDIENCE:
-        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} watchers")
+        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} vitals services")
     targets: List[Any] = []
     dids: List[str] = []
     for item in items:
@@ -320,7 +320,7 @@ def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> N
             dids.append(item.did)
         else:
             raise HeartbeatError(
-                "to must be a Watcher, a watcher's address (http:// or https://), or a list of them"
+                "to must be a Vitals service, a vitals service's address (http:// or https://), or a list of them"
             )
     beats = _beats_for(agent, dids)
     with beats.lock:
@@ -353,7 +353,7 @@ def live_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, 
     timer = beats.timer if beats is not None else None
     if timer is None:
         return None
-    latest = timer.scheduler.latest_voucher
+    latest = timer.scheduler.latest_live_pass
     if not isinstance(latest, dict):
         return None
     until = latest.get("validUntil")

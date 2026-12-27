@@ -45,8 +45,8 @@ pub struct Call {
     /// Whether the credential is used up. `false` only for something that is
     /// shown many times, such as a badge.
     pub consume: bool,
-    /// The session voucher that came with the call, or a list of them.
-    pub session_voucher: Option<Value>,
+    /// The live pass that came with the call, or a list of them.
+    pub live_pass: Option<Value>,
 }
 
 impl Call {
@@ -58,7 +58,7 @@ impl Call {
             tier: None,
             amount: None,
             consume: true,
-            session_voucher: None,
+            live_pass: None,
         }
     }
 
@@ -76,8 +76,8 @@ impl Call {
             // An amount that is no number is null, which the core refuses.
             call["amount"] = amount_json(amount).unwrap_or(Value::Null);
         }
-        if let Some(voucher) = &self.session_voucher {
-            call["sessionVoucher"] = voucher.clone();
+        if let Some(live_pass) = &self.live_pass {
+            call["livePass"] = live_pass.clone();
         }
         call
     }
@@ -873,7 +873,7 @@ mod tests {
             tier: Some("critical".into()),
             amount: Some(f64::NAN),
             consume: false,
-            session_voucher: Some(json!({"a": 1})),
+            live_pass: Some(json!({"a": 1})),
             ..Call::new("pay", "accounts/7")
         };
         assert!(gate.check("", &call).allowed);
@@ -897,7 +897,7 @@ mod tests {
             asked[1]["call"],
             json!({
                 "action": "pay", "resource": "accounts/7", "consume": false, "target": "files",
-                "tier": "critical", "amount": null, "sessionVoucher": {"a": 1},
+                "tier": "critical", "amount": null, "livePass": {"a": 1},
             })
         );
     }

@@ -119,32 +119,32 @@ public class TrustTests
     }
 
     [Fact]
-    public void VouchersMatchTheReference()
+    public void LivePassesMatchTheReference()
     {
-        JsonNode v = Vectors["voucher"]!;
+        JsonNode v = Vectors["livePass"]!;
         foreach (JsonNode? c in v["cases"]!.AsArray())
         {
             string key = Text(c!["key"]);
-            var got = SessionVoucher.Verify(c["voucher"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]));
+            var got = LivePass.Verify(c["livePass"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]));
             Assert.Equal(c["ok"]!.GetValue<bool>(), got.Ok);
             Assert.Equal(Text(c["reason"]), got.Reason);
         }
         JsonNode q = v["quorum"]!;
-        List<string> dids = q["validators"]!.AsArray().Select(Text).ToList();
-        string voucher = q["voucher"]!.ToJsonString();
-        var short1 = SessionVoucher.VerifyQuorum(voucher, dids, 2, At(q["now"]));
+        List<string> dids = q["vitals"]!.AsArray().Select(Text).ToList();
+        string livePass = q["livePass"]!.ToJsonString();
+        var short1 = LivePass.VerifyQuorum(livePass, dids, 2, At(q["now"]));
         Assert.False(short1.Ok);
         Assert.Equal(Text(q["reason"]), short1.Reason);
-        Assert.True(SessionVoucher.VerifyQuorum(voucher, dids, 1, At(q["now"])).Ok);
-        Same("threshold must be a whole number from 1 to 2", () => SessionVoucher.VerifyQuorum(voucher, dids, 3));
-        Assert.Equal("voucher_malformed:not plain JSON", SessionVoucher.Verify("{", dids[0]).Reason);
+        Assert.True(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"])).Ok);
+        Same("threshold must be a whole number from 1 to 2", () => LivePass.VerifyQuorum(livePass, dids, 3));
+        Assert.Equal("live_pass_malformed:not plain JSON", LivePass.Verify("{", dids[0]).Reason);
 
         JsonNode t = v["trust"]!;
-        var trust = SessionVoucher.EvaluateTrust(t["voucher"]!.ToJsonString(), 0.5, At(t["now"]));
+        var trust = LivePass.EvaluateTrust(t["livePass"]!.ToJsonString(), 0.5, At(t["now"]));
         Assert.Equal(t["trust"]!.GetValue<double>(), trust.Trust, 12);
         Assert.Equal(t["passed"]!.GetValue<bool>(), trust.Passed);
-        Assert.Throws<TrustEntropyException>(() => SessionVoucher.EvaluateTrust("{}", 0.5));
-        Assert.Throws<TrustEntropyException>(() => SessionVoucher.EvaluateTrust(t["voucher"]!.ToJsonString(), -1));
+        Assert.Throws<TrustEntropyException>(() => LivePass.EvaluateTrust("{}", 0.5));
+        Assert.Throws<TrustEntropyException>(() => LivePass.EvaluateTrust(t["livePass"]!.ToJsonString(), -1));
     }
 
     [Fact]

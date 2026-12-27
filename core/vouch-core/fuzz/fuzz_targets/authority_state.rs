@@ -14,6 +14,6 @@ fuzz_target!(|data: &[u8]| {
     };
     let _ = vouch_core::authority_state::rules_json(&request);
     let _ = vouch_core::authority_state::freshness_json(&request);
-    let _ = vouch_core::authority_state::voucher_authority_json(&request);
+    let _ = vouch_core::authority_state::live_pass_authority_json(&request);
     let _ = vouch_core::authority_state::parse_json_no_duplicates(text);
 });

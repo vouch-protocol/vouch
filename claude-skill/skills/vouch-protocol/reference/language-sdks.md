@@ -36,7 +36,7 @@ The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and S
     such as `vouch.crypto`, `vouch.profiles` and `vouch.servers`.
   - These parts run on the Rust core, through an extension built into the
     package: the verifier, signer, delegation and grant-chain checks, attenuation,
-    authority state, session vouchers and JSON canonicalization, Data Integrity
+    authority state, live passes and JSON canonicalization, Data Integrity
     proofs and key formats, protocol times, status lists, the root of trust,
     recovery, reasoned actions and did:webvh log checks.
   - There's one ready-made wheel per platform, covering Python 3.9 and later, so

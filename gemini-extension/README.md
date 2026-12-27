@@ -103,7 +103,7 @@ gemini extensions list
 ```text
 /vouch:identity                             # the DID the agent signs as
 /vouch:sign read the calendar at calendar.example.com
-/vouch:session calendar_access              # a session voucher for a longer task
+/vouch:session calendar_access              # a live pass for a longer task
 ```
 
 Or ask in plain words, for example "sign my request to read the calendar
@@ -124,14 +124,14 @@ file first, and refuses what they do not allow.
 | `delegate` | Issue a narrowed grant to another agent's DID, or pass on a grant this identity holds. |
 | `check_action` | Whether the policy lets a DID take one action. Answers `ALLOW` or `DENY`. |
 | `check_action_aat` | Whether an AAT delegation chain allows a tool call (needs `--aat-chain` and `--aat-root-key`). |
-| `create_session` | A session voucher whose trust fades over time. |
-| `check_trust` | A session voucher's trust right now, against a threshold. |
+| `create_session` | A live pass whose trust fades over time. |
+| `check_trust` | A live pass's trust right now, against a threshold. |
 | `check_revocation` | Whether a credential, a grant or a whole grant chain was taken back: `ACTIVE`, `REVOKED`, `SUSPENDED` and so on. |
 | `evaluate_freshness` | Whether a last-synced revocation snapshot is fresh enough for an action's tier. |
 | `check_intent_freshness` | Whether a reasoned action's seal is fresh enough for its tier. |
 | `create_authority_state` | Publish this authority's state (epoch and status) as a signed credential. |
 | `verify_authority_state` | Check an authority state another authority published. |
-| `check_authority_freshness` | Refuse a session voucher minted under an older authority epoch. |
+| `check_authority_freshness` | Refuse a live pass minted under an older authority epoch. |
 | `disclose_ai_origin` | Sign a statement that this agent produced a piece of content. |
 | `verify_disconnected_edge` | Check a disconnected-edge credential (freshness token, presence, custody and the rest). |
 | `scan` | Look through text for leaked private keys and seeds. |

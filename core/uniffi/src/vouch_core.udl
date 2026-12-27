@@ -75,7 +75,7 @@ namespace vouch_core {
     // named twice refused. verify_authority_state_bound: the state verifies
     // only under its own issuer's key; request {trustedAuthorities?,
     // publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?} -> {valid,
-    // passport}. voucher_authority -> {authority, problem} (four fields, all
+    // passport}. live_pass_authority -> {authority, problem} (four fields, all
     // or nothing; a lone authorityEpoch counts as none).
     // check_attached_authority_state -> {ok, reason, passport}.
     [Throws=CoreError]
@@ -83,7 +83,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string verify_authority_state_bound(string credential_json, string request_json);
     [Throws=CoreError]
-    string voucher_authority(string voucher_json);
+    string live_pass_authority(string live_pass_json);
     [Throws=CoreError]
     string check_attached_authority_state(string? state_json, string request_json);
     // A heartbeat equivocation proof under the agent's key (a did:key DID or
@@ -189,7 +189,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string sign_authority_state(string request_json);
     [Throws=CoreError]
-    string? voucher_authority_problem(string subject_json);
+    string? live_pass_authority_problem(string subject_json);
     [Throws=CoreError]
     string reasoning_rules(string request_json);
 
@@ -703,7 +703,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string guard_authority_refusal(string request_json);
     [Throws=CoreError]
-    string verify_session_voucher(string request_json);
+    string verify_live_pass(string request_json);
     [Throws=CoreError]
     string evaluate_trust(string request_json);
     [Throws=CoreError]

@@ -1,1 +1,0 @@
-//! `HeartbeatValidator`: the other side.

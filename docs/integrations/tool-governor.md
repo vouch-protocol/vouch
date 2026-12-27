@@ -160,16 +160,16 @@ call = gv.sign_governed_call(worker, plan.grants["send_email"], "send_email", ar
 The tool runs `TaskGrantGuard` over the Vouch Protocol guard. `gv.tool_policy` writes the recommended policy: the owner as trust root, the full delegation chain required, and a tier for each tool.
 
 ```python
-policy = gv.tool_policy(owner_did=owner_did, target="tools", validator_dids=[validator_did],
+policy = gv.tool_policy(owner_did=owner_did, target="tools", vitals_dids=[vitals_did],
                         tools={"send_email": "routine", "search": "sensitive",
                                "delete_file": "critical", "transfer": "critical"})
 epochs = gv.WorkerEpochs({governor_did: governor_key})
 guard = Guard(policy, replay_store=store, escrow_key=escrow_key, authority_source=epochs)
 tool_guard = gv.TaskGrantGuard(guard, governor_did=governor_did, amounts={"transfer": "amount"})
-decision = tool_guard.check(call.credential, "send_email", arguments, session_voucher=voucher)
+decision = tool_guard.check(call.credential, "send_email", arguments, live_pass=live_pass)
 ```
 
-| Tier | Session voucher | Authority epoch | Intent seal |
+| Tier | Live pass | Authority epoch | Intent seal |
 |---|---|---|---|
 | `routine` | no | not checked | no |
 | `sensitive` | required | checked | no |
@@ -177,7 +177,7 @@ decision = tool_guard.check(call.credential, "send_email", arguments, session_vo
 
 The policy writes every tier's authority rule in full, with no live co-sign. This matters. Once a guard has an authority source, a tier with no written rule takes its default, and the default for `critical` asks for a live M-of-N co-sign at every call. `WorkerEpochs` does not supply one, so every critical call would be refused (`live_cosign_required`).
 
-Send the credential apart from the arguments. Over MCP, put it in the request's `_meta` under `com.vouch-protocol/credential` (read it with `vouch.guard.mcp.request_meta_credential`), and the session voucher under `com.vouch-protocol/session-voucher`. Over HTTP, use a header. A call whose arguments include one named `credential` is refused.
+Send the credential apart from the arguments. Over MCP, put it in the request's `_meta` under `com.vouch-protocol/credential` (read it with `vouch.guard.mcp.request_meta_credential`), and the live pass under `com.vouch-protocol/live-pass`. Over HTTP, use a header. A call whose arguments include one named `credential` is refused.
 
 The tool is where the task grant is enforced. A call is allowed only when all of these hold:
 
@@ -189,7 +189,7 @@ The tool is where the task grant is enforced. A call is allowed only when all of
    - it is inside its own validity window and every grant's;
    - nothing in the chain is revoked;
    - it was not used before.
-2. Its tier's checks pass, as in the table above: on a sensitive or critical tier, a live session voucher from a trusted validator, minted under the worker's current authority epoch; on a critical tier, also a fresh intent seal from the escrow.
+2. Its tier's checks pass, as in the table above: on a sensitive or critical tier, a live live pass from a trusted vitals service, minted under the worker's current authority epoch; on a critical tier, also a fresh intent seal from the escrow.
 3. The last grant in the chain is a task grant from this governor, valid for at most `max_task_seconds`, with a `rate` whose window covers its lifetime.
 4. On a guard with an authority source, as above, that grant records exactly the worker's current authority epoch, on every tier (see [Ending a task early](#ending-a-task-early)).
 5. The arguments pass that grant's rules for this tool: exactly the named arguments, owner and vouched values unchanged, data within its shape.
@@ -217,12 +217,12 @@ Only the task grant's own rate is counted. A rate on the standing grant limits w
 
 A task grant ends at its `validUntil`, or when its calls are used up. To end a worker's authority sooner, when its task completes or the owner cancels it, the governor raises the worker's authority epoch.
 
-The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.WorkerEpochs` and to the heartbeat validator (which lists the governor in its `trusted_authorities`). `gv.publish_to` makes that function. It gives the state to every tool first and returns the epoch each tool answered, then gives it to the validator, and raises when one of them did not take it. The validator records the state in the session vouchers it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a voucher that records no state.
+The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.WorkerEpochs` and to the heartbeat vitals service (which lists the governor in its `trusted_authorities`). `gv.publish_to` makes that function. It gives the state to every tool first and returns the epoch each tool answered, then gives it to the vitals service, and raises when one of them did not take it. The vitals service records the state in the live passes it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a live pass that records no state.
 
 ```python
 from vouch.limit_store import FileLimitStore
 
-publish = gv.publish_to(every_tool, validator)     # every tool first, then the validator
+publish = gv.publish_to(every_tool, vitals)     # every tool first, then the vitals
 
 issuing = gv.IssuingEpochs(governor, publish, store=FileLimitStore("/var/lib/governor/epochs.db"))
 issuing.start(worker_did)               # epoch 0, at setup
@@ -232,7 +232,7 @@ plan = gv.compile_task(..., worker_epoch=issuing.epoch(worker_did))   # each tas
 issuing.cancel(worker_did)              # the cancel: epoch 1
 ```
 
-For tools on other computers, give `gv.publish_to` objects with the same `publish(state)` method. Or write the function yourself, in the same order: ask every tool first and return the epoch each one answered, then give the state to the validator. When the validator answers `authority_state_stale`, it already holds this state or a later one, so that counts as having it.
+For tools on other computers, give `gv.publish_to` objects with the same `publish(state)` method. Or write the function yourself, in the same order: ask every tool first and return the epoch each one answered, then give the state to the vitals service. When the vitals service answers `authority_state_stale`, it already holds this state or a later one, so that counts as having it.
 
 `issuing.cancel` returns only when every tool answered that it holds the new epoch. Otherwise it raises `gv.EpochNotConfirmed`, or whatever `publish` raised. Then the cancel is not complete: call it again.
 
@@ -244,8 +244,8 @@ A worker belongs to one governor: one key and one store. A tool answers with the
 
 Each task grant records the epoch it was issued under (`intent.delegateeEpoch`). A guard whose authority source serves epochs, as `gv.WorkerEpochs` does, refuses a call unless its grant records exactly the worker's current epoch, on every tier, routine included. This is the Vouch Protocol grant-epoch check in `vouch.guard`, and its refusal is `authority not fresh` with the detail `a delegating grant is not under its delegate's current authority epoch` (`gv.DETAIL_EPOCH`). So after a cancel:
 
-- the sensitive and critical tiers refuse a session voucher minted under an older epoch;
-- every tool refuses every grant issued before the cancel, whatever voucher the worker holds, so the worker's next call is refused even though its grant has not ended, and the grant stays refused after the worker gets a new voucher;
+- the sensitive and critical tiers refuse a live pass minted under an older epoch;
+- every tool refuses every grant issued before the cancel, whatever live pass the worker holds, so the worker's next call is refused even though its grant has not ended, and the grant stays refused after the worker gets a new live pass;
 - grants issued under the new epoch work.
 
 The match is exact. A tool refuses a grant ahead of the epoch it knows (`grant_epoch_ahead`), a grant that records no epoch (`grant_epoch_missing`), and a worker whose epoch it has never seen (`authority_epoch_unknown`). That is why the governor publishes before it issues: `issuing.epoch` raises while a new state is on its way, and after a publish failed, until a later `cancel` gets through. Each of these refusals comes before the count, so the same call can be presented again once the tool has the state.

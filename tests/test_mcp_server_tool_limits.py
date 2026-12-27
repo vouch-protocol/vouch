@@ -235,11 +235,11 @@ def test_create_session_signs_values_in_range(own, monkeypatch):
         tmp_path,
         {did: [{"action": "create_session", "target": "session", "resource": "**"}]},
     )
-    voucher = json.loads(
+    live_pass = json.loads(
         notary.create_session("calendar", valid_seconds=60, decay_lambda=1, initial_trust=0)
     )
-    assert voucher["credentialSubject"]["decayLambda"] == 1
-    assert voucher["credentialSubject"]["initialTrust"] == 0
+    assert live_pass["credentialSubject"]["decayLambda"] == 1
+    assert live_pass["credentialSubject"]["initialTrust"] == 0
 
 
 # ---------------------------------------------------------------------------

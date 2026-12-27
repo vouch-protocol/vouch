@@ -1,6 +1,6 @@
 """Heartbeat sessions recover by themselves after a pause.
 
-- One validator follows the same rule as a quorum for a lapse: the scheduler
+- One vitals service follows the same rule as a quorum for a lapse: the scheduler
   starts a new session that follows the lapsed one.
 - A heartbeat names its key the way the key is published.
 - A session's first heartbeat reveals no canary, and only that one names a
@@ -8,9 +8,9 @@
 - A heartbeat carries at most 10,000 actions. A session keeps every action
   that waits, as its leaf hash, and logs a warning past 40,000.
 - A copied process never uses the session of the process it was copied from.
-- An agent that names no validator is told what to do.
+- An agent that names no vitals service is told what to do.
 
-Every clock here is a fake one, and every validator answers in this
+Every clock here is a fake one, and every vitals service answers in this
 process. No test waits.
 """
 
@@ -33,7 +33,7 @@ import pytest
 pytest.importorskip("fastapi", reason="fastapi not installed")
 
 from vouch import Signer, generate_identity  # noqa: E402
-from vouch.credential import sign_session_voucher  # noqa: E402
+from vouch.credential import sign_live_pass  # noqa: E402
 from vouch.crypto import data_integrity, multikey  # noqa: E402
 from vouch.crypto.merkle import _encode_multibase, hash_leaf  # noqa: E402
 from vouch.heartbeat.lineage import (  # noqa: E402
@@ -41,7 +41,7 @@ from vouch.heartbeat.lineage import (  # noqa: E402
     LineageError,
     verify_equivocation_proof,
 )
-from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator  # noqa: E402
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals  # noqa: E402
 from vouch.heartbeat.scheduler import HeartbeatScheduler  # noqa: E402
 from vouch.heartbeat.session import (  # noqa: E402
     _MAX_ACTIONS_PER_HEARTBEAT,
@@ -52,8 +52,8 @@ from vouch.heartbeat.session import (  # noqa: E402
     HeartbeatRequest,
     HeartbeatSession,
 )
-from vouch.heartbeat.validator import (  # noqa: E402
-    HeartbeatValidator,
+from vouch.heartbeat.vitals import (  # noqa: E402
+    HeartbeatVitals,
     session_key,
 )
 
@@ -80,18 +80,18 @@ def did_key_signer() -> Signer:
     )
 
 
-def answers_of(validator: Any, key: Signer, sent: Optional[List[HeartbeatRequest]] = None):
-    """A submit callback that asks `validator` in this process and returns
+def answers_of(vitals: Any, key: Signer, sent: Optional[List[HeartbeatRequest]] = None):
+    """A submit callback that asks `vitals` in this process and returns
     the answer body the service would send."""
-    from vouch.servers.validator.server import _normalize
+    from vouch.servers.vitals.server import _normalize
 
     async def submit(request: HeartbeatRequest) -> Any:
         if sent is not None:
             sent.append(request)
-        result = validator.validate(request.to_dict())
+        result = vitals.validate(request.to_dict())
         out = _normalize(result)
         if result.ok:
-            out["session_voucher"] = sign_session_voucher(result.session_voucher, key)
+            out["live_pass"] = sign_live_pass(result.live_pass, key)
         return out
 
     return submit
@@ -105,7 +105,7 @@ def scheduler_for(session: HeartbeatSession, submit: Any, clock: Clock, **kw: An
 
 
 def beat(scheduler: HeartbeatScheduler) -> Any:
-    """One beat: the voucher, or the error."""
+    """One beat: the live pass, or the error."""
     try:
         return asyncio.run(scheduler.beat_once())
     except Exception as e:  # noqa: BLE001 - the test reads the error
@@ -113,16 +113,16 @@ def beat(scheduler: HeartbeatScheduler) -> Any:
 
 
 class Setup:
-    """One agent and one validator, each with a clock of its own."""
+    """One agent and one vitals service, each with a clock of its own."""
 
-    def __init__(self, tmp_path: Any = None, mode: str = "enforce", **validator_options: Any):
+    def __init__(self, tmp_path: Any = None, mode: str = "enforce", **vitals_options: Any):
         self.agent, self.key = did_key_signer(), did_key_signer()
         self.agent_clock, self.clock = Clock(), Clock()
-        self.validator = HeartbeatValidator(
-            validator_did=self.key.did,
+        self.vitals = HeartbeatVitals(
+            vitals_did=self.key.did,
             clock=self.clock,
             session_lineage=mode,
-            **validator_options,
+            **vitals_options,
         )
         self.directory = str(tmp_path / "lineage") if tmp_path is not None else None
         self.store = (
@@ -140,7 +140,7 @@ class Setup:
         self.session = HeartbeatSession(
             subject_did=self.agent.did, signer=self.agent, lineage_store=self.store
         )
-        ask = answers_of(self.validator, self.key, self.sent)
+        ask = answers_of(self.vitals, self.key, self.sent)
 
         async def submit(request: HeartbeatRequest) -> Any:
             if self.refuse_with is not None:
@@ -170,7 +170,7 @@ class Setup:
         return answer
 
     def beats(self, count: int, refuse_with: Optional[str] = None) -> List[Any]:
-        """`count` beats, a minute apart. With `refuse_with`, the validator
+        """`count` beats, a minute apart. With `refuse_with`, the vitals service
         is not asked: every heartbeat is refused with that reason."""
         self.refuse_with = refuse_with
         try:
@@ -179,21 +179,21 @@ class Setup:
             self.refuse_with = None
 
 
-def is_voucher(answer: Any) -> bool:
-    return isinstance(answer, dict) and "SessionVoucher" in answer["type"]
+def is_live_pass(answer: Any) -> bool:
+    return isinstance(answer, dict) and "LivePass" in answer["type"]
 
 
 # ---------------------------------------------------------------------------
-# One validator: a pause
+# One vitals service: a pause
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("mode", ["off", "report", "enforce"])
 @pytest.mark.parametrize("minutes", [4, 5, 9])
-def test_one_validator_recovers_after_a_pause(tmp_path, mode, minutes):
+def test_one_vitals_recovers_after_a_pause(tmp_path, mode, minutes):
     s = Setup(tmp_path, mode)
     for _ in range(3):
-        assert is_voucher(s.beat())
+        assert is_live_pass(s.beat())
     before = s.session.session_id
     s.advance((minutes - 1) * MINUTE)
     late = s.beat()
@@ -201,42 +201,42 @@ def test_one_validator_recovers_after_a_pause(tmp_path, mode, minutes):
     assert "missed_heartbeats" in str(late) and "a new session starts" in str(late)
     assert s.session.session_id != before
     again = s.beat()
-    assert is_voucher(again)
+    assert is_live_pass(again)
     assert again["credentialSubject"]["sessionId"] == s.session.session_id
     assert s.sent[-1].interval_index == 0
     assert s.sent[-1].predecessor == {"session": before}
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
 def test_a_short_pause_keeps_the_session(tmp_path):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = s.session.session_id
     s.advance(2 * MINUTE)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     assert s.session.session_id == before
 
 
-def test_a_session_the_validator_already_called_lapsed_is_followed(tmp_path):
+def test_a_session_the_vitals_already_called_lapsed_is_followed(tmp_path):
     s = Setup(tmp_path)
     s.beat()
     key = session_key(s.agent.did, s.session.session_id)
-    s.validator.store.put(key, dict(s.validator.store.get(key), lapsed=True))
+    s.vitals.store.put(key, dict(s.vitals.store.get(key), lapsed=True))
     assert "session_lapsed" in str(s.beat())
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
-def test_a_lapse_the_validator_cannot_check_is_followed():
+def test_a_lapse_the_vitals_cannot_check_is_followed():
     s = Setup(max_missed_intervals=3)
     s.session.earlier_reveals = 0
     s.beat()
     s.session.build_request(now=s.agent_clock())  # built, never sent
     s.scheduler._retry_next = False
     assert "missed_heartbeats_unverifiable" in str(s.beat())
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
-def http_refusals(validator: HeartbeatValidator, key: Signer, **app_options: Any):
+def http_refusals(vitals: HeartbeatVitals, key: Signer, **app_options: Any):
     """A submit callback that posts to the real service and raises the HTTP
     client's own error for a refusal. Each error it raises is kept in
     ``submit.raised``: the test client picks the HTTP client (httpx, or
@@ -244,9 +244,9 @@ def http_refusals(validator: HeartbeatValidator, key: Signer, **app_options: Any
     class is the test client's choice."""
     from starlette.testclient import TestClient
 
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
-    client = TestClient(create_validator_app(validator, key, **app_options))
+    client = TestClient(create_vitals_app(vitals, key, **app_options))
     raised: List[Exception] = []
 
     async def submit(request: HeartbeatRequest) -> Any:
@@ -269,35 +269,35 @@ def is_the_callbacks_error(answer: Any, submit: Any) -> bool:
 
 def test_a_lapse_is_read_from_an_http_error(tmp_path, caplog):
     s = Setup(tmp_path)
-    s.scheduler.submit_callback = submit = http_refusals(s.validator, s.key)
-    assert is_voucher(s.beat())
+    s.scheduler.submit_callback = submit = http_refusals(s.vitals, s.key)
+    assert is_live_pass(s.beat())
     s.advance(4 * MINUTE)
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
         late = s.beat()
     assert is_the_callbacks_error(late, submit)
     assert "a new session starts at the next heartbeat" in caplog.text
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
 def test_a_lapse_in_a_quorum_run_in_one_process_is_followed(tmp_path):
     s = Setup(tmp_path)
     others = [did_key_signer() for _ in range(2)]
     quorum = HeartbeatQuorum(
-        validators=[QuorumValidator(s.validator)]
-        + [QuorumValidator(HeartbeatValidator(validator_did=o.did, clock=s.clock)) for o in others],
+        vitals_services=[QuorumVitals(s.vitals)]
+        + [QuorumVitals(HeartbeatVitals(vitals_did=o.did, clock=s.clock)) for o in others],
         threshold=2,
     )
     s.scheduler.submit_callback = submit = http_refusals(quorum, s.key)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     s.advance(4 * MINUTE)
     late = s.beat()
     assert is_the_callbacks_error(late, submit)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
 @pytest.mark.parametrize("minutes", [4, 6])
 def test_a_first_heartbeat_whose_answer_was_lost_recovers_after_a_pause(tmp_path, minutes):
-    """The validator took the session's first heartbeat, the answer was lost,
+    """The vitals service took the session's first heartbeat, the answer was lost,
     and the computer slept. The resend is answered as lapsed, and the
     scheduler goes on in a new session that follows it."""
     s = Setup(tmp_path)
@@ -315,17 +315,17 @@ def test_a_first_heartbeat_whose_answer_was_lost_recovers_after_a_pause(tmp_path
     late = s.beat()
     assert isinstance(late, HeartbeatError) and "a new session starts" in str(late)
     opening = s.beat()
-    assert is_voucher(opening)
+    assert is_live_pass(opening)
     assert s.sent[-1].interval_index == 0 and s.sent[-1].predecessor == {"session": first}
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
 def test_every_lapse_is_followed_by_a_session_that_names_it(tmp_path):
     s = Setup(tmp_path)
     sessions = []
     for _ in range(3):
-        assert is_voucher(s.beat())
-        assert is_voucher(s.beat())
+        assert is_live_pass(s.beat())
+        assert is_live_pass(s.beat())
         sessions.append(s.session.session_id)
         s.advance(4 * MINUTE)
         assert "a new session starts" in str(s.beat())
@@ -336,20 +336,20 @@ def test_every_lapse_is_followed_by_a_session_that_names_it(tmp_path):
 def test_a_lapse_with_a_quorum_starts_a_new_session_as_before():
     s = Setup()
     other = did_key_signer()
-    second = HeartbeatValidator(validator_did=other.did, clock=s.clock)
-    ask_first = answers_of(s.validator, s.key)
+    second = HeartbeatVitals(vitals_did=other.did, clock=s.clock)
+    ask_first = answers_of(s.vitals, s.key)
     ask_second = answers_of(second, other)
 
     async def both(request: HeartbeatRequest) -> Any:
         return [await ask_first(request), await ask_second(request)]
 
     s.scheduler.submit_callback = both
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = s.session.session_id
     s.advance(4 * MINUTE)
     assert "a new session starts" in str(s.beat())
     assert s.session.session_id != before
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
 
 # ---------------------------------------------------------------------------
@@ -369,10 +369,10 @@ def copy_of(session: HeartbeatSession, agent: Signer) -> HeartbeatSession:
 
 def test_a_broken_chain_is_reported_and_never_restarted(tmp_path):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = s.session.session_id
     other = copy_of(s.session, s.agent)
-    assert s.validator.validate(other.build_request(now=s.clock()).to_dict()).ok
+    assert s.vitals.validate(other.build_request(now=s.clock()).to_dict()).ok
     for _ in range(6):
         assert isinstance(s.beat(), HeartbeatChainBroken)
     assert s.session.session_id == before
@@ -382,14 +382,14 @@ def test_a_broken_chain_in_a_quorum_run_in_one_process_is_never_restarted(tmp_pa
     s = Setup(tmp_path)
     second = did_key_signer()
     quorum = HeartbeatQuorum(
-        validators=[
-            QuorumValidator(s.validator),
-            QuorumValidator(HeartbeatValidator(validator_did=second.did, clock=s.clock)),
+        vitals_services=[
+            QuorumVitals(s.vitals),
+            QuorumVitals(HeartbeatVitals(vitals_did=second.did, clock=s.clock)),
         ],
         threshold=2,
     )
     s.scheduler.submit_callback = http_refusals(quorum, s.key)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = s.session.session_id
     other = copy_of(s.session, s.agent)
     assert quorum.validate(other.build_request(now=s.clock()).to_dict()).ok
@@ -415,12 +415,12 @@ def test_an_answer_about_a_copied_key_never_starts_a_session(reason):
 
 def test_a_frozen_agent_stays_frozen_through_the_scheduler(tmp_path):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     first = s.session.session_id
     thief = HeartbeatSession(
         subject_did=s.agent.did, signer=s.agent, predecessor={"session": first}
     )
-    assert s.validator.validate(thief.build_request(now=s.clock()).to_dict()).ok
+    assert s.vitals.validate(thief.build_request(now=s.clock()).to_dict()).ok
     assert "session_superseded" in str(s.beat())
     for _ in range(8):
         answer = s.beat()
@@ -452,14 +452,14 @@ def test_a_heartbeat_under_a_published_name_is_taken():
     for name in names_of(agent.did).values():
         s = Setup()
         _, request = opening_under(agent, name, s.clock, "genesis")
-        assert s.validator.validate(request).ok, name
+        assert s.vitals.validate(request).ok, name
 
 
 @pytest.mark.parametrize("fragment", ["#x", "", "#", "#key-2", "#KEY-1", "#key-1#x", "#key-1 "])
 def test_a_heartbeat_under_any_other_name_is_refused(fragment):
     s = Setup()
     _, request = opening_under(s.agent, s.agent.did + fragment, s.clock, "genesis")
-    assert s.validator.validate(request).reasons == ["signature_invalid"]
+    assert s.vitals.validate(request).reasons == ["signature_invalid"]
 
 
 def test_the_name_of_another_key_is_refused():
@@ -470,37 +470,37 @@ def test_the_name_of_another_key_is_refused():
         names_of(other.did)["key-1"],
     ):
         _, request = opening_under(s.agent, name, s.clock, "genesis")
-        assert s.validator.validate(request).reasons == ["signature_invalid"], name
+        assert s.vitals.validate(request).reasons == ["signature_invalid"], name
 
 
 def test_a_did_web_agent_keeps_the_names_of_its_document():
     kp = generate_identity()
     agent = Signer(private_key=kp.private_key_jwk, did="did:web:agent.example")
-    validator = HeartbeatValidator(
-        validator_did="did:web:v.example",
+    vitals = HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=Clock(),
         key_resolver=lambda did: agent.get_public_key_multikey(),
     )
     _, good = opening_under(agent, "did:web:agent.example#key-1", Clock(), "genesis")
-    assert validator.validate(good).ok
+    assert vitals.validate(good).ok
     _, bad = opening_under(agent, "did:web:other.example#key-1", Clock(), "genesis")
-    assert validator.validate(bad).reasons == ["signature_invalid"]
+    assert vitals.validate(bad).reasons == ["signature_invalid"]
 
 
 @pytest.mark.parametrize("name", ["value", "key-1", "odd"])
 def test_every_freeze_comes_with_a_proof_that_checks(name):
     s = Setup()
     first, opening = opening_under(s.agent, names_of(s.agent.did)["value"], s.clock, "genesis")
-    assert s.validator.validate(opening).ok
+    assert s.vitals.validate(opening).ok
     follow = {"session": first.session_id}
     _, second = opening_under(s.agent, names_of(s.agent.did)["key-1"], s.clock, follow)
-    assert s.validator.validate(second).ok
+    assert s.vitals.validate(second).ok
     names = dict(names_of(s.agent.did), odd=s.agent.did + "#x")
     _, third = opening_under(s.agent, names[name], s.clock, follow)
-    result = s.validator.validate(third)
+    result = s.vitals.validate(third)
     if name == "odd":
         assert result.reasons == ["signature_invalid"] and result.equivocation is None
-        assert s.validator.lineage.frozen_keys(s.agent.did) == []
+        assert s.vitals.lineage.frozen_keys(s.agent.did) == []
         return
     assert result.reasons == ["agent_frozen"]
     assert verify_equivocation_proof(result.equivocation, s.agent.did) == (
@@ -514,8 +514,8 @@ def test_a_did_web_agent_is_frozen_with_a_proof_that_checks():
     agent = Signer(private_key=kp.private_key_jwk, did="did:web:agent.example")
     key = agent.get_public_key_multikey()
     clock = Clock()
-    validator = HeartbeatValidator(
-        validator_did="did:web:v.example",
+    vitals = HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         session_lineage="enforce",
         key_resolver=lambda did: key,
@@ -526,7 +526,7 @@ def test_a_did_web_agent_is_frozen_with_a_proof_that_checks():
     ]
     for later in sessions[1:]:
         later.predecessor = {"session": sessions[0].session_id}
-    results = [validator.validate(x.build_request(now=clock()).to_dict()) for x in sessions]
+    results = [vitals.validate(x.build_request(now=clock()).to_dict()) for x in sessions]
     assert [r.ok for r in results] == [True, True, False]
     assert results[2].reasons == ["agent_frozen"]
     assert verify_equivocation_proof(results[2].equivocation, "did:key:" + key)[0]
@@ -536,7 +536,7 @@ def test_a_did_web_agent_is_frozen_with_a_proof_that_checks():
 def test_an_earlier_opening_that_would_not_check_links_nothing(how):
     s = Setup()
     first, opening = opening_under(s.agent, names_of(s.agent.did)["value"], s.clock, "genesis")
-    assert s.validator.validate(opening).ok
+    assert s.vitals.validate(opening).ok
     missed, link = opening_under(
         s.agent,
         s.agent.did + "#x" if how == "odd name" else names_of(s.agent.did)["value"],
@@ -548,14 +548,14 @@ def test_an_earlier_opening_that_would_not_check_links_nothing(how):
         s.agent, names_of(s.agent.did)["value"], s.clock, {"session": missed.session_id}
     )
     late["lineage"] = [link]
-    assert s.validator.validate(late).reasons == ["predecessor_mismatch"]
+    assert s.vitals.validate(late).reasons == ["predecessor_mismatch"]
 
 
 def test_an_agent_still_reads_a_head_it_never_signed_under_any_name(tmp_path):
-    """An earlier validator may show a head whose opening names the key in
+    """An earlier vitals service may show a head whose opening names the key in
     another way. The agent's key signed it, and the agent did not."""
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     _, foreign = opening_under(s.agent, s.agent.did + "#x", s.clock, "genesis")
 
     async def refuse(request: HeartbeatRequest) -> Any:
@@ -575,33 +575,33 @@ def test_a_first_heartbeat_reveals_nothing():
     s = Setup()
     request = s.session.build_request(now=s.clock())
     request.canary_reveal = request.canary_commitment
-    result = s.validator.validate(request.to_dict(resign=s.agent))
+    result = s.vitals.validate(request.to_dict(resign=s.agent))
     assert result.reasons[0].startswith("schema_invalid")
 
 
 def test_only_a_first_heartbeat_names_a_predecessor():
     s = Setup()
-    assert s.validator.validate(s.session.build_request(now=s.clock()).to_dict()).ok
+    assert s.vitals.validate(s.session.build_request(now=s.clock()).to_dict()).ok
     s.clock.advance(60)
     request = s.session.build_request(now=s.clock())
     request.predecessor = {"session": "urn:uuid:other"}
-    result = s.validator.validate(request.to_dict(resign=s.agent))
+    result = s.vitals.validate(request.to_dict(resign=s.agent))
     assert result.reasons[0].startswith("schema_invalid")
 
 
-def test_a_validator_that_started_again_meets_a_session_in_the_middle():
+def test_a_vitals_that_started_again_meets_a_session_in_the_middle():
     s = Setup()
-    assert is_voucher(s.beat())
-    assert is_voucher(s.beat())
-    s.validator = HeartbeatValidator(
-        validator_did=s.key.did,
+    assert is_live_pass(s.beat())
+    assert is_live_pass(s.beat())
+    s.vitals = HeartbeatVitals(
+        vitals_did=s.key.did,
         clock=s.clock,
         session_lineage="enforce",
-        lineage=s.validator.lineage,
+        lineage=s.vitals.lineage,
     )
-    s.scheduler.submit_callback = answers_of(s.validator, s.key)
-    assert is_voucher(s.beat())
-    assert is_voucher(s.beat())
+    s.scheduler.submit_callback = answers_of(s.vitals, s.key)
+    assert is_live_pass(s.beat())
+    assert is_live_pass(s.beat())
 
 
 # ---------------------------------------------------------------------------
@@ -615,7 +615,7 @@ def test_a_validator_that_started_again_meets_a_session_in_the_middle():
 def test_many_actions_go_out_over_several_heartbeats(count):
     s = Setup()
     seen: List[str] = []
-    post = http_refusals(s.validator, s.key)
+    post = http_refusals(s.vitals, s.key)
 
     async def submit(request: HeartbeatRequest) -> Any:
         seen.extend(request.action_leaf_hashes)
@@ -623,11 +623,11 @@ def test_many_actions_go_out_over_several_heartbeats(count):
         return await post(request)
 
     s.scheduler.submit_callback = submit
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     for i in range(count):
         s.session.record_action(b"action %d" % i)
     for _ in range(count // _MAX_ACTIONS_PER_HEARTBEAT + 1):
-        assert is_voucher(s.beat())
+        assert is_live_pass(s.beat())
     assert seen == [_encode_multibase(hash_leaf(b"action %d" % i)) for i in range(count)]
 
 
@@ -656,7 +656,7 @@ def test_actions_recorded_while_it_beats_are_each_reported_once():
 
 
 def test_the_limit_is_the_one_the_service_has():
-    from vouch.servers.validator.server import MAX_ACTION_LEAF_HASHES
+    from vouch.servers.vitals.server import MAX_ACTION_LEAF_HASHES
 
     assert _MAX_ACTIONS_PER_HEARTBEAT == MAX_ACTION_LEAF_HASHES
 
@@ -739,7 +739,7 @@ def in_a_copy(work: Callable[[], Any], meanwhile: Callable[[], Any] = lambda: No
 )
 def test_a_copied_process_cannot_use_the_session(tmp_path, call):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = s.session.session_id
 
     def work() -> Any:
@@ -763,8 +763,8 @@ def test_a_copied_process_cannot_use_the_session(tmp_path, call):
     assert out.get("error", "").startswith("HeartbeatError: this process is a copy"), out
     assert "new HeartbeatSession" in out["error"]
     # The first process goes on as if nothing happened.
-    assert is_voucher(s.beat()) and s.session.session_id == before
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat()) and s.session.session_id == before
+    assert is_live_pass(s.beat())
 
 
 @needs_fork
@@ -795,7 +795,7 @@ def test_a_copy_with_the_same_process_id_refuses_too(monkeypatch):
 @needs_fork
 def test_a_copied_process_can_start_a_session_of_its_own():
     s = Setup(mode="report")
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
 
     def work() -> Any:
         own = HeartbeatSession(subject_did=s.agent.did, signer=s.agent)
@@ -808,7 +808,7 @@ def test_a_copied_process_can_start_a_session_of_its_own():
 @needs_fork
 def test_a_copied_process_cannot_write_or_release_the_history(tmp_path):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     before = open(s.store.path, "rb").read()
 
     def write() -> Any:
@@ -838,7 +838,7 @@ def test_a_copied_process_cannot_write_or_release_the_history(tmp_path):
 @needs_fork
 def test_a_copy_goes_on_with_the_history_once_the_first_process_let_go(tmp_path):
     s = Setup(tmp_path)
-    assert is_voucher(s.beat())
+    assert is_live_pass(s.beat())
     head = s.session.session_id
     go_read, go_write = os.pipe()
 
@@ -859,7 +859,7 @@ def test_a_copy_goes_on_with_the_history_once_the_first_process_let_go(tmp_path)
 
 
 # ---------------------------------------------------------------------------
-# The validator's name
+# The vitals service's name
 # ---------------------------------------------------------------------------
 
 
@@ -867,12 +867,12 @@ def test_a_missing_audience_says_what_to_do():
     s = Setup(require_audience=True)
     text = str(s.beat())
     assert "audience_missing" in text
-    assert "GET /healthz" in text and "audience" in text and "validator_url" not in text
+    assert "GET /healthz" in text and "audience" in text and "vitals_url" not in text
 
 
 def test_a_missing_audience_in_an_http_error_is_explained_in_the_log(caplog):
     s = Setup(require_audience=True)
-    s.scheduler.submit_callback = submit = http_refusals(s.validator, s.key)
+    s.scheduler.submit_callback = submit = http_refusals(s.vitals, s.key)
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
         assert is_the_callbacks_error(s.beat(), submit)
     assert "audience_missing" in caplog.text
@@ -882,10 +882,10 @@ def test_a_missing_audience_in_an_http_error_is_explained_in_the_log(caplog):
 def test_the_service_says_which_name_to_use():
     from starlette.testclient import TestClient
 
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
     s = Setup(require_audience=True)
-    client = TestClient(create_validator_app(s.validator, s.key))
+    client = TestClient(create_vitals_app(s.vitals, s.key))
     body = s.session.build_request(now=s.agent_clock()).to_dict()
     answer = client.post("/heartbeat", json=body)
     assert answer.status_code == 422 and answer.json()["reasons"] == ["audience_missing"]
@@ -902,14 +902,14 @@ def test_the_service_says_which_name_to_use():
 def test_a_quorum_run_in_one_process_says_which_names_to_use(caplog):
     from starlette.testclient import TestClient
 
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
     s, second = Setup(require_audience=True), did_key_signer()
-    other = HeartbeatValidator(validator_did=second.did, clock=s.clock, require_audience=True)
+    other = HeartbeatVitals(vitals_did=second.did, clock=s.clock, require_audience=True)
     quorum = HeartbeatQuorum(
-        validators=[QuorumValidator(s.validator), QuorumValidator(other)], threshold=2
+        vitals_services=[QuorumVitals(s.vitals), QuorumVitals(other)], threshold=2
     )
-    client = TestClient(create_validator_app(quorum, s.key))
+    client = TestClient(create_vitals_app(quorum, s.key))
     body = s.session.build_request(now=s.agent_clock()).to_dict()
     answer = client.post("/heartbeat", json=body)
     assert answer.status_code == 422 and answer.json()["reasons"] == ["quorum_not_met"]

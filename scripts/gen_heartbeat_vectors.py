@@ -199,7 +199,7 @@ def nested(depth: int) -> Any:
 
 
 def signed_size(body: Dict[str, Any]) -> int:
-    """How long a heartbeat is as a validator keeps it: its signed body as
+    """How long a heartbeat is as a vitals service keeps it: its signed body as
     JCS text, sidecars left out."""
     from vouch.heartbeat.lineage import SIDECAR_FIELDS
 
@@ -279,15 +279,15 @@ class Agent:
 
 
 # ---------------------------------------------------------------------------
-# The validator, made from settings the way `vouch validator` makes it
+# The vitals service, made from settings the way `vouch vitals` makes it
 # ---------------------------------------------------------------------------
 
-VALIDATOR_DEFAULTS: Dict[str, Any] = {
+VITALS_DEFAULTS: Dict[str, Any] = {
     "agents": [],
     "acceptAnyDidKey": False,
     "interval": 60,
     "maxMissed": 2,
-    "voucherValidity": 120,
+    "livePassValidity": 120,
     "requireAudience": True,
     "quorumMembers": [],
     "initialTrust": 1.0,
@@ -305,26 +305,26 @@ VALIDATOR_DEFAULTS: Dict[str, Any] = {
 }
 
 
-def make_validator(
+def make_vitals(
     settings: Dict[str, Any],
     agent_keys: Dict[str, Optional[str]],
     revoked: List[str],
     lineage_path: Optional[str] = None,
 ) -> Any:
-    """A validator as `build_validator` makes it from the policy and flags."""
+    """A vitals service as `build_vitals` makes it from the policy and flags."""
     from vouch.heartbeat.lineage import LineageRegistry
-    from vouch.servers.validator import server
+    from vouch.servers.vitals import server
 
-    s = dict(VALIDATOR_DEFAULTS, **settings)
+    s = dict(VITALS_DEFAULTS, **settings)
     agents = list(s["agents"])
     any_did_key = bool(s["acceptAnyDidKey"]) or not agents
     members = sorted(set(s["quorumMembers"])) or None
-    validator = server._AcceptedAgents(
-        validator_did=s["did"],
+    vitals = server._AcceptedAgents(
+        vitals_did=s["did"],
         key_resolver=lambda did: agent_keys.get(did),
         interval_seconds=float(s["interval"]),
         max_missed_intervals=s["maxMissed"],
-        voucher_valid_seconds=int(s["voucherValidity"]),
+        live_pass_valid_seconds=int(s["livePassValidity"]),
         require_audience=s["requireAudience"],
         quorum_members=members,
         initial_trust=s["initialTrust"],
@@ -342,18 +342,18 @@ def make_validator(
         is_revoked=lambda did: did in revoked,
         clock=CLOCK,
     )
-    validator.accepted = tuple(agents)
-    validator.accept_any_did_key = any_did_key
-    validator.store = server._SessionStore(
-        idle_seconds=validator.session_idle_seconds(),
+    vitals.accepted = tuple(agents)
+    vitals.accept_any_did_key = any_did_key
+    vitals.store = server._SessionStore(
+        idle_seconds=vitals.session_idle_seconds(),
         max_per_agent=server._MAX_SESSIONS_PER_AGENT,
         max_total=int(s["maxSessions"]),
-        clock=lambda: validator.clock(),
+        clock=lambda: vitals.clock(),
         exempt=agents,
         max_per_other_agent=server._MAX_SESSIONS_PER_UNLISTED_AGENT if any_did_key else None,
-        evict_idle_seconds=validator.session_evict_seconds(),
+        evict_idle_seconds=vitals.session_evict_seconds(),
     )
-    return validator
+    return vitals
 
 
 def _result(result: Any) -> Dict[str, Any]:
@@ -364,7 +364,7 @@ def _result(result: Any) -> Dict[str, Any]:
         "evidence": [jcs_text(e) for e in result.evidence],
         "equivocation": result.equivocation,
         "lineageHead": result.lineage_head,
-        "voucher": result.session_voucher,
+        "livePass": result.live_pass,
     }
 
 
@@ -384,8 +384,8 @@ def _session_view(state: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return out
 
 
-def _lineage_view(validator: Any, did: str) -> Dict[str, Any]:
-    lineage = validator.lineage
+def _lineage_view(vitals: Any, did: str) -> Dict[str, Any]:
+    lineage = vitals.lineage
     head = lineage.head(did)
     if head is not None:
         head = {
@@ -401,7 +401,7 @@ def _lineage_view(validator: Any, did: str) -> Dict[str, Any]:
 
 
 class Script:
-    """One validator script: settings, then events in order."""
+    """One vitals service script: settings, then events in order."""
 
     def __init__(
         self,
@@ -434,14 +434,14 @@ class Script:
 
     def run(self) -> Dict[str, Any]:
         steps = []
-        with validator_of(
+        with vitals_of(
             {"settings": self.settings, "agentKeys": self.agent_keys, "revoked": self.revoked,
              "journal": self.journal}
-        ) as (validator, _):  # fmt: skip
+        ) as (vitals, _):  # fmt: skip
             for when, event in self.steps:
                 CLOCK.now = when
                 step: Dict[str, Any] = {"now": iso(when), "event": event}
-                step.update(_run_event(validator, event))
+                step.update(_run_event(vitals, event))
                 steps.append(step)
         what = self.what or (
             "This heartbeat fails two checks. The answer is the earlier check's, never "
@@ -451,7 +451,7 @@ class Script:
         case: Dict[str, Any] = {"name": self.name, "what": what}
         if self.beats:
             case["beats"] = self.beats
-        case["settings"] = dict(VALIDATOR_DEFAULTS, **self.settings)
+        case["settings"] = dict(VITALS_DEFAULTS, **self.settings)
         case["agentKeys"] = self.agent_keys
         case["revoked"] = self.revoked
         if self.journal is not None:
@@ -461,8 +461,8 @@ class Script:
 
 
 @contextlib.contextmanager
-def validator_of(case: Dict[str, Any]) -> Iterator[Tuple[Any, str]]:
-    """The validator of a case and the path of its journal. A case with a
+def vitals_of(case: Dict[str, Any]) -> Iterator[Tuple[Any, str]]:
+    """The vitals service of a case and the path of its journal. A case with a
     `journal` starts from that text, the way a file store starts from its
     lineage.jsonl."""
     with tempfile.TemporaryDirectory() as folder:
@@ -471,51 +471,51 @@ def validator_of(case: Dict[str, Any]) -> Iterator[Tuple[Any, str]]:
         if given is not None:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(given)
-        validator = make_validator(
+        vitals = make_vitals(
             case["settings"],
             case["agentKeys"],
             case["revoked"],
             lineage_path=path if given is not None else None,
         )
-        yield validator, path
+        yield vitals, path
 
 
-def _run_event(validator: Any, event: Dict[str, Any]) -> Dict[str, Any]:
+def _run_event(vitals: Any, event: Dict[str, Any]) -> Dict[str, Any]:
     from vouch.heartbeat.lineage import LineageError
 
     kind = event["type"]
     if kind == "heartbeat":
         body = json.loads(event["request"])
-        out: Dict[str, Any] = {"expect": _result(validator.validate(body))}
+        out: Dict[str, Any] = {"expect": _result(vitals.validate(body))}
         did, sid = body.get("subject_did"), body.get("session_id")
         if isinstance(did, str) and isinstance(sid, str):
-            out["session"] = _session_view(validator.session_state(did, sid))
-            out["lineage"] = _lineage_view(validator, did)
+            out["session"] = _session_view(vitals.session_state(did, sid))
+            out["lineage"] = _lineage_view(vitals, did)
         return out
     if kind == "authorityState":
-        kept, reason = validator.push_authority_state(event["state"])
+        kept, reason = vitals.push_authority_state(event["state"])
         return {"expect": {"kept": kept, "reason": reason}}
     if kind == "reset":
         did = event["did"]
         if "sessionId" in event:
-            out = {"expect": {"wasLatched": validator.reset_session(did, event["sessionId"])}}
-            out["session"] = _session_view(validator.session_state(did, event["sessionId"]))
+            out = {"expect": {"wasLatched": vitals.reset_session(did, event["sessionId"])}}
+            out["session"] = _session_view(vitals.session_state(did, event["sessionId"]))
         elif "newKey" in event:
             try:
-                out = {"expect": {"wasFrozen": validator.rotate_agent_key(did, event["newKey"])}}
+                out = {"expect": {"wasFrozen": vitals.rotate_agent_key(did, event["newKey"])}}
             except LineageError as e:
                 out = {"expect": {"error": str(e)}}
         else:
             issuer = event["authorityIssuer"]
-            dropped = validator.reset_authority(did, None if issuer == "*" else issuer)
+            dropped = vitals.reset_authority(did, None if issuer == "*" else issuer)
             out = {"expect": {"dropped": dropped}}
-        out["lineage"] = _lineage_view(validator, did)
+        out["lineage"] = _lineage_view(vitals, did)
         return out
     raise ValueError(f"unknown event {kind}")
 
 
 # ---------------------------------------------------------------------------
-# heartbeat-validator: scripts of heartbeats and what the validator answers
+# heartbeat-vitals: scripts of heartbeats and what the vitals service answers
 # ---------------------------------------------------------------------------
 
 
@@ -547,10 +547,10 @@ def authority_state(
     )
 
 
-def validator_scripts() -> List[Script]:
+def vitals_scripts() -> List[Script]:
     from vouch.status.authority import authority_state_digest
 
-    val, val2 = key("validator-1"), key("validator-2")
+    val, val2 = key("vitals-1"), key("vitals-2")
     a, b = key("agent-1"), key("agent-2")
     web = key("agent-web", "did:web:agent.example.com")
     auth, auth2 = key("authority-1"), key("authority-2")
@@ -566,11 +566,11 @@ def validator_scripts() -> List[Script]:
     g = agent()
     out.append(
         Script(
-            "first_heartbeat_accepted", "A session's first heartbeat gets a voucher.", base
+            "first_heartbeat_accepted", "A session's first heartbeat gets a live pass.", base
         ).heartbeat(at(0), g.beat(at(0)))
     )
     g = agent()
-    s = Script("three_heartbeats_in_order", "Each heartbeat on time gets a voucher.", base)
+    s = Script("three_heartbeats_in_order", "Each heartbeat on time gets a live pass.", base)
     for i in range(3):
         s.heartbeat(at(60 * i), g.beat(at(60 * i)))
     out.append(s)
@@ -581,7 +581,7 @@ def validator_scripts() -> List[Script]:
     out.append(
         Script(
             "resend_answered_once",
-            "A resend after a lost answer gets a voucher dated from "
+            "A resend after a lost answer gets a live pass dated from "
             "the first acceptance. An exact copy of it is a replay. A later resend is "
             "answered again.",
             base,
@@ -638,7 +638,7 @@ def validator_scripts() -> List[Script]:
     out.append(
         Script(
             "one_missed_with_earlier_reveals",
-            "A validator that missed one heartbeat checks the chain with the earlier reveals.",
+            "A vitals service that missed one heartbeat checks the chain with the earlier reveals.",
             base,
         )
         .heartbeat(at(0), h0)
@@ -955,7 +955,7 @@ def validator_scripts() -> List[Script]:
     out.append(
         Script(
             "audience_missing",
-            "A validator that requires an audience refuses a heartbeat that names none.",
+            "A vitals service that requires an audience refuses a heartbeat that names none.",
             base,
         ).heartbeat(at(0), h0)
     )
@@ -970,7 +970,7 @@ def validator_scripts() -> List[Script]:
     out.append(
         Script(
             "audience_mismatch",
-            "A heartbeat meant for another validator is "
+            "A heartbeat meant for another vitals service is "
             "refused, whether or not an audience is required.",
             {"did": val.did, "requireAudience": False},
         ).heartbeat(at(0), g.beat(at(0)))
@@ -978,7 +978,7 @@ def validator_scripts() -> List[Script]:
     g = agent(audience=[val2.did, val.did])
     out.append(
         Script(
-            "audience_list", "An audience list that names this validator is taken.", base
+            "audience_list", "An audience list that names this vitals service is taken.", base
         ).heartbeat(at(0), g.beat(at(0)))
     )
 
@@ -1120,8 +1120,8 @@ def validator_scripts() -> List[Script]:
     q = {"did": val.did, "quorumMembers": members}
     out.append(
         Script(
-            "quorum_member_voucher",
-            "A quorum member builds the shared voucher: "
+            "quorum_member_live_pass",
+            "A quorum member builds the shared live pass: "
             "every member is an issuer, the id comes from the heartbeat, and the "
             "dates from its issued_at.",
             q,
@@ -1165,7 +1165,7 @@ def _lineage_scripts(
     out.append(
         Script(
             "lineage_first_use",
-            "A validator that never saw the agent takes its "
+            "A vitals service that never saw the agent takes its "
             "first opening and keeps it as the chain head.",
             enforce,
         ).heartbeat(at(0), g.beat(at(0)))
@@ -1264,7 +1264,7 @@ def _lineage_scripts(
     out.append(
         Script(
             "lineage_links_catch_up",
-            "A validator that missed a session follows "
+            "A vitals service that missed a session follows "
             "the earlier openings the next opening carries.",
             enforce,
         )
@@ -1317,7 +1317,7 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
     for name, extra in (("enforce", reset), ("without_reset", {"sessionLineage": "enforce"})):
         s = Script(
             f"full_store_quiet_session_{name}",
-            "maxSessions 4, an open validator. The agent opens a session and goes quiet. "
+            "maxSessions 4, an open vitals service. The agent opens a session and goes quiet. "
             "Three others take the rest of the room. Once the agent's session is quiet "
             "past its lapse, a fourth newcomer comes, then the agent's own next session. "
             + (
@@ -1346,7 +1346,7 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
     # A store full of live sessions has no quiet one to let go.
     s = Script(
         "full_store_of_live_sessions",
-        "maxSessions 3, an open validator. Three agents open sessions, and a fourth comes "
+        "maxSessions 3, an open vitals service. Three agents open sessions, and a fourth comes "
         "while all three are still live: it is refused as too_many_sessions.",
         {"did": val.did, "maxSessions": 3},
     )
@@ -1403,7 +1403,7 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
 def _opening_scripts(
     val: Key, a: Key, base: Dict[str, Any], enforce: Dict[str, Any]
 ) -> List[Script]:
-    """What a validator that keeps a lineage does with an odd first heartbeat:
+    """What a vitals service that keeps a lineage does with an odd first heartbeat:
     it takes it, and in enforce mode a second opening after the same session
     freezes the key."""
     out: List[Script] = []
@@ -1442,7 +1442,7 @@ def _opening_scripts(
         for mode, settings in (("report", base), ("enforce", enforce)):
             script = Script(
                 f"opening_{name}_{mode}",
-                f"A session's first heartbeat with {what}. The validator takes it. In "
+                f"A session's first heartbeat with {what}. The vitals service takes it. In "
                 "enforce mode a second opening after the same session freezes the key; "
                 "report mode refuses nothing.",
                 settings,
@@ -1541,8 +1541,8 @@ def _authority_scripts(
     out.append(
         Script(
             "authority_state_taken",
-            "A state the validator verified goes into the "
-            "voucher, and the voucher ends no later than the state.",
+            "A state the vitals service verified goes into the "
+            "live pass, and the live pass ends no later than the state.",
             trusted,
         ).heartbeat(at(0), h0)
     )
@@ -1561,7 +1561,7 @@ def _authority_scripts(
     out.append(
         Script(
             "authority_issuer_untrusted",
-            "A state from an authority this validator does not trust is refused.",
+            "A state from an authority this vitals service does not trust is refused.",
             {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}},
         ).heartbeat(at(0), h0)
     )
@@ -1585,7 +1585,7 @@ def _authority_scripts(
     out.append(
         Script(
             "authority_status_not_active",
-            "A state that is not active refuses the voucher.",
+            "A state that is not active refuses the live pass.",
             trusted,
         ).heartbeat(at(0), agent(suspended).beat(at(0)))
     )
@@ -1680,7 +1680,7 @@ def _authority_scripts(
         Script(
             "authority_held_not_active",
             "A held state of another authority that is "
-            "not active refuses the agent's vouchers until that authority says it "
+            "not active refuses the agent's live passes until that authority says it "
             "is active again.",
             both,
         )
@@ -1715,15 +1715,15 @@ def _limit_scripts(val: Key, a: Key, base: Dict[str, Any]) -> List[Script]:
         return beats
 
     s = Script(
-        "open_validator_limit_per_agent",
-        "On an open validator, an agent that is not listed holds at most 10 live sessions.",
+        "open_vitals_limit_per_agent",
+        "On an open vitals service, an agent that is not listed holds at most 10 live sessions.",
         base,
     )
     for when, beat in openings(list(range(11)), 100):
         s.heartbeat(when, beat)
     out.append(s)
     s = Script(
-        "open_validator_quiet_session_makes_room",
+        "open_vitals_quiet_session_makes_room",
         "A session quiet long enough gives its place to the agent's next one.",
         base,
     )
@@ -1881,7 +1881,7 @@ def random_scripts(count: int = 20, seed: int = 20261224) -> List[Script]:
     built and never sent, resends, replays, wrong reveals and clocks that are
     off. Python's answers are what the other languages must give."""
     rng = random.Random(seed)
-    val, a = key("validator-1"), key("agent-1")
+    val, a = key("vitals-1"), key("agent-1")
     out: List[Script] = []
     for n in range(count):
         settings = {
@@ -1931,8 +1931,8 @@ def random_scripts(count: int = 20, seed: int = 20261224) -> List[Script]:
 
 
 # ---------------------------------------------------------------------------
-# heartbeat-files: the validator's journal, the agent's lineage file and the
-# validator's revocation file, read and written
+# heartbeat-files: the vitals service's journal, the agent's lineage file and the
+# vitals service's revocation file, read and written
 # ---------------------------------------------------------------------------
 
 
@@ -1972,9 +1972,9 @@ def _read_journal(raw: bytes, exempt: List[str]) -> Dict[str, Any]:
 def files_cases() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     a = key("agent-1")
-    # The journals the validator scripts write, read back.
+    # The journals the vitals service scripts write, read back.
     with pinned():
-        scripts = {s.name: s for s in validator_scripts()}
+        scripts = {s.name: s for s in vitals_scripts()}
     played = {}
     for name in (
         "successor_enforce",
@@ -1984,7 +1984,7 @@ def files_cases() -> List[Dict[str, Any]]:
         "authority_state_by_digest",
         "authority_push_then_stale",
         "authority_state_taken",
-        "open_validator_limit_per_agent",
+        "open_vitals_limit_per_agent",
         "equivocation_unpublished_key_name",
     ):
         with pinned():
@@ -1999,7 +1999,7 @@ def files_cases() -> List[Dict[str, Any]]:
         "authority_state_by_digest",
         "authority_push_then_stale",
         "authority_state_taken",
-        "open_validator_limit_per_agent",
+        "open_vitals_limit_per_agent",
         "equivocation_unpublished_key_name",
     ):
         with pinned():
@@ -2008,8 +2008,8 @@ def files_cases() -> List[Dict[str, Any]]:
         out.append(
             {
                 "name": f"journal_written_{name}",
-                "what": "The journal lines a validator writes while it runs the script of the same "
-                "name in heartbeat-validator/vector.json, with its file store.",
+                "what": "The journal lines a vitals service writes while it runs the script of the same "
+                "name in heartbeat-vitals/vector.json, with its file store.",
                 "kind": "journalWritten",
                 "script": name,
                 "text": written[name],
@@ -2218,7 +2218,7 @@ def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
         return read_agent_file(text, a.did)
 
     # Written: made with the key, two openings, a confirm.
-    g = Agent(a, sid(1), audience=key("validator-1").did)
+    g = Agent(a, sid(1), audience=key("vitals-1").did)
     first = strip_sidecars_dict(g.beat(at(0)))
     g.new_session(sid(2))
     second = strip_sidecars_dict(g.beat(at(60)))
@@ -2238,7 +2238,7 @@ def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
         {
             "name": "agent_file_written",
             "what": "The agent's lineage file after each step: made with the key, an opening "
-            "written before it is sent, another, and a validator's yes.",
+            "written before it is sent, another, and a vitals service's yes.",
             "kind": "agentWritten",
             "did": a.did,
             "fileName": name,
@@ -2249,7 +2249,7 @@ def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
     for label, text, what in (
         ("missing", None, "No file: the history is not known here."),
         ("made_with_key", texts[0], "A file made with the key: the first session follows genesis."),
-        ("pending", texts[2], "An opening no validator confirmed yet."),
+        ("pending", texts[2], "An opening no vitals service confirmed yet."),
         ("confirmed", texts[3], "Every opening confirmed."),
         ("not_json", texts[3][:-5], "A damaged file stops the start."),
         ("not_an_object", "[]", "A file that is not an object stops the start."),
@@ -2280,8 +2280,8 @@ def strip_sidecars_dict(body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def read_revocations(text: str) -> Dict[str, Any]:
-    """What a validator's revocation file gives at start, or why it cannot start."""
-    from vouch.servers.validator import server
+    """What a vitals service's revocation file gives at start, or why it cannot start."""
+    from vouch.servers.vitals import server
 
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "revocations.json")
@@ -2290,7 +2290,7 @@ def read_revocations(text: str) -> Dict[str, Any]:
         os.close(fd)
         try:
             store = server._FileRevocationStore(path)
-        except server.ValidatorSetupError as e:
+        except server.VitalsSetupError as e:
             return {"error": str(e).split(": ", 1)[1].rsplit(". ", 1)[0]}
         records = sorted(store.list_revocations_sync(), key=lambda r: r.did)
         return {"records": [r.to_dict() for r in records]}
@@ -2298,7 +2298,7 @@ def read_revocations(text: str) -> Dict[str, Any]:
 
 def write_revocations(records: List[Any]) -> str:
     """The revocation file after `records` were revoked, in order."""
-    from vouch.servers.validator import server
+    from vouch.servers.vitals import server
 
     async def go(path: str) -> None:
         store = server._FileRevocationStore(path)
@@ -2313,20 +2313,20 @@ def write_revocations(records: List[Any]) -> str:
 
 
 def journal_of(case: Dict[str, Any]) -> str:
-    """The journal a validator holds once it has run a validator case, with
+    """The journal a vitals service holds once it has run a vitals service case, with
     its file store. A case with a `journal` starts from that text."""
     from vouch.timefmt import parse_protocol_time
 
-    with validator_of(dict(case, journal=case.get("journal", ""))) as (validator, path):
+    with vitals_of(dict(case, journal=case.get("journal", ""))) as (vitals, path):
         for step in case["steps"]:
             CLOCK.now = parse_protocol_time(step["now"])
-            _run_event(validator, step["event"])
+            _run_event(vitals, step["event"])
         with open(path, "r", encoding="utf-8") as handle:
             return handle.read()
 
 
 def _revocation_file_cases() -> List[Dict[str, Any]]:
-    from vouch.servers.validator import server
+    from vouch.servers.vitals import server
     from vouch.status.registry import RevocationRecord
 
     out: List[Dict[str, Any]] = []
@@ -2418,20 +2418,20 @@ def _revocation_file_cases() -> List[Dict[str, Any]]:
 
 def build_files_vector() -> Tuple[str, List[Dict[str, Any]]]:
     return (
-        "The validator's journal (lineage.jsonl), the agent's lineage file and the "
-        "validator's revocation file (revocations.json): what each text gives when it is "
+        "The vitals service's journal (lineage.jsonl), the agent's lineage file and the "
+        "vitals service's revocation file (revocations.json): what each text gives when it is "
         "read, and the exact text that is written.",
         files_cases(),
     )
 
 
 # ---------------------------------------------------------------------------
-# heartbeat-store: the two methods every validator store has
+# heartbeat-store: the two methods every vitals service store has
 # ---------------------------------------------------------------------------
 
 
 class StoreModel:
-    """The store every validator writes through: read(keys) and commit(seen, writes).
+    """The store every vitals service writes through: read(keys) and commit(seen, writes).
 
     A record is (value, version, keepUntil, dropAfter). At or past keepUntil it
     counts as absent. A record with no dropAfter (a listed agent's) never
@@ -2740,7 +2740,7 @@ def store_cases() -> List[Dict[str, Any]]:
 
 def build_store_cases() -> Tuple[str, List[Dict[str, Any]]]:
     return (
-        "The store every validator writes through: read(keys) and commit(seen, writes), "
+        "The store every vitals service writes through: read(keys) and commit(seen, writes), "
         "with the rules in this folder's README. Python's own store has other methods, so "
         "these cases are written from those rules. In seen, a number is the version that the read step of that "
         "number (counted from 0 in the case) gave for the key, and null means the key was "
@@ -3061,12 +3061,12 @@ def build_receipt_vector() -> Tuple[str, List[Dict[str, Any]]]:
 
 
 # ---------------------------------------------------------------------------
-# heartbeat-routes: the validator's web routes, request in, answer out
+# heartbeat-routes: the vitals service's web routes, request in, answer out
 # ---------------------------------------------------------------------------
 
 TOKEN = "operator-token-1"
-# Members of an answer that hold the voucher's random id or depend on it.
-VOUCHER_LOOSE = ["body.session_voucher.id", "body.session_voucher.proof.proofValue"]
+# Members of an answer that hold the live pass's random id or depend on it.
+LIVE_PASS_LOOSE = ["body.live_pass.id", "body.live_pass.proof.proofValue"]
 
 
 class _PinnedTime:
@@ -3095,7 +3095,7 @@ class _NoAnswerRegistry:
 
 
 class Route:
-    """One routes case: a validator service, then requests in order."""
+    """One routes case: a vitals service, then requests in order."""
 
     def __init__(
         self,
@@ -3112,7 +3112,7 @@ class Route:
         self.name, self.what, self.settings = name, what, settings
         self.agent_keys = dict(agent_keys or {})
         self.server = {
-            "signer": "validator-1",
+            "signer": "vitals-1",
             "revokeToken": token,
             "allowedHosts": list(allowed_hosts or []),
             "loopbackOnly": loopback_only,
@@ -3134,7 +3134,7 @@ class Route:
         request: Dict[str, Any] = {
             "method": method,
             "path": path,
-            "headers": dict({"host": "validator.example"}, **(headers or {})),
+            "headers": dict({"host": "vitals.example"}, **(headers or {})),
         }
         if body is not None:
             request["body"] = (
@@ -3154,7 +3154,7 @@ class Route:
         case: Dict[str, Any] = {
             "name": self.name,
             "what": self.what,
-            "settings": dict(VALIDATOR_DEFAULTS, **self.settings),
+            "settings": dict(VITALS_DEFAULTS, **self.settings),
             "agentKeys": self.agent_keys,
             "server": self.server,
             "steps": [
@@ -3173,20 +3173,20 @@ def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Run one routes case from what its JSON says: the answer to each request."""
     from starlette.testclient import TestClient
 
-    from vouch.servers.validator import server
+    from vouch.servers.vitals import server
     from vouch.status.registry import MemoryRevocationStore, RevocationRegistry
 
     settings = dict(case["settings"])
     others = settings.pop("inProcessQuorum", None)
-    validator = make_validator(settings, case["agentKeys"], [])
+    vitals = make_vitals(settings, case["agentKeys"], [])
     if others:
-        from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+        from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals
 
-        members = [validator] + [
-            make_validator(dict(settings, did=did), case["agentKeys"], []) for did in others
+        members = [vitals] + [
+            make_vitals(dict(settings, did=did), case["agentKeys"], []) for did in others
         ]
-        validator = HeartbeatQuorum(
-            validators=[QuorumValidator(validator=m) for m in members], threshold=len(members)
+        vitals = HeartbeatQuorum(
+            vitals_services=[QuorumVitals(vitals=m) for m in members], threshold=len(members)
         )
     config = case["server"]
     registry: Any = (
@@ -3194,8 +3194,8 @@ def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
         if config["revocation"] == "memory"
         else _NoAnswerRegistry()
     )
-    app = server.create_validator_app(
-        coordinator=validator,
+    app = server.create_vitals_app(
+        coordinator=vitals,
         signer=key(config["signer"]).signer,
         revocation=registry,
         revoke_token=config["revokeToken"],
@@ -3203,7 +3203,7 @@ def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
         allowed_hosts=config["allowedHosts"] or None,
     )
     answers = []
-    with TestClient(app, base_url="http://validator.example") as client:
+    with TestClient(app, base_url="http://vitals.example") as client:
         for step in case["steps"]:
             from vouch.timefmt import parse_protocol_time
 
@@ -3242,7 +3242,7 @@ def route_fill(fill: Dict[str, Any]) -> str:
 
 
 def route_cases() -> List[Route]:
-    val, val2 = key("validator-1"), key("validator-2")
+    val, val2 = key("vitals-1"), key("vitals-2")
     a, b = key("agent-1"), key("agent-2")
     auth = key("authority-1")
     base = {"did": val.did}
@@ -3253,7 +3253,7 @@ def route_cases() -> List[Route]:
     h0, h1, _ = g.beat(at(0)), g.beat(at(60)), g.beat(at(120))
 
     out.append(
-        Route("healthz", "What the validator says about itself.", base).call(
+        Route("healthz", "What the vitals service says about itself.", base).call(
             at(0), "GET", "/healthz"
         )
     )
@@ -3275,19 +3275,19 @@ def route_cases() -> List[Route]:
     out.append(
         Route(
             "heartbeat_accepted",
-            "A heartbeat that is taken gets the signed voucher, "
-            "and the voucher can be fetched until it runs out.",
+            "A heartbeat that is taken gets the signed live pass, "
+            "and the live pass can be fetched until it runs out.",
             base,
         )
-        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .beat(at(0), h0, loose=LIVE_PASS_LOOSE)
         .call(
             at(1),
             "GET",
-            "/vouchers" + path_a,
+            "/live-passes" + path_a,
             loose=["body.id", "body.proof.proofValue", "headers.etag"],
         )
         .call(at(2), "GET", "/sessions" + path_a)
-        .call(at(121), "GET", "/vouchers" + path_a)
+        .call(at(121), "GET", "/live-passes" + path_a)
     )
     out.append(
         Route(
@@ -3297,7 +3297,7 @@ def route_cases() -> List[Route]:
     out.append(
         Route(
             "heartbeat_audience_missing",
-            "A heartbeat that names no validator is refused with the name to use.",
+            "A heartbeat that names no vitals service is refused with the name to use.",
             base,
         ).beat(at(0), Agent(a, sid(2)).beat(at(0)))
     )
@@ -3310,12 +3310,12 @@ def route_cases() -> List[Route]:
     out.append(
         Route(
             "session_lapsed",
-            "A lapsed session's voucher is no longer served, and the session status says so.",
+            "A lapsed session's live pass is no longer served, and the session status says so.",
             base,
         )
-        .beat(at(0), k0, loose=VOUCHER_LOOSE)
+        .beat(at(0), k0, loose=LIVE_PASS_LOOSE)
         .beat(at(240), k4)
-        .call(at(241), "GET", f"/vouchers/{a.did}/{sid(3)}")
+        .call(at(241), "GET", f"/live-passes/{a.did}/{sid(3)}")
         .call(at(242), "GET", f"/sessions/{a.did}/{sid(3)}")
     )
     out.append(
@@ -3324,7 +3324,7 @@ def route_cases() -> List[Route]:
             "A broken chain is answered with the heartbeats that broke it.",
             base,
         )
-        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .beat(at(0), h0, loose=LIVE_PASS_LOOSE)
         .beat(at(60), edited(h1, a.signer, canaryReveal=secret_of(200)))
         .call(at(61), "GET", "/sessions" + path_a)
     )
@@ -3342,7 +3342,7 @@ def route_cases() -> List[Route]:
     ):
         out.append(
             Route(f"heartbeat_{name}", what, base).call(
-                at(0), "POST", "/heartbeat", body=h0, headers=headers, loose=VOUCHER_LOOSE
+                at(0), "POST", "/heartbeat", body=h0, headers=headers, loose=LIVE_PASS_LOOSE
             )
         )
     out.append(
@@ -3392,10 +3392,10 @@ def route_cases() -> List[Route]:
     out.append(
         Route(
             "heartbeat_revoked",
-            "A revoked agent is refused, and its voucher is no longer served.",
+            "A revoked agent is refused, and its live pass is no longer served.",
             base,
         )
-        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .beat(at(0), h0, loose=LIVE_PASS_LOOSE)
         .call(
             at(10),
             "POST",
@@ -3404,7 +3404,7 @@ def route_cases() -> List[Route]:
             headers={"authorization": f"Bearer {TOKEN}"},
         )
         .beat(at(60), h1)
-        .call(at(61), "GET", "/vouchers" + path_a)
+        .call(at(61), "GET", "/live-passes" + path_a)
         .call(at(62), "GET", "/sessions" + path_a)
     )
     out.append(
@@ -3426,16 +3426,18 @@ def route_cases() -> List[Route]:
     )
     out.append(
         Route(
-            "voucher_not_modified", "A voucher fetched again with its ETag is not sent again.", base
+            "live_pass_not_modified",
+            "A live pass fetched again with its ETag is not sent again.",
+            base,
         )
-        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .beat(at(0), h0, loose=LIVE_PASS_LOOSE)
         .call(
             at(1),
             "GET",
-            "/vouchers" + path_a,
+            "/live-passes" + path_a,
             loose=["body.id", "body.proof.proofValue", "headers.etag"],
         )
-        .call(at(2), "GET", f"/vouchers/{b.did}/{sid(1)}")
+        .call(at(2), "GET", f"/live-passes/{b.did}/{sid(1)}")
     )
     out.append(
         Route(
@@ -3528,7 +3530,7 @@ def route_cases() -> List[Route]:
             "freeze, and the authority records.",
             enforce,
         )
-        .beat(at(0), j0, loose=VOUCHER_LOOSE)
+        .beat(at(0), j0, loose=LIVE_PASS_LOOSE)
         .beat(at(60), edited(h1, a.signer, canaryReveal=secret_of(200)))
         .call(
             at(61),
@@ -3544,7 +3546,7 @@ def route_cases() -> List[Route]:
             body={"did": a.did},
             headers={"authorization": f"Bearer {TOKEN}"},
         )
-        .beat(at(63), n0, loose=VOUCHER_LOOSE)
+        .beat(at(63), n0, loose=LIVE_PASS_LOOSE)
         .beat(at(70), copy.beat(at(70)))
         .call(at(71), "GET", f"/equivocations/{a.did}")
         .call(at(72), "GET", f"/lineage/{a.did}")
@@ -3605,27 +3607,27 @@ def route_cases() -> List[Route]:
         .call(at(4), "POST", "/authority-state", body=state, headers={"content-type": "text/plain"})
     )
     out.append(
-        Route("lineage_and_equivocations_empty", "An agent the validator never saw.", base)
+        Route("lineage_and_equivocations_empty", "An agent the vitals service never saw.", base)
         .call(at(0), "GET", f"/lineage/{a.did}")
         .call(at(1), "GET", f"/equivocations/{a.did}")
         .call(at(2), "GET", f"/sessions/{a.did}/{sid(1)}")
-        .call(at(3), "GET", f"/vouchers/{a.did}/{sid(1)}")
+        .call(at(3), "GET", f"/live-passes/{a.did}/{sid(1)}")
     )
     out.append(
         Route(
             "host_allowed",
-            "A validator with allowed host names answers only those.",
+            "A vitals service with allowed host names answers only those.",
             base,
-            allowed_hosts=["validator.example"],
+            allowed_hosts=["vitals.example"],
         )
         .call(at(0), "GET", "/healthz")
-        .call(at(1), "GET", "/healthz", headers={"host": "validator.example:8443"})
+        .call(at(1), "GET", "/healthz", headers={"host": "vitals.example:8443"})
         .call(at(2), "GET", "/healthz", headers={"host": "evil.example"})
     )
     out.append(
         Route(
             "host_loopback",
-            "A validator on this machine answers only this machine's names.",
+            "A vitals service on this machine answers only this machine's names.",
             base,
             loopback_only=True,
         )
@@ -3646,7 +3648,7 @@ def build_routes_vector() -> Tuple[str, List[Dict[str, Any]]]:
             CLOCK.now = T0
             cases.append(route.run())
     return (
-        "The validator's web routes: method, path, headers and body in; status, chosen "
+        "The vitals service's web routes: method, path, headers and body in; status, chosen "
         "headers and body out.",
         cases,
     )
@@ -3682,7 +3684,7 @@ def agent_case(
     *,
     k: Optional[Key] = None,
     session_id: str = "",
-    audience: Any = "validator",
+    audience: Any = "vitals",
     predecessor: Any = "genesis",
     earlier: int = 2,
     state: Optional[Dict[str, Any]] = None,
@@ -3695,7 +3697,7 @@ def agent_case(
     "missing" (a lineage folder without the file) or "file" (the file
     `store_text`, left by an earlier process)."""
     k = k or key("agent-1")
-    audience = key("validator-1").did if audience == "validator" else audience
+    audience = key("vitals-1").did if audience == "vitals" else audience
     session_id = session_id or sid(1)
     inputs: List[Dict[str, Any]] = []
     for step in steps:
@@ -3856,7 +3858,7 @@ def play_agent(
 
 def agent_cases() -> List[Dict[str, Any]]:
     a, b = key("agent-1"), key("agent-2")
-    val, val2 = key("validator-1"), key("validator-2")
+    val, val2 = key("vitals-1"), key("vitals-2")
     auth = key("authority-1")
     call = {
         "endpoint": "https://api.example.com/orders",
@@ -3958,7 +3960,7 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "new_session_follows_other",
-            "A new session that follows a session a validator named.",
+            "A new session that follows a session a vitals service named.",
             [("build", at(0)), ("newSession", sid(7), sid(5)), ("build", at(10))],
         )
     )
@@ -4064,7 +4066,7 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "new_session_carries_waiting_heartbeat",
-            "A heartbeat no validator took is followed by a new session. Its actions and "
+            "A heartbeat no vitals service took is followed by a new session. Its actions and "
             "its counts go into the new session's first heartbeat, before what was "
             "recorded since.",
             [
@@ -4082,7 +4084,7 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "new_session_after_accepted_heartbeat",
-            "A heartbeat a validator took is settled: a new session after it reports only "
+            "A heartbeat a vitals service took is settled: a new session after it reports only "
             "what was recorded since.",
             [
                 rec,
@@ -4100,7 +4102,7 @@ def agent_cases() -> List[Dict[str, Any]]:
         agent_case(
             "lineage_file",
             "With a lineage file made with the key: the opening "
-            "is written before it is sent, and a validator's yes confirms it.",
+            "is written before it is sent, and a vitals service's yes confirms it.",
             [
                 rec,
                 ("build", at(0)),
@@ -4119,7 +4121,7 @@ def agent_cases() -> List[Dict[str, Any]]:
         agent_case(
             "restart_with_pending_opening",
             "A new process finds an opening "
-            "no validator confirmed: it sends it again once, dated later, and its "
+            "no vitals service confirmed: it sends it again once, dated later, and its "
             "own session follows it.",
             [("openingResend", at(30)), ("openingResend", at(31)), ("build", at(32))],
             session_id=sid(2),
@@ -4131,7 +4133,7 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "restart_with_opening_dated_ahead",
-            "A new process finds an opening no validator confirmed, dated a day ahead of "
+            "A new process finds an opening no vitals service confirmed, dated a day ahead of "
             "its clock. It sends it again dated by its clock, and its own session follows "
             "it.",
             [("openingResend", at(30)), ("build", at(31))],
@@ -4191,17 +4193,17 @@ def _run_scripts(make: Callable[[], List[Script]]) -> List[Dict[str, Any]]:
     return cases
 
 
-def build_validator_vector() -> Tuple[str, List[Dict[str, Any]]]:
+def build_vitals_vector() -> Tuple[str, List[Dict[str, Any]]]:
     return (
-        "One heartbeat in, one answer out: what a validator says to each heartbeat of a "
+        "One heartbeat in, one answer out: what a vitals service says to each heartbeat of a "
         "script, the session it keeps after it, and its lineage records.",
-        _run_scripts(validator_scripts),
+        _run_scripts(vitals_scripts),
     )
 
 
-def build_validator_random() -> Tuple[str, List[Dict[str, Any]]]:
+def build_vitals_random() -> Tuple[str, List[Dict[str, Any]]]:
     return (
-        "Random walks of one agent and one validator, made from a fixed seed: beats on "
+        "Random walks of one agent and one vitals service, made from a fixed seed: beats on "
         "time and late, beats never sent, resends, replays, wrong reveals and clocks that "
         "are off. The same form as vector.json.",
         _run_scripts(random_scripts),
@@ -4226,8 +4228,8 @@ def serialize(vector: Dict[str, Any]) -> str:
 
 Builder = Callable[[], Tuple[str, List[Dict[str, Any]]]]
 FILES: List[Tuple[str, Builder]] = [
-    ("heartbeat-validator/vector.json", build_validator_vector),
-    ("heartbeat-validator/random.json", build_validator_random),
+    ("heartbeat-vitals/vector.json", build_vitals_vector),
+    ("heartbeat-vitals/random.json", build_vitals_random),
     ("heartbeat-files/vector.json", build_files_vector),
     ("heartbeat-store/cases.json", build_store_cases),
     ("heartbeat-routes/vector.json", build_routes_vector),

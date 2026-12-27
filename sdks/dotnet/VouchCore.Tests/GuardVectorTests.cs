@@ -146,7 +146,7 @@ public class GuardVectorTests
         return kept ? "This guard keeps no status list, so it never says that one was kept." : null;
     }
 
-    private static readonly HashSet<string> Public = new() { "action", "resource", "target", "tier", "amount", "consume", "sessionVoucher" };
+    private static readonly HashSet<string> Public = new() { "action", "resource", "target", "tier", "amount", "consume", "livePass" };
 
     private static Decision Ask(Guard gate, JsonObject one)
     {
@@ -160,7 +160,7 @@ public class GuardVectorTests
             Tier = call["tier"]?.GetValue<string>(),
             Amount = call["amount"] is JsonNode amount ? double.Parse(amount.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture) : null,
             Consume = call["consume"]?.GetValue<bool>() ?? true,
-            SessionVoucher = call["sessionVoucher"]?.ToJsonString(),
+            LivePass = call["livePass"]?.ToJsonString(),
         });
     }
 

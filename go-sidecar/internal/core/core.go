@@ -5,7 +5,7 @@
 // The protocol's rules are written once, in Rust, and every SDK calls the
 // same code: the verifier's decision, issuance, delegation chains and grant
 // chains, the capability (attenuation) rules, trusted roots, authority state,
-// session vouchers, heartbeat lineage and JCS. Go keeps only the host's jobs:
+// live passes, heartbeat lineage and JCS. Go keeps only the host's jobs:
 // fetching, stores, keys held in this process, and the Go API.
 //
 // Building needs the static library and its header in go-sidecar/lib
@@ -383,10 +383,10 @@ func AuthorityStateDigest(credentialText []byte) ([]byte, error) {
 	return call1raw(C.vouch_fn1(C.vouch_authority_state_digest), credentialText, false)
 }
 
-// VoucherAuthority reads a SessionVoucher's authority fields
-// (vouch_voucher_authority).
-func VoucherAuthority(voucherText []byte) ([]byte, error) {
-	return call1raw(C.vouch_fn1(C.vouch_voucher_authority), voucherText, false)
+// LivePassAuthority reads a LivePass's authority fields
+// (vouch_live_pass_authority).
+func LivePassAuthority(livePassText []byte) ([]byte, error) {
+	return call1raw(C.vouch_fn1(C.vouch_live_pass_authority), livePassText, false)
 }
 
 // CheckAttachedAuthorityState checks the AuthorityState attached to a call
@@ -418,13 +418,13 @@ func GuardAuthorityRefusal(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_guard_authority_refusal), request)
 }
 
-// VerifySessionVoucher verifies a SessionVoucher
-// (vouch_verify_session_voucher).
-func VerifySessionVoucher(request any) ([]byte, error) {
-	return call1(C.vouch_fn1(C.vouch_verify_session_voucher), request)
+// VerifyLivePass verifies a LivePass
+// (vouch_verify_live_pass).
+func VerifyLivePass(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_verify_live_pass), request)
 }
 
-// EvaluateTrust is a SessionVoucher's decayed trust against a threshold
+// EvaluateTrust is a LivePass's decayed trust against a threshold
 // (vouch_evaluate_trust).
 func EvaluateTrust(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_evaluate_trust), request)
@@ -826,7 +826,7 @@ func MediaBytes(request any, data []byte) ([]byte, error) {
 }
 
 // HeartbeatRules runs one heartbeat rule (vouch_heartbeat_rules): {"fn":
-// "agentStart" | "agentStep" | "validatorStart" | "validatorStep" | "route"
+// "agentStart" | "agentStep" | "vitalsStart" | "vitalsStep" | "route"
 // | "journal" | "quorum" | "canary" | "digest" | "receipt", ...}. An error
 // means no.
 func HeartbeatRules(request any) ([]byte, error) {

@@ -35,7 +35,7 @@ func TestToolCallVectorIsReadTheSameWay(t *testing.T) {
 					Action                        string
 					Resource                      *string
 					ResourceError, ResourceAsSent string
-					Amount, SessionVoucher        any
+					Amount, LivePass              any
 					LogResource                   string
 				}
 				Arguments any
@@ -122,8 +122,8 @@ func TestToolCallVectorIsReadTheSameWay(t *testing.T) {
 					t.Errorf("the amount: got %v, want %v", args.spends(), amount)
 				}
 			}
-			if !reflect.DeepEqual(plain(read.voucher), want.SessionVoucher) {
-				t.Errorf("the voucher: got %v, want %v", read.voucher, want.SessionVoucher)
+			if !reflect.DeepEqual(plain(read.livePass), want.LivePass) {
+				t.Errorf("the live pass: got %v, want %v", read.livePass, want.LivePass)
 			}
 			if !reflect.DeepEqual(plain(args.counted()), c.Expect.Arguments) {
 				t.Errorf("the arguments: got %v, want %v", args.counted(), c.Expect.Arguments)

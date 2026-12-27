@@ -363,11 +363,7 @@ def build() -> Dict[str, Any]:
             )
         for action in subs:
             helps = {c.dest: c.help or "" for c in action._choices_actions}
-            seen = set()
             for name, sub in action.choices.items():
-                if id(sub) in seen:
-                    continue  # another name for a command already listed (vouch watcher)
-                seen.add(id(sub))
                 walk(sub, f"{path} {name}".strip(), helps.get(name, ""))
 
     walk(root, "", "")

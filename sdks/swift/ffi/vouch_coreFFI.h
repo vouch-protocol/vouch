@@ -465,6 +465,16 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_limits_rules(RustBuffer request_json
 RustBuffer uniffi_vouch_core_uniffi_fn_func_lineage_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIVE_PASS_AUTHORITY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIVE_PASS_AUTHORITY
+RustBuffer uniffi_vouch_core_uniffi_fn_func_live_pass_authority(RustBuffer live_pass_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIVE_PASS_AUTHORITY_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIVE_PASS_AUTHORITY_PROBLEM
+RustBuffer uniffi_vouch_core_uniffi_fn_func_live_pass_authority_problem(RustBuffer subject_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MEDIA_BYTES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_media_bytes(RustBuffer request_json, RustBuffer data, RustCallStatus *_Nonnull out_status
@@ -1711,6 +1721,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_equivocation_proof(RustBuffer
 RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_inputs_needed(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_LIVE_PASS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_LIVE_PASS
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_live_pass(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof(RustBuffer credential_json, RustBuffer public_key, RustCallStatus *_Nonnull out_status
@@ -1719,11 +1734,6 @@ int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof(RustBuffer credential_json,
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF_SET
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF_SET
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof_set(RustBuffer credential_json, RustBuffer ed25519_public, RustBuffer mldsa_public, RustBuffer slhdsa_public, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_SESSION_VOUCHER
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_SESSION_VOUCHER
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_session_voucher(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_STATUS
@@ -1755,16 +1765,6 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credent
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERSION
 RustBuffer uniffi_vouch_core_uniffi_fn_func_version(RustCallStatus *_Nonnull out_status
     
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY
-RustBuffer uniffi_vouch_core_uniffi_fn_func_voucher_authority(RustBuffer voucher_json, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY_PROBLEM
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY_PROBLEM
-RustBuffer uniffi_vouch_core_uniffi_fn_func_voucher_authority_problem(RustBuffer subject_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VOUCH_CORE_UNIFFI_RUSTBUFFER_ALLOC
@@ -2296,6 +2296,18 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_limits_rules(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LINEAGE_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LINEAGE_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_lineage_rules(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIVE_PASS_AUTHORITY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIVE_PASS_AUTHORITY
+uint16_t uniffi_vouch_core_uniffi_checksum_func_live_pass_authority(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIVE_PASS_AUTHORITY_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIVE_PASS_AUTHORITY_PROBLEM
+uint16_t uniffi_vouch_core_uniffi_checksum_func_live_pass_authority_problem(void
     
 );
 #endif
@@ -3793,6 +3805,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_LIVE_PASS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_LIVE_PASS
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_live_pass(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof(void
@@ -3802,12 +3820,6 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF_SET
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF_SET
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof_set(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_SESSION_VOUCHER
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_SESSION_VOUCHER
-uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_session_voucher(void
     
 );
 #endif
@@ -3844,18 +3856,6 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_with_roots(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERSION
 uint16_t uniffi_vouch_core_uniffi_checksum_func_version(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY
-uint16_t uniffi_vouch_core_uniffi_checksum_func_voucher_authority(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY_PROBLEM
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY_PROBLEM
-uint16_t uniffi_vouch_core_uniffi_checksum_func_voucher_authority_problem(void
     
 );
 #endif

@@ -905,22 +905,22 @@ pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = evaluateAuthorityFreshness)]
 pub fn evaluate_authority_freshness(
     tier: &str,
-    voucher_epoch: Option<f64>,
+    live_pass_epoch: Option<f64>,
     last_seen_epoch: Option<f64>,
     current_status: Option<String>,
     live_cosign_ok: Option<bool>,
 ) -> Result<String, JsError> {
     // An epoch that is not a whole number from 0 to 2^53-1 is refused, never
     // truncated or wrapped into a different number.
-    let voucher_epoch = voucher_epoch
-        .map(|e| epoch_arg(e, "voucherEpoch"))
+    let live_pass_epoch = live_pass_epoch
+        .map(|e| epoch_arg(e, "livePassEpoch"))
         .transpose()?;
     let last_seen_epoch = last_seen_epoch
         .map(|e| epoch_arg(e, "lastSeenEpoch"))
         .transpose()?;
     let verdict = authority_state::evaluate_authority_freshness(
         tier,
-        voucher_epoch,
+        live_pass_epoch,
         last_seen_epoch,
         current_status.as_deref(),
         live_cosign_ok,
@@ -972,40 +972,40 @@ pub fn verify_authority_state_bound(
 
 /// The content digest of an AuthorityState ("u" + base64url_nopad(0x12 0x20 ||
 /// SHA-256(JCS(credential without proof)))), what a heartbeat signs as
-/// authorityStateDigest and a SessionVoucher records. Text with a key named
+/// authorityStateDigest and a LivePass records. Text with a key named
 /// twice is refused with an error.
 #[wasm_bindgen(js_name = authorityStateDigest)]
 pub fn authority_state_digest(credential_json: &str) -> Result<String, JsError> {
     authority_state::authority_state_digest_text(credential_json).map_err(jerr)
 }
 
-/// Why a voucher's authority fields (authorityStateDigest, authorityEpoch,
+/// Why a live pass's authority fields (authorityStateDigest, authorityEpoch,
 /// authorityStatus, authorityIssuer: all four or none) are not well formed,
 /// given its credentialSubject, or null. A lone authorityEpoch is no problem
 /// and counts as no authority.
-#[wasm_bindgen(js_name = voucherAuthorityProblem)]
-pub fn voucher_authority_problem(subject_json: &str) -> Result<Option<String>, JsError> {
-    Ok(authority_state::voucher_authority_problem(&parse(
+#[wasm_bindgen(js_name = livePassAuthorityProblem)]
+pub fn live_pass_authority_problem(subject_json: &str) -> Result<Option<String>, JsError> {
+    Ok(authority_state::live_pass_authority_problem(&parse(
         subject_json,
     )?))
 }
 
-/// A voucher's authority record {digest, epoch, status, issuer}, or null when
+/// A live pass's authority record {digest, epoch, status, issuer}, or null when
 /// it carries none (a lone authorityEpoch counts as none).
-#[wasm_bindgen(js_name = voucherAuthority)]
-pub fn voucher_authority(voucher_json: &str) -> Result<String, JsError> {
-    Ok(authority_state::voucher_authority_json(&parse(voucher_json)?).to_string())
+#[wasm_bindgen(js_name = livePassAuthority)]
+pub fn live_pass_authority(live_pass_json: &str) -> Result<String, JsError> {
+    Ok(authority_state::live_pass_authority_json(&parse(live_pass_json)?).to_string())
 }
 
 /// Check the AuthorityState attached to a call (text, or null) against the
-/// trusted authorities and the call's voucher (or null): {ok, reason,
+/// trusted authorities and the call's live pass (or null): {ok, reason,
 /// passport}. Reasons: authority_state_missing, authority_issuer_untrusted,
 /// authority_state_digest_mismatch.
 #[wasm_bindgen(js_name = checkAttachedAuthorityState)]
 pub fn check_attached_authority_state(
     state_json: Option<String>,
     trusted_json: &str,
-    voucher_json: Option<String>,
+    live_pass_json: Option<String>,
     caller: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
@@ -1013,11 +1013,11 @@ pub fn check_attached_authority_state(
     let skew = skew_arg(&clock_skew_seconds)?;
     let trusted =
         authority_state::trusted_authorities_from_json(&parse(trusted_json)?).map_err(jerr)?;
-    let voucher = voucher_json.as_deref().map(parse).transpose()?;
+    let live_pass = live_pass_json.as_deref().map(parse).transpose()?;
     let verdict = authority_state::check_attached_authority_state_text(
         state_json.as_deref(),
         &trusted,
-        voucher.as_ref(),
+        live_pass.as_ref(),
         caller.as_deref(),
         now_iso,
         skew,
@@ -3062,44 +3062,32 @@ pub fn normalize_trusted_root(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::decision::normalize_root_json)
 }
 
-/// The guard's session check (see vouch_core::session_voucher).
+/// The guard's session check (see vouch_core::live_pass).
 #[wasm_bindgen(js_name = guardSessionRefusal)]
 pub fn guard_session_refusal(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::session_refusal_json,
-    )
+    json_call(request_json, vouch_core::live_pass::session_refusal_json)
 }
 
 /// The guard's authority check, after the host asked its authority source.
 #[wasm_bindgen(js_name = guardAuthorityRefusal)]
 pub fn guard_authority_refusal(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::authority_refusal_json,
-    )
+    json_call(request_json, vouch_core::live_pass::authority_refusal_json)
 }
 
-/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
-#[wasm_bindgen(js_name = verifySessionVoucher)]
-pub fn verify_session_voucher(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::verify_session_voucher_json,
-    )
+/// Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
+#[wasm_bindgen(js_name = verifyLivePass)]
+pub fn verify_live_pass(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::live_pass::verify_live_pass_json)
 }
 
-/// A SessionVoucher's decayed trust at a moment, against a threshold.
+/// A LivePass's decayed trust at a moment, against a threshold.
 #[wasm_bindgen(js_name = evaluateTrust)]
 pub fn evaluate_trust(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::evaluate_trust_json,
-    )
+    json_call(request_json, vouch_core::live_pass::evaluate_trust_json)
 }
 
 /// Authority Freshness with the caller's own consequence -> rule map:
-/// {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+/// {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus",
 /// "liveCosignOk", "policy": {tier: {enforceEpoch, requireLiveCosign}}} to
 /// {allow, tier, reason}.
 #[wasm_bindgen(js_name = evaluateAuthorityFreshnessPolicy)]

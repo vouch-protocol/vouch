@@ -47,7 +47,7 @@ and at all lower levels passes.
 - the post-quantum proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024`
   proof over the same document
 - the Heartbeat renewal chain
-- an M-of-N validator quorum
+- an M-of-N vitals service quorum
 
 Robotics is a separate profile, Robotics Conformant. It's not part of L1 to L3.
 
@@ -72,7 +72,7 @@ It runs these checks in-process against the SDK:
 - the audit trail
 - the post-quantum proof set
 - the heartbeat chain
-- the validator quorum
+- the vitals service quorum
 
 It prints pass or fail for each check and the highest level that passed.
 

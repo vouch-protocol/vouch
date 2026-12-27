@@ -1,4 +1,4 @@
-"""Tests for the reference validator HTTP transport (vouch/servers/validator/server.py)."""
+"""Tests for the reference vitals service HTTP transport (vouch/servers/vitals/server.py)."""
 
 import pytest
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
@@ -8,37 +8,36 @@ from fastapi.testclient import TestClient
 
 from vouch import Signer, generate_identity
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
-from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals
 from vouch.crypto import data_integrity
 from vouch.profiles.media.attribution import _pub_from_jwk  # reuse the Ed25519 JWK -> pubkey helper
-from vouch.servers.validator.server import create_validator_app
+from vouch.servers.vitals.server import create_vitals_app
 
 AGENT_DID = "did:web:agent.example.com"
-# The server's own validator: the signer_identity fixture's DID. A server signs
-# only vouchers its own validator issues, so it is one of the quorum.
-SERVER_DID = "did:web:validator.example.com"
+# The server's own vitals service: the signer_identity fixture's DID. A server signs
+# only live passes its own vitals service issues, so it is one of the quorum.
+SERVER_DID = "did:web:vitals.example.com"
 
 
 @pytest.fixture
 def signer_identity():
-    ident = generate_identity(domain="validator.example.com")
+    ident = generate_identity(domain="vitals.example.com")
     return ident, Signer(private_key=ident.private_key_jwk, did=ident.did)
 
 
 def _quorum():
     dids = [SERVER_DID, "did:web:v2.example.com", "did:web:v3.example.com"]
-    validators = [
-        QuorumValidator(validator=HeartbeatValidator(key_resolver=resolve, validator_did=did))
-        for did in dids
+    vitals_services = [
+        QuorumVitals(vitals=HeartbeatVitals(key_resolver=resolve, vitals_did=did)) for did in dids
     ]
-    return HeartbeatQuorum(validators=validators, threshold=2)  # 2-of-3
+    return HeartbeatQuorum(vitals_services=vitals_services, threshold=2)  # 2-of-3
 
 
 @pytest.fixture
 def client(signer_identity):
     _, signer = signer_identity
-    app = create_validator_app(coordinator=_quorum(), signer=signer)
+    app = create_vitals_app(coordinator=_quorum(), signer=signer)
     return TestClient(app)
 
 
@@ -47,49 +46,49 @@ def test_healthz(client):
     assert r.status_code == 200 and r.json()["ok"] is True
 
 
-def test_heartbeat_issues_signed_voucher(client, signer_identity):
+def test_heartbeat_issues_signed_live_pass(client, signer_identity):
     ident, _ = signer_identity
     req = signed_session(AGENT_DID).build_request().to_dict()
     r = client.post("/heartbeat", json=req)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ok"] is True
-    voucher = body["session_voucher"]
-    assert "proof" in voucher
-    # The voucher proof verifies against the validator server's public key.
-    assert data_integrity.verify_proof(voucher, _pub_from_jwk(ident.public_key_jwk))
+    live_pass = body["live_pass"]
+    assert "proof" in live_pass
+    # The live pass proof verifies against the vitals service server's public key.
+    assert data_integrity.verify_proof(live_pass, _pub_from_jwk(ident.public_key_jwk))
     assert len(body["approving_dids"]) >= 2  # 2-of-3 quorum met
 
 
-def test_voucher_published_with_cache_headers(client):
+def test_live_pass_published_with_cache_headers(client):
     req = signed_session(AGENT_DID).build_request().to_dict()
     client.post("/heartbeat", json=req)
-    r = client.get(f"/vouchers/{AGENT_DID}/{req['session_id']}")
+    r = client.get(f"/live-passes/{AGENT_DID}/{req['session_id']}")
     assert r.status_code == 200
     assert "ETag" in r.headers
     assert "max-age" in r.headers.get("Cache-Control", "")
     # Conditional GET returns 304.
     etag = r.headers["ETag"]
     r2 = client.get(
-        f"/vouchers/{AGENT_DID}/{req['session_id']}",
+        f"/live-passes/{AGENT_DID}/{req['session_id']}",
         headers={"If-None-Match": etag},
     )
     assert r2.status_code == 304
 
 
-def test_voucher_404_when_absent(client):
-    r = client.get(f"/vouchers/{AGENT_DID}/no-such-session")
+def test_live_pass_404_when_absent(client):
+    r = client.get(f"/live-passes/{AGENT_DID}/no-such-session")
     assert r.status_code == 404
 
 
-def test_session_status_reflects_voucher(client):
+def test_session_status_reflects_live_pass(client):
     req = signed_session(AGENT_DID).build_request().to_dict()
     sid = req["session_id"]
     before = client.get(f"/sessions/{AGENT_DID}/{sid}").json()
-    assert before["has_active_voucher"] is False
+    assert before["has_active_live_pass"] is False
     client.post("/heartbeat", json=req)
     after = client.get(f"/sessions/{AGENT_DID}/{sid}").json()
-    assert after["has_active_voucher"] is True
+    assert after["has_active_live_pass"] is True
     assert after["revoked"] is False
 
 
@@ -125,17 +124,17 @@ def test_replayed_heartbeat_rejected(client):
     assert replay.json()["ok"] is False
 
 
-def test_single_validator_coordinator(signer_identity):
+def test_single_vitals_coordinator(signer_identity):
     _, signer = signer_identity
-    app = create_validator_app(
-        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
+    app = create_vitals_app(
+        coordinator=HeartbeatVitals(key_resolver=resolve, vitals_did=SERVER_DID),
         signer=signer,
     )
     c = TestClient(app)
     req = signed_session(AGENT_DID).build_request().to_dict()
     body = c.post("/heartbeat", json=req).json()
     assert body["ok"] is True
-    assert "reasons" in body  # single-validator result shape
+    assert "reasons" in body  # single-vitals result shape
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +147,7 @@ REVOKE_TOKEN = "test-only-revoke-token"  # test value, not a secret
 @pytest.fixture
 def authed_client(signer_identity):
     _, signer = signer_identity
-    app = create_validator_app(coordinator=_quorum(), signer=signer, revoke_token=REVOKE_TOKEN)
+    app = create_vitals_app(coordinator=_quorum(), signer=signer, revoke_token=REVOKE_TOKEN)
     return TestClient(app)
 
 
@@ -191,7 +190,7 @@ def test_revoke_is_disabled_when_no_credential_is_configured(client):
 
 
 def _small_app(signer, **kwargs):
-    return TestClient(create_validator_app(coordinator=_quorum(), signer=signer, **kwargs))
+    return TestClient(create_vitals_app(coordinator=_quorum(), signer=signer, **kwargs))
 
 
 def test_body_over_the_limit_gets_413(signer_identity):
@@ -262,7 +261,7 @@ def test_large_revoke_body_gets_413(authed_client):
 
 
 # ---------------------------------------------------------------------------
-# Voucher lifetime
+# Live pass lifetime
 # ---------------------------------------------------------------------------
 
 
@@ -270,16 +269,16 @@ def _clocked_client(signer):
     from datetime import datetime, timezone
 
     now = [datetime.now(timezone.utc).replace(microsecond=0)]
-    validator = HeartbeatValidator(
+    vitals = HeartbeatVitals(
         key_resolver=resolve,
-        validator_did=SERVER_DID,
-        voucher_valid_seconds=120,
+        vitals_did=SERVER_DID,
+        live_pass_valid_seconds=120,
         clock=lambda: now[0],
     )
-    return TestClient(create_validator_app(coordinator=validator, signer=signer)), now
+    return TestClient(create_vitals_app(coordinator=vitals, signer=signer)), now
 
 
-def test_expired_voucher_is_inactive_and_not_served(signer_identity):
+def test_expired_live_pass_is_inactive_and_not_served(signer_identity):
     from datetime import timedelta
 
     _, signer = signer_identity
@@ -288,14 +287,14 @@ def test_expired_voucher_is_inactive_and_not_served(signer_identity):
     req = session.build_request(now=now[0]).to_dict()
     assert client.post("/heartbeat", json=req).json()["ok"] is True
     path = f"{AGENT_DID}/{req['session_id']}"
-    assert client.get(f"/sessions/{path}").json()["has_active_voucher"] is True
+    assert client.get(f"/sessions/{path}").json()["has_active_live_pass"] is True
     now[0] += timedelta(seconds=110)
-    r = client.get(f"/vouchers/{path}")
+    r = client.get(f"/live-passes/{path}")
     # Caches may keep it only for the 10 seconds it has left.
     assert r.status_code == 200 and "max-age=10," in r.headers["Cache-Control"]
     now[0] += timedelta(seconds=11)
-    assert client.get(f"/sessions/{path}").json()["has_active_voucher"] is False
-    assert client.get(f"/vouchers/{path}").status_code == 404
+    assert client.get(f"/sessions/{path}").json()["has_active_live_pass"] is False
+    assert client.get(f"/live-passes/{path}").status_code == 404
 
 
 def test_a_quorum_session_lapses_when_the_threshold_cannot_be_met(client):
@@ -303,15 +302,15 @@ def test_a_quorum_session_lapses_when_the_threshold_cannot_be_met(client):
     assert client.post("/heartbeat", json=req).json()["ok"] is True
     path = f"{AGENT_DID}/{req['session_id']}"
     quorum = client.app.state.coordinator
-    first = quorum.validators[0].validator
+    first = quorum.vitals_services[0].vitals
     key = first._session_key(AGENT_DID, req["session_id"])
     first.store.put(key, {**first.store.get(key), "lapsed": True})
     assert client.get(f"/sessions/{path}").json()["lapsed"] is False  # 2 of 3 still hold it
-    second = quorum.validators[1].validator
+    second = quorum.vitals_services[1].vitals
     second.store.put(key, {**second.store.get(key), "lapsed": True})
     status = client.get(f"/sessions/{path}").json()
-    assert status["lapsed"] is True and status["has_active_voucher"] is False
-    assert client.get(f"/vouchers/{path}").status_code == 404
+    assert status["lapsed"] is True and status["has_active_live_pass"] is False
+    assert client.get(f"/live-passes/{path}").status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +339,7 @@ def _in_a_thread(work):
 
 def test_the_app_can_be_made_on_a_thread_with_no_event_loop(signer_identity):
     _, signer = signer_identity
-    app = _in_a_thread(lambda: create_validator_app(coordinator=_quorum(), signer=signer))
+    app = _in_a_thread(lambda: create_vitals_app(coordinator=_quorum(), signer=signer))
     client = TestClient(app)
     req = signed_session(AGENT_DID).build_request().to_dict()
     assert client.post("/heartbeat", json=req).json()["ok"] is True
@@ -384,8 +383,8 @@ def test_the_memory_stores_work_across_event_loops_and_threads():
 @pytest.mark.parametrize("issued_at", [5, None, [], {}, True])
 def test_an_issued_at_that_is_not_a_string_is_a_bad_request(signer_identity, issued_at):
     _, signer = signer_identity
-    app = create_validator_app(
-        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
+    app = create_vitals_app(
+        coordinator=HeartbeatVitals(key_resolver=resolve, vitals_did=SERVER_DID),
         signer=signer,
     )
     req = signed_session(AGENT_DID).build_request().to_dict()
@@ -398,8 +397,8 @@ def test_an_issued_at_that_is_not_a_string_is_a_bad_request(signer_identity, iss
 @pytest.mark.parametrize("issued_at", ["0001-01-01T00:00:00+01:00", "not a time", ""])
 def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at):
     _, signer = signer_identity
-    app = create_validator_app(
-        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
+    app = create_vitals_app(
+        coordinator=HeartbeatVitals(key_resolver=resolve, vitals_did=SERVER_DID),
         signer=signer,
     )
     req = signed_session(AGENT_DID).build_request().to_dict()
@@ -411,13 +410,11 @@ def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at
 
 
 @pytest.mark.parametrize("issued_at", [5, None, [], {}, "0001-01-01T00:00:00+01:00"])
-def test_the_validator_itself_refuses_an_unreadable_issued_at(issued_at):
+def test_the_vitals_itself_refuses_an_unreadable_issued_at(issued_at):
     """Library callers (and quorums) get a schema error, never an exception."""
     req = signed_session(AGENT_DID).build_request().to_dict()
     req["issued_at"] = issued_at
-    result = HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example").validate(
-        req
-    )
+    result = HeartbeatVitals(key_resolver=resolve, vitals_did="did:web:v.example").validate(req)
     assert result.ok is False and result.reasons[0].startswith("schema_invalid:issued_at")
 
 
@@ -425,13 +422,13 @@ def test_the_validator_itself_refuses_an_unreadable_issued_at(issued_at):
 def test_a_revoke_token_that_could_never_match_is_refused(signer_identity, token):
     _, signer = signer_identity
     with pytest.raises(ValueError, match="printable ASCII"):
-        create_validator_app(coordinator=_quorum(), signer=signer, revoke_token=token)
+        create_vitals_app(coordinator=_quorum(), signer=signer, revoke_token=token)
 
 
 def test_a_revoke_token_with_an_inner_space_still_matches(signer_identity):
     _, signer = signer_identity
     client = TestClient(
-        create_validator_app(coordinator=_quorum(), signer=signer, revoke_token="two words")
+        create_vitals_app(coordinator=_quorum(), signer=signer, revoke_token="two words")
     )
     r = client.post(
         "/revoke", json={"did": AGENT_DID}, headers={"Authorization": "Bearer two words"}
@@ -459,7 +456,7 @@ class _DownRegistry:
 @pytest.fixture
 def down_client(signer_identity):
     _, signer = signer_identity
-    app = create_validator_app(
+    app = create_vitals_app(
         coordinator=_quorum(),
         signer=signer,
         revocation=_DownRegistry(),
@@ -475,23 +472,23 @@ def test_heartbeat_is_refused_when_revocation_is_unavailable(down_client):
     assert r.json() == {"ok": False, "reasons": ["revocation_unavailable"]}
 
 
-def test_session_status_reports_no_active_voucher_when_unavailable(down_client):
+def test_session_status_reports_no_active_live_pass_when_unavailable(down_client):
     r = down_client.get(f"/sessions/{AGENT_DID}/any")
     assert r.status_code == 200
     body = r.json()
-    assert body["has_active_voucher"] is False
+    assert body["has_active_live_pass"] is False
     assert body["revoked"] is None and body["error"] == "revocation_unavailable"
 
 
-def test_voucher_is_not_served_when_unavailable(signer_identity):
+def test_live_pass_is_not_served_when_unavailable(signer_identity):
     _, signer = signer_identity
     registry = _FlakyRegistry()
-    app = create_validator_app(coordinator=_quorum(), signer=signer, revocation=registry)
+    app = create_vitals_app(coordinator=_quorum(), signer=signer, revocation=registry)
     client = TestClient(app, raise_server_exceptions=False)
     req = signed_session(AGENT_DID).build_request().to_dict()
     assert client.post("/heartbeat", json=req).status_code == 200
     registry.down = True
-    r = client.get(f"/vouchers/{AGENT_DID}/{req['session_id']}")
+    r = client.get(f"/live-passes/{AGENT_DID}/{req['session_id']}")
     assert r.status_code == 503 and r.json() == {"error": "revocation_unavailable"}
     assert "proof" not in r.text
 
@@ -512,7 +509,7 @@ def test_unexpected_registry_error_also_refuses(signer_identity):
         async def is_revoked(self, did):
             raise KeyError("boom")
 
-    app = create_validator_app(coordinator=_quorum(), signer=signer, revocation=Broken())
+    app = create_vitals_app(coordinator=_quorum(), signer=signer, revocation=Broken())
     client = TestClient(app, raise_server_exceptions=False)
     req = signed_session(AGENT_DID).build_request().to_dict()
     r = client.post("/heartbeat", json=req)
@@ -532,7 +529,7 @@ class _FlakyRegistry:
         return False
 
 
-def test_a_validator_on_its_own_revoked_list_issues_nothing(signer_identity, tmp_path):
+def test_a_vitals_on_its_own_revoked_list_issues_nothing(signer_identity, tmp_path):
     import json
 
     from vouch.policy import Policy
@@ -548,7 +545,7 @@ def test_a_validator_on_its_own_revoked_list_issues_nothing(signer_identity, tmp
 
     write()
     held = RevokedList.of(Policy.from_dict({"version": 1, "checks": {"revokedList": str(listed)}}))
-    app = create_validator_app(coordinator=_quorum(), signer=signer, revoked_list=held)
+    app = create_vitals_app(coordinator=_quorum(), signer=signer, revoked_list=held)
     client = TestClient(app)
 
     def beat():
@@ -557,6 +554,6 @@ def test_a_validator_on_its_own_revoked_list_issues_nothing(signer_identity, tmp
     assert beat().status_code == 200
     write(signer.did)
     refused = beat()
-    assert refused.status_code == 503 and "session_voucher" not in refused.json()
+    assert refused.status_code == 503 and "live_pass" not in refused.json()
     write()
     assert beat().status_code == 200

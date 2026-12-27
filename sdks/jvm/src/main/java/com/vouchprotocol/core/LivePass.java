@@ -6,10 +6,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/** Verify session vouchers and work out how much trust is left in them. */
-public final class SessionVoucher {
+/** Verify live passes and work out how much trust is left in them. */
+public final class LivePass {
 
-    /** {@code reason} is "voucher_ok" when {@code ok}. */
+    /** {@code reason} is "live_pass_ok" when {@code ok}. */
     public static final class Check {
         public final boolean ok;
         public final String reason;
@@ -38,12 +38,12 @@ public final class SessionVoucher {
         }
     }
 
-    /** A voucher or a threshold is not usable. */
+    /** A live pass or a threshold is not usable. */
     public static final class TrustEntropyException extends RuntimeException {
         TrustEntropyException(String message) { super(message); }
     }
 
-    /** What a voucher is checked with besides the validator's key. */
+    /** What a live pass is checked with besides the vitals service's key. */
     public static final class Options {
         /** Null: now. */
         public Instant at;
@@ -52,70 +52,70 @@ public final class SessionVoucher {
         public String subjectPublicKey;
     }
 
-    private SessionVoucher() {}
+    private LivePass() {}
 
-    public static Check verify(String voucherJson, String validatorKey) {
-        return verify(voucherJson, validatorKey, new Options());
+    public static Check verify(String livePassJson, String vitalsKey) {
+        return verify(livePassJson, vitalsKey, new Options());
     }
 
     /**
-     * Check that a voucher is authentic and inside its window. The validator key
+     * Check that a live pass is authentic and inside its window. The vitals service key
      * is a did:key, a Multikey or a JWK; null means none was given.
      */
-    public static Check verify(String voucherJson, String validatorKey, Options options) {
-        Map<String, Object> request = map("validators", validatorKey == null ? "" : validatorKey,
+    public static Check verify(String livePassJson, String vitalsKey, Options options) {
+        Map<String, Object> request = map("vitals", vitalsKey == null ? "" : vitalsKey,
                 "allowSelfIssued", options.allowSelfIssued);
-        Check check = ask(request, voucherJson, options);
-        if (validatorKey == null && check.reason.startsWith("voucher_unverified:")) {
-            return new Check(false, "voucher_unverified:no validator key supplied");
+        Check check = ask(request, livePassJson, options);
+        if (vitalsKey == null && check.reason.startsWith("live_pass_unverified:")) {
+            return new Check(false, "live_pass_unverified:no vitals service key supplied");
         }
         return check;
     }
 
-    /** At least {@code threshold} of the validators (did:key DIDs) signed the voucher. */
-    public static Check verifyQuorum(String voucherJson, List<String> validators, long threshold, Options options) {
-        return quorum(voucherJson, validators, validators.size(), threshold, options);
+    /** At least {@code threshold} of the vitals services (did:key DIDs) signed the live pass. */
+    public static Check verifyQuorum(String livePassJson, List<String> vitalsServices, long threshold, Options options) {
+        return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
     }
 
-    /** The same with a key for each validator DID. */
+    /** The same with a key for each vitals service DID. */
     public static Check verifyQuorum(
-            String voucherJson, Map<String, String> validators, long threshold, Options options) {
-        return quorum(voucherJson, validators, validators.size(), threshold, options);
+            String livePassJson, Map<String, String> vitalsServices, long threshold, Options options) {
+        return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
     }
 
-    private static Check quorum(String voucherJson, Object validators, int count, long threshold, Options options) {
+    private static Check quorum(String livePassJson, Object vitalsServices, int count, long threshold, Options options) {
         if (threshold < 1 || threshold > count) {
             throw new Vouch.VouchException("threshold must be a whole number from 1 to " + count);
         }
-        return ask(map("validators", validators, "threshold", threshold), voucherJson, options);
+        return ask(map("vitals", vitalsServices, "threshold", threshold), livePassJson, options);
     }
 
-    private static Check ask(Map<String, Object> request, String voucherJson, Options options) {
+    private static Check ask(Map<String, Object> request, String livePassJson, Options options) {
         ProtocolTime.checkClockSkew(options.clockSkewSeconds);
-        Check malformed = new Check(false, "voucher_malformed:not plain JSON");
-        Object voucher = TrustNative.read(voucherJson);
-        if (voucher == null) return malformed;
-        request.put("voucher", voucher);
+        Check malformed = new Check(false, "live_pass_malformed:not plain JSON");
+        Object livePass = TrustNative.read(livePassJson);
+        if (livePass == null) return malformed;
+        request.put("livePass", livePass);
         if (options.subjectPublicKey != null) request.put("subjectKey", options.subjectPublicKey);
         request.put("now", TrustNative.micros(options.at));
         request.put("clockSkewSeconds", options.clockSkewSeconds);
         try {
-            Map<String, Object> answer = JsonReader.object(TrustNative.voucher(GuardNative.write(request)));
+            Map<String, Object> answer = JsonReader.object(TrustNative.livePass(GuardNative.write(request)));
             return new Check(TrustNative.yes(answer, "ok"), (String) answer.get("reason"));
         } catch (Vouch.VouchException e) {
-            // A voucher the core cannot read is a refusal, never an exception.
+            // A live pass the core cannot read is a refusal, never an exception.
             if (e.getMessage().startsWith("json:")) return malformed;
             throw e;
         }
     }
 
-    /** How much trust is left in a voucher, against a threshold. A null time is now. */
-    public static TrustEvaluation evaluateTrust(String voucherJson, double threshold, Instant at) {
+    /** How much trust is left in a live pass, against a threshold. A null time is now. */
+    public static TrustEvaluation evaluateTrust(String livePassJson, double threshold, Instant at) {
         if (!Double.isFinite(threshold)) throw new TrustEntropyException("the threshold is not a finite number");
-        Object voucher = TrustNative.read(voucherJson);
-        if (!(voucher instanceof Map)) throw new TrustEntropyException("session_voucher must be a dict");
+        Object livePass = TrustNative.read(livePassJson);
+        if (!(livePass instanceof Map)) throw new TrustEntropyException("live_pass must be a dict");
         Map<String, Object> answer = TrustNative.ask(TrustNative::trust,
-                map("voucher", voucher, "threshold", threshold, "now", TrustNative.micros(at)),
+                map("livePass", livePass, "threshold", threshold, "now", TrustNative.micros(at)),
                 TrustEntropyException::new);
         return new TrustEvaluation(answer, threshold);
     }

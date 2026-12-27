@@ -242,7 +242,7 @@ def test_a_note_shows_codes_and_fixed_words_only():
     for note in (
         "replica_chain_too_long",
         "ValueError",
-        "voucher_malformed:KeyError",
+        "live_pass_malformed:KeyError",
         "grant_epoch_stale:link=1,grant=3,current=4",
         "host not in fetchHosts",
         "rules before verification: no matching rule",
@@ -253,7 +253,9 @@ def test_a_note_shows_codes_and_fixed_words_only():
     assert _refused_note("revoked_list:urn:chosen:CALL-ME") == (
         f"revoked_list:{digest('urn:chosen:CALL-ME')}"
     )
-    assert _refused_note("voucher_unverified:CALLME") == (f"voucher_unverified:{digest('CALLME')}")
+    assert _refused_note("live_pass_unverified:CALLME") == (
+        f"live_pass_unverified:{digest('CALLME')}"
+    )
     assert _refused_note("CALLME") == digest("CALLME")
     assert _refused_note("rules before verification: CALL ME") == (
         digest("rules before verification: CALL ME")

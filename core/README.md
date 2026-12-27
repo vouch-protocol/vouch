@@ -49,8 +49,8 @@ applies).
   the window clamp and the proof (or a signing input for a KMS or backend signer)
 - **Grant chains and attenuation**: grant digests, chain binding and the rule
   that no step is broader than the one before it
-- **Authority state, lineage and session vouchers**: build and verify, freshness,
-  equivocation proofs, SessionVoucher checks (one validator or M of N) and
+- **Authority state, lineage and live passes**: build and verify, freshness,
+  equivocation proofs, LivePass checks (one vitals service or M of N) and
   decayed trust
 
 ## Who calls it

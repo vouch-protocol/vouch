@@ -322,12 +322,12 @@
     ]
   },
   "freshness": {
-    "description": "evaluate_authority_freshness(tier, voucher_epoch, last_seen_epoch, current_status, live_cosign_ok) -> (allow, reason); a case with expected_error true must be refused with an error, not given a verdict",
+    "description": "evaluate_authority_freshness(tier, live_pass_epoch, last_seen_epoch, current_status, live_cosign_ok) -> (allow, reason); a case with expected_error true must be refused with an error, not given a verdict",
     "cases": [
       {
         "name": "routine_ignores_stale_epoch",
         "tier": "routine",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": null,
@@ -336,7 +336,7 @@
       {
         "name": "sensitive_allows_current_epoch",
         "tier": "sensitive",
-        "voucher_epoch": 9,
+        "live_pass_epoch": 9,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": null,
@@ -345,17 +345,17 @@
       {
         "name": "sensitive_rejects_stale_epoch",
         "tier": "sensitive",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": null,
         "expected_allow": false,
-        "expected_reason": "authority_epoch_stale:seen=9,voucher=5"
+        "expected_reason": "authority_epoch_stale:seen=9,live_pass=5"
       },
       {
         "name": "suspended_status_fails_closed",
         "tier": "sensitive",
-        "voucher_epoch": 9,
+        "live_pass_epoch": 9,
         "last_seen_epoch": 9,
         "current_status": "suspended",
         "live_cosign_ok": null,
@@ -363,29 +363,29 @@
         "expected_reason": "authority_status_not_active:status=suspended"
       },
       {
-        "name": "sensitive_rejects_unknown_voucher_epoch",
+        "name": "sensitive_rejects_unknown_live_pass_epoch",
         "tier": "sensitive",
-        "voucher_epoch": null,
+        "live_pass_epoch": null,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": null,
         "expected_allow": false,
-        "expected_reason": "authority_epoch_unknown:voucher=?,seen=9"
+        "expected_reason": "authority_epoch_unknown:live_pass=?,seen=9"
       },
       {
         "name": "sensitive_rejects_unknown_last_seen_epoch",
         "tier": "sensitive",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": null,
         "current_status": null,
         "live_cosign_ok": null,
         "expected_allow": false,
-        "expected_reason": "authority_epoch_unknown:voucher=5,seen=?"
+        "expected_reason": "authority_epoch_unknown:live_pass=5,seen=?"
       },
       {
         "name": "critical_requires_live_cosign",
         "tier": "critical",
-        "voucher_epoch": 9,
+        "live_pass_epoch": 9,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": null,
@@ -395,16 +395,16 @@
       {
         "name": "critical_allows_with_live_cosign",
         "tier": "critical",
-        "voucher_epoch": 9,
+        "live_pass_epoch": 9,
         "last_seen_epoch": 9,
         "current_status": null,
         "live_cosign_ok": true,
         "expected_allow": true
       },
       {
-        "name": "out_of_range_voucher_epoch_negative",
+        "name": "out_of_range_live_pass_epoch_negative",
         "tier": "sensitive",
-        "voucher_epoch": -1,
+        "live_pass_epoch": -1,
         "last_seen_epoch": 5,
         "current_status": null,
         "live_cosign_ok": null,
@@ -413,16 +413,16 @@
       {
         "name": "out_of_range_last_seen_epoch_negative",
         "tier": "sensitive",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": -1,
         "current_status": null,
         "live_cosign_ok": null,
         "expected_error": true
       },
       {
-        "name": "out_of_range_voucher_epoch_two_pow_53",
+        "name": "out_of_range_live_pass_epoch_two_pow_53",
         "tier": "sensitive",
-        "voucher_epoch": 9007199254740992,
+        "live_pass_epoch": 9007199254740992,
         "last_seen_epoch": 5,
         "current_status": null,
         "live_cosign_ok": null,
@@ -431,16 +431,16 @@
       {
         "name": "out_of_range_last_seen_epoch_two_pow_53",
         "tier": "critical",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": 9007199254740992,
         "current_status": null,
         "live_cosign_ok": null,
         "expected_error": true
       },
       {
-        "name": "out_of_range_routine_voucher_epoch_negative",
+        "name": "out_of_range_routine_live_pass_epoch_negative",
         "tier": "routine",
-        "voucher_epoch": -1,
+        "live_pass_epoch": -1,
         "last_seen_epoch": 5,
         "current_status": null,
         "live_cosign_ok": null,
@@ -449,7 +449,7 @@
       {
         "name": "out_of_range_routine_last_seen_epoch_two_pow_53",
         "tier": "routine",
-        "voucher_epoch": 5,
+        "live_pass_epoch": 5,
         "last_seen_epoch": 9007199254740992,
         "current_status": null,
         "live_cosign_ok": null,

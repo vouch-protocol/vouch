@@ -258,7 +258,7 @@ def test_span_says_nothing_of_what_was_asked_for():
     """No resource, amount, proof or note, and no DID of a stranger."""
     for case in SPANS["spans"]:
         text = json.dumps(case["span"])
-        for hidden in ("a-secret", "reports/", "proofValue", "voucher_expired by", "\\n"):
+        for hidden in ("a-secret", "reports/", "proofValue", "live_pass_expired by", "\\n"):
             assert hidden not in text, case["name"]
 
 

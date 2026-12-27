@@ -1,10 +1,10 @@
-//! Makes the voucher a validator signs, and works out how long its trust
+//! Makes the live pass a vitals service signs, and works out how long its trust
 //! lasts.
 //!
-//! A validator that takes a heartbeat answers with a SessionVoucher
+//! A vitals service that takes a heartbeat answers with a LivePass
 //! (Specification 11.4): a credential, valid for the next interval, that
 //! says the agent is live and how fast trust in it fades. Here is the
-//! voucher before it is signed, the id every validator of a quorum gives it,
+//! live_pass before it is signed, the id every vitals service of a quorum gives it,
 //! and two numbers an operator sizes the interval with: the half-life of
 //! trust, and the time until trust falls to a threshold (Specification
 //! 11.5).
@@ -12,7 +12,7 @@
 //! This follows `vouch/credential.py` and `vouch/heartbeat/trust.py` (the
 //! reference).
 
-// The validator's and the quorum's rules call the items marked
+// The vitals service's and the quorum's rules call the items marked
 // `allow(dead_code)`. Take the mark off an item once a rule calls it.
 
 use serde_json::{json, Map, Value};
@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::behavioral::{refuse, MAX_SAFE_INTEGER};
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::Result;
-use crate::session_voucher::SESSION_VOUCHER_TYPE;
+use crate::live_pass::LIVE_PASS_TYPE;
 
 const NS_PER_SECOND: i128 = 1_000_000_000;
 /// 0001-01-01T00:00:00Z and 9999-12-31T23:59:59Z, the first and the last
@@ -29,27 +29,27 @@ const NS_PER_SECOND: i128 = 1_000_000_000;
 const FIRST_SECOND: i128 = -62_135_596_800;
 const LAST_SECOND: i128 = 253_402_300_799;
 
-/// An AuthorityState the validator verified itself, as the voucher records
+/// An AuthorityState the vitals service verified itself, as the live pass records
 /// it. Never filled from what an agent says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
-pub struct VoucherAuthority {
+pub struct LivePassAuthority {
     pub digest: String,
     pub epoch: u64,
     pub status: String,
     pub issuer: String,
-    /// The state's `validUntil`, in nanoseconds since 1970. The voucher ends
+    /// The state's `validUntil`, in nanoseconds since 1970. The live pass ends
     /// no later.
     pub valid_until_ns: i128,
 }
 
-/// What a voucher is made of.
+/// What a live pass is made of.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
-pub struct VoucherParts<'a> {
+pub struct LivePassParts<'a> {
     pub subject_did: &'a str,
-    /// Its issuers: the validator, or every member of a quorum.
-    pub validator_dids: &'a [String],
+    /// Its issuers: the vitals service, or every member of a quorum.
+    pub vitals_dids: &'a [String],
     pub decay_lambda: f64,
     pub initial_trust: f64,
     pub max_ttl_seconds: u64,
@@ -61,13 +61,13 @@ pub struct VoucherParts<'a> {
     /// When it starts, in nanoseconds since 1970. Written in whole seconds.
     pub issued_at_ns: i128,
     /// Its `id`. None makes a random `urn:uuid:` one.
-    pub voucher_id: Option<&'a str>,
-    pub authority: Option<&'a VoucherAuthority>,
+    pub live_pass_id: Option<&'a str>,
+    pub authority: Option<&'a LivePassAuthority>,
     /// The heartbeat session it renews.
     pub session_id: Option<&'a str>,
 }
 
-/// A time in whole seconds, as the voucher writes it. None before the year 1
+/// A time in whole seconds, as the live pass writes it. None before the year 1
 /// or past the year 9999.
 fn written(ns: i128) -> Option<String> {
     let seconds = ns.div_euclid(NS_PER_SECOND);
@@ -78,11 +78,11 @@ fn written(ns: i128) -> Option<String> {
     Some(crate::time::epoch_seconds_to_iso(seconds))
 }
 
-/// The unsigned SessionVoucher, member for member the reference's
-/// `build_session_voucher`. With `authority` it carries the state's digest,
+/// The unsigned LivePass, member for member the reference's
+/// `build_live_pass`. With `authority` it carries the state's digest,
 /// epoch, status and issuer (all four), and it ends no later than the state.
 #[allow(dead_code)]
-pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>> {
+pub fn build_live_pass(parts: &LivePassParts) -> Result<Map<String, Value>> {
     if parts.valid_seconds == 0 {
         return Err(refuse(crate::issuance::INVALID_VALID_SECONDS));
     }
@@ -93,8 +93,8 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
         if !value.is_finite() {
             return Err(refuse(format!("{name} must be a finite number")));
         }
-        // A voucher with either below zero says nothing true: trust would
-        // grow with time, or start below nothing. The voucher check refuses
+        // A live pass with either below zero says nothing true: trust would
+        // grow with time, or start below nothing. The live pass check refuses
         // both, so they are never made.
         if value < 0.0 {
             return Err(refuse(format!("{name} must be zero or more")));
@@ -103,21 +103,21 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
     if parts.subject_did.is_empty() {
         return Err(refuse("subject_did must be a non-empty string"));
     }
-    if parts.validator_dids.is_empty() || parts.validator_dids.iter().any(String::is_empty) {
+    if parts.vitals_dids.is_empty() || parts.vitals_dids.iter().any(String::is_empty) {
         return Err(refuse(
-            "validator_dids must name at least one validator DID",
+            "vitals_dids must name at least one vitals service DID",
         ));
     }
-    if parts.validator_dids.iter().any(|d| d == parts.subject_did) {
+    if parts.vitals_dids.iter().any(|d| d == parts.subject_did) {
         return Err(refuse("an agent never vouches for itself"));
     }
     let issued = parts.issued_at_ns;
     let mut expires = issued + i128::from(parts.valid_seconds) * NS_PER_SECOND;
     // As in the reference, the full lifetime must end by the year 9999, even
-    // when the authority state ends the voucher sooner.
+    // when the authority state ends the live pass sooner.
     if written(issued).is_none() || written(expires).is_none() {
         return Err(refuse(
-            "the voucher would start or end outside the years 1 to 9999",
+            "the live pass would start or end outside the years 1 to 9999",
         ));
     }
     if let Some(authority) = parts.authority {
@@ -170,53 +170,53 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
     }
     let (Some(valid_from), Some(valid_until)) = (written(issued), written(expires)) else {
         return Err(refuse(
-            "the voucher would start or end outside the years 1 to 9999",
+            "the live pass would start or end outside the years 1 to 9999",
         ));
     };
     // Written in whole seconds, it must end after it starts. An authority
     // state that ended by then leaves nothing to vouch for.
     if expires.div_euclid(NS_PER_SECOND) <= issued.div_euclid(NS_PER_SECOND) {
         return Err(refuse(
-            "the voucher would end before it starts: the authority state has ended",
+            "the live pass would end before it starts: the authority state has ended",
         ));
     }
-    let id = match parts.voucher_id {
+    let id = match parts.live_pass_id {
         Some(id) => id.to_string(),
         None => crate::issuance::new_credential_id()?,
     };
-    let mut voucher = Map::new();
-    voucher.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
-    voucher.insert("id".into(), id.into());
-    voucher.insert(
+    let mut live_pass = Map::new();
+    live_pass.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    live_pass.insert("id".into(), id.into());
+    live_pass.insert(
         "type".into(),
-        json!(["VerifiableCredential", SESSION_VOUCHER_TYPE]),
+        json!(["VerifiableCredential", LIVE_PASS_TYPE]),
     );
-    voucher.insert("issuer".into(), json!(parts.validator_dids));
-    voucher.insert("validFrom".into(), valid_from.into());
-    voucher.insert("validUntil".into(), valid_until.into());
-    voucher.insert("credentialSubject".into(), Value::Object(subject));
-    Ok(voucher)
+    live_pass.insert("issuer".into(), json!(parts.vitals_dids));
+    live_pass.insert("validFrom".into(), valid_from.into());
+    live_pass.insert("validUntil".into(), valid_until.into());
+    live_pass.insert("credentialSubject".into(), Value::Object(subject));
+    Ok(live_pass)
 }
 
-/// The `id` every validator of a quorum gives the voucher for one heartbeat:
+/// The `id` every vitals service of a quorum gives the live pass for one heartbeat:
 /// a UUID URN from SHA-256 over the JCS form of `{"heartbeat": <the
-/// heartbeat's content digest>, "validators": <the DIDs, sorted, each once>}`,
-/// with the version 8 and RFC 9562 variant bits set. Each validator works it
+/// heartbeat's content digest>, "vitals services": <the DIDs, sorted, each once>}`,
+/// with the version 8 and RFC 9562 variant bits set. Each vitals service works it
 /// out alone and gets the same answer, and a resend gets the same id.
 #[allow(dead_code)]
-pub fn quorum_voucher_id(heartbeat_digest: &str, validator_dids: &[String]) -> Result<String> {
+pub fn quorum_live_pass_id(heartbeat_digest: &str, vitals_dids: &[String]) -> Result<String> {
     if heartbeat_digest.is_empty() {
         return Err(refuse("heartbeat_digest must be a non-empty string"));
     }
-    let mut members: Vec<&str> = validator_dids.iter().map(String::as_str).collect();
+    let mut members: Vec<&str> = vitals_dids.iter().map(String::as_str).collect();
     members.sort_unstable();
     members.dedup();
     if members.is_empty() || members.iter().any(|d| d.is_empty()) {
         return Err(refuse(
-            "validator_dids must name at least one validator DID",
+            "vitals_dids must name at least one vitals service DID",
         ));
     }
-    let material = json!({"heartbeat": heartbeat_digest, "validators": members});
+    let material = json!({"heartbeat": heartbeat_digest, "vitals": members});
     let digest = Sha256::digest(crate::jcs::canonicalize(&material));
     let mut raw = [0u8; 16];
     raw.copy_from_slice(&digest[..16]);
@@ -276,16 +276,20 @@ fn to_microseconds(seconds: f64) -> i128 {
     micros
 }
 
-/// How long, from `from_ns`, until the voucher's trust falls to `threshold`,
+/// How long, from `from_ns`, until the live pass's trust falls to `threshold`,
 /// in seconds kept to the microsecond. None when it never does (a threshold
 /// of zero or less, or no decay); 0 when it is already there (a threshold
-/// above the starting trust included). The voucher is read with the core's
-/// trust rule ([`crate::session_voucher::trust_inputs`]), which is stricter
-/// than the reference here: a voucher it cannot read is an error.
+/// above the starting trust included). The live pass is read with the core's
+/// trust rule ([`crate::live_pass::trust_inputs`]), which is stricter
+/// than the reference here: a live pass it cannot read is an error.
 #[allow(dead_code)]
-pub fn time_until_threshold(voucher: &Value, threshold: f64, from_ns: i128) -> Result<Option<f64>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
-    let inputs = crate::session_voucher::trust_inputs(voucher)?;
+pub fn time_until_threshold(
+    live_pass: &Value,
+    threshold: f64,
+    from_ns: i128,
+) -> Result<Option<f64>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    let inputs = crate::live_pass::trust_inputs(live_pass)?;
     if !threshold.is_finite() {
         return Err(refuse("the threshold is not a finite number"));
     }
@@ -328,10 +332,10 @@ mod tests {
 
     const T0: i128 = 1_767_225_600 * NS_PER_SECOND; // 2026-01-01T00:00:00Z
 
-    fn parts<'a>(validators: &'a [String], scope: &'a [String]) -> VoucherParts<'a> {
-        VoucherParts {
+    fn parts<'a>(vitals_services: &'a [String], scope: &'a [String]) -> LivePassParts<'a> {
+        LivePassParts {
             subject_did: "did:web:agent.example.com",
-            validator_dids: validators,
+            vitals_dids: vitals_services,
             decay_lambda: 0.01,
             initial_trust: 1.0,
             max_ttl_seconds: 3600,
@@ -339,24 +343,24 @@ mod tests {
             valid_seconds: 60,
             authority_epoch: None,
             issued_at_ns: T0 + 500_000_000,
-            voucher_id: Some("urn:uuid:00000000-0000-4000-8000-000000000001"),
+            live_pass_id: Some("urn:uuid:00000000-0000-4000-8000-000000000001"),
             authority: None,
             session_id: Some("urn:uuid:s"),
         }
     }
 
     #[test]
-    fn the_voucher_member_for_member() {
-        let v = ["did:web:validator.example.com".to_string()];
+    fn the_live_pass_member_for_member() {
+        let v = ["did:web:vitals.example.com".to_string()];
         let scope = ["agent_actions".to_string()];
-        let voucher = build_session_voucher(&parts(&v, &scope)).unwrap();
+        let live_pass = build_live_pass(&parts(&v, &scope)).unwrap();
         assert_eq!(
-            Value::Object(voucher),
+            Value::Object(live_pass),
             json!({
                 "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
                 "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
-                "type": ["VerifiableCredential", "SessionVoucher"],
-                "issuer": ["did:web:validator.example.com"],
+                "type": ["VerifiableCredential", "LivePass"],
+                "issuer": ["did:web:vitals.example.com"],
                 "validFrom": "2026-01-01T00:00:00Z",
                 "validUntil": "2026-01-01T00:01:00Z",
                 "credentialSubject": {"id": "did:web:agent.example.com", "decayLambda": 0.01,
@@ -367,9 +371,9 @@ mod tests {
     }
 
     #[test]
-    fn an_authority_state_caps_the_voucher_and_is_recorded_whole() {
+    fn an_authority_state_caps_the_live_pass_and_is_recorded_whole() {
         let v = ["did:web:v".to_string()];
-        let authority = VoucherAuthority {
+        let authority = LivePassAuthority {
             digest: "uEiX".into(),
             epoch: 4,
             status: "active".into(),
@@ -378,43 +382,43 @@ mod tests {
         };
         let mut p = parts(&v, &[]);
         p.authority = Some(&authority);
-        let voucher = build_session_voucher(&p).unwrap();
-        assert_eq!(voucher["validUntil"], json!("2026-01-01T00:00:30Z"));
-        let subject = &voucher["credentialSubject"];
+        let live_pass = build_live_pass(&p).unwrap();
+        assert_eq!(live_pass["validUntil"], json!("2026-01-01T00:00:30Z"));
+        let subject = &live_pass["credentialSubject"];
         assert_eq!(subject["authorityEpoch"], json!(4));
         assert_eq!(subject["authorityIssuer"], json!("did:web:boss"));
         p.authority_epoch = Some(1);
-        assert!(build_session_voucher(&p).is_err());
-        let empty = VoucherAuthority {
+        assert!(build_live_pass(&p).is_err());
+        let empty = LivePassAuthority {
             status: String::new(),
             ..authority.clone()
         };
         let mut p = parts(&v, &[]);
         p.authority = Some(&empty);
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
     }
 
     #[test]
-    fn a_voucher_that_cannot_be_made_is_refused() {
+    fn a_live_pass_that_cannot_be_made_is_refused() {
         let v = ["did:web:v".to_string()];
         let mut p = parts(&v, &[]);
         p.valid_seconds = 0;
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         let mut p = parts(&v, &[]);
         p.decay_lambda = f64::NAN;
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         let mut p = parts(&v, &[]);
         p.issued_at_ns = LAST_SECOND * NS_PER_SECOND;
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         let mut p = parts(&v, &[]);
         p.authority_epoch = Some(1 << 53);
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         // Before the year 1, or a lifetime past the year 9999 that an
         // authority state would cut short: refused, as in the reference.
         let mut p = parts(&v, &[]);
         p.issued_at_ns = (FIRST_SECOND - 1) * NS_PER_SECOND;
-        assert!(build_session_voucher(&p).is_err());
-        let early = VoucherAuthority {
+        assert!(build_live_pass(&p).is_err());
+        let early = LivePassAuthority {
             digest: "uEiX".into(),
             epoch: 1,
             status: "active".into(),
@@ -424,34 +428,34 @@ mod tests {
         let mut p = parts(&v, &[]);
         p.issued_at_ns = FIRST_SECOND * NS_PER_SECOND;
         p.authority = Some(&early);
-        assert!(build_session_voucher(&p).is_err());
-        let soon = VoucherAuthority {
+        assert!(build_live_pass(&p).is_err());
+        let soon = LivePassAuthority {
             valid_until_ns: T0 + NS_PER_SECOND,
             ..early.clone()
         };
         let mut p = parts(&v, &[]);
         p.valid_seconds = 300_000_000_000;
         p.authority = Some(&soon);
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         // An authority state that ended at or before the start, even inside
-        // the first second, leaves a voucher that ends before it starts.
+        // the first second, leaves a live pass that ends before it starts.
         for until in [T0 - 10 * NS_PER_SECOND, T0, T0 + 900_000_000] {
-            let ended = VoucherAuthority {
+            let ended = LivePassAuthority {
                 valid_until_ns: until,
                 ..early.clone()
             };
             let mut p = parts(&v, &[]);
             p.authority = Some(&ended);
-            assert!(build_session_voucher(&p).is_err(), "{until}");
+            assert!(build_live_pass(&p).is_err(), "{until}");
         }
-        let one_more = VoucherAuthority {
+        let one_more = LivePassAuthority {
             valid_until_ns: T0 + NS_PER_SECOND,
             ..early.clone()
         };
         let mut p = parts(&v, &[]);
         p.authority = Some(&one_more);
         assert_eq!(
-            build_session_voucher(&p).unwrap()["validUntil"],
+            build_live_pass(&p).unwrap()["validUntil"],
             json!("2026-01-01T00:00:01Z")
         );
         // Trust numbers below zero, no issuer, an empty issuer, and an
@@ -459,49 +463,49 @@ mod tests {
         for bad in [-1.0, -1e-300, f64::NEG_INFINITY] {
             let mut p = parts(&v, &[]);
             p.decay_lambda = bad;
-            assert!(build_session_voucher(&p).is_err());
+            assert!(build_live_pass(&p).is_err());
             let mut p = parts(&v, &[]);
             p.initial_trust = bad;
-            assert!(build_session_voucher(&p).is_err());
+            assert!(build_live_pass(&p).is_err());
         }
         let mut p = parts(&v, &[]);
         p.decay_lambda = 0.0;
         p.initial_trust = 0.0;
-        assert!(build_session_voucher(&p).is_ok());
+        assert!(build_live_pass(&p).is_ok());
         let none: [String; 0] = [];
-        assert!(build_session_voucher(&parts(&none, &[])).is_err());
+        assert!(build_live_pass(&parts(&none, &[])).is_err());
         let empty = ["did:web:v".to_string(), String::new()];
-        assert!(build_session_voucher(&parts(&empty, &[])).is_err());
+        assert!(build_live_pass(&parts(&empty, &[])).is_err());
         let itself = [
             "did:web:v".to_string(),
             "did:web:agent.example.com".to_string(),
         ];
-        assert!(build_session_voucher(&parts(&itself, &[])).is_err());
+        assert!(build_live_pass(&parts(&itself, &[])).is_err());
         let mut p = parts(&v, &[]);
         p.subject_did = "";
-        assert!(build_session_voucher(&p).is_err());
+        assert!(build_live_pass(&p).is_err());
         let mut p = parts(&v, &[]);
-        p.voucher_id = None;
-        let random = build_session_voucher(&p).unwrap();
+        p.live_pass_id = None;
+        let random = build_live_pass(&p).unwrap();
         assert!(random["id"].as_str().unwrap().starts_with("urn:uuid:"));
-        assert_ne!(random["id"], build_session_voucher(&p).unwrap()["id"]);
+        assert_ne!(random["id"], build_live_pass(&p).unwrap()["id"]);
     }
 
     #[test]
     fn a_quorum_id_ignores_order_and_repeats() {
-        let a = quorum_voucher_id("abc", &["did:b".into(), "did:a".into()]).unwrap();
+        let a = quorum_live_pass_id("abc", &["did:b".into(), "did:a".into()]).unwrap();
         let b =
-            quorum_voucher_id("abc", &["did:a".into(), "did:b".into(), "did:a".into()]).unwrap();
+            quorum_live_pass_id("abc", &["did:a".into(), "did:b".into(), "did:a".into()]).unwrap();
         assert_eq!(a, b);
         assert_eq!(&a[23..24], "8");
         assert!("89ab".contains(&a[28..29]));
         assert_ne!(
             a,
-            quorum_voucher_id("abd", &["did:a".into(), "did:b".into()]).unwrap()
+            quorum_live_pass_id("abd", &["did:a".into(), "did:b".into()]).unwrap()
         );
-        assert!(quorum_voucher_id("", &["did:a".into()]).is_err());
-        assert!(quorum_voucher_id("abc", &[]).is_err());
-        assert!(quorum_voucher_id("abc", &["".into()]).is_err());
+        assert!(quorum_live_pass_id("", &["did:a".into()]).is_err());
+        assert!(quorum_live_pass_id("abc", &[]).is_err());
+        assert!(quorum_live_pass_id("abc", &["".into()]).is_err());
     }
 
     #[test]
@@ -513,36 +517,42 @@ mod tests {
         assert!(half_life_seconds(f64::NAN).is_err());
         assert!(half_life_seconds(5e-324).is_err());
         assert_eq!(half_life_seconds(f64::INFINITY).unwrap(), 0.0);
-        let voucher = |lambda: f64| {
-            json!({"type": ["VerifiableCredential", "SessionVoucher"],
+        let live_pass = |lambda: f64| {
+            json!({"type": ["VerifiableCredential", "LivePass"],
                 "validFrom": "2026-01-01T00:00:00Z",
                 "credentialSubject": {"id": "did:web:a", "initialTrust": 1.0, "decayLambda": lambda}})
         };
         assert_eq!(
-            time_until_threshold(&voucher(0.01), 0.5, T0).unwrap(),
+            time_until_threshold(&live_pass(0.01), 0.5, T0).unwrap(),
             Some(69.314718)
         );
         assert_eq!(
-            time_until_threshold(&voucher(0.01), 2.0, T0).unwrap(),
-            Some(0.0)
-        );
-        assert_eq!(time_until_threshold(&voucher(0.0), 0.5, T0).unwrap(), None);
-        assert_eq!(time_until_threshold(&voucher(0.01), 0.0, T0).unwrap(), None);
-        assert_eq!(
-            time_until_threshold(&voucher(0.01), 0.5, T0 + 100 * NS_PER_SECOND).unwrap(),
+            time_until_threshold(&live_pass(0.01), 2.0, T0).unwrap(),
             Some(0.0)
         );
         assert_eq!(
-            time_until_threshold(&voucher(0.01), 0.5, T0 - 100 * NS_PER_SECOND).unwrap(),
+            time_until_threshold(&live_pass(0.0), 0.5, T0).unwrap(),
+            None
+        );
+        assert_eq!(
+            time_until_threshold(&live_pass(0.01), 0.0, T0).unwrap(),
+            None
+        );
+        assert_eq!(
+            time_until_threshold(&live_pass(0.01), 0.5, T0 + 100 * NS_PER_SECOND).unwrap(),
+            Some(0.0)
+        );
+        assert_eq!(
+            time_until_threshold(&live_pass(0.01), 0.5, T0 - 100 * NS_PER_SECOND).unwrap(),
             Some(69.314718)
         );
         assert!(time_until_threshold(&json!({}), 0.5, T0).is_err());
         // Longer than Python's timedelta holds: an error there too.
-        assert!(time_until_threshold(&voucher(1e-300), 0.5, T0).is_err());
-        assert!(time_until_threshold(&voucher(1e-9), 0.5, T0)
+        assert!(time_until_threshold(&live_pass(1e-300), 0.5, T0).is_err());
+        assert!(time_until_threshold(&live_pass(1e-9), 0.5, T0)
             .unwrap()
             .is_some());
-        assert!(time_until_threshold(&voucher(0.01), f64::NAN, T0).is_err());
+        assert!(time_until_threshold(&live_pass(0.01), f64::NAN, T0).is_err());
     }
 
     #[test]

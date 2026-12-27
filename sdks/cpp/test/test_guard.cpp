@@ -507,7 +507,7 @@ static void test_requests() {
   }));
   for (const std::string& text : hostile()) {
     vouch::Call call(text, text);
-    call.target = call.tier = call.peer_spiffe_id = call.log_resource = call.session_voucher = text;
+    call.target = call.tier = call.peer_spiffe_id = call.log_resource = call.live_pass = text;
     call.resource_as_sent = text;
     call.amount = 0.5;
     gate.check(text, call);
@@ -532,10 +532,10 @@ static void test_requests() {
   gate.check("{}", empty);
   check(seen.at("call").at("target").as_text().empty() && seen.at("call").at("peerSpiffeId").as_text().empty(),
         "empty text that is set is not left out");
-  vouch::Call with_voucher("read", "r");
-  with_voucher.session_voucher = "[{\"type\":\"SessionVoucher\"}]";
-  gate.check("{}", with_voucher);
-  check(seen.at("call").at("sessionVoucher").as_list().size() == 1, "a voucher goes in as JSON");
+  vouch::Call with_live_pass("read", "r");
+  with_live_pass.live_pass = "[{\"type\":\"LivePass\"}]";
+  gate.check("{}", with_live_pass);
+  check(seen.at("call").at("livePass").as_list().size() == 1, "a live pass goes in as JSON");
 
   asked = 0;
   for (const std::string& text : broken()) {
@@ -1173,7 +1173,7 @@ static vouch::Decision check_case(const vouch::Guard& gate, const Json& given) {
   out.resource_as_sent = optional_member(call, "resourceAsSent");
   out.resource_error = optional_member(call, "resourceError");
   out.peer_spiffe_id = optional_member(call, "peerSpiffeId");
-  if (const Json* voucher = call.find("sessionVoucher")) out.session_voucher = voucher->dump();
+  if (const Json* pass = call.find("livePass")) out.live_pass = pass->dump();
   if (const Json* consume = call.find("consume")) out.consume = consume->as_boolean();
   if (const Json* amount = call.find("amount")) out.amount = amount->as_number();
   return gate.check(given.at("credential").as_text_or_empty(), out);

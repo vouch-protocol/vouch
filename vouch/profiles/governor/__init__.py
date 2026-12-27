@@ -22,7 +22,7 @@ profile:
   text (``owner``) or a signed peer's (``vouched``), and the record keeps
   the two apart. The worker signs every call under its tool's grant, with a
   Reasoned Action Proof saying why. At the tool, :class:`TaskGrantGuard`
-  enforces the grant through the guard, including the session voucher and
+  enforces the grant through the guard, including the live pass and
   intent seal a high-consequence tier requires, the stated amount, and the
   rate limit (counted at the tool for now; the count may later move into
   the guard). A raised authority epoch (:func:`end_worker_authority`) ends
@@ -66,7 +66,7 @@ What stops them:
 - A hijacked worker repeating a call: each grant names one tool and allows
   ``rate.limit`` calls (default 1), counted at the tool.
 - A task that must end early: the governor raises the worker's authority
-  epoch. Tiers that check it refuse the worker's older vouchers, and a tool
+  epoch. Tiers that check it refuse the worker's older live passes, and a tool
   that checks grant epochs refuses every grant issued before the raise.
 - A worker that dates its own seals: the escrow stamps the seal time, so it
   runs outside the worker's runtime, with its own clock and key.
@@ -76,7 +76,7 @@ What stops them:
   even when a governor names none).
 - A widened, expired or reused grant: attenuation, the grant window (plus
   the clock skew), and the replay store (a call credential works once).
-- A high-consequence call without live trust: the tier's session voucher
+- A high-consequence call without live trust: the tier's live pass
   and intent seal.
 - Record tampering: one ``eddsa-jcs-2022`` proof by the named governor.
 - A silent post-quantum downgrade: adding a justification re-signs with

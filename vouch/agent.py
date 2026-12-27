@@ -860,18 +860,18 @@ class Agent:
     # -- heartbeats -----------------------------------------------------------
 
     def heartbeat(self, to: Any = None, *, retry: bool = False) -> Dict[str, Any]:
-        """Make and sign this agent's next heartbeat, for a watcher to check.
+        """Make and sign this agent's next heartbeat, for a vitals service to check.
 
-        A heartbeat tells a watcher "I am still here". The watcher answers
+        A heartbeat tells a vitals service "I am still here". The vitals service answers
         with a live pass, which a guard asks for before it lets a call
         through::
 
-            live_pass = watcher.check(agent.heartbeat(to=watcher.did))
+            live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 
         The agent keeps its heartbeat session between calls, so each
         heartbeat follows the one before it. There is one session per agent:
-        name every watcher in the first call (``to=[did_a, did_b]``). A later
-        call may leave ``to`` out. To move to another watcher, call
+        name every vitals service in the first call (``to=[did_a, did_b]``). A later
+        call may leave ``to`` out. To move to another vitals service, call
         :meth:`stop_heartbeats` first.
 
         For anything that runs longer than a test, use
@@ -879,7 +879,7 @@ class Agent:
         answer, a lapsed session and a restart.
 
         Args:
-          to: the watcher's DID, the :class:`~vouch.heartbeat.watcher.Watcher`,
+          to: the vitals service's DID, the :class:`~vouch.heartbeat.vitals.Vitals`,
             or a list of them. Needed on the first call.
           retry: send the last heartbeat again, signed with a later time, when
             the send failed or the answer was lost.
@@ -888,7 +888,7 @@ class Agent:
           The signed heartbeat, as the dict that goes on the wire.
 
         Raises:
-          HeartbeatError: ``to`` names this agent itself, or other watchers
+          HeartbeatError: ``to`` names this agent itself, or other vitals services
             than the session's, or the heartbeats run on a timer.
         """
         from vouch.heartbeat import _beats as beats
@@ -911,17 +911,17 @@ class Agent:
         of the key (``HeartbeatScheduler`` does all of this).
 
         Args:
-          to: a watcher's address (``https://...``, the ``vouch watcher``
+          to: a vitals service's address (``https://...``, the ``vouch vitals``
             service; its DID is read once from ``GET /healthz``), a
-            :class:`~vouch.heartbeat.watcher.Watcher` in this program, or a
+            :class:`~vouch.heartbeat.vitals.Vitals` in this program, or a
             list of them.
-          every: seconds between heartbeats; the same as the watcher's.
+          every: seconds between heartbeats; the same as the vitals service's.
           on_problem: called with each problem the timer meets (a refused
-            heartbeat, a watcher out of reach). By default it is logged.
+            heartbeat, a vitals service out of reach). By default it is logged.
 
         Raises:
           HeartbeatError: the timer already runs, ``to`` cannot be used, or a
-            watcher's DID cannot be read.
+            vitals service's DID cannot be read.
         """
         from vouch.heartbeat import _beats as beats
 
@@ -939,8 +939,8 @@ class Agent:
     def live_pass(self) -> Optional[Dict[str, Any]]:
         """The latest live pass from :meth:`start_heartbeats`, or None when
         there is none or it has run out. Send it with each call:
-        ``Call(..., live_pass=agent.live_pass)``, the ``Vouch-Session-Voucher``
-        header, or the MCP ``_meta`` key ``com.vouch-protocol/session-voucher``."""
+        ``Call(..., live_pass=agent.live_pass)``, the ``Vouch-Live-Pass``
+        header, or the MCP ``_meta`` key ``com.vouch-protocol/live-pass``."""
         from vouch.heartbeat import _beats as beats
 
         return beats.live_pass(self)

@@ -77,14 +77,14 @@ fn freshness_cases_match() {
     let v = vector();
     for case in v["freshness"]["cases"].as_array().unwrap() {
         let tier = case["tier"].as_str().unwrap();
-        let voucher_epoch = case["voucher_epoch"].as_i64();
+        let live_pass_epoch = case["live_pass_epoch"].as_i64();
         let last_seen_epoch = case["last_seen_epoch"].as_i64();
         let current_status = case["current_status"].as_str();
         let live_cosign_ok = case["live_cosign_ok"].as_bool();
         let name = case["name"].as_str().unwrap();
         let result = evaluate_authority_freshness(
             tier,
-            voucher_epoch,
+            live_pass_epoch,
             last_seen_epoch,
             current_status,
             live_cosign_ok,
@@ -136,7 +136,7 @@ fn verify_cases_match() {
 }
 
 // --------------------------------------------------------------------------- //
-// Authority state by reference: issuer binding, content digest, voucher fields
+// Authority state by reference: issuer binding, content digest, live_pass fields
 // --------------------------------------------------------------------------- //
 
 use std::collections::BTreeMap;
@@ -144,9 +144,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use vouch_core::authority_state::{
     authority_state_digest, authority_state_digest_text, check_attached_authority_state,
-    check_attached_authority_state_text, sign_authority_state, trusted_authority_keys,
-    verify_authority_state_bound, verify_authority_state_bound_text, voucher_authority,
-    voucher_authority_epoch, voucher_authority_problem, BuildAuthorityStateOptions,
+    check_attached_authority_state_text, live_pass_authority, live_pass_authority_epoch,
+    live_pass_authority_problem, sign_authority_state, trusted_authority_keys,
+    verify_authority_state_bound, verify_authority_state_bound_text, BuildAuthorityStateOptions,
     AUTHORITY_ISSUER_UNTRUSTED, AUTHORITY_STATE_DIGEST_MISMATCH, AUTHORITY_STATE_MISSING,
     STATUS_ACTIVE,
 };
@@ -379,33 +379,33 @@ fn a_did_key_state_verifies_only_under_its_own_key() {
     assert!(verify_authority_state_bound(&own, None, None, None, now, 121).is_err());
 }
 
-fn voucher_with(fields: Value) -> Value {
+fn live_pass_with(fields: Value) -> Value {
     let mut subject = json!({"id": "did:web:agent.example", "decayLambda": 0.001});
     for (k, val) in fields.as_object().unwrap() {
         subject[k] = val.clone();
     }
-    json!({"type": ["VerifiableCredential", "SessionVoucher"], "credentialSubject": subject})
+    json!({"type": ["VerifiableCredential", "LivePass"], "credentialSubject": subject})
 }
 
 #[test]
-fn voucher_authority_fields_are_all_or_nothing() {
+fn live_pass_authority_fields_are_all_or_nothing() {
     let full = json!({
         "authorityStateDigest": "uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA",
         "authorityEpoch": 5,
         "authorityStatus": "active",
         "authorityIssuer": "did:web:treasury.example.com",
     });
-    let v = voucher_with(full.clone());
-    assert!(voucher_authority_problem(&v["credentialSubject"]).is_none());
-    let a = voucher_authority(&v).unwrap();
+    let v = live_pass_with(full.clone());
+    assert!(live_pass_authority_problem(&v["credentialSubject"]).is_none());
+    let a = live_pass_authority(&v).unwrap();
     assert_eq!(a.epoch, 5);
     assert_eq!(a.issuer, "did:web:treasury.example.com");
     // A lone epoch counts as none: no problem, and no epoch.
-    let lone = voucher_with(json!({"authorityEpoch": 42}));
-    assert!(voucher_authority_problem(&lone["credentialSubject"]).is_none());
-    assert!(voucher_authority(&lone).is_none());
-    assert_eq!(voucher_authority_epoch(&lone), None);
-    assert!(voucher_authority(&voucher_with(json!({}))).is_none());
+    let lone = live_pass_with(json!({"authorityEpoch": 42}));
+    assert!(live_pass_authority_problem(&lone["credentialSubject"]).is_none());
+    assert!(live_pass_authority(&lone).is_none());
+    assert_eq!(live_pass_authority_epoch(&lone), None);
+    assert!(live_pass_authority(&live_pass_with(json!({}))).is_none());
     // Any other partial set is malformed.
     for drop in [
         "authorityStateDigest",
@@ -415,21 +415,21 @@ fn voucher_authority_fields_are_all_or_nothing() {
     ] {
         let mut part = full.clone();
         part.as_object_mut().unwrap().remove(drop);
-        let pv = voucher_with(part);
+        let pv = live_pass_with(part);
         assert_eq!(
-            voucher_authority_problem(&pv["credentialSubject"]).as_deref(),
+            live_pass_authority_problem(&pv["credentialSubject"]).as_deref(),
             Some("the authority fields must be all present or all absent"),
             "{drop}"
         );
-        assert!(voucher_authority(&pv).is_none());
+        assert!(live_pass_authority(&pv).is_none());
     }
     for name in ["authorityStateDigest", "authorityStatus", "authorityIssuer"] {
         for bad in [json!(""), json!(5), json!(null)] {
             let mut part = full.clone();
             part[name] = bad;
-            let pv = voucher_with(part);
+            let pv = live_pass_with(part);
             assert_eq!(
-                voucher_authority_problem(&pv["credentialSubject"]),
+                live_pass_authority_problem(&pv["credentialSubject"]),
                 Some(format!("{name} must be a non-empty string"))
             );
         }
@@ -457,62 +457,62 @@ fn attached_authority_state_reasons() {
     let good: Value = serde_json::from_str(&good_text).unwrap();
     let digest = authority_state_digest(&good).unwrap();
     let caller = "did:web:treasury.example.com";
-    let voucher = voucher_with(json!({
+    let live_pass = live_pass_with(json!({
         "authorityStateDigest": digest,
         "authorityEpoch": 5,
         "authorityStatus": "active",
         "authorityIssuer": "did:web:treasury.example.com",
     }));
-    let check = |state: Option<&Value>, voucher: Option<&Value>, caller: Option<&str>| {
-        check_attached_authority_state(state, &trusted, voucher, caller, now, 30).unwrap()
+    let check = |state: Option<&Value>, live_pass: Option<&Value>, caller: Option<&str>| {
+        check_attached_authority_state(state, &trusted, live_pass, caller, now, 30).unwrap()
     };
-    let p = check(Some(&good), Some(&voucher), Some(caller)).unwrap();
+    let p = check(Some(&good), Some(&live_pass), Some(caller)).unwrap();
     assert_eq!(p.authority_epoch, 5);
     assert_eq!(p.status, "active");
     assert_eq!(
-        check(None, Some(&voucher), Some(caller)),
+        check(None, Some(&live_pass), Some(caller)),
         Err(AUTHORITY_STATE_MISSING)
     );
     assert_eq!(
-        check(Some(&json!([])), Some(&voucher), Some(caller)),
+        check(Some(&json!([])), Some(&live_pass), Some(caller)),
         Err(AUTHORITY_STATE_MISSING)
     );
     let rogue: Value = serde_json::from_str(&text_of("untrusted_issuer")).unwrap();
     assert_eq!(
-        check(Some(&rogue), Some(&voucher), Some(caller)),
+        check(Some(&rogue), Some(&live_pass), Some(caller)),
         Err(AUTHORITY_ISSUER_UNTRUSTED)
     );
     let forged: Value =
         serde_json::from_str(&text_of("signed_by_another_trusted_authority")).unwrap();
     assert_eq!(
-        check(Some(&forged), Some(&voucher), Some(caller)),
+        check(Some(&forged), Some(&live_pass), Some(caller)),
         Err(AUTHORITY_STATE_MISSING)
     );
     // Another subject than the caller.
     assert_eq!(
-        check(Some(&good), Some(&voucher), Some("did:web:someone.else")),
+        check(Some(&good), Some(&live_pass), Some("did:web:someone.else")),
         Err(AUTHORITY_STATE_MISSING)
     );
     assert_eq!(
-        check(Some(&good), Some(&voucher), None),
+        check(Some(&good), Some(&live_pass), None),
         Err(AUTHORITY_STATE_MISSING)
     );
-    // The voucher records another digest, another issuer, a lone epoch, or
+    // The live pass records another digest, another issuer, a lone epoch, or
     // nothing.
-    let mut other = voucher.clone();
+    let mut other = live_pass.clone();
     other["credentialSubject"]["authorityStateDigest"] =
         json!("uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     assert_eq!(
         check(Some(&good), Some(&other), Some(caller)),
         Err(AUTHORITY_STATE_DIGEST_MISMATCH)
     );
-    let mut other = voucher.clone();
+    let mut other = live_pass.clone();
     other["credentialSubject"]["authorityIssuer"] = json!("did:web:audit.example.com");
     assert_eq!(
         check(Some(&good), Some(&other), Some(caller)),
         Err(AUTHORITY_STATE_DIGEST_MISMATCH)
     );
-    let lone = voucher_with(json!({"authorityEpoch": 5}));
+    let lone = live_pass_with(json!({"authorityEpoch": 5}));
     assert_eq!(
         check(Some(&good), Some(&lone), Some(caller)),
         Err(AUTHORITY_STATE_DIGEST_MISMATCH)
@@ -527,7 +527,7 @@ fn attached_authority_state_reasons() {
         check_attached_authority_state_text(
             Some(&doubled),
             &trusted,
-            Some(&voucher),
+            Some(&live_pass),
             Some(caller),
             now,
             30
@@ -538,7 +538,7 @@ fn attached_authority_state_reasons() {
     assert!(check_attached_authority_state_text(
         Some(&good_text),
         &trusted,
-        Some(&voucher),
+        Some(&live_pass),
         Some(caller),
         now,
         30

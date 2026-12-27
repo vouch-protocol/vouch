@@ -289,23 +289,23 @@ async def example(passport=Depends(require_vouch)):
     id: 'heartbeat',
     num: 6,
     short: 'Heartbeat',
-    title: 'Deploy a heartbeat watcher',
+    title: 'Deploy a heartbeat vitals service',
     blurb:
-      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its watcher (the specification calls it a validator), and the watcher answers with a short-lived, signed live pass (a SessionVoucher). When the heartbeats stop, the live passes run out and trust decays away. A single watcher is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own live pass, so a verifier can require live passes from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: save {"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}} as trial-policy.json, then run vouch watcher --create-identity --policy trial-policy.json (vouch validator is the same command). That starts one watcher on your laptop that takes heartbeats from any did:key agent, which needs no DID document. Give your dev agent a did:key identity for the trial and point it at http://localhost:8088/heartbeat. For production, name your agent under heartbeat.validator.agents in the policy file. The Kubernetes YAML below is applied with kubectl apply -f.',
+      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its vitals service, and the vitals service answers with a short-lived, signed live pass (a LivePass). When the heartbeats stop, the live passes run out and trust decays away. A single vitals service is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own live pass, so a verifier can require live passes from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: save {"version": 1, "heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}} as trial-policy.json, then run vouch vitals --create-identity --policy trial-policy.json. That starts one vitals service on your laptop that takes heartbeats from any did:key agent, which needs no DID document. Give your dev agent a did:key identity for the trial and point it at http://localhost:8088/heartbeat. For production, name your agent under heartbeat.vitalsService.agents in the policy file. The Kubernetes YAML below is applied with kubectl apply -f.',
     command: 'vouch onboard --resume',
     artifact: 'vouch-heartbeat.yaml',
     previewLanguage: 'yaml',
-    preview: `# Vouch Protocol heartbeat validators for agent did:web:agent.acme.example.
+    preview: `# Vouch Protocol heartbeat vitals services for agent did:web:agent.acme.example.
 #
-# Runs 1 validator(s). Each has its own signing key, made on its first
+# Runs 1 vitals service(s). Each has its own signing key, made on its first
 # start and kept on its own volume, and its own address:
 #   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
-# At every interval the agent sends a signed heartbeat to each validator
-# (POST /heartbeat). A validator that accepts it answers with a short-lived,
-# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# At every interval the agent sends a signed heartbeat to each vitals service
+# (POST /heartbeat). A vitals service that accepts it answers with a short-lived,
+# signed LivePass. When the heartbeats stop, the live passes run out and
 # the agent's trust decays away.
 #
-# Each validator reads what it accepts from the heartbeat.validator section of
+# Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
 # agents named there.
 apiVersion: v1
@@ -314,7 +314,7 @@ metadata:
   name: vouch-heartbeat-policy
 data:
   vouch-policy.json: |
-    {"version":1,"heartbeat":{"validator":{"agents":["did:web:agent.acme.example"]}}}
+    {"version":1,"heartbeat":{"vitalsService":{"agents":["did:web:agent.acme.example"]}}}
 ---
 apiVersion: v1
 kind: Service
@@ -347,7 +347,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: validator
+        - name: vitals service
           image: ghcr.io/vouch-protocol/heartbeat:4.4.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:

@@ -83,9 +83,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--flight-recorder FILE`: Use it when the agent kept a flight recorder log, for example a robot that records what it did. Add the file to the timeline. Repeat for several.
 - `--transparency FILE`: Use it when you hold transparency log receipts and want each event shown with its proof that it was logged. Repeat for several files.
 - `--grants PATH`: Use it when you want to see who delegated what in the story. Point at a grant file, or a folder of them. Repeat for more.
-- `--validator-dir DIR`: Use it when you run a heartbeat validator and want its record in the story. Point at its data directory. Repeat for several validators.
-- `--vouchers PATH`: Use it when you want to see which sessions a validator vouched for. Point at a voucher file, or a folder of them. Repeat for more.
-- `--key DID=KEY`: Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
+- `--vitals-dir DIR`: Use it when you run a heartbeat vitals service and want its record in the story. Point at its data directory. Repeat for several vitals services.
+- `--live-passes PATH`: Use it when you want to see which sessions a vitals service vouched for. Point at a live pass file, or a folder of them. Repeat for more.
+- `--key DID=KEY`: Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a vitals service's live passes, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
 - `--log-key KEY`: Use it when you give --transparency receipts and have the log's public key. The receipts are then checked against it.
 - `--json`: Use it when a tool reads the history: a report generator or an incident script. You get JSON, not text.
 
@@ -322,20 +322,20 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--out PATH`: Use it to choose where the key file is written. It never overwrites a file that is already there.
 - `--to-keyring`: Use it when you want the key in the system keyring, so the sidecar can use --key keyring:<did> and no key file lies around. It needs the keyring package.
 
-## vouch validator
+## vouch vitals
 
-- `--did DID`: Use it when the key store holds several identities and the validator must run as one of them. With one identity you can leave it off.
-- `--key KEY`: Use it when the validator's key is a file, for example one mounted into a container, and not in the key store.
-- `--dev`: Use it for a quick local try-out. It uses a random key that is gone when the run ends, so vouchers it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost.
+- `--did DID`: Use it when the key store holds several identities and the vitals service must run as one of them. With one identity you can leave it off.
+- `--key KEY`: Use it when the vitals service's key is a file, for example one mounted into a container, and not in the key store.
+- `--dev`: Use it for a quick local try-out. It uses a random key that is gone when the run ends, so live passes it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost.
 - `--create-identity`: Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set.
-- `--policy FILE`: Use it to say which agents the validator accepts, how often they must beat and how long vouchers last. It reads the heartbeat.validator section and network.allowedHosts.
-- `--host HOST`: Use it when agents on other machines must reach the validator: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
-- `--port PORT`: Use it when the default port is taken, or when you run several validators on one machine.
-- `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
+- `--policy FILE`: Use it to say which agents the vitals service accepts, how often they must beat and how long live passes last. It reads the heartbeat.vitalsService section and network.allowedHosts.
+- `--host HOST`: Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
+- `--port PORT`: Use it when the default port is taken, or when you run several vitals services on one machine.
+- `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
 - `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy.
-- `--data-dir DATA_DIR`: Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations.
+- `--data-dir DATA_DIR`: Use it when the default ~/.vouch/vitals is wrong for your machine, for example a mounted volume that survives restarts. Give each vitals service its own folder on a local disk: replicas do not share revocations.
 
 ## vouch onboard
 

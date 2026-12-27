@@ -236,13 +236,13 @@ ENTRIES = [
     "grant_chain_rules",
     "attenuation_rules",
     "lineage_rules",
-    "verify_session_voucher",
+    "verify_live_pass",
     "evaluate_trust",
     "guard_session_refusal",
     "guard_authority_refusal",
     "authority_state_rules",
     "normalize_trusted_root",
-    "voucher_authority",
+    "live_pass_authority",
     "check_attached_authority_state",
 ]
 

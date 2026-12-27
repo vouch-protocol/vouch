@@ -431,21 +431,21 @@ pub fn verify_authority_state_bound(
     .to_string())
 }
 
-/// A SessionVoucher's authority fields: JSON {authority, problem}.
-pub fn voucher_authority(voucher_json: String) -> Result<String, CoreError> {
-    let voucher = parse(&voucher_json)?;
-    let problem = voucher
+/// A LivePass's authority fields: JSON {authority, problem}.
+pub fn live_pass_authority(live_pass_json: String) -> Result<String, CoreError> {
+    let live_pass = parse(&live_pass_json)?;
+    let problem = live_pass
         .get("credentialSubject")
-        .and_then(vouch_core::authority_state::voucher_authority_problem);
+        .and_then(vouch_core::authority_state::live_pass_authority_problem);
     Ok(serde_json::json!({
-        "authority": vouch_core::authority_state::voucher_authority_json(&voucher),
+        "authority": vouch_core::authority_state::live_pass_authority_json(&live_pass),
         "problem": problem,
     })
     .to_string())
 }
 
 /// Check the AuthorityState attached to a call (JSON text, or none) against
-/// the request {trustedAuthorities, voucher?, caller?, nowIso,
+/// the request {trustedAuthorities, live_pass?, caller?, nowIso,
 /// clockSkewSeconds?}. Returns JSON {ok, reason, passport}.
 pub fn check_attached_authority_state(
     state_json: Option<String>,
@@ -455,12 +455,12 @@ pub fn check_attached_authority_state(
     let (trusted, now, skew) = authority_request(&request)?;
     let trusted =
         trusted.ok_or_else(|| CoreError::Core("trustedAuthorities is required".into()))?;
-    let voucher = request.get("voucher").filter(|v| !v.is_null());
+    let live_pass = request.get("livePass").filter(|v| !v.is_null());
     let caller = request.get("caller").and_then(Value::as_str);
     let verdict = vouch_core::authority_state::check_attached_authority_state_text(
         state_json.as_deref(),
         &trusted,
-        voucher,
+        live_pass,
         caller,
         &now,
         skew,
@@ -2592,9 +2592,9 @@ pub fn sign_authority_state(request_json: String) -> Result<String, CoreError> {
     out
 }
 
-/// Why a voucher's authority fields are not well formed, or None.
-pub fn voucher_authority_problem(subject_json: String) -> Result<Option<String>, CoreError> {
-    Ok(vouch_core::authority_state::voucher_authority_problem(
+/// Why a live pass's authority fields are not well formed, or None.
+pub fn live_pass_authority_problem(subject_json: String) -> Result<Option<String>, CoreError> {
+    Ok(vouch_core::authority_state::live_pass_authority_problem(
         &parse(&subject_json)?,
     ))
 }
@@ -2686,34 +2686,22 @@ pub fn normalize_trusted_root(request_json: String) -> Result<String, CoreError>
 
 /// The guard's session check (see `vouch_guard_session_refusal`).
 pub fn guard_session_refusal(request_json: String) -> Result<String, CoreError> {
-    json_rule(
-        request_json,
-        vouch_core::session_voucher::session_refusal_json,
-    )
+    json_rule(request_json, vouch_core::live_pass::session_refusal_json)
 }
 
 /// The guard's authority check (see `vouch_guard_authority_refusal`).
 pub fn guard_authority_refusal(request_json: String) -> Result<String, CoreError> {
-    json_rule(
-        request_json,
-        vouch_core::session_voucher::authority_refusal_json,
-    )
+    json_rule(request_json, vouch_core::live_pass::authority_refusal_json)
 }
 
-/// Verify a SessionVoucher (see `vouch_verify_session_voucher`).
-pub fn verify_session_voucher(request_json: String) -> Result<String, CoreError> {
-    json_rule(
-        request_json,
-        vouch_core::session_voucher::verify_session_voucher_json,
-    )
+/// Verify a LivePass (see `vouch_verify_live_pass`).
+pub fn verify_live_pass(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::live_pass::verify_live_pass_json)
 }
 
-/// A SessionVoucher's trust at a moment (see `vouch_evaluate_trust`).
+/// A LivePass's trust at a moment (see `vouch_evaluate_trust`).
 pub fn evaluate_trust(request_json: String) -> Result<String, CoreError> {
-    json_rule(
-        request_json,
-        vouch_core::session_voucher::evaluate_trust_json,
-    )
+    json_rule(request_json, vouch_core::live_pass::evaluate_trust_json)
 }
 
 /// The heartbeat lineage rules (see `vouch_lineage_rules`).

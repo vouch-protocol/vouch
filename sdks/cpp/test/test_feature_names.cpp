@@ -49,6 +49,6 @@ namespace name37 { using vouch::verify_authority_state_bound; }
 namespace name38 { using vouch::verify_capability; }
 namespace name39 { using vouch::verify_did_webvh_log; }
 namespace name40 { using vouch::verify_equivocation_proof; }
-namespace name41 { using vouch::verify_session_voucher; }
+namespace name41 { using vouch::verify_live_pass; }
 
 int main() { return 0; }

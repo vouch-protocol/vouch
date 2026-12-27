@@ -146,43 +146,43 @@ class TrustTest {
         assertEquals(text(shared, "expected_encoded_list"), other.encode());
     }
 
-    private static SessionVoucher.Options at(String time) {
-        SessionVoucher.Options options = new SessionVoucher.Options();
+    private static LivePass.Options at(String time) {
+        LivePass.Options options = new LivePass.Options();
         options.at = ProtocolTime.parseProtocolTime(time);
         return options;
     }
 
     @Test
-    void vouchersMatchTheReference() {
-        Map<String, Object> v = obj(VECTORS, "voucher");
+    void livePassesMatchTheReference() {
+        Map<String, Object> v = obj(VECTORS, "livePass");
         for (Object c : list(v, "cases")) {
             String key = text(c, "key");
-            SessionVoucher.Check got = SessionVoucher.verify(write(obj(c, "voucher")),
+            LivePass.Check got = LivePass.verify(write(obj(c, "livePass")),
                     key.isEmpty() ? null : key, at(text(c, "now")));
             assertEquals(((Map<String, Object>) c).get("ok"), got.ok, text(c, "name"));
             assertEquals(text(c, "reason"), got.reason, text(c, "name"));
         }
         Map<String, Object> q = obj(v, "quorum");
         List<String> dids = new ArrayList<>();
-        for (Object did : list(q, "validators")) dids.add((String) did);
-        String voucher = write(obj(q, "voucher"));
-        SessionVoucher.Check two = SessionVoucher.verifyQuorum(voucher, dids, 2, at(text(q, "now")));
+        for (Object did : list(q, "vitals")) dids.add((String) did);
+        String livePass = write(obj(q, "livePass"));
+        LivePass.Check two = LivePass.verifyQuorum(livePass, dids, 2, at(text(q, "now")));
         assertFalse(two.ok);
         assertEquals(text(q, "reason"), two.reason);
-        assertTrue(SessionVoucher.verifyQuorum(voucher, dids, 1, at(text(q, "now"))).ok);
+        assertTrue(LivePass.verifyQuorum(livePass, dids, 1, at(text(q, "now"))).ok);
         same("threshold must be a whole number from 1 to 2",
-                () -> SessionVoucher.verifyQuorum(voucher, dids, 3, new SessionVoucher.Options()));
-        assertEquals("voucher_malformed:not plain JSON", SessionVoucher.verify("{", dids.get(0)).reason);
+                () -> LivePass.verifyQuorum(livePass, dids, 3, new LivePass.Options()));
+        assertEquals("live_pass_malformed:not plain JSON", LivePass.verify("{", dids.get(0)).reason);
 
         Map<String, Object> t = obj(v, "trust");
-        SessionVoucher.TrustEvaluation trust = SessionVoucher.evaluateTrust(write(obj(t, "voucher")), 0.5,
+        LivePass.TrustEvaluation trust = LivePass.evaluateTrust(write(obj(t, "livePass")), 0.5,
                 ProtocolTime.parseProtocolTime(text(t, "now")));
         assertEquals(((Number) t.get("trust")).doubleValue(), trust.trust, 1e-12);
         assertEquals(t.get("passed"), trust.passed);
-        assertThrows(SessionVoucher.TrustEntropyException.class,
-                () -> SessionVoucher.evaluateTrust("{}", 0.5, null));
-        assertThrows(SessionVoucher.TrustEntropyException.class,
-                () -> SessionVoucher.evaluateTrust(write(obj(t, "voucher")), -1, null));
+        assertThrows(LivePass.TrustEntropyException.class,
+                () -> LivePass.evaluateTrust("{}", 0.5, null));
+        assertThrows(LivePass.TrustEntropyException.class,
+                () -> LivePass.evaluateTrust(write(obj(t, "livePass")), -1, null));
     }
 
     @Test

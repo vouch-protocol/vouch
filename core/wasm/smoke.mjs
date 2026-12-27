@@ -121,7 +121,7 @@ for (const c of authority.freshness.cases) {
   let threw = false;
   try {
     v = JSON.parse(core.evaluateAuthorityFreshness(
-      c.tier, c.voucher_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
+      c.tier, c.live_pass_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
   } catch (e) {
     threw = true;
   }
@@ -157,7 +157,7 @@ for (const bad of [NaN, Infinity, -Infinity, -1, 2 ** 53, 5.5]) {
 }
 ok('authority freshness refuses NaN, Infinity and out-of-range epochs', nanRefused === 12);
 
-// Authority state by reference: issuer binding, content digest, voucher fields.
+// Authority state by reference: issuer binding, content digest, livePass fields.
 const binding = authority.issuer_binding_cases;
 let bindingFailures = 0;
 for (const c of binding.cases) {
@@ -179,25 +179,25 @@ ok(`authority state digest matches all ${authority.digest_cases.cases.length} sh
   authority.digest_cases.cases.length === 4 && digestFailures === 0);
 const goodState = binding.cases[0].credential_text;
 const stateDigest = core.authorityStateDigest(goodState);
-const authVoucher = (fields) => JSON.stringify({ credentialSubject: { id: 'did:web:agent.example', ...fields } });
+const authLivePass = (fields) => JSON.stringify({ credentialSubject: { id: 'did:web:agent.example', ...fields } });
 const recorded = { authorityStateDigest: stateDigest, authorityEpoch: 5, authorityStatus: 'active',
   authorityIssuer: 'did:web:treasury.example.com' };
-ok('voucher authority: a lone epoch counts as none',
-  core.voucherAuthority(authVoucher({ authorityEpoch: 42 })) === 'null'
-  && core.voucherAuthorityProblem(JSON.stringify({ authorityEpoch: 42 })) === undefined);
-ok('voucher authority: a partial set is malformed',
-  core.voucherAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
+ok('live pass authority: a lone epoch counts as none',
+  core.livePassAuthority(authLivePass({ authorityEpoch: 42 })) === 'null'
+  && core.livePassAuthorityProblem(JSON.stringify({ authorityEpoch: 42 })) === undefined);
+ok('live pass authority: a partial set is malformed',
+  core.livePassAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
     === 'the authority fields must be all present or all absent');
-const attached = (state, voucher, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
-  state, JSON.stringify(binding.trusted_authorities), voucher, caller, binding.now, 30));
-ok('attached authority state verifies and matches the voucher',
-  attached(goodState, authVoucher(recorded)).ok === true
-  && attached(goodState, authVoucher(recorded)).passport.authorityEpoch === 5);
+const attached = (state, livePass, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
+  state, JSON.stringify(binding.trusted_authorities), livePass, caller, binding.now, 30));
+ok('attached authority state verifies and matches the live pass',
+  attached(goodState, authLivePass(recorded)).ok === true
+  && attached(goodState, authLivePass(recorded)).passport.authorityEpoch === 5);
 ok('attached authority state reasons are the shared ones',
-  attached(null, authVoucher(recorded)).reason === 'authority_state_missing'
-  && attached(binding.cases[3].credential_text, authVoucher(recorded)).reason === 'authority_issuer_untrusted'
-  && attached(binding.cases[2].credential_text, authVoucher(recorded)).reason === 'authority_state_missing'
-  && attached(goodState, authVoucher({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
+  attached(null, authLivePass(recorded)).reason === 'authority_state_missing'
+  && attached(binding.cases[3].credential_text, authLivePass(recorded)).reason === 'authority_issuer_untrusted'
+  && attached(binding.cases[2].credential_text, authLivePass(recorded)).reason === 'authority_state_missing'
+  && attached(goodState, authLivePass({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
 
 // Heartbeat equivocation proofs: every shared case, verdict and reason.
 const equivocation = rd('../../test-vectors/heartbeat-equivocation/vector.json');

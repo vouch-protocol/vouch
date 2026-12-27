@@ -2,9 +2,9 @@
 
 Every fixture is made by the real code: an audit trail written by
 AuditTrail, a flight recorder log by FlightRecorder, transparency receipts
-from TransparencyLog and sign_tree_head, grants from Signer, a validator data
-directory from HeartbeatValidator with a journal-backed LineageRegistry and
-the validator's own revocation store, vouchers signed by sign_session_voucher.
+from TransparencyLog and sign_tree_head, grants from Signer, a vitals service data
+directory from HeartbeatVitals with a journal-backed LineageRegistry and
+the vitals service's own revocation store, live_passes signed by sign_live_pass.
 Then records are forged, edited and swapped, and each must show as FAILED.
 """
 
@@ -21,21 +21,21 @@ from vouch.accountability import history as h
 from vouch.accountability.audit_trail import AuditTrail, signed_head
 from vouch.accountability.flight_recorder import FlightRecorder
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head
-from vouch.credential import sign_session_voucher
+from vouch.credential import sign_live_pass
 from vouch.heartbeat.lineage import LineageRegistry
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 
 
 class World:
-    """An agent, its principal, a third agent, a validator and a log."""
+    """An agent, its principal, a third agent, a vitals service and a log."""
 
     def __init__(self, tmp_path) -> None:
         self.dir = tmp_path
         self.did, self.agent = identity()
         self.boss_did, self.boss = identity()
         self.helper_did, self.helper = identity()
-        self.validator_did, self.validator_signer = identity()
+        self.vitals_did, self.vitals_signer = identity()
         self.log_did, self.log_signer = identity()
 
     def path(self, name: str) -> str:
@@ -77,10 +77,10 @@ class World:
         return path
 
     def keys(self) -> dict:
-        """The signers the investigator vouches for: the boss and the validator."""
+        """The signers the investigator vouches for: the boss and the vitals service."""
         return {
             self.boss_did: self.boss.get_public_key_multikey(),
-            self.validator_did: self.validator_signer.get_public_key_multikey(),
+            self.vitals_did: self.vitals_signer.get_public_key_multikey(),
         }
 
     def flight_recorder(self) -> str:
@@ -145,25 +145,25 @@ class World:
             (folder / name).write_text(json.dumps(value))
         return str(folder)
 
-    def validator_dir(self) -> tuple:
-        folder = self.dir / "validator"
+    def vitals_dir(self) -> tuple:
+        folder = self.dir / "vitals"
         folder.mkdir()
         lineage = LineageRegistry(path=str(folder / "lineage.jsonl"))
-        validator = HeartbeatValidator(
-            validator_did=self.validator_did, session_lineage="enforce", lineage=lineage
+        vitals = HeartbeatVitals(
+            vitals_did=self.vitals_did, session_lineage="enforce", lineage=lineage
         )
         session = HeartbeatSession(subject_did=self.did, signer=self.agent, predecessor="genesis")
-        first = validator.validate(session.build_request().to_dict())
+        first = vitals.validate(session.build_request().to_dict())
         assert first.ok, first.reasons
         one = HeartbeatSession(subject_did=self.did, signer=self.agent, session_id="urn:uuid:one")
         two = HeartbeatSession(subject_did=self.did, signer=self.agent, session_id="urn:uuid:two")
         one.predecessor = two.predecessor = {"session": session.session_id}
-        assert validator.validate(one.build_request().to_dict()).ok
-        frozen = validator.validate(two.build_request().to_dict())
+        assert vitals.validate(one.build_request().to_dict()).ok
+        frozen = vitals.validate(two.build_request().to_dict())
         assert frozen.reasons == ["agent_frozen"]
-        # The validator's own revocation store writes revocations.json.
+        # The vitals service's own revocation store writes revocations.json.
         pytest.importorskip("fastapi")
-        from vouch.servers.validator.server import _FileRevocationStore
+        from vouch.servers.vitals.server import _FileRevocationStore
         from vouch.status.registry import RevocationRecord
 
         store = _FileRevocationStore(str(folder / "revocations.json"))
@@ -173,7 +173,7 @@ class World:
                     did=self.did,
                     revoked_at=1764590400,
                     reason="key copied",
-                    revoked_by=self.validator_did,
+                    revoked_by=self.vitals_did,
                 )
             )
         )
@@ -182,13 +182,13 @@ class World:
                 RevocationRecord(did=self.boss_did, revoked_at=1764590400, reason="other")
             )
         )
-        voucher = sign_session_voucher(first.session_voucher, self.validator_signer)
-        vouchers = self.dir / "vouchers.json"
-        vouchers.write_text(json.dumps([voucher]))
-        return str(folder), str(vouchers)
+        live_pass = sign_live_pass(first.live_pass, self.vitals_signer)
+        live_passes = self.dir / "live_passes.json"
+        live_passes.write_text(json.dumps([live_pass]))
+        return str(folder), str(live_passes)
 
     def everything(self) -> dict:
-        validator_dir, vouchers = self.validator_dir()
+        vitals_dir, live_passes = self.vitals_dir()
         trail = self.audit_trail()
         return dict(
             audit_trails=[trail],
@@ -198,8 +198,8 @@ class World:
             flight_recorders=[self.flight_recorder()],
             transparency=[self.transparency()],
             grants=[self.grants()],
-            validator_dirs=[validator_dir],
-            vouchers=[vouchers],
+            vitals_dirs=[vitals_dir],
+            live_passes=[live_passes],
             log_public_key=self.log_signer.get_public_key_multikey(),
         )
 
@@ -220,7 +220,7 @@ def test_every_source_merges_into_one_checked_timeline(tmp_path):
     assert ("revocation", "revocation seen", "unsigned") in seen
     assert seen.count(("lineage", "session opened", "verified")) >= 2
     assert ("lineage", "equivocation proven", "verified") in seen
-    assert ("voucher", "voucher issued", "verified") in seen
+    assert ("livePass", "live pass issued", "verified") in seen
     assert not [r for r in records if r.status == h.FAILED]
     # Other agents' records are left out.
     text = json.dumps(h.history_json(w.did, records))
@@ -332,13 +332,13 @@ def test_transparency_receipts_are_checked(tmp_path):
     assert unkeyed[1].status == h.UNVERIFIABLE and unkeyed[1].reason == "no_log_key"
 
 
-def test_a_tampered_voucher_and_a_journal_opening_fail(tmp_path):
+def test_a_tampered_live_pass_and_a_journal_opening_fail(tmp_path):
     w = World(tmp_path)
-    validator_dir, vouchers = w.validator_dir()
-    voucher = json.loads(open(vouchers).read())[0]
-    voucher["credentialSubject"]["initialTrust"] = 0.5
-    open(vouchers, "w").write(json.dumps([voucher]))
-    journal = os.path.join(validator_dir, "lineage.jsonl")
+    vitals_dir, live_passes = w.vitals_dir()
+    live_pass = json.loads(open(live_passes).read())[0]
+    live_pass["credentialSubject"]["initialTrust"] = 0.5
+    open(live_passes, "w").write(json.dumps([live_pass]))
+    journal = os.path.join(vitals_dir, "lineage.jsonl")
     lines = open(journal).read().splitlines()
     for n, line in enumerate(lines):
         entry = json.loads(line)
@@ -350,17 +350,17 @@ def test_a_tampered_voucher_and_a_journal_opening_fail(tmp_path):
             break
     open(journal, "w").write("\n".join(lines) + "\n")
     records = h.build_history(
-        w.did, validator_dirs=[validator_dir], vouchers=[vouchers], keys=w.keys()
+        w.did, vitals_dirs=[vitals_dir], live_passes=[live_passes], keys=w.keys()
     )
     failed = {(r.source, r.reason) for r in records if r.status == h.FAILED}
-    assert ("voucher", "voucher_signature_invalid") in failed
+    assert ("livePass", "live_pass_signature_invalid") in failed
     assert ("lineage", "signature_invalid") in failed
 
 
 def test_an_equivocation_proof_for_another_key_fails(tmp_path):
     w = World(tmp_path)
-    validator_dir, _ = w.validator_dir()
-    journal = os.path.join(validator_dir, "lineage.jsonl")
+    vitals_dir, _ = w.vitals_dir()
+    journal = os.path.join(vitals_dir, "lineage.jsonl")
     lines = open(journal).read().splitlines()
     for n, line in enumerate(lines):
         entry = json.loads(line)
@@ -371,7 +371,7 @@ def test_an_equivocation_proof_for_another_key_fails(tmp_path):
                 proof["agent"] = w.helper_did
             lines[n] = json.dumps(entry)
     open(journal, "w").write("\n".join(lines) + "\n")
-    records = h.build_history(w.helper_did, validator_dirs=[validator_dir])
+    records = h.build_history(w.helper_did, vitals_dirs=[vitals_dir])
     (record,) = [r for r in records if r.event == "equivocation proven"]
     assert record.status == h.FAILED
 
@@ -396,10 +396,10 @@ def test_a_line_that_names_a_member_twice_is_unreadable(tmp_path):
 
 def test_nan_in_a_revocation_list_is_unreadable(tmp_path):
     w = World(tmp_path)
-    folder = tmp_path / "validator"
+    folder = tmp_path / "vitals"
     folder.mkdir()
     (folder / "revocations.json").write_text('{"revocations": [], "count": NaN}')
-    records = h.build_history(w.did, validator_dirs=[str(folder)])
+    records = h.build_history(w.did, vitals_dirs=[str(folder)])
     assert [r.reason for r in records] == ["file_malformed"]
 
 
@@ -610,12 +610,12 @@ def test_a_logged_entry_from_an_arbitrary_did_key_is_not_verified(tmp_path):
     assert keyed.status == h.VERIFIED
 
 
-def test_a_voucher_from_a_validator_nobody_named_is_not_verified(tmp_path):
-    from vouch.credential import build_session_voucher
+def test_a_live_pass_from_a_vitals_nobody_named_is_not_verified(tmp_path):
+    from vouch.credential import build_live_pass
 
     w = World(tmp_path)
     rogue_did, rogue = identity()
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         w.did,
         [rogue_did],
         decay_lambda=0.01,
@@ -623,13 +623,13 @@ def test_a_voucher_from_a_validator_nobody_named_is_not_verified(tmp_path):
         max_ttl_seconds=600,
         scope=["payments:*"],
     )
-    path = w.path("rogue-vouchers.json")
+    path = w.path("rogue-live-passes.json")
     with open(path, "w") as f:
-        json.dump([sign_session_voucher(voucher, rogue)], f)
-    (record,) = h.build_history(w.did, vouchers=[path])
-    assert (record.status, record.reason) == (h.UNVERIFIABLE, "validator_not_given")
+        json.dump([sign_live_pass(live_pass, rogue)], f)
+    (record,) = h.build_history(w.did, live_passes=[path])
+    assert (record.status, record.reason) == (h.UNVERIFIABLE, "vitals_not_given")
     (keyed,) = h.build_history(
-        w.did, vouchers=[path], keys={rogue_did: rogue.get_public_key_multikey()}
+        w.did, live_passes=[path], keys={rogue_did: rogue.get_public_key_multikey()}
     )
     assert keyed.status == h.VERIFIED
 
@@ -672,17 +672,17 @@ def test_the_command_prints_a_table_and_json(tmp_path, capsys):
         "--key",
         f"{w.boss_did}={w.boss.get_public_key_multikey()}",
         "--key",
-        f"{w.validator_did}={w.validator_signer.get_public_key_multikey()}",
+        f"{w.vitals_did}={w.vitals_signer.get_public_key_multikey()}",
         "--flight-recorder",
         sources["flight_recorders"][0],
         "--transparency",
         sources["transparency"][0],
         "--grants",
         sources["grants"][0],
-        "--validator-dir",
-        sources["validator_dirs"][0],
-        "--vouchers",
-        sources["vouchers"][0],
+        "--vitals-dir",
+        sources["vitals_dirs"][0],
+        "--live-passes",
+        sources["live_passes"][0],
         "--log-key",
         sources["log_public_key"],
     ]

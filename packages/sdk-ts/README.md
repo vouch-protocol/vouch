@@ -12,7 +12,7 @@ The open standards-aligned standard for cryptographic identity and provenance of
 npm install @vouch-protocol-official/sdk
 ```
 
-The SDK runs the protocol's rules on the Vouch Protocol Rust core, the same code every other Vouch Protocol SDK uses. The core comes as `@vouch-protocol-official/core-wasm`, a regular dependency that npm installs with the SDK. The verifier's decision, signing, delegation and grant chains, authority state and session vouchers all run there. The TypeScript side fetches DID documents and status lists, keeps the replay store and your keys, and gives you the TypeScript API.
+The SDK runs the protocol's rules on the Vouch Protocol Rust core, the same code every other Vouch Protocol SDK uses. The core comes as `@vouch-protocol-official/core-wasm`, a regular dependency that npm installs with the SDK. The verifier's decision, signing, delegation and grant chains, authority state and live passes all run there. The TypeScript side fetches DID documents and status lists, keeps the replay store and your keys, and gives you the TypeScript API.
 
 In Node the core loads itself the first time you use the SDK, so there is nothing to set up. In a browser or an edge runtime, load it once before anything else. Serve `vouch_core_wasm_bg.wasm` from `@vouch-protocol-official/core-wasm` with your app and hand its bytes to `initCore`:
 
@@ -150,7 +150,7 @@ Each tool keeps its class, so Mastra still treats it as a Mastra tool. The tool 
 
 ## Traces with OpenTelemetry
 
-`enableTelemetry(tracer)` adds spans for sign, delegate, verify, guard and session voucher checks, with the same names as the Python SDK and the Go sidecar. The SDK imports nothing from OpenTelemetry; it uses the tracer you hand it:
+`enableTelemetry(tracer)` adds spans for sign, delegate, verify, guard and live pass checks, with the same names as the Python SDK and the Go sidecar. The SDK imports nothing from OpenTelemetry; it uses the tracer you hand it:
 
 ```typescript
 import { trace } from '@opentelemetry/api';
@@ -165,27 +165,27 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 
 `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA-44 key (the `Signer` option `mldsa44Key`).
 
-## Checking a session voucher
+## Checking a live pass
 
-A heartbeat validator gives a live agent a short-lived SessionVoucher. `verifySessionVoucher` checks that validators you trust issued it (one, or M of N with `threshold`), that it is inside its window, and that the agent did not issue it to itself. `evaluateTrust` then tells you whether its trust, which decays from the moment it was issued, still reaches what an action needs.
+A heartbeat vitals service gives a live agent a short-lived LivePass. `verifyLivePass` checks that vitals services you trust issued it (one, or M of N with `threshold`), that it is inside its window, and that the agent did not issue it to itself. `evaluateTrust` then tells you whether its trust, which decays from the moment it was issued, still reaches what an action needs.
 
 ```typescript
-import { verifySessionVoucher, evaluateTrust } from '@vouch-protocol-official/sdk';
+import { verifyLivePass, evaluateTrust } from '@vouch-protocol-official/sdk';
 
-const verdict = verifySessionVoucher(voucher, ['did:key:z6Mk...validator'], {
+const verdict = verifyLivePass(live_pass, ['did:key:z6Mk...vitals'], {
   threshold: 1,
   subjectKey: agentMultikey, // the key the agent's credential verified under
 });
 
 if (verdict.ok) {
-  const { trust, passed } = evaluateTrust(voucher, 0.5);
+  const { trust, passed } = evaluateTrust(live_pass, 0.5);
   console.log(trust, passed);
 } else {
-  console.log('refused:', verdict.reason); // for example voucher_expired
+  console.log('refused:', verdict.reason); // for example live_pass_expired
 }
 ```
 
-The validators can also be a map of `{DID: key}`, where the key is a Multikey, a JWK, or `null` for a did:key. A setting that cannot be used (a bad threshold, clock skew or key) throws a `TypeError`, because it is a setting to fix rather than a voucher to refuse. The guard runs these checks itself, together with the authority state check, for every tier that asks for a session.
+The vitals services can also be a map of `{DID: key}`, where the key is a Multikey, a JWK, or `null` for a did:key. A setting that cannot be used (a bad threshold, clock skew or key) throws a `TypeError`, because it is a setting to fix rather than a live pass to refuse. The guard runs these checks itself, together with the authority state check, for every tier that asks for a session.
 
 `Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
 
@@ -417,7 +417,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, verification with delegation chains, trusted roots and replay protection
-- `verifySessionVoucher`, `evaluateTrust`, SessionVoucher checks (one validator or M of N) and decayed trust, with the types `TrustedValidators`, `VerifySessionVoucherOptions`, `SessionVoucherVerdict` and `SessionTrustEvaluation`
+- `verifyLivePass`, `evaluateTrust`, LivePass checks (one vitals service or M of N) and decayed trust, with the types `TrustedVitals`, `VerifyLivePassOptions`, `LivePassVerdict` and `SessionTrustEvaluation`
 - `initCore`, loads the Rust core from `.wasm` bytes in a browser or edge runtime (Node loads it on first use)
 - `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks

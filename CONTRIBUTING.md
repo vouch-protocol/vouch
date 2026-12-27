@@ -122,7 +122,7 @@ pre-commit install
 | `vouch/` (top level), `crypto/`, `did/`, `net/`, `keys/`, `identity/`, `delegation/`, `status/`, `heartbeat/`, `accountability/` | The core. It never imports a profile, a server, a tool or an integration |
 | `vouch/guard/`, `vouch/policy/` | The one guard engine with its adapters, and the policy file reader |
 | `vouch/profiles/` | Opt-in profiles: `robotics`, `pacing`, `budgets`, `reputation`, `media`, `transport`, `reasoning` |
-| `vouch/servers/` | `sidecar` (the launcher and client for the Go sidecar), `mcp_signer`, `validator`, `media` |
+| `vouch/servers/` | `sidecar` (the launcher and client for the Go sidecar), `mcp_signer`, `vitals`, `media` |
 | `vouch/tools/` | Operator tools: `fence`, `scan`, `onboard`, `conformance` and others |
 | `vouch/integrations/` | Framework signers (`langchain`, `crewai`, `openai` and the rest) |
 | `go-sidecar/`, `packages/sdk-ts/`, `core/` | The Go sidecar and signer, the TypeScript SDK, and the Rust core with its WASM and C bindings |

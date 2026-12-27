@@ -14,12 +14,12 @@ The code is laid out by job:
 | `vouch.identity` | `root_of_trust`, `recovery`, `fleet`, `threshold` |
 | `vouch.delegation` | `grants`, `attenuation`, `replica` |
 | `vouch.status` | `list`, `registry`, `authority` |
-| `vouch.heartbeat` | `session`, `scheduler`, `validator`, `trust`, `voucher`, `canary`, `quorum`, `behavioral`, `conformance`, `intent`, `lineage` |
+| `vouch.heartbeat` | `session`, `scheduler`, `vitals`, `trust`, `live_pass`, `canary`, `quorum`, `behavioral`, `conformance`, `intent`, `lineage` |
 | `vouch.accountability` | `outcomes`, `audit_trail`, `transparency`, `flight_recorder` |
 | `vouch.guard` | the guard engine and its adapters (`mcp`, `fastapi`, `hasura`, `openai`, `a2a`) |
 | `vouch.policy` | the policy file reader and the rule matcher |
 | `vouch.profiles` | `robotics`, `pacing`, `budgets`, `reasoning`, `reputation`, `media`, `transport` |
-| `vouch.servers` | `mcp_signer`, `media`, `validator`, `sidecar` (the client) |
+| `vouch.servers` | `mcp_signer`, `media`, `vitals`, `sidecar` (the client) |
 | `vouch.tools` | `fence`, `scan`, `trifecta`, `onboard`, `conformance`, `cache`, `ratelimit`, `metrics` and more |
 | `vouch.integrations` | the framework wrappers |
 
@@ -230,16 +230,16 @@ guard = Guard(rules)
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
-## Session Vouchers (Heartbeat Protocol)
+## Session Live passes (Heartbeat Protocol)
 
-A session voucher lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
+A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
 
 ```python
-from vouch.credential import build_session_voucher
+from vouch.credential import build_live_pass
 
-voucher = build_session_voucher(
+live_pass = build_live_pass(
     subject_did="did:web:agent.example.com",
-    validator_dids=["did:web:validator.example.com"],
+    vitals_dids=["did:web:vitals.example.com"],
     decay_lambda=0.01,          # trust decay rate per second
     initial_trust=1.0,          # starting trust
     max_ttl_seconds=3600,       # hard expiry
@@ -250,12 +250,12 @@ voucher = build_session_voucher(
 
 Then:
 
-- Run it with `HeartbeatSession(subject_did=..., signer=..., audience=<validator DID>)`. The agent signs every heartbeat request.
-- Validate with `HeartbeatValidator`.
-- A validator signs the voucher it issues with `vouch.credential.sign_session_voucher`.
-- A verifier checks it with `verify_session_voucher(voucher, validator_public_key)`.
+- Run it with `HeartbeatSession(subject_did=..., signer=..., audience=<vitals DID>)`. The agent signs every heartbeat request.
+- Validate with `HeartbeatVitals`.
+- A vitals service signs the live pass it issues with `vouch.credential.sign_live_pass`.
+- A verifier checks it with `verify_live_pass(live_pass, vitals_public_key)`.
 
-The pieces live in `vouch.heartbeat.session`, `.scheduler`, `.validator`, `.voucher` and `.trust`.
+The pieces live in `vouch.heartbeat.session`, `.scheduler`, `.vitals`, `.live_pass` and `.trust`.
 
 Each new session names the one it follows. Two sessions opened after the same one by the same key prove the key was copied (`vouch.heartbeat.lineage`).
 
@@ -263,16 +263,16 @@ See `reference/state-verifiability.md`. For budgets, rate limits and audit trail
 
 ## Trust Entropy decay
 
-Verifiers use the SessionVoucher's `decayLambda` to work out current trust:
+Verifiers use the LivePass's `decayLambda` to work out current trust:
 
 ```python
 from vouch.heartbeat.trust import compute_trust_at, check_trust_threshold
 from datetime import datetime, timezone
 
-trust = compute_trust_at(session_voucher, at_time=datetime.now(timezone.utc))
+trust = compute_trust_at(live_pass, at_time=datetime.now(timezone.utc))
 # trust = initialTrust * exp(-decayLambda * elapsed_seconds)
 
-if check_trust_threshold(session_voucher, threshold=0.9):
+if check_trust_threshold(live_pass, threshold=0.9):
     allow_high_stakes_operation()
 ```
 
@@ -399,7 +399,7 @@ vouch sidecar                           Run the signing sidecar (starts the Go v
 vouch connect https://.../mcp           Let Codex or Claude Code use a protected MCP server: signs each call on the way
 vouch mcp-signer                        Run the MCP signer server
 vouch media sign | verify | serve       Sign and verify images, or run the media server
-vouch validator                         Run a heartbeat validator
+vouch vitals                         Run a heartbeat vitals service
 vouch onboard                           Guided adoption wizard (writes vouch-policy.json)
 vouch history DID                       One agent's timeline from local records, each record checked (--json)
 ```
@@ -456,7 +456,7 @@ vouch.telemetry.enable(tracer_provider=provider)  # or your own
 
 It's off until you call `enable`.
 
-The spans are `vouch.sign`, `vouch.delegate`, `vouch.verify`, `vouch.guard`, `vouch.heartbeat` (a validator checking one heartbeat) and `vouch.voucher.verify`, each with a `vouch.decision` event. Attributes include `vouch.operation`, `vouch.did`, `vouch.intent.action`, `vouch.credential.id`, `vouch.proof`, `vouch.decision`, `vouch.refusal.reason` and `vouch.refusal.detail`.
+The spans are `vouch.sign`, `vouch.delegate`, `vouch.verify`, `vouch.guard`, `vouch.heartbeat` (a vitals service checking one heartbeat) and `vouch.live_pass.verify`, each with a `vouch.decision` event. Attributes include `vouch.operation`, `vouch.did`, `vouch.intent.action`, `vouch.credential.id`, `vouch.proof`, `vouch.decision`, `vouch.refusal.reason` and `vouch.refusal.detail`.
 
 What a span leaves out:
 
@@ -558,11 +558,11 @@ Hypercorn, Daphne and Granian don't pass the certificate on either. There, set t
 
 `vouch history <did>` shows one agent's timeline from what this machine keeps about it. It checks every record and prints one timeline. `--json` gives JSON.
 
-It reads the audit trail, the flight recorder, transparency log receipts, grants, a heartbeat validator's revocations and session lineage, and session vouchers.
+It reads the audit trail, the flight recorder, transparency log receipts, grants, a heartbeat vitals service's revocations and session lineage, and live passes.
 
 ```
 vouch history did:key:z6Mk... --audit-trail audit.jsonl --audit-head audit-head.json \
-  --audit-head-key z6Mk... --grants ./grants --validator-dir ~/.vouch/validator \
+  --audit-head-key z6Mk... --grants ./grants --vitals-dir ~/.vouch/vitals \
   --key did:web:boss.example.com=z6Mk...
 ```
 
@@ -595,7 +595,7 @@ History can't know a post-quantum proof was expected unless you give the signer'
 |---|---|
 | `vouch.signer` | Credential signing |
 | `vouch.verifier` | Verification with structured reasons (`VerifyOutcome.reason`), sync and `averify` |
-| `vouch.credential` | Credential and SessionVoucher builders |
+| `vouch.credential` | Credential and LivePass builders |
 | `vouch.crypto.data_integrity` | eddsa-jcs-2022 proof construction |
 | `vouch.crypto.data_integrity_hybrid` | the post-quantum proof set (eddsa-jcs-2022 + mldsa44-jcs-2024) |
 | `vouch.crypto.multikey`, `.jcs`, `.merkle` | Multikey encode / decode, RFC 8785 canonicalization, Merkle trees |
@@ -615,9 +615,9 @@ History can't know a post-quantum proof was expected unless you give the signer'
 | `vouch.accountability.history` | One agent's history from local sources, each record checked (`vouch history`) |
 | `vouch.identity.spiffe` | The SPIFFE bridge: SVID checks, `issue_binding`, `verify_binding`, `SpiffeBindings` |
 | `vouch.telemetry` | OpenTelemetry spans, off until `enable()` |
-| `vouch.heartbeat` | Heartbeat Protocol: `session`, `scheduler`, `validator`, `trust`, `voucher`, `canary`, `quorum`, `behavioral`, `lineage` |
+| `vouch.heartbeat` | Heartbeat Protocol: `session`, `scheduler`, `vitals`, `trust`, `live_pass`, `canary`, `quorum`, `behavioral`, `lineage` |
 | `vouch.tools.cache`, `.ratelimit`, `.metrics` | DID Doc cache, sliding-window rate limiting, Prometheus metrics |
 | `vouch.net.fetch`, `.ssrf` | The guarded fetcher (HTTPS, address checks) |
-| `vouch.servers` | `mcp_signer`, `media`, `validator`, `sidecar` (`SidecarClient`) |
+| `vouch.servers` | `mcp_signer`, `media`, `vitals`, `sidecar` (`SidecarClient`) |
 | `vouch.cli` | Command-line interface |
 | `vouch.integrations.*` | Framework wrappers |

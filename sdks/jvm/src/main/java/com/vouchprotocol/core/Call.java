@@ -21,7 +21,7 @@ public final class Call {
     private String tier;
     private Double amount;
     private boolean consume = true;
-    private String sessionVoucher;
+    private String livePass;
 
     /**
      * A call.
@@ -83,13 +83,13 @@ public final class Call {
     }
 
     /**
-     * The session voucher that came with the call.
+     * The live pass that came with the call.
      *
-     * @param voucherJson the voucher as JSON text, or a JSON list of copies
+     * @param livePassJson the live pass as JSON text, or a JSON list of copies
      * @return this call
      */
-    public Call sessionVoucher(String voucherJson) {
-        this.sessionVoucher = voucherJson;
+    public Call livePass(String livePassJson) {
+        this.livePass = livePassJson;
         return this;
     }
 
@@ -106,8 +106,8 @@ public final class Call {
         putGiven(call, "tier", tier);
         putGiven(call, "amount", amount);
         call.put("consume", consume);
-        String voucher = sessionVoucher;
-        if (voucher != null) call.put("sessionVoucher", JsonReader.parseStrict(voucher));
+        String pass = livePass;
+        if (pass != null) call.put("livePass", JsonReader.parseStrict(pass));
         return call;
     }
 

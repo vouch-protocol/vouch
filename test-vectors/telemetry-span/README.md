@@ -34,4 +34,4 @@ Each case has a `kind` and what happened, and `span` is the whole span: its
 | `guard` | `decision` (as in `guard-decision`), `call` (`action`, and `tier` when the call names one), `transport`, and maybe `recordRefusedIssuers`: the partners to name. |
 | `sign`, `delegate` | `did`, `intent` and the signed `credential`. It is `delegate` when the intent has a `delegatee`. |
 | `verify` | `credential` as text, `trustedRoots` and `now`, and what the check says: `valid` and `reason`. |
-| `voucher.verify` | `voucher`, `validatorKey` and `now`, and what the check says: `valid` and `reason`. |
+| `live_pass.verify` | `live_pass`, `vitalsKey` and `now`, and what the check says: `valid` and `reason`. |

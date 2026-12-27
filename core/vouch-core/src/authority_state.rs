@@ -4,7 +4,7 @@
 //! not enough for a high-consequence agent whose mandate can be suspended
 //! seconds after a valid credential is issued. This module adds the state axis:
 //! a signed `AuthorityState` credential carrying a monotonic `authorityEpoch`
-//! and a `status`, plus the collapse rule that rejects a voucher minted under a
+//! and a `status`, plus the collapse rule that rejects a live pass minted under a
 //! stale epoch for a state-freshness action, even when its time-decay trust
 //! still passes.
 //!
@@ -52,7 +52,7 @@ fn shown_status(status: &str) -> &str {
 pub const AUTHORITY_STATE_MISSING: &str = "authority_state_missing";
 pub const AUTHORITY_STATE_DIGEST_MISMATCH: &str = "authority_state_digest_mismatch";
 pub const AUTHORITY_ISSUER_UNTRUSTED: &str = "authority_issuer_untrusted";
-/// The largest AuthorityState a heartbeat carries or a validator takes (JCS
+/// The largest AuthorityState a heartbeat carries or a vitals service takes (JCS
 /// bytes).
 pub const MAX_AUTHORITY_STATE_BYTES: usize = 8192;
 
@@ -398,7 +398,7 @@ pub fn read_authority_status(credential: &Value) -> Result<String> {
 }
 
 // --------------------------------------------------------------------------- //
-// Authority state by reference: issuer binding, content digest, voucher fields
+// Authority state by reference: issuer binding, content digest, live_pass fields
 // --------------------------------------------------------------------------- //
 
 /// The Ed25519 key a `did:key` DID names, or None (not a did:key, not
@@ -490,7 +490,7 @@ pub fn parse_authority_state_text(text: &str) -> Result<Value> {
 }
 
 /// The content digest of an AuthorityState: what a heartbeat signs as
-/// `authorityStateDigest` and a SessionVoucher records.
+/// `authorityStateDigest` and a LivePass records.
 ///
 /// `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))` over the
 /// credential without its `proof`, the same encoding as
@@ -642,11 +642,11 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
     trusted_authority_keys(&entries)
 }
 
-/// A voucher's authority record as JSON ({digest, epoch, status, issuer}), or
+/// A live pass's authority record as JSON ({digest, epoch, status, issuer}), or
 /// null.
-pub fn voucher_authority_json(voucher: &Value) -> Value {
-    crate::nesting::deep_guard!(Value::Null; voucher);
-    match voucher_authority(voucher) {
+pub fn live_pass_authority_json(live_pass: &Value) -> Value {
+    crate::nesting::deep_guard!(Value::Null; live_pass);
+    match live_pass_authority(live_pass) {
         Some(a) => json!({
             "digest": a.digest,
             "epoch": a.epoch,
@@ -769,25 +769,25 @@ pub fn verify_authority_state_bound_text(
     )
 }
 
-/// The fields a SessionVoucher records from a verified AuthorityState: all
-/// four or none. A lone `authorityEpoch` (written by validators before
+/// The fields a LivePass records from a verified AuthorityState: all
+/// four or none. A lone `authorityEpoch` (written by vitals services before
 /// authority state by reference) is an agent's own claim: it is ignored,
 /// never trusted.
-pub const VOUCHER_AUTHORITY_FIELDS: [&str; 4] = [
+pub const LIVE_PASS_AUTHORITY_FIELDS: [&str; 4] = [
     "authorityStateDigest",
     "authorityEpoch",
     "authorityStatus",
     "authorityIssuer",
 ];
 
-/// Why a voucher's authority fields (in its `credentialSubject`) are not well
-/// formed, or None. A voucher verifier refuses such a voucher as
-/// `voucher_malformed:<problem>`. The epoch's own range is checked apart, as
-/// for any voucher epoch.
-pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
+/// Why a live pass's authority fields (in its `credentialSubject`) are not well
+/// formed, or None. A live pass verifier refuses such a live pass as
+/// `live_pass_malformed:<problem>`. The epoch's own range is checked apart, as
+/// for any live pass epoch.
+pub fn live_pass_authority_problem(subject: &Value) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); subject);
     let obj = subject.as_object()?;
-    let present: Vec<&str> = VOUCHER_AUTHORITY_FIELDS
+    let present: Vec<&str> = LIVE_PASS_AUTHORITY_FIELDS
         .iter()
         .copied()
         .filter(|name| obj.contains_key(*name))
@@ -795,7 +795,7 @@ pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
     if present.is_empty() || present == ["authorityEpoch"] {
         return None;
     }
-    if present.len() != VOUCHER_AUTHORITY_FIELDS.len() {
+    if present.len() != LIVE_PASS_AUTHORITY_FIELDS.len() {
         return Some("the authority fields must be all present or all absent".into());
     }
     for name in ["authorityStateDigest", "authorityStatus", "authorityIssuer"] {
@@ -806,27 +806,27 @@ pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
     None
 }
 
-/// The authority record of a SessionVoucher.
+/// The authority record of a LivePass.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VoucherAuthority {
+pub struct LivePassAuthority {
     pub digest: String,
     pub epoch: i64,
     pub status: String,
     pub issuer: String,
 }
 
-/// The authority record of a voucher, or None when it carries none. A lone
-/// `authorityEpoch` counts as none: a voucher's epoch counts only with its
-/// `authorityStateDigest` (a state the validator verified). Read only after
-/// the voucher verified.
-pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
-    crate::nesting::deep_guard!(None; voucher);
-    let subject = voucher.get("credentialSubject")?;
+/// The authority record of a live pass, or None when it carries none. A lone
+/// `authorityEpoch` counts as none: a live pass's epoch counts only with its
+/// `authorityStateDigest` (a state the vitals service verified). Read only after
+/// the live pass verified.
+pub fn live_pass_authority(live_pass: &Value) -> Option<LivePassAuthority> {
+    crate::nesting::deep_guard!(None; live_pass);
+    let subject = live_pass.get("credentialSubject")?;
     let obj = subject.as_object()?;
-    if voucher_authority_problem(subject).is_some() || !obj.contains_key("authorityStateDigest") {
+    if live_pass_authority_problem(subject).is_some() || !obj.contains_key("authorityStateDigest") {
         return None;
     }
-    Some(VoucherAuthority {
+    Some(LivePassAuthority {
         digest: obj["authorityStateDigest"].as_str()?.to_string(),
         epoch: epoch_of(&obj["authorityEpoch"])?,
         status: obj["authorityStatus"].as_str()?.to_string(),
@@ -834,37 +834,37 @@ pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
     })
 }
 
-/// The epoch a verifier may take from a voucher for Authority Freshness: the
-/// recorded one, or None for a voucher without the four authority fields.
-pub fn voucher_authority_epoch(voucher: &Value) -> Option<i64> {
-    crate::nesting::deep_guard!(None; voucher);
-    voucher_authority(voucher).map(|a| a.epoch)
+/// The epoch a verifier may take from a live pass for Authority Freshness: the
+/// recorded one, or None for a live pass without the four authority fields.
+pub fn live_pass_authority_epoch(live_pass: &Value) -> Option<i64> {
+    crate::nesting::deep_guard!(None; live_pass);
+    live_pass_authority(live_pass).map(|a| a.epoch)
 }
 
 /// Check the AuthorityState attached to a call against the trusted
-/// authorities and the call's voucher, as a verifier does before Authority
+/// authorities and the call's live pass, as a verifier does before Authority
 /// Freshness:
 ///
 /// - no state, or one that is not a JSON object: `authority_state_missing`;
 /// - its issuer is not a trusted authority: `authority_issuer_untrusted`;
 /// - it does not verify under that issuer's key, or its subject is not the
 ///   caller: `authority_state_missing`;
-/// - the voucher records no authority, another digest or another issuer:
+/// - the live pass records no authority, another digest or another issuer:
 ///   `authority_state_digest_mismatch`.
 ///
 /// On success the passport's epoch and status are what Authority Freshness
-/// compares; an epoch is never learned from a voucher. The outer error is a
+/// compares; an epoch is never learned from a live pass. The outer error is a
 /// clock skew outside 0 to 120, or an empty `trusted_authorities` (a
 /// configuration error).
 pub fn check_attached_authority_state(
     state: Option<&Value>,
     trusted_authorities: &BTreeMap<String, Vec<u8>>,
-    voucher: Option<&Value>,
+    live_pass: Option<&Value>,
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, voucher);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, live_pass);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -890,7 +890,7 @@ pub fn check_attached_authority_state(
     let Ok(digest) = authority_state_digest(state) else {
         return Ok(Err(AUTHORITY_STATE_MISSING));
     };
-    match voucher.and_then(voucher_authority) {
+    match live_pass.and_then(live_pass_authority) {
         Some(recorded) if recorded.digest == digest && recorded.issuer == issuer => {
             Ok(Ok(passport))
         }
@@ -903,12 +903,12 @@ pub fn check_attached_authority_state(
 pub fn check_attached_authority_state_text(
     state_text: Option<&str>,
     trusted_authorities: &BTreeMap<String, Vec<u8>>,
-    voucher: Option<&Value>,
+    live_pass: Option<&Value>,
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -923,7 +923,7 @@ pub fn check_attached_authority_state_text(
     check_attached_authority_state(
         parsed.as_ref(),
         trusted_authorities,
-        voucher,
+        live_pass,
         caller,
         now_iso,
         clock_skew_seconds,
@@ -966,7 +966,7 @@ pub struct AuthorityFreshnessVerdict {
 
 /// Decide whether an action passes the Authority Freshness gate.
 ///
-/// `voucher_epoch` and `last_seen_epoch` are None when unknown. `current_status`
+/// `live_pass_epoch` and `last_seen_epoch` are None when unknown. `current_status`
 /// is None when the verifier does not hold a current AuthorityState.
 /// `live_cosign_ok` is the verified-fresh state of a live co-sign, for the
 /// critical tier only.
@@ -975,7 +975,7 @@ pub struct AuthorityFreshnessVerdict {
 /// reference refuses it.
 pub fn evaluate_authority_freshness(
     tier: &str,
-    voucher_epoch: Option<i64>,
+    live_pass_epoch: Option<i64>,
     last_seen_epoch: Option<i64>,
     current_status: Option<&str>,
     live_cosign_ok: Option<bool>,
@@ -990,7 +990,7 @@ pub fn evaluate_authority_freshness(
     .collect();
     evaluate_authority_freshness_with(
         tier,
-        voucher_epoch,
+        live_pass_epoch,
         last_seen_epoch,
         current_status,
         live_cosign_ok,
@@ -1004,14 +1004,14 @@ pub fn evaluate_authority_freshness(
 /// the strictest rule.
 pub fn evaluate_authority_freshness_with(
     tier: &str,
-    voucher_epoch: Option<i64>,
+    live_pass_epoch: Option<i64>,
     last_seen_epoch: Option<i64>,
     current_status: Option<&str>,
     live_cosign_ok: Option<bool>,
     policy: &BTreeMap<String, FreshnessRule>,
 ) -> Result<AuthorityFreshnessVerdict> {
     for (name, e) in [
-        ("voucher_epoch", voucher_epoch),
+        ("live_pass_epoch", live_pass_epoch),
         ("last_seen_epoch", last_seen_epoch),
     ] {
         if let Some(e) = e {
@@ -1064,19 +1064,19 @@ pub fn evaluate_authority_freshness_with(
 
     if rule.enforce_epoch {
         // Why an epoch and not a fresher timestamp: a timestamp says when the
-        // voucher was minted, never whether authority has changed since, so time
+        // live pass was minted, never whether authority has changed since, so time
         // alone forces the verifier to guess a safe staleness window. A new epoch
         // is proof that a real transition happened, published and signed by the
-        // authority. A voucher minted under epoch 7 is refused once this verifier
+        // authority. A live pass minted under epoch 7 is refused once this verifier
         // has seen epoch 8, even six seconds later with time-decay trust still
         // passing. The limit: this only bites once the verifier has learned of the
         // newer epoch, which is why the critical tier falls back to a live co-sign.
-        match (voucher_epoch, last_seen_epoch) {
+        match (live_pass_epoch, last_seen_epoch) {
             (Some(v), Some(seen)) => {
                 if v < seen {
                     return Ok(mk(
                         false,
-                        format!("authority_epoch_stale:seen={seen},voucher={v}"),
+                        format!("authority_epoch_stale:seen={seen},live_pass={v}"),
                     ));
                 }
             }
@@ -1086,8 +1086,8 @@ pub fn evaluate_authority_freshness_with(
                 return Ok(mk(
                     false,
                     format!(
-                        "authority_epoch_unknown:voucher={},seen={}",
-                        epoch_str(voucher_epoch),
+                        "authority_epoch_unknown:live_pass={},seen={}",
+                        epoch_str(live_pass_epoch),
                         epoch_str(last_seen_epoch)
                     ),
                 ));
@@ -1101,7 +1101,7 @@ pub fn evaluate_authority_freshness_with(
     ))
 }
 
-/// Authority Freshness as JSON: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// Authority Freshness as JSON: {"tier", "livePassEpoch", "lastSeenEpoch",
 /// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
 /// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
 /// rules; without it the default rules apply. Null members are unknown.
@@ -1142,7 +1142,7 @@ pub fn freshness_json(req: &Value) -> Result<Value> {
     let verdict = match policy_map {
         None => evaluate_authority_freshness(
             tier,
-            epoch("voucherEpoch")?,
+            epoch("livePassEpoch")?,
             epoch("lastSeenEpoch")?,
             status,
             cosign,
@@ -1165,7 +1165,7 @@ pub fn freshness_json(req: &Value) -> Result<Value> {
             }
             evaluate_authority_freshness_with(
                 tier,
-                epoch("voucherEpoch")?,
+                epoch("livePassEpoch")?,
                 epoch("lastSeenEpoch")?,
                 status,
                 cosign,
@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn freshness_options_are_read_strictly() {
-        let ok = json!({"tier": "critical", "voucherEpoch": 3, "lastSeenEpoch": 3,
+        let ok = json!({"tier": "critical", "livePassEpoch": 3, "lastSeenEpoch": 3,
                         "currentStatus": "active", "liveCosignOk": true});
         assert_eq!(freshness_json(&ok).unwrap()["allow"], json!(true));
         let policy = json!({"critical": {"enforceEpoch": true, "requireLiveCosign": false}});
@@ -1767,7 +1767,7 @@ mod tests {
         let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), Some(7), None, None)
             .unwrap();
         assert!(!v.allow);
-        assert_eq!(v.reason, "authority_epoch_stale:seen=7,voucher=5");
+        assert_eq!(v.reason, "authority_epoch_stale:seen=7,live_pass=5");
     }
 
     #[test]
@@ -1777,10 +1777,10 @@ mod tests {
         let v =
             evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, None, Some(3), None, None).unwrap();
         assert!(!v.allow);
-        assert_eq!(v.reason, "authority_epoch_unknown:voucher=?,seen=3");
+        assert_eq!(v.reason, "authority_epoch_unknown:live_pass=?,seen=3");
         let v2 =
             evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), None, None, None).unwrap();
-        assert_eq!(v2.reason, "authority_epoch_unknown:voucher=5,seen=?");
+        assert_eq!(v2.reason, "authority_epoch_unknown:live_pass=5,seen=?");
     }
 
     #[test]

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.credential import build_session_voucher
+from vouch.credential import build_live_pass
 from vouch.status.registry import RevocationRegistry, MemoryRevocationStore
 from _agent_call import agent_call as verify_agent_call  # noqa: E402
 from _agent_call import agent_call_async as verify_agent_call_async  # noqa: E402
@@ -49,25 +49,25 @@ def test_revoked_caller_fails(agent):
     assert "issuer_revoked" in v.reasons
 
 
-def test_fresh_voucher_meets_threshold(agent, validator):
+def test_fresh_live_pass_meets_threshold(agent, vitals):
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, ident.did)
+    live_pass = _signed_live_pass(vitals, ident.did)
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
         trust_threshold=0.5,
     )
     assert v.ok is True
     assert v.trust_ok is True
 
 
-def test_decayed_voucher_below_threshold_fails(agent):
+def test_decayed_live_pass_below_threshold_fails(agent):
     ident, signer, cred = agent
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         subject_did=ident.did,
-        validator_dids=["did:web:v.example.com"],
+        vitals_dids=["did:web:v.example.com"],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
@@ -79,32 +79,32 @@ def test_decayed_voucher_below_threshold_fails(agent):
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
+        live_pass=live_pass,
         trust_threshold=0.5,
         at_time=future,
     )
-    # The credential has expired by then too, and the voucher is unsigned:
+    # The credential has expired by then too, and the live pass is unsigned:
     # whichever check comes first, the call is refused.
     assert v.ok is False
 
 
 # ---------------------------------------------------------------------------
-# SessionVoucher checks: proof, validity window, subject binding, safe default
+# LivePass checks: proof, validity window, subject binding, safe default
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
-def validator():
-    ident = generate_identity(domain="validator.example.com")
+def vitals():
+    ident = generate_identity(domain="vitals.example.com")
     return Signer(private_key=ident.private_key_jwk, did=ident.did)
 
 
-def _signed_voucher(validator, subject_did, **kw):
-    from vouch.credential import sign_session_voucher
+def _signed_live_pass(vitals, subject_did, **kw):
+    from vouch.credential import sign_live_pass
 
     params = dict(
         subject_did=subject_did,
-        validator_dids=[validator.did],
+        vitals_dids=[vitals.did],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
@@ -112,102 +112,100 @@ def _signed_voucher(validator, subject_did, **kw):
         valid_seconds=120,
     )
     params.update(kw)
-    return sign_session_voucher(build_session_voucher(**params), validator)
+    return sign_live_pass(build_live_pass(**params), vitals)
 
 
-def test_signed_fresh_voucher_passes(agent, validator):
+def test_signed_fresh_live_pass_passes(agent, vitals):
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, ident.did)
+    live_pass = _signed_live_pass(vitals, ident.did)
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
     )
     assert v.ok is True, v.reasons
-    assert v.voucher_ok is True
+    assert v.live_pass_ok is True
 
 
-def test_expired_voucher_is_refused(agent, validator):
-    """A voucher whose validUntil passed long ago must not pass, at any threshold."""
+def test_expired_live_pass_is_refused(agent, vitals):
+    """A live pass whose validUntil passed long ago must not pass, at any threshold."""
     ident, signer, cred = agent
-    voucher = _signed_voucher(
-        validator, ident.did, issued_at=datetime(2020, 1, 1, tzinfo=timezone.utc)
+    live_pass = _signed_live_pass(
+        vitals, ident.did, issued_at=datetime(2020, 1, 1, tzinfo=timezone.utc)
     )
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
         trust_threshold=0.0,
     )
     assert v.ok is False
-    assert v.voucher_ok is False
-    assert "voucher_expired" in v.reasons
+    assert v.live_pass_ok is False
+    assert "live_pass_expired" in v.reasons
 
 
-def test_unsigned_voucher_is_refused(agent):
+def test_unsigned_live_pass_is_refused(agent):
     ident, signer, cred = agent
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         subject_did=ident.did,
-        validator_dids=["did:web:v.example.com"],
+        vitals_dids=["did:web:v.example.com"],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
         scope=["agent_actions"],
         valid_seconds=120,
     )
-    v = verify_agent_call(
-        cred, public_key=signer.get_public_key_multikey(), session_voucher=voucher
-    )
+    v = verify_agent_call(cred, public_key=signer.get_public_key_multikey(), live_pass=live_pass)
     assert v.ok is False
-    assert any(r.startswith("voucher_unverified") for r in v.reasons)
+    assert any(r.startswith("live_pass_unverified") for r in v.reasons)
 
 
-def test_tampered_voucher_is_refused(agent, validator):
+def test_tampered_live_pass_is_refused(agent, vitals):
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, ident.did, decay_lambda=0.5)
-    voucher["credentialSubject"]["decayLambda"] = 0.0  # try to stop the decay
+    live_pass = _signed_live_pass(vitals, ident.did, decay_lambda=0.5)
+    live_pass["credentialSubject"]["decayLambda"] = 0.0  # try to stop the decay
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
     )
     assert v.ok is False
-    assert "voucher_signature_invalid" in v.reasons
+    assert "live_pass_signature_invalid" in v.reasons
 
 
-def test_voucher_from_wrong_validator_key_is_refused(agent, validator):
+def test_live_pass_from_wrong_vitals_key_is_refused(agent, vitals):
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, ident.did)
-    other = generate_identity(domain="other-validator.example.com")
+    live_pass = _signed_live_pass(vitals, ident.did)
+    other = generate_identity(domain="other-vitals.example.com")
     other_signer = Signer(private_key=other.private_key_jwk, did=other.did)
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=other_signer.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=other_signer.get_public_key_multikey(),
     )
     assert v.ok is False
-    assert "voucher_signature_invalid" in v.reasons
+    assert "live_pass_signature_invalid" in v.reasons
 
 
-def test_voucher_for_another_agent_is_refused(agent, validator):
+def test_live_pass_for_another_agent_is_refused(agent, vitals):
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, "did:web:someone-else.example.com")
+    live_pass = _signed_live_pass(vitals, "did:web:someone-else.example.com")
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
     )
     assert v.ok is False
-    assert "voucher_subject_mismatch" in v.reasons
+    assert "live_pass_subject_mismatch" in v.reasons
 
 
-def test_default_threshold_is_not_zero(agent, validator):
-    """With no explicit threshold, a decayed but still time-valid voucher fails."""
+def test_default_threshold_is_not_zero(agent, vitals):
+    """With no explicit threshold, a decayed but still time-valid live pass fails."""
     from vouch.policy import TierPolicy
 
     defaults = {
@@ -215,16 +213,16 @@ def test_default_threshold_is_not_zero(agent, validator):
     }
     assert defaults == {"routine": 0.5, "sensitive": 0.75, "critical": 0.9}
     ident, signer, cred = agent
-    voucher = _signed_voucher(validator, ident.did, valid_seconds=3600)
-    issued = datetime.strptime(voucher["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+    live_pass = _signed_live_pass(vitals, ident.did, valid_seconds=3600)
+    issued = datetime.strptime(live_pass["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
         tzinfo=timezone.utc
     )
     # 120 s at lambda 0.01: trust = exp(-1.2) ~ 0.30, inside the validity window.
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
         at_time=issued + timedelta(seconds=120),
     )
     assert v.ok is False
@@ -232,16 +230,16 @@ def test_default_threshold_is_not_zero(agent, validator):
     assert any(r.startswith("trust_below_threshold") for r in v.reasons)
 
 
-def test_malformed_voucher_is_a_reason_not_an_exception(agent, validator):
+def test_malformed_live_pass_is_a_reason_not_an_exception(agent, vitals):
     ident, signer, cred = agent
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher={"type": ["VerifiableCredential"]},
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass={"type": ["VerifiableCredential"]},
+        live_pass_public_key=vitals.get_public_key_multikey(),
     )
     assert v.ok is False
-    assert any(r.startswith("voucher_malformed") for r in v.reasons)
+    assert any(r.startswith("live_pass_malformed") for r in v.reasons)
 
 
 def test_async_checks_revocation_registry(agent):
@@ -264,18 +262,18 @@ def test_async_checks_revocation_registry(agent):
     asyncio.run(run())
 
 
-def test_at_time_applies_to_the_credential_window_too(validator):
-    """One evaluation time for the whole decision: credential and voucher."""
+def test_at_time_applies_to_the_credential_window_too(vitals):
+    """One evaluation time for the whole decision: credential and live_pass."""
     ident = generate_identity(domain="caller.example.com")
     signer = Signer(private_key=ident.private_key_jwk, did=ident.did)
     then = datetime(2030, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
     cred = signer.sign(intent=INTENT, valid_seconds=300, valid_from=then)
-    voucher = _signed_voucher(validator, ident.did, issued_at=then)
+    live_pass = _signed_live_pass(vitals, ident.did, issued_at=then)
     v = verify_agent_call(
         cred,
         public_key=signer.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator.get_public_key_multikey(),
+        live_pass=live_pass,
+        live_pass_public_key=vitals.get_public_key_multikey(),
         at_time=then + timedelta(seconds=5),
     )
     assert v.ok is True, v.reasons
@@ -379,7 +377,7 @@ def test_registry_outage_does_not_use_up_the_credential(agent):
     assert third.ok is False and "credential_already_used" in third.reasons
 
 
-def test_refused_voucher_does_not_use_up_the_credential(agent):
+def test_refused_live_pass_does_not_use_up_the_credential(agent):
     from vouch.replay import MemoryNonceTracker
 
     _, signer, cred = agent
@@ -388,8 +386,8 @@ def test_refused_voucher_does_not_use_up_the_credential(agent):
     refused = verify_agent_call(
         cred,
         public_key=key,
-        session_voucher={"bogus": True},
-        voucher_public_key=key,
+        live_pass={"bogus": True},
+        live_pass_public_key=key,
         replay_store=store,
     )
     assert refused.ok is False
@@ -437,7 +435,7 @@ def test_json_string_credential_is_marked_too(agent):
 
 def _equivocation_proof(agent):
     from vouch.heartbeat.session import HeartbeatSession
-    from vouch.heartbeat.validator import HeartbeatValidator
+    from vouch.heartbeat.vitals import HeartbeatVitals
 
     class Clock:
         t = datetime(2026, 12, 3, tzinfo=timezone.utc)
@@ -449,8 +447,8 @@ def _equivocation_proof(agent):
             self.t += timedelta(seconds=s)
 
     clock = Clock()
-    v = HeartbeatValidator(
-        validator_did="did:web:v.example",
+    v = HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         session_lineage="enforce",
         key_resolver=lambda d: agent.get_public_key_multikey(),

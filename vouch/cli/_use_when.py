@@ -264,17 +264,17 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you want to see who delegated what in the story. Point at a grant file, "
             "or a folder of them. Repeat for more."
         ),
-        "--validator-dir DIR": (
-            "Use it when you run a heartbeat validator and want its record in the story. Point at"
-            " its data directory. Repeat for several validators."
+        "--vitals-dir DIR": (
+            "Use it when you run a heartbeat vitals service and want its record in the story. Point at"
+            " its data directory. Repeat for several vitals services."
         ),
-        "--vouchers PATH": (
-            "Use it when you want to see which sessions a validator vouched for. Point at a "
-            "voucher file, or a folder of them. Repeat for more."
+        "--live-passes PATH": (
+            "Use it when you want to see which sessions a vitals service vouched for. Point at a "
+            "live pass file, or a folder of them. Repeat for more."
         ),
         "--key DID=KEY": (
             "Use it to give the key of any signer you want counted: a grant from anyone other "
-            "than the agent, a validator's vouchers, or a signer that is not a did:key. Give "
+            "than the agent, a vitals service's live passes, or a signer that is not a did:key. Give "
             "DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one"
             " then fail."
         ),
@@ -949,18 +949,18 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "keyring:<did> and no key file lies around. It needs the keyring package."
         ),
     },
-    "validator": {
+    "vitals": {
         "--did DID": (
-            "Use it when the key store holds several identities and the validator must run as one"
+            "Use it when the key store holds several identities and the vitals service must run as one"
             " of them. With one identity you can leave it off."
         ),
         "--key KEY": (
-            "Use it when the validator's key is a file, for example one mounted into a container,"
+            "Use it when the vitals service's key is a file, for example one mounted into a container,"
             " and not in the key store."
         ),
         "--dev": (
             "Use it for a quick local try-out. It uses a random key that is gone when the run "
-            "ends, so vouchers it made cannot be checked later. It needs --did, for example --dev"
+            "ends, so live passes it made cannot be checked later. It needs --did, for example --dev"
             " --did did:web:localhost."
         ),
         "--create-identity": (
@@ -969,20 +969,20 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             " set."
         ),
         "--policy FILE": (
-            "Use it to say which agents the validator accepts, how often they must beat and how "
-            "long vouchers last. It reads the heartbeat.validator section and "
+            "Use it to say which agents the vitals service accepts, how often they must beat and how "
+            "long live passes last. It reads the heartbeat.vitalsService section and "
             "network.allowedHosts."
         ),
         "--host HOST": (
-            "Use it when agents on other machines must reach the validator: set 0.0.0.0. It "
+            "Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It "
             "speaks plain HTTP, so put a TLS proxy in front of it for any network use."
         ),
         "--port PORT": (
-            "Use it when the default port is taken, or when you run several validators on one "
+            "Use it when the default port is taken, or when you run several vitals services on one "
             "machine."
         ),
         "--trusted-authority TRUSTED_AUTHORITIES": (
-            "Use it when an authority publishes the state of your agents and the validator should"
+            "Use it when an authority publishes the state of your agents and the vitals service should"
             " follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every"
             " member of a quorum the same list."
         ),
@@ -1001,8 +1001,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "default, because a lapse is no sign of a copy."
         ),
         "--data-dir DATA_DIR": (
-            "Use it when the default ~/.vouch/validator is wrong for your machine, for example a "
-            "mounted volume that survives restarts. Give each validator its own folder on a local"
+            "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "
+            "mounted volume that survives restarts. Give each vitals service its own folder on a local"
             " disk: replicas do not share revocations."
         ),
     },

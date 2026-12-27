@@ -39,10 +39,10 @@ this one mapping.
 | `build` | `tick` answers `build`; the port sends `build` with the next canary values and what was recorded, signs, and sends `signed`. `expect.request` is the text it would send. |
 | `resend` | The last heartbeat got no answer (`answers` with `null`); `tick` then answers `sign` with the same heartbeat, dated as the case says. |
 | `buildFails` | As `build`, but the signer fails. The port keeps the agent state it had before the build, so the next `build` is the same interval. |
-| `openingResend` | The first `tick` after `agentStart` with the lineage file the case gives: it answers `sign` with the opening no validator confirmed, or nothing to send again. |
+| `openingResend` | The first `tick` after `agentStart` with the lineage file the case gives: it answers `sign` with the opening no vitals service confirmed, or nothing to send again. |
 | `newSession` | `newSession`, with `follow` when the case names one. |
 | `follow` | Sets the session the next opening follows, before the first heartbeat. In the core's events this comes from a lineage answer to an opening; a port may drive it through its own test hook, as long as the next opening is the one the case gives. |
-| `confirm` | A validator took a heartbeat of that session: an accepted `answers` event. A port may drive it through its own test hook, as long as the lineage file and the next opening are the ones the case gives. |
+| `confirm` | A vitals service took a heartbeat of that session: an accepted `answers` event. A port may drive it through its own test hook, as long as the lineage file and the next opening are the ones the case gives. |
 | `dropAudience`, `adoptAudience` | `audience`: the session stops naming that audience, or starts naming one. `changed` says whether it did. |
 | `authorityState` | `authorityState` with the state. |
 
@@ -50,7 +50,7 @@ this one mapping.
 
 - A heartbeat carries at most 10,000 actions, the oldest first, the first
   heartbeat too (`opening_fits_120_actions`, `opening_fits_12000_actions`).
-- When a new session starts before a validator took the last heartbeat, that
+- When a new session starts before a vitals service took the last heartbeat, that
   heartbeat's actions and counts go into the new session's first heartbeat
   (`new_session_carries_waiting_heartbeat`). Once taken, they do not
   (`new_session_after_accepted_heartbeat`).

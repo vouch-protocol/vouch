@@ -1,5 +1,5 @@
-"""A treasury agent's voucher stays valid on time alone, but a fraud signal
-suspends its mandate. The verifier refuses the same voucher once it has seen
+"""A treasury agent's live pass stays valid on time alone, but a fraud signal
+suspends its mandate. The verifier refuses the same live pass once it has seen
 the newer authority state."""
 
 from vouch import Signer, generate_identity
@@ -14,12 +14,12 @@ from vouch.status.authority import (
     verify_live_authority_cosign,
 )
 
-# The treasury is the authority. The agent's voucher was minted under epoch 5,
+# The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
 treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
-VOUCHER_EPOCH = 5
+LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
@@ -48,7 +48,7 @@ def check(label, tier, passport, expect):
     """Sensitive: compare epochs locally. Critical: also require a live co-sign."""
     v = evaluate_authority_freshness(
         tier=tier,
-        voucher_epoch=VOUCHER_EPOCH,
+        live_pass_epoch=LIVE_PASS_EPOCH,
         last_seen_epoch=passport.authority_epoch,
         current_status=passport.status if tier == "critical" else None,
         live_cosign_ok=live_cosign(passport) if tier == "critical" else None,

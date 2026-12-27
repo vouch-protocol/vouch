@@ -12,8 +12,8 @@ fuzz_target!(|data: &[u8]| {
     let Ok(request) = serde_json::from_str::<Value>(text) else {
         return;
     };
-    let _ = vouch_core::session_voucher::verify_session_voucher_json(&request);
-    let _ = vouch_core::session_voucher::evaluate_trust_json(&request);
-    let _ = vouch_core::session_voucher::session_refusal_json(&request);
-    let _ = vouch_core::session_voucher::authority_refusal_json(&request);
+    let _ = vouch_core::live_pass::verify_live_pass_json(&request);
+    let _ = vouch_core::live_pass::evaluate_trust_json(&request);
+    let _ = vouch_core::live_pass::session_refusal_json(&request);
+    let _ = vouch_core::live_pass::authority_refusal_json(&request);
 });

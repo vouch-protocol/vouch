@@ -3,7 +3,7 @@
 # * claims: every security claim in CHANGELOG.md and the specification has a
 #   test (tests/claims/check_claims.py), and each claim test runs the same
 #   input through every language and expects the same answer;
-# * differential: seeded random inputs (session vouchers, trust decay,
+# * differential: seeded random inputs (live_passes, trust decay,
 #   attenuation, grant chains, JCS, verifier decisions) through every
 #   language, which must all agree (tests/differential);
 # * properties: Hypothesis tests for JCS, the verifier and the Rust core's

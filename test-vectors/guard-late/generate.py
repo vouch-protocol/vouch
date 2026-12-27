@@ -601,13 +601,13 @@ def orders(out: Cases) -> None:
         dict(shown=signed(start=-900), can=["registry"]),
         dict(shown=signed(), answers=revoked),
     )
-    watcher = kit.Party(20)
+    vitals = kit.Party(20)
     session = kit.policy(
         {"issuers": [AGENT.did]},
         freshness={"tiers": {"routine": {"requireSession": True}}},
-        heartbeat={"trustedValidators": [watcher.did]},
+        heartbeat={"vitals": [vitals.did]},
     )
-    live = {**PLAIN, "sessionVoucher": kit.voucher(watcher, AGENT.did)}
+    live = {**PLAIN, "livePass": kit.live_pass(vitals, AGENT.did)}
     first(
         "freshness",
         "registry",

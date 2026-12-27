@@ -372,9 +372,9 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
             "normalize_root": "normalize_trusted_root",
         }.get(op, op)
         got["rust"] = _core_call(name, inp)
-    elif op == "session_voucher":
-        got["rust"] = _core_call("verify_session_voucher", inp)
-        got["py"] = _guarded(lambda: _session_voucher_py(inp))
+    elif op == "live_pass":
+        got["rust"] = _core_call("verify_live_pass", inp)
+        got["py"] = _guarded(lambda: _live_pass_py(inp))
     elif op == "evaluate_trust":
         if isinstance(inp.get("threshold"), (int, float)):
             got["rust"] = _core_call("evaluate_trust", inp)
@@ -396,12 +396,12 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
         got["rust"] = _jcs_rust(inp["text"])
         if not inp.get("coreOnly"):
             got["py"] = _jcs_py(inp["text"])
-    elif op == "voucher_authority":
-        from vouch.heartbeat import voucher
+    elif op == "live_pass_authority":
+        from vouch.heartbeat import live_pass
 
-        answer = _core_call("voucher_authority", {"voucher": inp["voucher"]})
+        answer = _core_call("live_pass_authority", {"livePass": inp["livePass"]})
         got["rust"] = {"authority": answer.get("authority")} if "error" not in answer else answer
-        got["py"] = _guarded(lambda: {"authority": voucher.voucher_authority(inp["voucher"])})
+        got["py"] = _guarded(lambda: {"authority": live_pass.live_pass_authority(inp["livePass"])})
     elif op == "json_no_duplicates":
         try:
             _core.check_json_no_duplicates(inp["text"])
@@ -426,22 +426,22 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
     return got
 
 
-def _session_voucher_py(inp: Dict[str, Any]) -> Outcome:
+def _live_pass_py(inp: Dict[str, Any]) -> Outcome:
     from vouch import timefmt
-    from vouch.heartbeat import voucher
+    from vouch.heartbeat import live_pass
 
     at = timefmt.parse_protocol_time(inp["now"])
-    validators = inp.get("validators")
+    vitals_services = inp.get("vitals")
     kw = dict(
         at_time=at,
         clock_skew_seconds=inp.get("clockSkewSeconds", 30),
         subject_public_key=inp.get("subjectKey"),
     )
-    if isinstance(validators, str):
-        ok, why = voucher.verify_session_voucher(inp["voucher"], validators, **kw)
+    if isinstance(vitals_services, str):
+        ok, why = live_pass.verify_live_pass(inp["livePass"], vitals_services, **kw)
     else:
-        ok, why = voucher.verify_session_voucher_quorum(
-            inp["voucher"], validators, inp.get("threshold", 1), **kw
+        ok, why = live_pass.verify_live_pass_quorum(
+            inp["livePass"], vitals_services, inp.get("threshold", 1), **kw
         )
     return {"ok": ok, "reason": why}
 
@@ -451,7 +451,7 @@ def _evaluate_trust_py(inp: Dict[str, Any]) -> Outcome:
     from vouch.heartbeat.trust import evaluate_trust
 
     e = evaluate_trust(
-        inp["voucher"], _non_finite(inp["threshold"]), timefmt.parse_protocol_time(inp["now"])
+        inp["livePass"], _non_finite(inp["threshold"]), timefmt.parse_protocol_time(inp["now"])
     )
     return {"trust": e.trust, "passed": e.passed}
 

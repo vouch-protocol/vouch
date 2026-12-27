@@ -26,6 +26,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
         _ = Guard.self
         _ = GuardReason.self
+        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
@@ -36,7 +37,6 @@ final class FeatureNamesTests: XCTestCase {
         _ = Reasoning.verifyCapability(_:keyOf:revoked:)
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
-        _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = StatusList.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)

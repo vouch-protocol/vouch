@@ -12,8 +12,8 @@
     async def charge(passport = Depends(route_guard(action="charge"))):
         return {"agent": passport.iss}
 
-The credential comes in the ``Vouch-Credential`` header only (a SessionVoucher
-in ``Vouch-Session-Voucher``), and a request that sends two credentials there
+The credential comes in the ``Vouch-Credential`` header only (a LivePass
+in ``Vouch-Live-Pass``), and a request that sends two credentials there
 is refused. The call binds to the action (default: the
 endpoint function's name) and the resource: by default the method and the
 request URL (``METHOD scheme://host/path`` plus ``?query``), and for ``POST``,
@@ -208,7 +208,7 @@ class RouteGuard:
       guard: the :class:`Guard` that decides. Leave it out to make one from the
         policy file (``VOUCH_POLICY``, else ``./vouch-policy.json``).
       header: the request header that carries the credential.
-      voucher_header: the request header that carries a SessionVoucher.
+      live_pass_header: the request header that carries a LivePass.
       peer_certificate: a :class:`vouch.identity.spiffe.PeerCertificate`. With
         it, each request's mTLS peer SPIFFE ID is read from the verified client
         certificate the server reports in the ASGI ``tls`` extension (never from
@@ -226,7 +226,7 @@ class RouteGuard:
         guard: Optional[Guard] = None,
         *,
         header: str = "Vouch-Credential",
-        voucher_header: str = "Vouch-Session-Voucher",
+        live_pass_header: str = "Vouch-Live-Pass",
         peer_certificate: Optional[Any] = None,
     ) -> None:
         _check_starlette()
@@ -238,7 +238,7 @@ class RouteGuard:
         self.peer_certificate = check_peer_reader(guard, peer_certificate)
         self.guard = guard
         self.header = header
-        self.voucher_header = voucher_header
+        self.live_pass_header = live_pass_header
         self._advised: Set[Any] = set()
 
     def __call__(
@@ -344,7 +344,7 @@ class RouteGuard:
         credential = joined_value(request.headers.getlist(self.header))
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
             return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
-        voucher = _voucher(joined_value(request.headers.getlist(self.voucher_header)), limit)
+        live_pass = _live_pass(joined_value(request.headers.getlist(self.live_pass_header)), limit)
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
@@ -370,7 +370,7 @@ class RouteGuard:
             name,
             value,
             transport="http",
-            session_voucher=voucher,
+            live_pass=live_pass,
             log_resource=f"{request.method} {request.scope['path']}",
             resource_error=error,
             amount=None if spends is None else _in_this_loop(spends),
@@ -589,7 +589,7 @@ def _endpoint_name(request: Request) -> str:
     return getattr(endpoint, "__name__", None) or str(request.scope.get("path", ""))
 
 
-def _voucher(text: Optional[str], limit: int) -> Any:
+def _live_pass(text: Optional[str], limit: int) -> Any:
     if not text or len(text) > limit:
         return None
     try:

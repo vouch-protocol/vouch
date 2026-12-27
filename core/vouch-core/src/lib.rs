@@ -135,7 +135,7 @@ mod heartbeat_request;
 #[cfg(feature = "std")]
 pub mod heartbeat_routes;
 #[cfg(feature = "std")]
-pub mod heartbeat_validator;
+pub mod heartbeat_vitals;
 pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
@@ -171,6 +171,9 @@ pub mod limits;
 #[cfg(feature = "std")]
 mod line_diff;
 pub mod lineage;
+pub mod live_pass;
+#[cfg(feature = "std")]
+mod live_pass_build;
 #[cfg(feature = "std")]
 mod locked_box;
 #[cfg(feature = "std")]
@@ -254,7 +257,6 @@ pub mod rule_text;
 pub mod rules;
 #[cfg(feature = "sdk")]
 pub mod sdk;
-pub mod session_voucher;
 #[cfg(feature = "std")]
 pub mod sign_request;
 #[cfg(feature = "std")]
@@ -304,8 +306,6 @@ mod value_match;
 pub mod verification_method;
 #[cfg(feature = "std")]
 pub mod verify_steps;
-#[cfg(feature = "std")]
-mod voucher_build;
 #[cfg(feature = "std")]
 mod web_address;
 pub mod zdeflate;

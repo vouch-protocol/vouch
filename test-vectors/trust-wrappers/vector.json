@@ -3,6 +3,310 @@
     "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w="
   },
+  "livePass": {
+    "cases": [
+      {
+        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "initialTrust": 1.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "ok",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": true,
+        "reason": "live_pass_ok"
+      },
+      {
+        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "initialTrust": 1.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "expired",
+        "now": "2026-07-01T02:00:00Z",
+        "ok": false,
+        "reason": "live_pass_expired"
+      },
+      {
+        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "initialTrust": 9.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "tampered",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": false,
+        "reason": "live_pass_signature_invalid"
+      },
+      {
+        "key": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "initialTrust": 1.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "wrong key",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": false,
+        "reason": "live_pass_signature_invalid"
+      },
+      {
+        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "initialTrust": 1.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4qDhK4WBEE9qX2FXJJezTRw1uDeD72PYzxZokzVSuYST691ezRLooo1y3MWk1yqf8TESy358453r29BPvinPMWtD",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "self issued",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": false,
+        "reason": "live_pass_self_issued"
+      },
+      {
+        "key": "",
+        "livePass": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "credentialSubject": {
+            "decayLambda": 0.001,
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "initialTrust": 1.0
+          },
+          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "created": "2026-07-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "type": [
+            "VerifiableCredential",
+            "LivePass"
+          ],
+          "validFrom": "2026-07-01T00:00:00Z",
+          "validUntil": "2026-07-01T01:00:00Z"
+        },
+        "name": "no key",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": false,
+        "reason": "live_pass_unverified:no vitals service key supplied"
+      },
+      {
+        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "livePass": {
+          "a": 1
+        },
+        "name": "not a live pass",
+        "now": "2026-07-01T00:10:00Z",
+        "ok": false,
+        "reason": "live_pass_malformed:credential type must include LivePass, got []"
+      }
+    ],
+    "quorum": {
+      "livePass": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "credentialSubject": {
+          "decayLambda": 0.001,
+          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "initialTrust": 1.0
+        },
+        "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "created": "2026-07-01T00:00:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+        },
+        "type": [
+          "VerifiableCredential",
+          "LivePass"
+        ],
+        "validFrom": "2026-07-01T00:00:00Z",
+        "validUntil": "2026-07-01T01:00:00Z"
+      },
+      "now": "2026-07-01T00:10:00Z",
+      "ok": false,
+      "reason": "live_pass_quorum_not_met:1<2",
+      "threshold": 2,
+      "vitals": [
+        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+      ]
+    },
+    "trust": {
+      "livePass": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "credentialSubject": {
+          "decayLambda": 0.001,
+          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "initialTrust": 1.0
+        },
+        "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "created": "2026-07-01T00:00:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2iDVYyEQRgZjSZ13nKbhXVFLUkLkcuNZFYASRRcjhEytr2gVBrUe57n3pvPvw3M9ANKveCNg3M3HgKdtZxvprH2Q",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+        },
+        "type": [
+          "VerifiableCredential",
+          "LivePass"
+        ],
+        "validFrom": "2026-07-01T00:00:00Z",
+        "validUntil": "2026-07-01T01:00:00Z"
+      },
+      "now": "2026-07-01T00:10:00Z",
+      "passed": true,
+      "threshold": 0.5,
+      "trust": 0.5488116360940265
+    }
+  },
   "multikey": {
     "ed25519": {
       "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
@@ -99,309 +403,5 @@
       "version": 1
     },
     "validFrom": "2026-07-01T00:00:00Z"
-  },
-  "voucher": {
-    "cases": [
-      {
-        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "name": "ok",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": true,
-        "reason": "voucher_ok",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-            "initialTrust": 1.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "name": "expired",
-        "now": "2026-07-01T02:00:00Z",
-        "ok": false,
-        "reason": "voucher_expired",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-            "initialTrust": 1.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "name": "tampered",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": false,
-        "reason": "voucher_signature_invalid",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-            "initialTrust": 9.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-        "name": "wrong key",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": false,
-        "reason": "voucher_signature_invalid",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-            "initialTrust": 1.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "name": "self issued",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": false,
-        "reason": "voucher_self_issued",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-            "initialTrust": 1.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z4ofmoGNMAEpHHR5ZyuJUgNEucSCptMUNQ39HLHajJ1SNqg7iNRhZ3xNsc8eJ4L3s8b9Am2BrjKTKJEmprSNJ6p49",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "",
-        "name": "no key",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": false,
-        "reason": "voucher_unverified:no validator key supplied",
-        "voucher": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "credentialSubject": {
-            "decayLambda": 0.001,
-            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-            "initialTrust": 1.0
-          },
-          "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-          "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "proof": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "created": "2026-07-01T00:00:00Z",
-            "cryptosuite": "eddsa-jcs-2022",
-            "proofPurpose": "assertionMethod",
-            "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-            "type": "DataIntegrityProof",
-            "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-          },
-          "type": [
-            "VerifiableCredential",
-            "SessionVoucher"
-          ],
-          "validFrom": "2026-07-01T00:00:00Z",
-          "validUntil": "2026-07-01T01:00:00Z"
-        }
-      },
-      {
-        "key": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "name": "not a voucher",
-        "now": "2026-07-01T00:10:00Z",
-        "ok": false,
-        "reason": "voucher_malformed:credential type must include SessionVoucher, got []",
-        "voucher": {
-          "a": 1
-        }
-      }
-    ],
-    "quorum": {
-      "now": "2026-07-01T00:10:00Z",
-      "ok": false,
-      "reason": "voucher_quorum_not_met:1<2",
-      "threshold": 2,
-      "validators": [
-        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
-      ],
-      "voucher": {
-        "@context": [
-          "https://www.w3.org/ns/credentials/v2"
-        ],
-        "credentialSubject": {
-          "decayLambda": 0.001,
-          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-          "initialTrust": 1.0
-        },
-        "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "proof": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "created": "2026-07-01T00:00:00Z",
-          "cryptosuite": "eddsa-jcs-2022",
-          "proofPurpose": "assertionMethod",
-          "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-          "type": "DataIntegrityProof",
-          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-        },
-        "type": [
-          "VerifiableCredential",
-          "SessionVoucher"
-        ],
-        "validFrom": "2026-07-01T00:00:00Z",
-        "validUntil": "2026-07-01T01:00:00Z"
-      }
-    },
-    "trust": {
-      "now": "2026-07-01T00:10:00Z",
-      "passed": true,
-      "threshold": 0.5,
-      "trust": 0.5488116360940265,
-      "voucher": {
-        "@context": [
-          "https://www.w3.org/ns/credentials/v2"
-        ],
-        "credentialSubject": {
-          "decayLambda": 0.001,
-          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
-          "initialTrust": 1.0
-        },
-        "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "proof": {
-          "@context": [
-            "https://www.w3.org/ns/credentials/v2"
-          ],
-          "created": "2026-07-01T00:00:00Z",
-          "cryptosuite": "eddsa-jcs-2022",
-          "proofPurpose": "assertionMethod",
-          "proofValue": "z5nooww6wqk9r7t6LzavToyvmXGmiHhsx1LMdFCNGkeGhn2UvRAcokZqWg74cJMn2YS7qNk8XACsV39g7aAVsPXgg",
-          "type": "DataIntegrityProof",
-          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
-        },
-        "type": [
-          "VerifiableCredential",
-          "SessionVoucher"
-        ],
-        "validFrom": "2026-07-01T00:00:00Z",
-        "validUntil": "2026-07-01T01:00:00Z"
-      }
-    }
   }
 }

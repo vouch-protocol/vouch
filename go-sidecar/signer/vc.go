@@ -22,7 +22,7 @@ const (
 	VouchContextV1      = "https://vouch-protocol.com/contexts/v1"
 	VCType              = "VerifiableCredential"
 	VouchCredentialType = "VouchCredential"
-	SessionVoucherType  = "SessionVoucher"
+	LivePassType        = "LivePass"
 	ProtocolVersion     = "1.0"
 )
 

@@ -18,8 +18,8 @@ A heartbeat that does not reveal the secret committed in the last accepted
 one is rejected, and the chain stays broken from then on: a later heartbeat
 with the right reveal does not repair it (CanaryVerifier.reset does).
 Verifiers SHOULD treat a broken canary chain as immediate revocation of the
-SessionVoucher: the agent has either failed or been compromised. A heartbeat
-that simply never arrives is caught by the validator's missed-interval limit
+LivePass: the agent has either failed or been compromised. A heartbeat
+that simply never arrives is caught by the vitals service's missed-interval limit
 (vouch.heartbeat), not by the chain.
 
 Wire format (embedded in heartbeat_request per §11.3):
@@ -248,7 +248,7 @@ class CanaryVerifier:
       # Second heartbeat must reveal the prior secret.
       ok = verifier.observe(commitment_1, reveal_of_0)
       if not ok:
-        reject_session_voucher()
+        reject_live_pass()
 
     `observe` returns False if the reveal does not match the prior
     commitment, indicating a broken chain (the agent skipped an

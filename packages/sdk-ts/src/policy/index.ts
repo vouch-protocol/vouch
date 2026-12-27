@@ -152,12 +152,12 @@ export interface RoboticsPolicy {
   maxItems: number;
 }
 
-export interface ValidatorPolicy {
+export interface VitalsPolicy {
   agents: string[];
   acceptAnyDidKey: boolean;
   interval: number;
   maxMissed: number;
-  voucherValidity: number;
+  livePassValidity: number;
   requireAudience: boolean;
   quorumMembers: string[];
   initialTrust: number;
@@ -169,11 +169,11 @@ export interface ValidatorPolicy {
 }
 
 export interface HeartbeatPolicy {
-  trustedValidators: string[];
+  vitals: string[];
   quorum: number;
-  client: { validator?: string; interval: number };
-  /** Undefined when the policy has no `heartbeat.validator` section. */
-  validator?: ValidatorPolicy;
+  client: { vitals?: string; interval: number };
+  /** Undefined when the policy has no `heartbeat.vitalsService` section. */
+  vitalsService?: VitalsPolicy;
 }
 
 export interface SigningPolicy {
@@ -265,8 +265,8 @@ const LIMITS: Record<string, [number, number]> = {
   intentSealMaxAge: [1, DAY],
   fetchBudget: [1, 300],
   clientInterval: [1, DAY],
-  validatorInterval: [1, DAY],
-  voucherValidity: [1, 30 * DAY],
+  vitalsInterval: [1, DAY],
+  livePassValidity: [1, 30 * DAY],
   maxTtl: [1, 30 * DAY],
   maxRequestAge: [1, DAY],
   defaultValidity: [1, MAX_LIFETIME_LIMIT],
@@ -684,12 +684,12 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
   }
 }
 
-function readValidator(r: Reader, value: unknown): ValidatorPolicy {
-  const p = '/heartbeat/validator';
-  const s = r.obj(value, p, ['agents', 'acceptAnyDidKey', 'interval', 'maxMissed', 'voucherValidity', 'requireAudience', 'quorumMembers', 'initialTrust', 'decayLambda', 'maxTtl', 'scope', 'maxRequestAge', 'requireActionLeafHashes']);
+function readVitals(r: Reader, value: unknown): VitalsPolicy {
+  const p = '/heartbeat/vitalsService';
+  const s = r.obj(value, p, ['agents', 'acceptAnyDidKey', 'interval', 'maxMissed', 'livePassValidity', 'requireAudience', 'quorumMembers', 'initialTrust', 'decayLambda', 'maxTtl', 'scope', 'maxRequestAge', 'requireActionLeafHashes']);
   const members = r.dids(s, 'quorumMembers', p, false, 16);
   if (Array.isArray(s.quorumMembers) && s.quorumMembers.length === 1) {
-    r.err(`${p}/quorumMembers`, 'must name no validators, or 2 to 16');
+    r.err(`${p}/quorumMembers`, 'must name no vitals services, or 2 to 16');
   }
   let scope = ['agent_actions'];
   if (own(s, 'scope')) {
@@ -698,15 +698,15 @@ function readValidator(r: Reader, value: unknown): ValidatorPolicy {
     const names = items.map((item, i) => r.name(item, `${p}/scope/${i}`));
     if (items.length > 0 && names.every((n) => n !== undefined)) scope = names as string[];
   }
-  const interval = r.seconds(s, 'interval', p, 60, 'validatorInterval');
-  const voucher = r.seconds(s, 'voucherValidity', p, 120, 'voucherValidity');
-  if (voucher < interval) r.err(`${p}/voucherValidity`, 'a voucher must last at least one interval');
+  const interval = r.seconds(s, 'interval', p, 60, 'vitalsInterval');
+  const livePass = r.seconds(s, 'livePassValidity', p, 120, 'livePassValidity');
+  if (livePass < interval) r.err(`${p}/livePassValidity`, 'a live pass must last at least one interval');
   return {
     agents: r.dids(s, 'agents', p, false, 100000),
     acceptAnyDidKey: r.bool(s, 'acceptAnyDidKey', p, false),
     interval,
     maxMissed: r.int(s, 'maxMissed', p, 2, 0, 1000),
-    voucherValidity: voucher,
+    livePassValidity: livePass,
     requireAudience: r.bool(s, 'requireAudience', p, true),
     quorumMembers: members,
     initialTrust: r.number(s, 'initialTrust', p, 1, 0, 1),
@@ -897,18 +897,18 @@ export function policyFromObject(
   };
 
   // heartbeat
-  const h = r.obj(doc.heartbeat, '/heartbeat', ['trustedValidators', 'quorum', 'client', 'validator']);
-  const cl = r.obj(h.client, '/heartbeat/client', ['validator', 'interval']);
-  let url = r.string(cl, 'validator', '/heartbeat/client', 2048);
+  const h = r.obj(doc.heartbeat, '/heartbeat', ['vitals', 'quorum', 'client', 'vitalsService']);
+  const cl = r.obj(h.client, '/heartbeat/client', ['vitals', 'interval']);
+  let url = r.string(cl, 'vitals', '/heartbeat/client', 2048);
   if (url !== undefined && !URL_RE.test(url)) {
-    r.err('/heartbeat/client/validator', 'must be an http:// or https:// URL');
+    r.err('/heartbeat/client/vitals', 'must be an http:// or https:// URL');
     url = undefined;
   }
   const heartbeat: HeartbeatPolicy = {
-    trustedValidators: r.dids(h, 'trustedValidators', '/heartbeat', false, 16),
+    vitals: r.dids(h, 'vitals', '/heartbeat', false, 16),
     quorum: r.int(h, 'quorum', '/heartbeat', 1, 1, 16),
-    client: { validator: url, interval: r.seconds(cl, 'interval', '/heartbeat/client', 60, 'clientInterval') },
-    validator: own(h, 'validator') ? readValidator(r, h.validator) : undefined,
+    client: { vitals: url, interval: r.seconds(cl, 'interval', '/heartbeat/client', 60, 'clientInterval') },
+    vitalsService: own(h, 'vitalsService') ? readVitals(r, h.vitalsService) : undefined,
   };
 
   // signing
@@ -950,8 +950,8 @@ export function policyFromObject(
   if (trust.acceptDelegates === true && trust.roots.length === 0) {
     r.err('/trust/acceptDelegates', 'accepting delegates needs trust.roots');
   }
-  if (heartbeat.quorum > Math.max(1, heartbeat.trustedValidators.length)) {
-    r.err('/heartbeat/quorum', 'quorum is larger than the number of trusted validators');
+  if (heartbeat.quorum > Math.max(1, heartbeat.vitals.length)) {
+    r.err('/heartbeat/quorum', 'quorum is larger than the number of trusted vitals services');
   }
   if (r.errors.length > 0) throw new PolicyError(r.errors.join('\n'));
   return Object.freeze({

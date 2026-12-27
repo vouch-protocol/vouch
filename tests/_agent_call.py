@@ -32,16 +32,16 @@ class Verdict:
     reasons: List[str] = field(default_factory=list)
     passport: Any = None
     decision: Any = None
-    had_voucher: bool = True
+    had_live_pass: bool = True
 
     @property
     def identity_ok(self) -> bool:
         return self.ok or (self.decision is not None and self.decision.reason not in _FAILED)
 
     @property
-    def voucher_ok(self) -> Optional[bool]:
+    def live_pass_ok(self) -> Optional[bool]:
         if self.decision is None or self.decision.allowed:
-            return True if self.had_voucher else None
+            return True if self.had_live_pass else None
         return self.decision.reason != "no live session"
 
     @property
@@ -80,8 +80,8 @@ def _multikey(key: Any) -> Optional[str]:
     return None if coerced is None else encode_ed25519_public(raw_public_key(coerced))
 
 
-def _issuers_of(voucher: Any) -> List[str]:
-    one = voucher[0] if isinstance(voucher, (list, tuple)) and voucher else voucher
+def _issuers_of(live_pass: Any) -> List[str]:
+    one = live_pass[0] if isinstance(live_pass, (list, tuple)) and live_pass else live_pass
     issuer = one.get("issuer") if isinstance(one, dict) else None
     items = issuer if isinstance(issuer, list) else [issuer]
     out = []
@@ -97,21 +97,21 @@ def agent_call(
     credential: Any,
     *,
     public_key: Any = None,
-    session_voucher: Any = None,
-    voucher_public_key: Any = None,
+    live_pass: Any = None,
+    live_pass_public_key: Any = None,
     trust_threshold: Optional[float] = None,
     at_time: Any = None,
     clock_skew_seconds: int = 30,
     consequence: str = "routine",
     last_seen_authority_epoch: Any = None,
-    voucher_authority_epoch: Any = None,
+    live_pass_authority_epoch: Any = None,
     current_authority_status: Optional[str] = None,
     live_cosign_ok: Optional[bool] = None,
     check_status: bool = True,
     trusted_roots: Any = None,
     allow_did_resolution: bool = True,
-    expected_validators: Any = None,
-    voucher_threshold: Optional[int] = None,
+    expected_vitals: Any = None,
+    live_pass_threshold: Optional[int] = None,
     authority_state: Any = None,
     trusted_authorities: Any = None,
     equivocations: Any = None,
@@ -149,40 +149,40 @@ def agent_call(
             list(trusted_roots) if not isinstance(trusted_roots, str) else [trusted_roots]
         )
 
-    validators: List[str] = []
+    vitals_services: List[str] = []
     quorum = 1
-    if voucher_threshold is not None and expected_validators is None:
-        raise ValueError("voucher_threshold needs expected_validators")
-    if expected_validators is not None:
-        if isinstance(expected_validators, dict):
-            for did, key in expected_validators.items():
-                validators.append(did)
+    if live_pass_threshold is not None and expected_vitals is None:
+        raise ValueError("live_pass_threshold needs expected_vitals")
+    if expected_vitals is not None:
+        if isinstance(expected_vitals, dict):
+            for did, key in expected_vitals.items():
+                vitals_services.append(did)
                 trust["keys"][did] = _multikey(key)
         else:
-            validators.extend(expected_validators)
-        quorum = voucher_threshold if voucher_threshold is not None else len(validators)
+            vitals_services.extend(expected_vitals)
+        quorum = live_pass_threshold if live_pass_threshold is not None else len(vitals_services)
         if (
             not isinstance(quorum, int)
             or isinstance(quorum, bool)
-            or not 1 <= quorum <= len(validators)
+            or not 1 <= quorum <= len(vitals_services)
         ):
-            raise ValueError(f"threshold must be a whole number from 1 to {len(validators)}")
-    elif voucher_public_key is not None:
-        if isinstance(voucher_public_key, str) and voucher_public_key.startswith("did:key:"):
-            validators.append(voucher_public_key)
+            raise ValueError(f"threshold must be a whole number from 1 to {len(vitals_services)}")
+    elif live_pass_public_key is not None:
+        if isinstance(live_pass_public_key, str) and live_pass_public_key.startswith("did:key:"):
+            vitals_services.append(live_pass_public_key)
         else:
-            named = _issuers_of(session_voucher) or ["did:web:validator.invalid"]
-            validators.append(named[0])
-            trust["keys"][named[0]] = _multikey(voucher_public_key)
+            named = _issuers_of(live_pass) or ["did:web:vitals.invalid"]
+            vitals_services.append(named[0])
+            trust["keys"][named[0]] = _multikey(live_pass_public_key)
 
     asked = any(
         x is not None
-        for x in (voucher_public_key, expected_validators, voucher_threshold, trust_threshold)
+        for x in (live_pass_public_key, expected_vitals, live_pass_threshold, trust_threshold)
     )
-    if asked and not validators:
+    if asked and not vitals_services:
         from vouch.keys import generate_identity
 
-        validators.append(generate_identity().did)  # nobody's voucher counts
+        vitals_services.append(generate_identity().did)  # nobody's live_pass counts
     tier: Dict[str, Any] = {"requireSession": asked}
     if trust_threshold is not None:
         tier["trustThreshold"] = trust_threshold
@@ -209,23 +209,23 @@ def agent_call(
                 else "critical": tier
             }
         },
-        "heartbeat": {"trustedValidators": validators, "quorum": max(1, quorum)}
-        if validators
+        "heartbeat": {"vitals": vitals_services, "quorum": max(1, quorum)}
+        if vitals_services
         else {},
         "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
     }
-    if not validators:
+    if not vitals_services:
         del document["heartbeat"]
     policy = Policy.from_dict(document, env={})
 
-    def source(_issuer: str, _voucher: Any) -> AuthorityFacts:
+    def source(_issuer: str, _live_pass: Any) -> AuthorityFacts:
         return AuthorityFacts(
             last_seen_epoch=last_seen_authority_epoch,
             current_status=current_authority_status,
             live_cosign_ok=live_cosign_ok,
             state=authority_state,
             trusted_authorities=trusted_authorities,
-            voucher_epoch=voucher_authority_epoch,
+            live_pass_epoch=live_pass_authority_epoch,
             equivocations=equivocations,
             equivocation_keys=equivocation_keys,
         )
@@ -258,26 +258,26 @@ def agent_call(
         intent.get("action") if isinstance(intent.get("action"), str) else "-",
         intent.get("resource") if isinstance(intent.get("resource"), str) else "",
         tier=consequence,
-        session_voucher=session_voucher,
+        live_pass=live_pass,
     )
     if _async:
 
         async def later() -> Verdict:
-            return _verdict(await guard.acheck(parsed, call), session_voucher)
+            return _verdict(await guard.acheck(parsed, call), live_pass)
 
         return later()
-    return _verdict(guard.check(parsed, call), session_voucher)
+    return _verdict(guard.check(parsed, call), live_pass)
 
 
-def _verdict(decision: Any, session_voucher: Any) -> Verdict:
+def _verdict(decision: Any, live_pass: Any) -> Verdict:
     if decision.allowed:
-        return Verdict(True, [], decision.passport, decision, session_voucher is not None)
+        return Verdict(True, [], decision.passport, decision, live_pass is not None)
     reasons = [decision.note or _FAILED.get(decision.reason, decision.reason)]
     if decision.reason in _FAILED and not decision.note:
         reasons = [_FAILED[decision.reason]]
     if decision.detail == "replay store unavailable":
         reasons = ["replay_store_unavailable"]
-    return Verdict(False, reasons, decision.passport, decision, session_voucher is not None)
+    return Verdict(False, reasons, decision.passport, decision, live_pass is not None)
 
 
 def agent_call_async(credential: Any, **kwargs: Any) -> Any:

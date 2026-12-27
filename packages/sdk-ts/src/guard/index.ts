@@ -26,6 +26,6 @@ export { checkRequest, refusalResponse, statusFor } from './http';
 export type { CheckRequestOptions, PeerCertificateOptions } from './http';
 export const CREDENTIAL_ARG = 'credential';
 export const CREDENTIAL_META_KEY = 'com.vouch-protocol/credential';
-export const SESSION_VOUCHER_META_KEY = 'com.vouch-protocol/session-voucher';
+export const LIVE_PASS_META_KEY = 'com.vouch-protocol/live-pass';
 /** In a tool's `_meta`, in an MCP tool listing: what to sign, `{ resource: 'reports/{path}' }`. */
 export const INTENT_META_KEY = 'com.vouch-protocol/intent';

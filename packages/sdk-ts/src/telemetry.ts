@@ -2,7 +2,7 @@
  * OpenTelemetry spans for Vouch Protocol operations. Off by default.
  *
  * Give the SDK a tracer once and every sign, verify, delegate, guard decision
- * and session voucher check becomes a span:
+ * and live pass check becomes a span:
  *
  * ```ts
  * import { trace } from '@opentelemetry/api';
@@ -197,7 +197,7 @@ export function guardAction(action: unknown, allowed: boolean): string | undefin
  * ```ts
  * import { fixedReason } from '@vouch-protocol-official/sdk';
  *
- * console.log(fixedReason('voucher_unverified:no validator key supplied')); // voucher_unverified
+ * console.log(fixedReason('live_pass_unverified:no vitals service key supplied')); // live_pass_unverified
  * ```
  */
 export function fixedReason(reason: unknown): string {

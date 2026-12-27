@@ -251,7 +251,7 @@ If this is unexpected:
 
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
-- For long-running agents, use SessionVoucher with shorter intent credentials
+- For long-running agents, use LivePass with shorter intent credentials
 
 **It ran out during the check.** A check can take a few seconds, for example when
 it looks up a key or a status list on the web. A credential that ends while it is

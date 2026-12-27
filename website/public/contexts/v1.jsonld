@@ -8,7 +8,7 @@
     "type": "@type",
 
     "VouchCredential": "https://vouch-protocol.com/ns/v1#VouchCredential",
-    "SessionVoucher": "https://vouch-protocol.com/ns/v1#SessionVoucher",
+    "LivePass": "https://vouch-protocol.com/ns/v1#LivePass",
     "VouchRootOfTrust": "https://vouch-protocol.com/ns/v1#VouchRootOfTrust",
     "RecognizedIssuerCredential": "https://vouch-protocol.com/ns/v1#RecognizedIssuerCredential",
     "AgentIdentityCredential": "https://vouch-protocol.com/ns/v1#AgentIdentityCredential",
