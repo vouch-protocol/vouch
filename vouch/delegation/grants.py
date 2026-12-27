@@ -312,6 +312,25 @@ def is_grant_intent(intent: Any) -> bool:
     return isinstance(delegatee, str) and bool(delegatee)
 
 
+#: How a refusal of a ``*`` in a grant starts, in every language and in
+#: ``vouch delegate``.
+GRANT_STAR = "* means nothing special in a grant: wildcards belong in policy rules"
+
+
+def grant_resource_problem(resource: Any) -> Optional[str]:
+    """Why a grant for ``resource`` would cover less than its maker means,
+    with the fix, or None.
+
+    In a grant ``*`` and ``**`` are ordinary characters, so a grant for
+    ``reports/**`` covers only that text and never ``reports/q3``. A grant
+    already covers everything under its resource, so the fix is what stands
+    before the first ``*``. A resource that is a tool's arguments (a JSON
+    object) keeps a ``*`` in a value as it is."""
+    if not isinstance(resource, str) or "*" not in resource:
+        return None
+    return _rule("grantResourceProblem", resource=resource)
+
+
 def parent_grants(parent: ParentCredential) -> List[Dict[str, Any]]:
     """The grants a parent stands for, root first.
 

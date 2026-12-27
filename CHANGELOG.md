@@ -152,6 +152,8 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Changed
 
+- **Every package now says "Vouch Protocol" first, so it is easier to find.** On PyPI, npm, crates.io, NuGet, Maven and the MCP registry, each package has the same one-line description and the same search words. The MCP server is listed as "Vouch Protocol MCP Signer". Install names stay the same.
+- **The old package folders are gone.** `vouch-mcp` is now `vouch-mcp-signer`, and `vouch-langchain`, `vouch-crewai`, `vouch-langgraph`, `vouch-openai`, `vouch-a2a`, `vouch-goose`, `vouch-mlflow` and `vouch-safetensors` are now extras of `vouch-protocol` (for example `pip install "vouch-protocol[langchain]"`). Their last releases already point to the new names, so nothing changes for you.
 - **A did:webvh log or a status list must say how long it is.** The server's answer needs a `Content-Length` header or chunked encoding, in every language. An answer that only ends when the connection closes is refused with "the answer has no Content-Length and is not chunked". Ordinary web servers already send one of these. A DID document is read as before.
 - **A saved status list must give its length as a whole number.** `StatusList.from_state_dict` now refuses a length written as `131072.0`, `true` or text, as every other language already did.
 - **Agent history reads JSON the way the core does.** A line or file that gives the same name twice, or holds `NaN` or `Infinity`, is shown as unreadable. Before, Python kept the last copy of a repeated name.
@@ -315,6 +317,11 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **Go now says why `PinnedDID` cannot check a signed scope.** A scope is someone's say over your robot, so the check needs the signer's key. Its name alone is not enough. Every language refuses this. Go now adds what to pass: `BareKey(key)` or `KeyFor(did, key)`.
+- **`delegate` stops a grant with a `*` in it, in every language.** In a grant, `*` is an ordinary character, so a grant for `reports/**` would not cover `reports/q3`. Wildcards belong in policy rules. A grant already covers everything under its resource, so `delegate` now refuses and says what to grant instead: `reports`. `vouch delegate` says it in the same words.
+- **A grant with a `*` made some other way now says why it covers nothing below it.** Signing under such a grant still fails, and the refusal now explains that `*` is an ordinary character in a grant.
+- **Java: `RootOfTrust.generateDidKeyIdentity()` now gives an `AgentIdentity`,** like the other languages. Old code that stores it as a `VouchAgent` still compiles.
+- **Rust: `CallOptions` and `CallError` can be imported from `vouch_core::sdk`,** next to the other call types.
 - **An `Agent` can give its copies their own identity.** In Python, `issue_replica_identity(agent, ...)` stopped with a `TypeError` when `agent` was an `Agent`. It worked only with a `Signer`. Now both work, for example `issue_replica_identity(Agent(), action="read", target="crm", resource="customers")`.
 - **TypeScript takes an `Agent` for its copies too.** `issueReplicaIdentity(agent, ...)` worked with an `Agent`, but TypeScript showed a type error for it. Now it is accepted, as the help pages show.
 - **With `--lapse-requires-reset`, a lapsed heartbeat session waits for your reset.** Use it with `--session-lineage enforce`. A session that stays quiet for too long now counts as lapsed even if no late heartbeat arrives. It stays that way until you clear it with `POST /reset`, also after the vitals service restarts. A session that was still beating at the restart goes on as before. Agents you list in `heartbeat.vitalsService.agents` always have room. New agents you did not list are turned away while the room for them is full of lapsed sessions. To clear all of those at once, send `POST /reset` with `{"unlisted_lapsed": true}`.
