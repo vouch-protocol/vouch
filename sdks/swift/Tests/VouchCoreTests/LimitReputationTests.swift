@@ -1,0 +1,142 @@
+import Foundation
+import XCTest
+
+@testable import VouchCore
+
+/// Every member `want` names is in `got`; numbers agree within 1e-12.
+private func holds(_ want: Json, _ got: Json) -> Bool {
+    switch (want, got) {
+    case (.number(let a), .number(let b)):
+        return abs((Double(a) ?? .nan) - (Double(b) ?? .nan)) <= 1e-12
+    case (.object(let members), .object):
+        return members.allSatisfy { member in got[member.name].map { holds(member.value, $0) } ?? false }
+    case (.array(let a), .array(let b)):
+        return a.count == b.count && zip(a, b).allSatisfy { holds($0, $1) }
+    default:
+        return want.text == got.text
+    }
+}
+
+final class LimitReputationTests: XCTestCase {
+    func testSharedReputationVectors() throws {
+        let cases = limitList(try limitVector("reputation")["cases"])
+        XCTAssertGreaterThan(cases.count, 50)
+        var stores: [String: MemoryLimitStore] = [:]
+        for one in cases {
+            let request = try XCTUnwrap(one["request"])
+            let got: Json
+            if let name = one["store"]?.string {
+                let store = stores[name] ?? MemoryLimitStore()
+                stores[name] = store
+                let members = try XCTUnwrap(request.members)
+                got = try Limits.run(
+                    store, try XCTUnwrap(request["fn"]?.string),
+                    members.filter { $0.name != "fn" }.map { ($0.name, $0.value) })
+            } else {
+                do {
+                    got = try JsonReader.read(limitsRules(requestJson: request.text))
+                } catch CoreError.Core(let message) {
+                    got = .object([Json.Member("error", .string(message))])
+                }
+            }
+            let want = try XCTUnwrap(one["expect"])
+            // The core's words for a refused request differ by the error's wrapping.
+            if want["error"] != nil {
+                XCTAssertNotNil(got["error"], "\(one["name"]?.string ?? "")")
+                continue
+            }
+            XCTAssertTrue(holds(want, got), "\(one["name"]?.string ?? ""): want \(want.text) got \(got.text)")
+        }
+    }
+
+    func testEngine() throws {
+        let path = limitFile()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        func engine() -> ReputationEngine { ReputationEngine(FileLimitStore(path)) }
+        let did = "did:web:a.example"
+        XCTAssertEqual(try engine().getScore(did).score, 50)
+        XCTAssertEqual(try engine().recordSuccess(did), 51)
+        XCTAssertEqual(try engine().recordFailure(did), 49)
+        XCTAssertEqual(try engine().slash(did, amount: 30), 19)
+        XCTAssertEqual(try engine().boost(did, amount: 1), 20)
+        let standing = try engine().getScore(did)
+        XCTAssertEqual(standing.totalActions, 2)
+        XCTAssertEqual(standing.tier, "untrusted")
+        XCTAssertNotNil(standing.lastActionAt)
+        try engine().reset(did)
+        XCTAssertEqual(try engine().getScore(did).score, 50)
+        XCTAssertThrowsError(try engine().slash(did, amount: .nan))
+
+        try "junk".write(toFile: path, atomically: false, encoding: .utf8)
+        XCTAssertThrowsError(try engine().getScore(did)) { error in
+            XCTAssertEqual((error as? LimitRefused)?.reasons, ["limit_store_unavailable"])
+        }
+    }
+
+    func testReceiptsLedgerDisputesAndProofs() throws {
+        let party = try VouchAgent.create()
+        let agent = try VouchAgent.create()
+        let arbiter = try VouchAgent.create()
+        let partyKey = try Multikey.encodeEd25519Public(party.publicKey)
+        let arbiterKey = try Multikey.encodeEd25519Public(arbiter.publicKey)
+        let agentKey = try Multikey.encodeEd25519Public(agent.publicKey)
+
+        let good = try buildStateReceipt(
+            party, agent: agent.did, interactionId: "i-1", action: "pay", result: "success", slaMet: true)
+        let penalty = try buildPenaltyReceipt(party, agent: agent.did, interactionId: "i-2", kind: "fraud")
+        XCTAssertTrue(try verifyStateReceipt(good, publicKey: partyKey, subject: agent.did).ok)
+        XCTAssertFalse(try verifyStateReceipt(good, publicKey: arbiterKey).ok)
+        XCTAssertTrue(try verifyPenaltyReceipt(penalty, publicKey: partyKey).ok)
+        XCTAssertFalse(try verifyStateReceipt(penalty, publicKey: partyKey).ok)
+
+        let ledger = ReputationLedger(resolver: { $0 == party.did ? partyKey : nil })
+        XCTAssertNil(try ledger.root(agent.did))
+        XCTAssertTrue(try ledger.append(good))
+        XCTAssertFalse(try ledger.append(good))
+        XCTAssertTrue(try ledger.append(penalty))
+        XCTAssertThrowsError(try ledger.append(good.replacingOccurrences(of: "\"pay\"", with: "\"paid\"")))
+        let stranger = try buildStateReceipt(
+            arbiter, agent: agent.did, interactionId: "i-3", action: "pay", result: "success")
+        XCTAssertThrowsError(try ledger.append(stranger))
+        XCTAssertEqual(ledger.count(agent.did), 2)
+        let before = try ledger.score(agent.did)
+        let root = try XCTUnwrap(ledger.root(agent.did))
+
+        let dispute = try buildDispute(agent, receipt: penalty, reason: "not mine")
+        XCTAssertTrue(try verifyDispute(dispute, publicKey: agentKey).ok)
+        XCTAssertTrue(dispute.contains(try receiptDigest(penalty)))
+        let resolution = try buildDisputeResolution(arbiter, dispute: dispute, upheld: true)
+        XCTAssertTrue(try verifyDisputeResolution(resolution, publicKey: arbiterKey).ok)
+        XCTAssertThrowsError(try ledger.applyResolution(resolution, arbiterPublicKey: partyKey))
+        XCTAssertTrue(try ledger.applyResolution(resolution, arbiterPublicKey: arbiterKey))
+        XCTAssertEqual(ledger.receipts(agent.did), [good])
+        XCTAssertGreaterThan(try ledger.score(agent.did).composite, before.composite)
+        XCTAssertNotEqual(try ledger.root(agent.did), root)
+
+        let snapshot = try ledger.snapshot(party, agent: agent.did, validSeconds: 600)
+        XCTAssertTrue(try verifyReputationCredential(snapshot, publicKey: partyKey, subject: agent.did).ok)
+        XCTAssertFalse(
+            try verifyReputationCredential(snapshot, publicKey: partyKey, at: Date(timeIntervalSinceNow: 3600)).ok)
+        let score = try ledger.score(agent.did)
+        let policy = ReputationPolicy(minComposite: 1)
+        XCTAssertTrue(
+            try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: partyKey).allowed)
+        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: party.did, publicKey: partyKey).allowed)
+        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: nil).allowed)
+        XCTAssertFalse(
+            try evaluateReputation(score, ReputationPolicy(minComposite: 101), subject: agent.did).allowed)
+        XCTAssertNoThrow(try evaluateReputation(score, policyForStakes("low"), subject: agent.did))
+        XCTAssertThrowsError(try evaluateReputation(score, policyForStakes("huge"), subject: agent.did))
+
+        let wanted = [ReputationPredicate("composite", ">=", 1)]
+        let proof = try buildReputationProof(
+            party, agent: agent.did, score: score, predicates: wanted, audience: "shop")
+        XCTAssertTrue(try verifyReputationProof(proof, publicKey: partyKey, require: wanted, audience: "shop").ok)
+        XCTAssertFalse(try verifyReputationProof(proof, publicKey: partyKey, audience: "bank").ok)
+        XCTAssertFalse(
+            try verifyReputationProof(
+                proof, publicKey: partyKey, require: [ReputationPredicate("composite", ">=", 99)]
+            ).ok)
+        XCTAssertTrue(try reputationPointer(registry: "https://r.example").contains("AccountabilityRecord"))
+    }
+}
