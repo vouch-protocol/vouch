@@ -47,6 +47,9 @@ public final class Guard {
 
     private static final Logger LOGGER = Logger.getLogger("vouch.guard");
 
+    /** Where a guard says where it records, and when it cannot. */
+    private static final Logger AUDIT = Logger.getLogger("vouch.audit");
+
     private final String policy;
     private final GuardNative.Core core;
     private final RevokedList revoked;
@@ -58,6 +61,7 @@ public final class Guard {
     private final String escrowKey;
     private final long fetchBudget;
     private volatile String told;
+    private final Recording recording;
 
     /**
      * A guard for a policy.
@@ -93,6 +97,16 @@ public final class Guard {
         request.put("revokedList", listed);
         GuardNative.askOrFail(core::guardRules, request, policy.source());
         sayAtStart(listed);
+        this.recording = startRecording(policy, options.audit);
+    }
+
+    /**
+     * The file this guard records each decision in (new in 4.5.0).
+     *
+     * @return the file's whole path, or null when recording is off
+     */
+    public String auditPath() {
+        return recording == null ? null : recording.path;
     }
 
     /**
@@ -224,12 +238,14 @@ public final class Guard {
      * @return the decision
      */
     public Decision check(String credential, Call call) {
-        return decided(() -> call == null ? null : call.action(), () -> decide(credential, call.toJson(), null));
+        return decided(() -> call == null ? null : call.action(), () -> decide(credential, call.toJson(), null),
+                () -> shown("resource", call == null ? null : call.action(), call == null ? null : call.resource()));
     }
 
     /** {@link #check} for a call that is in the core's own form already. */
     Decision checkJson(String credential, Map<String, Object> call) {
-        return decided(() -> JsonReader.string(call, "action"), () -> decide(credential, call, null));
+        return decided(() -> JsonReader.string(call, "action"), () -> decide(credential, call, null),
+                () -> shown("resource", text(call, "action"), text(call, "resource")));
     }
 
     /**
@@ -285,6 +301,8 @@ public final class Guard {
      */
     public Decision checkToolCall(String paramsJson, Tool tool) {
         String[] action = {null};
+        // The call as the trail shows it: never its arguments.
+        String[] logResource = {null};
         return decided(() -> action[0], () -> {
             Map<String, Object> request = new LinkedHashMap<>();
             request.put("fn", "toolCall");
@@ -301,8 +319,9 @@ public final class Guard {
             // The call goes back to the core exactly as it came: it can say that it must be refused.
             Map<String, Object> call = GuardNative.object(read.get("call"));
             action[0] = JsonReader.string(call, "action");
+            logResource[0] = text(call, "logResource");
             return decide((String) credential, call, GuardNative.object(read.get("arguments")));
-        });
+        }, () -> shown("logResource", action[0], logResource[0]));
     }
 
     // -- the decision ---------------------------------------------------------
@@ -312,8 +331,12 @@ public final class Guard {
         Decision run() throws Exception;
     }
 
-    /** Runs the work and logs its decision. Whatever goes wrong on the way is a refusal. */
-    private Decision decided(Supplier<String> action, Work work) {
+    /**
+     * Runs the work, logs its decision and records it. Whatever goes wrong on
+     * the way is a refusal. {@code seen} is the call as the audit trail shows
+     * it, read once the work is done.
+     */
+    private Decision decided(Supplier<String> action, Work work, Supplier<Map<String, Object>> seen) {
         Decision decision;
         try {
             decision = Objects.requireNonNull(work.run());
@@ -325,7 +348,121 @@ public final class Guard {
         } catch (Throwable e) {
             decision = Decision.unfinished("the log: " + nameOf(e), action.get());
         }
-        return decision;
+        return recorded(seen, decision);
+    }
+
+    // -- the audit trail ------------------------------------------------------
+
+    /** Where a guard records: the file, whether an entry is required, the policy's id, and whether the file could be written at the start. */
+    private static final class Recording {
+        final String path;
+        final boolean required;
+        final String policyId;
+        final boolean on;
+
+        Recording(String path, boolean required, String policyId, boolean on) {
+            this.path = path;
+            this.required = required;
+            this.policyId = policyId;
+            this.on = on;
+        }
+    }
+
+    /** Works out where this guard records, and checks it can write there. A file named on purpose that cannot be written stops the start. */
+    private Recording startRecording(Policy policy, Audit audit) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("fn", "start");
+        request.put("policy", this.policy);
+        request.put("policyFile", policy.file() == null ? null : policy.file().toString());
+        request.put("folder", Paths.get("").toAbsolutePath().toString());
+        request.put("given", audit == null ? null : audit.given());
+        Map<String, Object> answer;
+        try {
+            answer = GuardNative.ask(core::guardAudit, request);
+        } catch (Vouch.VouchException | IllegalArgumentException e) {
+            throw new PolicyException(policy.source() + ": " + e.getMessage());
+        }
+        String error = text(answer, "error");
+        if (error != null) {
+            throw new PolicyException(error);
+        }
+        say(answer.get("say"));
+        String path = text(answer, "path");
+        if (path == null) {
+            return null;
+        }
+        return new Recording(path, Boolean.TRUE.equals(answer.get("required")), text(answer, "policyId"),
+                Boolean.TRUE.equals(answer.get("ok")));
+    }
+
+    /**
+     * Writes the decision to the audit trail, before it goes back. When the
+     * policy requires an entry and it could not be written, the answer is a
+     * no. A clock or a writer that fails is an entry not written.
+     */
+    private Decision recorded(Supplier<Map<String, Object>> seen, Decision decision) {
+        Recording r = recording;
+        if (r == null || !(r.on || r.required)) {
+            return decision;
+        }
+        boolean written = false;
+        try {
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("allowed", decision.allowed());
+            d.put("reason", decision.reason());
+            d.put("code", decision.code());
+            d.put("issuer", decision.issuer());
+            d.put("ruleId", decision.ruleId());
+            d.put("passport", decision.passport());
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("fn", "record");
+            request.put("path", r.path);
+            request.put("now", clock.instant().truncatedTo(ChronoUnit.MICROS).toString());
+            request.put("policyId", r.policyId);
+            request.put("call", seen.get());
+            request.put("decision", d);
+            Map<String, Object> answer = GuardNative.ask(core::guardAudit, request);
+            written = Boolean.TRUE.equals(answer.get("written"));
+            say(answer.get("say"));
+        } catch (Throwable e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            // Not written.
+        }
+        if (written || !r.required) {
+            return decision;
+        }
+        Decision refused = Decision.auditNotWritten(decision);
+        try {
+            log.write(refused.log(), refused);
+        } catch (Throwable e) {
+            // It is a refusal either way.
+        }
+        return refused;
+    }
+
+    /** Says what the core said about the audit trail, if anything, on the logger {@code vouch.audit}. */
+    private static void say(Object said) {
+        if (!(said instanceof Map)) {
+            return;
+        }
+        Map<?, ?> say = (Map<?, ?>) said;
+        if (say.get("text") instanceof String) {
+            AUDIT.log("warning".equals(say.get("level")) ? Level.WARNING : Level.INFO, (String) say.get("text"));
+        }
+    }
+
+    /** The call as the audit trail shows it. */
+    private static Map<String, Object> shown(String name, String action, String resource) {
+        Map<String, Object> call = new LinkedHashMap<>();
+        call.put("action", action);
+        call.put(name, resource);
+        return call;
+    }
+
+    /** A member that is text, or null. */
+    private static String text(Map<String, Object> map, String name) {
+        Object value = map.get(name);
+        return value instanceof String ? (String) value : null;
     }
 
     /**
@@ -609,6 +746,7 @@ public final class Guard {
         final Map<String, Ask> sources = new LinkedHashMap<>();
         DidVersions versions = DidVersions.SHARED;
         private String escrowKey;
+        private Audit audit;
 
         /** The settings a guard has by itself. */
         public Options() {}
@@ -741,6 +879,23 @@ public final class Guard {
          */
         public Options log(Log log) {
             this.log = Objects.requireNonNull(log, "log");
+            return this;
+        }
+
+        /**
+         * Where the guard records each decision (new in 4.5.0):
+         * {@link Audit#off()}, {@link Audit#file(String)} or
+         * {@link Audit#defaultPlace()}, each with {@link Audit#required()} if
+         * you like. Leave it out for the policy's {@code "audit"}, and without
+         * that for {@code vouch-audit.jsonl} next to the policy file. Where the
+         * guard records, and when it cannot, goes to the
+         * {@code java.util.logging} logger named {@code vouch.audit}.
+         *
+         * @param audit the setting
+         * @return this
+         */
+        public Options audit(Audit audit) {
+            this.audit = Objects.requireNonNull(audit, "audit");
             return this;
         }
     }

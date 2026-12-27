@@ -1678,6 +1678,13 @@ public func grantDigest(grantJson: String)throws  -> String {
     )
 })
 }
+public func guardAudit(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_guard_audit(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func guardAuthorityRefusal(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_authority_refusal(
@@ -3946,6 +3953,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_audit() != 961) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_guard_authority_refusal() != 27446) {

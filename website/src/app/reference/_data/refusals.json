@@ -207,6 +207,17 @@
           "sources": [
             "vouch/guard/_engine.py"
           ]
+        },
+        {
+          "reason": "audit not written",
+          "meaning": "The policy requires an audit entry for every call (\"audit\": {\"required\": true}), and the entry for this call could not be written.",
+          "fix": "Make the audit trail's folder writable for the server's user, or name another file with \"audit\": {\"file\": \"...\"}.",
+          "help": "This server must record every call in its audit trail, and it could not record this one, so the call did not run. Try again later, and if it keeps happening, ask the owner of this server to check where its audit trail is kept.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py"
+          ],
+          "newIn": "4.5.0"
         }
       ]
     },

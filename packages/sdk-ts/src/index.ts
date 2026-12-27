@@ -199,7 +199,12 @@ export type {
   Resource,
   Amount,
   EpochSource,
+  AuditOptions,
+  AuditSetting,
 } from './guard/index';
+// Every decision recorded in an audit trail by default (new in 4.5.0): the
+// refusal when the policy requires an entry and it could not be written.
+export { REASON_AUDIT_NOT_WRITTEN } from './guard/index';
 // Stop an agent, or one grant, at this server from code, and let it in again
 // (new in 4.5.0, Node only): the same list `vouch revoke` changes.
 export { revoke, unrevoke, revoked } from './guard/index';
@@ -257,6 +262,7 @@ export type {
   SigningPolicy,
   HeartbeatPolicy,
   ValidatorPolicy,
+  AuditPolicy,
 } from './policy/index';
 export {
   MemoryKeyStore,

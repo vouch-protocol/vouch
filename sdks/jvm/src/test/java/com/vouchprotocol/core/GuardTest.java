@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -223,6 +224,7 @@ class GuardTest {
                     GuardNative.utf8(request);
                     return core.guardRules(request);
                 }
+                @Override public String guardAudit(String request) { return core.guardAudit(request); }
             };
             Guard gate = new Guard(Policy.fromJson("{}", encodes), quiet());
             refused(gate.check(credential, call), GuardReason.DID_NOT_VERIFY, FAILED);

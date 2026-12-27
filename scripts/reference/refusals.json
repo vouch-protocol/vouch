@@ -75,6 +75,10 @@
     "meaning": "Too many checks for issuers on one did:web host are running at once (network.maxPendingPerHost).",
     "fix": "Try again shortly, or raise network.maxPendingPerHost."
   },
+  "audit not written": {
+    "meaning": "The policy requires an audit entry for every call (\"audit\": {\"required\": true}), and the entry for this call could not be written.",
+    "fix": "Make the audit trail's folder writable for the server's user, or name another file with \"audit\": {\"file\": \"...\"}."
+  },
   "no live session": {
     "meaning": "The call's tier needs a live session (requireSession), and no valid SessionVoucher came with it.",
     "fix": "Keep a heartbeat session with a trusted validator and send its SessionVoucher in the Vouch-Session-Voucher header."

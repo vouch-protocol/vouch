@@ -174,6 +174,24 @@ The change goes to the server's revoked list, the file next to the policy (or th
 
 Only the server's owner makes these calls: no sidecar route reaches them. Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
+### Audit trail of every decision (new in 4.5.0)
+
+A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder when the rules are written in code. When the guard starts, the log says where it records. Read the trail with `vouch history <DID>`.
+
+```go
+g, _ := p.Guard()                                    // records next to the policy file
+g.AuditPath()                                        // where it records, "" when off
+
+p.Guard(signer.WithAudit(signer.Audit{Off: true}))   // record nothing
+p.Guard(signer.WithAudit(signer.Audit{File: "logs/audit.jsonl", Required: true}))
+```
+
+- An entry holds the time, the agent's DID, the action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds a tool call's arguments, a request body or a credential.
+- The policy can say the same with `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}` or `"audit": {"required": true}`. The setting in code wins.
+- When the default place cannot be written, as in a read-only container, the guard keeps serving and the log says how to fix it. A file you named that cannot be written stops the guard from starting. With `Required`, a call whose entry cannot be written is refused with `audit not written`.
+- Several processes, in any language, can share one trail: every writer takes the same lock.
+- The signing sidecar signs for its agent and makes no guard decisions, so it writes no trail of its own.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent

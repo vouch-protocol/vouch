@@ -45,6 +45,8 @@ public struct Policy: PolicySource, Sendable {
     let revokedList: RevokedList?
     /// The DIDs it trusts by name.
     var trusted: [String] = []
+    /// The whole path of the policy's file, or nil for a policy written in code.
+    var file: String? = nil
 
     /// This policy itself.
     public func policy() -> Policy { self }
@@ -102,7 +104,7 @@ public struct Policy: PolicySource, Sendable {
         return Policy(
             json: policy.text, source: source, text: text, replayStore: store, fetchBudget: budget,
             revokedList: RevokedList(policyFile: file, named: policy["checks"]?["revokedList"]?.string),
-            trusted: trusted)
+            trusted: trusted, file: file)
     }
 
     /// The core's answer to `question`. The problems it lists, or no answer at

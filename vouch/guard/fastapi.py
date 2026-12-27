@@ -92,6 +92,7 @@ from vouch._template import (
     names_no_argument,
 )
 from vouch.guard._engine import (
+    REASON_AUDIT_NOT_WRITTEN,
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_TOO_LARGE,
     REASON_ALREADY_USED,
@@ -156,8 +157,16 @@ _UNAUTHENTICATED = frozenset(
         REASON_GRANT_SUSPENDED,
     )
 )
+#: The server could not answer now (a refusal it would give again later may
+#: pass), including a required audit entry it could not write.
 _UNAVAILABLE = frozenset(
-    (REASON_BUSY, REASON_BUSY_ISSUER, REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE)
+    (
+        REASON_BUSY,
+        REASON_BUSY_ISSUER,
+        REASON_STATUS_UNAVAILABLE,
+        REASON_GRANT_STATUS_UNAVAILABLE,
+        REASON_AUDIT_NOT_WRITTEN,
+    )
 )
 
 ResourceSpec = Union[None, str, Callable[[Request], str]]

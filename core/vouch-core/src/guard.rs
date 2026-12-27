@@ -175,6 +175,9 @@ pub const REASONS: &[&str] = &[
     REASON_LOW_TRUST,
     REASON_AUTHORITY,
     REASON_INTENT,
+    // A guard gives it after the decision, when the policy requires an audit
+    // entry and it could not be written (crate::guard_audit).
+    crate::guard_audit::REASON_AUDIT_NOT_WRITTEN,
     rules::REASON_UNKNOWN_DID,
     rules::REASON_NO_MATCHING_RULE,
     rules::REASON_RESOURCE_OUTSIDE_SCOPE,

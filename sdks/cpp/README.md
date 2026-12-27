@@ -101,6 +101,25 @@ gate.unrevoke("did:key:z6Mk...");                           // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
+## Audit trail of every decision (new in 4.5.0)
+
+A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder for rules written in code. When the guard starts, it says where it records on `std::clog`. Read the trail with `vouch history <DID>`.
+
+```cpp
+vouch::Guard gate(vouch::Policy::load());
+std::optional<std::string> where = gate.audit_path();  // nothing when recording is off
+
+vouch::GuardOptions options;
+options.audit = vouch::Audit::off();                                // record nothing
+options.audit = vouch::Audit::file("logs/audit.jsonl").required();  // this file, and refuse a call it cannot record
+options.audit = vouch::Audit::default_place().required();           // the default file, required
+```
+
+- An entry holds the time, the agent's DID, the action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds a tool call's arguments or a credential.
+- The policy can say the same with `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}` or `"audit": {"required": true}`. The setting in code wins.
+- When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
+- Several processes, in any language, can share one trail: every writer takes the same lock.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

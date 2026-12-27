@@ -123,6 +123,8 @@ pub mod group_commit;
 #[cfg(feature = "std")]
 pub mod guard;
 #[cfg(feature = "std")]
+pub mod guard_audit;
+#[cfg(feature = "std")]
 pub mod heartbeat;
 #[cfg(feature = "std")]
 pub mod heartbeat_agent;

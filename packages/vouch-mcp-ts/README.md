@@ -156,6 +156,24 @@ failure, so a forged one learns nothing about your rules. The decision log line
 shows a digest of the arguments, and for a tool with a `resource` also what the
 call acts on.
 
+## Audit trail
+
+The guard records every decision, allowed or refused, before the answer goes back (new in 4.5.0). The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder.
+
+Each line holds the time, the agent's DID, the tool, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id (a fingerprint of the policy). It never holds the call's arguments or secrets. A tool with no `resource` shows no "what it acts on", because that would be the arguments. Each line is linked to the one before it, so a changed or missing line shows.
+
+Change it in the policy file:
+
+- `"audit": false` turns it off.
+- `"audit": {"file": "logs/audit.jsonl"}` uses that file. A path that is not whole is read from the policy file's folder.
+- `"audit": {"required": true}` refuses a call whose entry could not be written, with the reason `audit not written`.
+
+In code, pass `audit` in the server's options: `{ policy, audit: false }`, `{ policy, audit: 'logs/audit.jsonl' }` or `{ policy, audit: { required: true } }`. With a guard you built, set it on the guard instead: `{ guard: new Guard(policy, { audit: false }) }`. Code wins over the policy.
+
+If the default file cannot be written, for example in a read-only container, the server keeps working and warns once. If a file you named cannot be written, the server does not start.
+
+To read it, use the Python command line (`pip install vouch-protocol`): `vouch history <DID>`.
+
 ## Large integers
 
 A tool argument that is an integer above 2^53 cannot be verified here. The

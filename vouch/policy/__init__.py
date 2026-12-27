@@ -73,6 +73,7 @@ __all__ = [
     "ValidatorPolicy",
     "SigningPolicy",
     "RoboticsPolicy",
+    "AuditPolicy",
     "load_policy",
     "Rules",
     "check_signer",
@@ -348,6 +349,23 @@ class RoboticsPolicy:
 
 
 @dataclass(frozen=True)
+class AuditPolicy:
+    """Where a guard records each decision (``audit``, new in 4.5.0).
+
+    Recording is on by default, in ``vouch-audit.jsonl`` next to the policy
+    file. ``"audit": false`` turns it off, ``{"file": ...}`` names the file,
+    and ``{"required": true}`` refuses a call whose entry could not be
+    written."""
+
+    on: bool = True
+    #: The file as the policy names it; None means ``vouch-audit.jsonl``.
+    file: Optional[str] = None
+    required: bool = False
+    #: Whether the policy wrote ``audit`` at all.
+    written: bool = False
+
+
+@dataclass(frozen=True)
 class Policy:
     """The loaded policy. See the module documentation for the shape.
 
@@ -377,6 +395,7 @@ class Policy:
     heartbeat: HeartbeatPolicy = field(default_factory=HeartbeatPolicy)
     signing: SigningPolicy = field(default_factory=SigningPolicy)
     robotics: RoboticsPolicy = field(default_factory=RoboticsPolicy)
+    audit: AuditPolicy = field(default_factory=AuditPolicy)
     source: str = "<memory>"
     #: The whole path of the file it was loaded from, also when the program
     #: has since gone to another folder. None for a policy built in code.
@@ -572,6 +591,20 @@ class Policy:
                 },
             }
         )
+        # Written out only when the policy says it, as the core does.
+        audit = self.audit
+        if audit.written:
+            if not audit.on:
+                out["audit"] = False
+            elif audit.file is None and not audit.required:
+                out["audit"] = True
+            else:
+                section: Dict[str, Any] = {}
+                if audit.file is not None:
+                    section["file"] = audit.file
+                if audit.required:
+                    section["required"] = True
+                out["audit"] = section
         return out
 
     def signer_rules(self, did: str, *, root: Optional[str] = None) -> RuleSet:
@@ -940,6 +973,7 @@ class _Reader:
             "heartbeat",
             "signing",
             "robotics",
+            "audit",
         )
         self.obj(document, "", top)
         version = document.get("version")
@@ -966,6 +1000,7 @@ class _Reader:
         heartbeat = self.heartbeat(document.get("heartbeat"))
         signing = self.signing(document.get("signing"))
         robotics = self.robotics(document.get("robotics"))
+        audit = self.audit(document.get("audit"), "audit" in document)
 
         if checks.chain == "required" and not trust.roots:
             self.err(
@@ -990,7 +1025,31 @@ class _Reader:
             heartbeat=heartbeat,
             signing=signing,
             robotics=robotics,
+            audit=audit,
             source=self.source,
+        )
+
+    def audit(self, value: Any, written: bool) -> AuditPolicy:
+        """``audit``: false, true, or ``{"file"?, "required"?}``."""
+        p = "/audit"
+        written = written and value is not None
+        if value is None or isinstance(value, bool):
+            return AuditPolicy(on=value is not False, written=written)
+        if not isinstance(value, dict):
+            self.err(p, 'must be false, true, or an object with "file" and "required"')
+            return AuditPolicy(written=written)
+        section = self.obj(value, p, ("file", "required"))
+        file: Optional[str] = None
+        if "file" in section:
+            given = section["file"]
+            if not isinstance(given, str) or not given:
+                self.err(f"{p}/file", "must be a non-empty string")
+            elif len(given) > 4096 or any(c < " " or c == "\x7f" for c in given):
+                self.err(f"{p}/file", "must be at most 4096 characters, with no control characters")
+            else:
+                file = given
+        return AuditPolicy(
+            file=file, required=self.boolean(section, "required", p, False), written=written
         )
 
     def trust(self, value: Any) -> TrustPolicy:

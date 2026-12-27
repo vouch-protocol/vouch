@@ -59,6 +59,8 @@ public final class GuardReason {
     public static final String INVALID_RESOURCE = "invalid resource";
     /** The rules cannot be read. */
     public static final String MALFORMED_RULES = "malformed rules";
+    /** The policy requires an entry in the audit trail for every call, and this one could not be written. */
+    public static final String AUDIT_NOT_WRITTEN = "audit not written";
 
     /** All of them. */
     public static final List<String> ALL = Collections.unmodifiableList(Arrays.asList(
@@ -66,5 +68,5 @@ public final class GuardReason {
             ALREADY_USED, REVOKED, SUSPENDED, STATUS_UNAVAILABLE, GRANT_REVOKED, GRANT_SUSPENDED,
             GRANT_STATUS_UNAVAILABLE, NOT_PROTECTED, BUSY, BUSY_ISSUER, NO_SESSION, LOW_TRUST,
             AUTHORITY_NOT_FRESH, INTENT_NOT_FRESH, UNKNOWN_DID, NO_MATCHING_RULE, RESOURCE_OUTSIDE_SCOPE,
-            INVALID_RESOURCE, MALFORMED_RULES));
+            INVALID_RESOURCE, MALFORMED_RULES, AUDIT_NOT_WRITTEN));
 }

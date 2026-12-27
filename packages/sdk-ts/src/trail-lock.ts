@@ -31,6 +31,14 @@ export const trailLockIo = {
 };
 
 /**
+ * How a trail file's whole text is read (`AuditTrail`). Tests put a stand-in
+ * here to count the reads; nothing else changes it.
+ */
+export const trailFileIo = {
+  readWhole: (fd: number): Buffer => fs.readFileSync(fd),
+};
+
+/**
  * The lock's text, and whether it is there but cannot be read. A lock that
  * is gone, or (on Windows) is being deleted, gives no text and false.
  */

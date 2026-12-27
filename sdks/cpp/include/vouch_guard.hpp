@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <list>
 #include <map>
 #include <memory>
@@ -81,6 +82,9 @@ inline constexpr const char* REASON_NO_MATCHING_RULE = "no matching rule";
 inline constexpr const char* REASON_RESOURCE_OUTSIDE_SCOPE = "resource outside scope";
 inline constexpr const char* REASON_INVALID_RESOURCE = "invalid resource";
 inline constexpr const char* REASON_MALFORMED_RULES = "malformed rules";
+// The policy requires an audit entry for every call, and this call's could not
+// be written.
+inline constexpr const char* REASON_AUDIT_NOT_WRITTEN = "audit not written";
 
 inline constexpr const char* REASONS[] = {
     REASON_NO_CREDENTIAL,
@@ -103,6 +107,7 @@ inline constexpr const char* REASONS[] = {
     REASON_LOW_TRUST,
     REASON_AUTHORITY,
     REASON_INTENT,
+    REASON_AUDIT_NOT_WRITTEN,
     REASON_UNKNOWN_DID,
     REASON_NO_MATCHING_RULE,
     REASON_RESOURCE_OUTSIDE_SCOPE,
@@ -606,6 +611,7 @@ class Policy {
     if (!errors.empty()) throw PolicyError(std::move(errors));
     text_ = answer.at("text").as_text();
     effective_ = answer.at("policy");
+    file_ = file;
     const Json* named = effective_.at("checks").find("revokedList");
     revoked_ = guard_detail::RevokedList(std::move(file),
                                          named != nullptr ? named->as_text_or_empty() : std::string());
@@ -615,6 +621,7 @@ class Policy {
 
   std::string source_;
   std::string text_;  // what the core reads
+  std::string file_;  // the policy file's whole path, empty for a policy in code
   guard_detail::Json effective_;
   guard_detail::RevokedList revoked_;
 };
@@ -831,6 +838,63 @@ class RefusedError : public VouchError {
       : VouchError(decision.reason().empty() ? "refused" : decision.reason()) {}
 };
 
+// Where a guard records each decision, set in code (new in 4.5.0). It wins
+// over the policy's "audit".
+//
+// By default a guard writes one entry for each decision, allowed or refused,
+// to vouch-audit.jsonl next to the policy file (or in the current folder for
+// a policy written in code), before its answer goes back. Read it with
+// `vouch history <DID>`. An entry never holds a call's arguments or a secret.
+//
+//   options.audit = vouch::Audit::off();                                // record nothing
+//   options.audit = vouch::Audit::file("logs/audit.jsonl");             // record here
+//   options.audit = vouch::Audit::file("logs/audit.jsonl").required();  // and refuse a call it cannot record
+//   options.audit = vouch::Audit::default_place().required();           // the default file, required
+class Audit {
+ public:
+  // Record nothing.
+  static Audit off() {
+    Audit out;
+    out.off_ = true;
+    return out;
+  }
+  // Record in this file: next to the policy file when it is not a whole path.
+  // A guard whose named file cannot be written does not start.
+  static Audit file(std::string path) {
+    Audit out;
+    out.file_ = std::move(path);
+    return out;
+  }
+  // Record in the default place, vouch-audit.jsonl next to the policy file.
+  static Audit default_place() { return Audit(); }
+
+  // Refuse a call whose entry could not be written (REASON_AUDIT_NOT_WRITTEN).
+  [[nodiscard]] Audit required() const {
+    Audit out(*this);
+    out.off_ = false;
+    out.required_ = true;
+    return out;
+  }
+
+ private:
+  friend class Guard;
+  Audit() = default;
+
+  // The setting as the core reads it.
+  guard_detail::Json given() const {
+    using guard_detail::Json;
+    if (off_) return Json::boolean(false);
+    Json out = Json::object();
+    if (file_) out.set("file", Json::text(*file_));
+    if (required_) out.set("required", Json::boolean(true));
+    return out;
+  }
+
+  bool off_ = false;
+  std::optional<std::string> file_;
+  bool required_ = false;
+};
+
 // Everything here is optional. The guard calls these functions from every
 // thread that asks it something. One that throws counts as no answer.
 struct GuardOptions {
@@ -857,8 +921,13 @@ struct GuardOptions {
 
   // The time now. Default: the system clock.
   std::function<std::chrono::system_clock::time_point()> clock;
-  // Gets one line for each decision, safe to write to a log as it is.
+  // Gets one line for each decision, safe to write to a log as it is. The
+  // guard's own notes, such as where it records, go to std::clog.
   std::function<void(const std::string& line)> log;
+
+  // Where the guard records each decision. Default: as the policy says, which
+  // is vouch-audit.jsonl next to the policy file.
+  std::optional<Audit> audit;
 };
 
 // -- stopping an agent from code (new in 4.5.0) -------------------------------------
@@ -1013,6 +1082,7 @@ class Guard {
     std::vector<std::string> errors =
         guard_detail::error_lines(guard_detail::ask_core(vouch_guard_rules, "start", std::move(request)));
     if (!errors.empty()) throw PolicyError(std::move(errors));
+    start_recording();
   } catch (const JsonError& e) {
     throw PolicyError(e.what());
   }
@@ -1020,6 +1090,13 @@ class Guard {
       : Guard(rules.policy(), std::move(options)) {}
 
   const Policy& policy() const { return policy_; }
+
+  // The file this guard records each decision in, or nothing when recording
+  // is off.
+  std::optional<std::string> audit_path() const {
+    if (!recording_) return std::nullopt;
+    return recording_->path;
+  }
 
   // Stop an agent, or one grant, at this server, from its next call on (new in
   // 4.5.0). `what` is the agent's DID (it stops the agent and everything under
@@ -1064,7 +1141,7 @@ class Guard {
   // when there was none.
   Decision check(const std::string& credential, const Call& call) const {
     using guard_detail::Json;
-    return decided([&]() -> Decision {
+    return decided(trail_call(call), [&]() -> Decision {
       if (!guard_detail::is_utf8(credential)) {
         return Decision::refused(REASON_NOT_READABLE, DETAIL_NOT_JSON, "the credential is not UTF-8");
       }
@@ -1102,7 +1179,11 @@ class Guard {
                            const std::string& amount = std::string(),
                            const std::string& input_schema = std::string()) const {
     using guard_detail::Json;
-    return decided([&]() -> Decision {
+    // The call as the trail shows it: never its arguments.
+    Json seen = Json::object();
+    seen.set("action", Json());
+    seen.set("logResource", Json());
+    return decided(seen, [&]() -> Decision {
       Json request = Json::object();
       try {
         request.set("params", Json::parse(params_json));
@@ -1118,6 +1199,9 @@ class Guard {
       if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
+      seen.set("action", read.at("call").at("action"));
+      const Json* made = read.at("call").find("logResource");
+      seen.set("logResource", made != nullptr ? *made : Json());
       Decision out = ask(credential, read.at("call"), true);
       if (out.allowed()) {
         out.tool_ = tool;
@@ -1133,9 +1217,11 @@ class Guard {
 
   static constexpr int kMaxRounds = 64;
 
-  // Every check goes through here. Whatever goes wrong, the answer is no.
+  // Every check goes through here. Whatever goes wrong, the answer is no. The
+  // decision is recorded before it goes back; `seen` is the call as the trail
+  // shows it, read once the work is done.
   template <class Work>
-  Decision decided(Work&& work) const {
+  Decision decided(const Json& seen, Work&& work) const {
     Decision out;
     try {
       out = work();
@@ -1153,10 +1239,139 @@ class Guard {
         out = failed("the log did not take the line");
       }
     }
-    return out;
+    return recorded(seen, std::move(out));
   }
   static Decision failed(const char* note) {
     return Decision::refused(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note);
+  }
+
+  // Where a running guard records.
+  struct Recording {
+    std::string path;
+    bool required = false;
+    std::string policy_id;
+    // False when the default place could not be written at start: the guard
+    // then serves without recording, unless entries are required.
+    bool on = false;
+  };
+
+  // The core writes one trail entry at a time, under a lock of its own that
+  // tools such as ThreadSanitizer cannot see. This lock holds the same calls
+  // in order where they can see it; it costs nothing more.
+  static Json ask_audit(const char* fn, Json request) {
+    static std::mutex lock;
+    std::lock_guard<std::mutex> hold(lock);
+    return guard_detail::ask_core(vouch_guard_audit, fn, std::move(request));
+  }
+
+  // A note from the guard itself, such as where it records: to std::clog, apart
+  // from the log of decisions, which keeps one line for each.
+  static void say(const Json& said) {
+    if (said.is_null()) return;
+    const Json* text = said.find("text");
+    if (text != nullptr && text->is_text()) std::clog << text->as_text() << std::endl;
+  }
+
+  // Work out where the guard records, and check it can write there. A file
+  // named on purpose that cannot be written stops the start.
+  void start_recording() try {
+    Json request = Json::object();
+    request.set("policy", Json::text(policy_.text_));
+    request.set("policyFile", policy_.file_.empty() ? Json() : Json::text(policy_.file_));
+    std::error_code problem;
+    const std::filesystem::path folder = std::filesystem::current_path(problem);
+    if (problem && policy_.file_.empty()) {
+      throw PolicyError("the working directory is not known (" + problem.message() + ")");
+    }
+    request.set("folder", problem ? Json() : Json::text(folder.string()));
+    request.set("given", options_.audit ? options_.audit->given() : Json());
+    const Json answer = ask_audit("start", std::move(request));
+    const Json* error = answer.find("error");
+    if (error != nullptr && !error->is_null()) throw PolicyError(error->as_text());
+    say(answer.at("say"));
+    if (answer.at("path").is_null()) return;
+    Recording recording;
+    recording.path = answer.at("path").as_text();
+    recording.required = answer.at("required").as_boolean();
+    recording.policy_id = answer.at("policyId").as_text_or_empty();
+    recording.on = answer.at("ok").as_boolean();
+    recording_ = std::move(recording);
+  } catch (const PolicyError&) {
+    throw;
+  } catch (const VouchError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // A plain call as the trail shows it. A call that says what its log shows
+  // in place of the resource shows that here too.
+  static Json trail_call(const Call& call) {
+    const auto text = [](const std::string& value) {
+      return guard_detail::is_utf8(value) ? Json::text(value) : Json();
+    };
+    Json out = Json::object();
+    out.set("action", text(call.action));
+    if (call.log_resource) {
+      out.set("logResource", text(*call.log_resource));
+    } else {
+      out.set("resource", call.resource_error ? Json() : text(call.resource));
+    }
+    return out;
+  }
+
+  // Write the decision to the trail, before it goes back. When the policy
+  // requires an entry and it could not be written, the answer is a no. A
+  // clock or a writer that fails is an entry not written, never a crash.
+  Decision recorded(const Json& seen, Decision decision) const {
+    if (!recording_ || !(recording_->on || recording_->required)) return decision;
+    bool written = false;
+    try {
+      Json passport;
+      if (!decision.passport_.empty()) {
+        const Json verified = Json::parse(decision.passport_);
+        passport = Json::object();
+        for (const char* name : {"iss", "credentialId"}) {
+          const Json* member = verified.find(name);
+          passport.set(name, member != nullptr ? *member : Json());
+        }
+      }
+      const auto text_or_null = [](const std::string& value) {
+        return value.empty() ? Json() : Json::text(value);
+      };
+      Json made = Json::object();
+      made.set("allowed", Json::boolean(decision.allowed_));
+      made.set("reason", text_or_null(decision.reason_));
+      made.set("code", text_or_null(decision.code_));
+      made.set("issuer", text_or_null(decision.issuer_));
+      made.set("ruleId", text_or_null(decision.rule_id_));
+      made.set("passport", std::move(passport));
+      Json request = Json::object();
+      request.set("path", Json::text(recording_->path));
+      request.set("now", Json::text(guard_detail::protocol_time(now())));
+      request.set("policyId", Json::text(recording_->policy_id));
+      request.set("call", seen);
+      request.set("decision", std::move(made));
+      const Json answer = ask_audit("record", std::move(request));
+      say(answer.at("say"));
+      written = answer.at("written").as_boolean();
+    } catch (...) {
+      written = false;
+    }
+    if (written || !recording_->required) return decision;
+    Decision refused;
+    refused.reason_ = REASON_AUDIT_NOT_WRITTEN;
+    refused.note_ = "audit_not_written";
+    refused.issuer_ = decision.issuer_;
+    refused.tier_ = decision.tier_;
+    refused.help_ = help_for(REASON_AUDIT_NOT_WRITTEN);
+    refused.log_ = std::string("DENY   -  -  -  ") + REASON_AUDIT_NOT_WRITTEN;
+    if (options_.log) {
+      try {
+        options_.log(refused.log_);
+      } catch (...) {
+        // The answer is a no already.
+      }
+    }
+    return refused;
   }
 
   static Json json_of(const Call& call) {
@@ -1343,6 +1558,7 @@ class Guard {
   GuardOptions options_;
   std::vector<std::string> can_;  // what the core may ask this guard for
   std::chrono::seconds fetch_budget_{0};
+  std::optional<Recording> recording_;  // where it records; none when off
 };
 
 // Guard::revoke for a script with no guard: the server of the policy in

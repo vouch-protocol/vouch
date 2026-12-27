@@ -35,6 +35,7 @@
   "trust below threshold",
   "authority not fresh",
   "intent not fresh",
+  "audit not written",
   "unknown did",
   "no matching rule",
   "resource outside scope",
@@ -46,7 +47,8 @@
   "tool is not protected": "the MCP guard gives it before it asks for a decision",
   "too many credential checks in progress": "depends on how many checks run at one time",
   "too many credential checks in progress for this issuer": "depends on how many checks run at one time",
-  "malformed rules": "a guard with rules that do not load is never made: see start"
+  "malformed rules": "a guard with rules that do not load is never made: see start",
+  "audit not written": "the guard gives it after the decision, when the policy requires an audit entry and it could not be written: see test-vectors/guard-audit"
  },
  "details": [
   "not valid JSON",

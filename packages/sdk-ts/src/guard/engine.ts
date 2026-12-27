@@ -73,6 +73,7 @@ import {
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
+import { REASON_AUDIT_NOT_WRITTEN, record, startRecording, type AuditSetting, type Recording } from './audit';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
@@ -136,6 +137,7 @@ export const REASON_NO_SESSION = 'no live session';
 export const REASON_LOW_TRUST = 'trust below threshold';
 export const REASON_AUTHORITY = 'authority not fresh';
 export const REASON_INTENT = 'intent not fresh';
+export { REASON_AUDIT_NOT_WRITTEN };
 
 // The refusals over a status list that was not used, and what the log says
 // when one was fetched and nothing was wrong with the list itself.
@@ -263,6 +265,7 @@ export const REASONS: readonly string[] = [
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
   REASON_INTENT,
+  REASON_AUDIT_NOT_WRITTEN,
   ...RULE_REASONS,
 ];
 
@@ -447,6 +450,18 @@ export interface GuardOptions {
    * for a host's own logger.
    */
   log?: boolean | GuardLogSink;
+  /**
+   * Where the guard records each decision (new in 4.5.0). By default it
+   * writes one entry for each decision, allowed or refused, to
+   * `vouch-audit.jsonl` next to the policy file (or in the current folder for
+   * rules written in code), before the answer goes back, as the policy's
+   * `audit` says. This wins over the policy: `false` records nothing, a path
+   * records in that file, and `{ file?, required? }` with `required: true`
+   * also refuses a call whose entry could not be written (`audit not
+   * written`). Entries never hold call arguments or secrets. Read the trail
+   * with `vouch history <DID>`.
+   */
+  audit?: AuditSetting;
 }
 
 /** Receives the guard's one line per decision (see `GuardOptions.log`). */
@@ -662,11 +677,14 @@ export class Guard {
   private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
+  /** Where each decision is recorded, or undefined when recording is off. */
+  private readonly recording: Recording | undefined;
 
   /**
    * @param given a Policy, a policy file, or a policy as an object. Left out:
    *   the file `VOUCH_POLICY` names, else `./vouch-policy.json`.
-   * @throws PolicyError the policy cannot protect anything as written.
+   * @throws PolicyError the policy cannot protect anything as written, or a
+   *   file named for the audit trail cannot be written.
    */
   constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
     const policy = resolvePolicy(given);
@@ -700,6 +718,17 @@ export class Guard {
     this.revokedCount = this.revokedList?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
     this.fenceNotes = fenceNotes(policy.rules);
+    // Where each decision is recorded. A file named on purpose that cannot be
+    // written stops the start.
+    this.recording = startRecording(policy, options.audit);
+  }
+
+  /**
+   * The file this guard records each decision in (new in 4.5.0), or null when
+   * recording is off. Read it with `vouch history <DID>`.
+   */
+  get auditPath(): string | null {
+    return this.recording?.path ?? null;
   }
 
   /**
@@ -826,8 +855,27 @@ export class Guard {
         code: codeFor(reason, detail),
       });
     }
+    decision = this.recorded(decision, call);
     this.log(decision, call);
     return decision;
+  }
+
+  /**
+   * Write the decision to the audit trail, before it goes back. When the
+   * policy requires an entry and it could not be written, the answer is a
+   * refusal.
+   */
+  private recorded(decision: Decision, call: Call): Decision {
+    const recording = this.recording;
+    if (recording === undefined || !(recording.on || recording.required)) return decision;
+    if (record(recording, decision, call, () => this.now())) return decision;
+    if (!recording.required) return decision;
+    const refused: Decision = { allowed: false, reason: REASON_AUDIT_NOT_WRITTEN };
+    if (decision.issuer !== undefined) refused.issuer = decision.issuer;
+    refused.note = 'audit_not_written';
+    const help = helpFor(REASON_AUDIT_NOT_WRITTEN, undefined);
+    if (help !== undefined) refused.help = help;
+    return refused;
   }
 
   private take(hosts: string[], trusted: boolean): string | undefined {
@@ -1496,6 +1544,16 @@ export class Guard {
     // eslint-disable-next-line no-console
     console.error(line);
   }
+}
+
+/**
+ * Record a refusal an adapter made before asking the guard (a request it
+ * could not read, for example) in the guard's audit trail. When the policy
+ * requires an entry and it could not be written, the answer is the refusal
+ * `audit not written`. For this package's adapters.
+ */
+export function recordRefusal(guard: Guard, decision: Decision, call: Call): Decision {
+  return guard['recorded'](decision, call);
 }
 
 const cut = (value: string, limit = 160): string => (value.length <= limit ? value : `${value.slice(0, limit - 3)}...`);

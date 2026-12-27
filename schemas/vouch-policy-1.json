@@ -743,6 +743,44 @@
         }
       },
       "description": "Limits for the robotics log checks and the fork check: how much one call may read. A longer log is checked in segments, whose memory does not grow with the log."
+    },
+    "audit": {
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "The trail's file. A path that is not whole is read from the folder of this policy file. A guard whose named file cannot be written does not start.",
+              "examples": [
+                "logs/audit.jsonl"
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "default": false,
+              "description": "Refuse a call whose entry could not be written, with the reason \"audit not written\". For strict compliance.",
+              "examples": [
+                true
+              ]
+            }
+          }
+        }
+      ],
+      "examples": [
+        {
+          "file": "logs/audit.jsonl",
+          "required": true
+        },
+        false
+      ]
     }
   },
   "$defs": {

@@ -19,6 +19,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.verify(_:)
         _ = AgentIdentity.verify(_:options:)
         _ = Attenuation.validateChain(_:options:)
+        _ = Audit.self
         _ = AuditTrail.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = Guard.self

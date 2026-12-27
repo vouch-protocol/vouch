@@ -2473,6 +2473,27 @@
           "message": "is above the hard ceiling of 50000000 items; check a longer log in segments"
         }
       ]
+    },
+    {
+      "key": "audit",
+      "pointer": "/audit",
+      "section": "audit",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "type": "None",
+      "allowed": "",
+      "example": {
+        "file": "logs/audit.jsonl",
+        "required": true
+      },
+      "snippet": {
+        "version": 1,
+        "audit": {
+          "file": "logs/audit.jsonl",
+          "required": true
+        }
+      },
+      "refusals": [],
+      "newIn": "4.5.0"
     }
   ],
   "released": {

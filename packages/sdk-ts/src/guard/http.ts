@@ -70,12 +70,14 @@ import {
   DETAIL_TOO_LARGE,
   REASON_BODY_TOO_LARGE,
   REASON_BUSY,
+  REASON_AUDIT_NOT_WRITTEN,
   REASON_BUSY_ISSUER,
   REASON_GRANT_STATUS_UNAVAILABLE,
   REASON_NOT_READABLE,
   REASON_STATUS_UNAVAILABLE,
   STAR_FROM_FUNCTION,
   httpResource,
+  recordRefusal,
   refusalPayload,
   urlText,
   type Decision,
@@ -142,7 +144,13 @@ const UNAUTHENTICATED = new Set([
   'grant revoked',
   'grant suspended',
 ]);
-const UNAVAILABLE = new Set([REASON_BUSY, REASON_BUSY_ISSUER, REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE]);
+const UNAVAILABLE = new Set([
+  REASON_BUSY,
+  REASON_BUSY_ISSUER,
+  REASON_STATUS_UNAVAILABLE,
+  REASON_GRANT_STATUS_UNAVAILABLE,
+  REASON_AUDIT_NOT_WRITTEN,
+]);
 
 /** The HTTP status a refusal maps to: 401, 403, 413 or 503. */
 export function statusFor(decision: Decision): number {
@@ -581,6 +589,15 @@ function routeResource(resource: string, params: Record<string, unknown> | undef
   return resource.includes('{') ? fillTemplate(resource, params ?? {}) : resource;
 }
 
+/** The request's path, for the log. */
+function requestPath(request: Request): string {
+  try {
+    return new URL(request.url).pathname;
+  } catch {
+    return '-';
+  }
+}
+
 /**
  * Decide one request. The request body is read from a clone, so the handler can
  * still read it.
@@ -600,6 +617,14 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     );
   });
   checkAmount(options.amount, options.action);
+  // A refusal before the guard is asked is recorded in its audit trail too.
+  const early = (decision: Decision): Decision =>
+    recordRefusal(guard, decision, {
+      action: options.action,
+      resource: '',
+      transport: 'http',
+      logResource: `${request.method} ${requestPath(request)}`,
+    });
   if (typeof options.amount === 'function' || (options.amount as unknown) === QUERY) {
     throw new TypeError(`'${options.action}': amount takes a name here`);
   }
@@ -610,12 +635,12 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   const address: { url?: URL; problem?: string } =
     typeof options.resource === 'string' ? { problem: routeProblem(request) } : requestAddress(request);
   if (address.problem !== undefined) {
-    return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem };
+    return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem });
   }
   const limit = guard.policy.credential.maxBytes;
   const credential = request.headers.get(options.header ?? 'Vouch-Credential') ?? undefined;
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
-    return { allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE };
+    return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE });
   }
   let voucher: unknown;
   const voucherText = request.headers.get(options.voucherHeader ?? 'Vouch-Session-Voucher');
@@ -642,19 +667,19 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       const base = `${url.protocol}//${url.host}${urlText(url.pathname)}${query}`;
       if (options.bindBody !== false && !inBody && (announcesBody(request) || (await bodyArrives(request)))) {
         // The credential for this method covers no body, while the route may still read the one that came.
-        return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY };
+        return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY });
       }
       if (options.bindBody === false || !inBody) {
         resource = `${request.method.toUpperCase()} ${base}`;
       } else {
         // Code in front of the guard that read the body and passed none on, such as another body parser.
         if (request.body === null && announcesBody(request)) {
-          return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING };
+          return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING });
         }
         const declared = Number(request.headers.get('content-length') ?? '0');
-        if (declared > limit) return { allowed: false, reason: REASON_BODY_TOO_LARGE };
+        if (declared > limit) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
         const body = await bodyUpTo(request, limit);
-        if (body === undefined) return { allowed: false, reason: REASON_BODY_TOO_LARGE };
+        if (body === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
         resource = httpResource(request.method, base, body);
       }
     }
@@ -664,7 +689,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   let amount: number | undefined;
   if (options.amount !== undefined) {
     const spends = await requestSpend(request, { ...options, amount: options.amount }, limit);
-    if (spends === undefined) return { allowed: false, reason: REASON_BODY_TOO_LARGE };
+    if (spends === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
     amount = spends;
   }
   if (options.resource !== undefined && options.bindBody !== false && inBody) {
@@ -674,13 +699,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   if (typeof options.resource === 'string' && namesNoArgument(options.resource, params)) {
     sayFixed(options.action, options.resource, params);
   }
-  const path = (() => {
-    try {
-      return new URL(request.url).pathname;
-    } catch {
-      return '-';
-    }
-  })();
+  const path = requestPath(request);
   if (options.peerCertificate && !(options.peerCertificate.peer instanceof PeerSpiffe)) {
     throw new TypeError('peerCertificate.peer must be a PeerSpiffe');
   }

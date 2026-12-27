@@ -12787,6 +12787,78 @@
         "jvm",
         "swift"
       ]
+    },
+    {
+      "id": "cl-guard-records-every-decision-before-answering",
+      "source": "CHANGELOG.md",
+      "line": 42,
+      "text": "Now each decision, allowed or refused, is written to `vouch-audit.jsonl` next to your policy file, before the caller gets the answer.",
+      "tests": [
+        "tests/test_guard_audit.py::test_every_decision_is_recorded_in_the_current_folder_by_default",
+        "core/vouch-core/tests/interop_guard_audit.rs::each_decision_is_one_entry_next_to_the_policy",
+        "packages/sdk-ts/tests/guard-audit.test.ts::records each decision next to the policy file, and says where once",
+        "go-sidecar/signer::TestEveryDecisionIsRecordedNextToThePolicyByDefault",
+        "sdks/dotnet/VouchCore.Tests/GuardAuditTests.cs::EveryDecisionIsRecordedNextToThePolicyByDefault",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GuardAuditTest.java::everyDecisionIsRecordedNextToThePolicyByDefault",
+        "sdks/swift/Tests/VouchCoreTests/GuardAuditTests.swift::testEveryDecisionIsRecordedNextToThePolicyByDefault"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-audit-entry-never-holds-arguments",
+      "source": "CHANGELOG.md",
+      "line": 42,
+      "text": "It holds who asked, for what, and the answer, and never the call's arguments or secrets.",
+      "tests": [
+        "tests/test_guard_audit.py::test_an_entry_never_holds_the_arguments_or_the_credential",
+        "core/vouch-core/tests/interop_guard_audit.rs::a_tool_call_entry_never_holds_its_arguments",
+        "packages/sdk-ts/tests/guard-audit.test.ts::never the arguments of a call, nor the text of a credential",
+        "go-sidecar/signer::TestAnEntryNeverHoldsTheArgumentsOrTheCredential",
+        "sdks/dotnet/VouchCore.Tests/GuardAuditTests.cs::AnEntryNeverHoldsTheArgumentsOrTheCredential",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GuardAuditTest.java::anEntryNeverHoldsTheArgumentsOrTheCredential",
+        "sdks/swift/Tests/VouchCoreTests/GuardAuditTests.swift::testAnEntryNeverHoldsTheArgumentsOrTheCredential"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-audit-required-refuses-unrecorded-call",
+      "source": "CHANGELOG.md",
+      "line": 42,
+      "text": "To refuse a call that cannot be recorded, put `\"audit\": {\"required\": true}`.",
+      "tests": [
+        "tests/test_guard_audit.py::test_required_refuses_a_call_whose_entry_is_not_written",
+        "core/vouch-core/tests/interop_guard_audit.rs::required_refuses_a_call_whose_entry_is_not_written",
+        "packages/sdk-ts/tests/guard-audit.test.ts::refuses each call when an entry is required, until it can write again",
+        "go-sidecar/signer::TestRequiredRefusesACallWhoseEntryIsNotWritten",
+        "sdks/dotnet/VouchCore.Tests/GuardAuditTests.cs::RequiredRefusesACallWhoseEntryIsNotWrittenAndWorksAgainOnceItCanBe",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GuardAuditTest.java::requiredRefusesACallWhoseEntryIsNotWrittenAndWorksAgainOnceItCanBe",
+        "sdks/swift/Tests/VouchCoreTests/GuardAuditTests.swift::testRequiredRefusesACallWhoseEntryIsNotWrittenAndWorksAgainOnceItCanBe"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
     }
   ]
 }

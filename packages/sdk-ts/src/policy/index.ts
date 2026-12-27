@@ -138,12 +138,30 @@ export interface Policy {
   heartbeat: HeartbeatPolicy;
   signing: SigningPolicy;
   robotics: RoboticsPolicy;
+  /** Where a guard records each decision (`audit`, new in 4.5.0). */
+  audit: AuditPolicy;
   source: string;
   /**
    * The whole path of the file it was loaded from, also when the program has since gone to another folder. Undefined
    * for a policy built in code.
    */
   file?: string;
+}
+
+/**
+ * Where a guard records each decision (`audit`, new in 4.5.0). Recording is
+ * on by default, in `vouch-audit.jsonl` next to the policy file.
+ * `"audit": false` turns it off, `{"file": ...}` names the file, and
+ * `{"required": true}` refuses a call whose entry could not be written.
+ */
+export interface AuditPolicy {
+  /** False when the policy says `"audit": false`. */
+  on: boolean;
+  /** The file as the policy names it; undefined means `vouch-audit.jsonl`. */
+  file?: string;
+  required: boolean;
+  /** Whether the policy wrote `audit` at all. */
+  written: boolean;
 }
 
 /** Limits for the robotics log checks and fork check (see `robotics` in vouch-policy.json). */
@@ -603,7 +621,68 @@ function readExcepts(r: Reader, value: unknown, p: string, resource: string | nu
   });
 }
 
-const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics'];
+const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics', 'audit'];
+
+/** `audit`: false, true, or `{"file"?, "required"?}`. Null is the same as leaving it out. */
+function readAudit(r: Reader, doc: Obj): AuditPolicy {
+  const p = '/audit';
+  const value = doc.audit;
+  const written = own(doc, 'audit') && value !== null && value !== undefined;
+  if (value === undefined || value === null || typeof value === 'boolean') {
+    return { on: value !== false, required: false, written };
+  }
+  if (!isObj(value)) {
+    r.err(p, 'must be false, true, or an object with "file" and "required"');
+    return { on: true, required: false, written };
+  }
+  const section = r.obj(value, p, ['file', 'required']);
+  let file: string | undefined;
+  if (own(section, 'file')) {
+    const given = section.file;
+    if (typeof given !== 'string' || given.length === 0) r.err(`${p}/file`, 'must be a non-empty string');
+    // eslint-disable-next-line no-control-regex
+    else if ([...given].length > 4096 || /[\u0000-\u001f\u007f]/.test(given)) {
+      r.err(`${p}/file`, 'must be at most 4096 characters, with no control characters');
+    } else file = given;
+  }
+  return { on: true, ...(file !== undefined ? { file } : {}), required: r.bool(section, 'required', p, false), written };
+}
+
+/**
+ * The policy as JSON text the core reads, kept for each policy this module
+ * made: the document as it was written. A guard hands it to the core, which
+ * works out from it where the guard records and the policy's id.
+ */
+const DOCUMENTS = new WeakMap<object, string>();
+
+/** Keep `document`'s JSON text for `policy`. A document with no JSON form keeps none. */
+export function keepPolicyText(policy: object, document: unknown): void {
+  try {
+    const text = typeof document === 'string' ? document : JSON.stringify(document);
+    if (typeof text === 'string') DOCUMENTS.set(policy, text);
+  } catch {
+    // Nothing kept: policyText writes a short form.
+  }
+}
+
+/**
+ * The policy as JSON text for the core: the document it was read from. A
+ * policy made some other way gets a short document with its target and its
+ * `audit` setting.
+ */
+export function policyText(policy: Policy): string {
+  const kept = DOCUMENTS.get(policy);
+  if (kept !== undefined) return kept;
+  const shortForm: Obj = { version: 1 };
+  if (policy.target !== undefined) shortForm.target = policy.target;
+  const audit = policy.audit;
+  if (audit?.written) {
+    if (!audit.on) shortForm.audit = false;
+    else if (audit.file === undefined && !audit.required) shortForm.audit = true;
+    else shortForm.audit = { ...(audit.file !== undefined ? { file: audit.file } : {}), ...(audit.required ? { required: true } : {}) };
+  }
+  return JSON.stringify(shortForm);
+}
 
 function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritten: boolean): RuleSet {
   if (!own(doc, 'rules')) return new RuleSet();
@@ -944,6 +1023,8 @@ export function policyFromObject(
     maxItems: r.ceiling(rb, 'maxItems', '/robotics', DEFAULT_ROBOTICS_MAX_ITEMS, 10_000, ROBOTICS_CEILING_ITEMS, 'items'),
   };
 
+  const audit = readAudit(r, doc);
+
   if (checks.chain === 'required' && trust.roots.length === 0) {
     r.err('/checks/chain', 'a chain is required but trust.roots is empty, so nothing says where a chain may start');
   }
@@ -954,7 +1035,7 @@ export function policyFromObject(
     r.err('/heartbeat/quorum', 'quorum is larger than the number of trusted validators');
   }
   if (r.errors.length > 0) throw new PolicyError(r.errors.join('\n'));
-  return Object.freeze({
+  const policy = Object.freeze({
     version: 1,
     target,
     trust: Object.freeze(trust),
@@ -966,8 +1047,11 @@ export function policyFromObject(
     heartbeat: Object.freeze(heartbeat),
     signing: Object.freeze(signing),
     robotics: Object.freeze(robotics),
+    audit: Object.freeze(audit),
     source,
   }) as Policy;
+  keepPolicyText(policy, document);
+  return policy;
 }
 
 const rulesFor = (policy: Policy, did: string): number =>
@@ -1195,7 +1279,9 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  return Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: pathAsWritten(found) });
+  const policy = Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: pathAsWritten(found) });
+  keepPolicyText(policy, document);
+  return policy;
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */

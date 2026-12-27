@@ -1767,7 +1767,7 @@ fn no_follow_flags() -> Option<i32> {
 /// Open without following a link at the last part of the path, and without
 /// waiting on a pipe or a device.
 #[cfg(unix)]
-fn no_follow(options: &mut OpenOptions) {
+pub(crate) fn no_follow(options: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt;
     if let Some(flags) = no_follow_flags() {
         options.custom_flags(flags);
@@ -1776,7 +1776,7 @@ fn no_follow(options: &mut OpenOptions) {
 
 /// On Windows [`platform_options`] already opens a link as itself.
 #[cfg(not(unix))]
-fn no_follow(_options: &mut OpenOptions) {}
+pub(crate) fn no_follow(_options: &mut OpenOptions) {}
 
 #[cfg(unix)]
 fn same_file(a: &Metadata, b: &Metadata) -> bool {

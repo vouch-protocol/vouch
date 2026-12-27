@@ -33,6 +33,7 @@ import {
   resolvePolicy,
   resourceProblem,
   type Amount,
+  type AuditSetting,
   type Decision,
   type Policy,
   type Resource,
@@ -93,6 +94,16 @@ export interface VouchServerOptions {
    * entry refuses it when a server is built or guarded.
    */
   peerCertificate?: PeerSpiffe;
+  /**
+   * Where the guard records each decision, for the guard built from `policy`
+   * (new in 4.5.0). By default every decision, allowed or refused, goes to
+   * `vouch-audit.jsonl` next to the policy file. `false` records nothing, a
+   * path records in that file, and `{ file?, required? }` with
+   * `required: true` also refuses a call whose entry could not be written.
+   * It wins over the policy's `audit`. A tool call's arguments are never
+   * written. With `guard`, set it on the Guard you built instead.
+   */
+  audit?: AuditSetting;
 }
 
 // -- the connection a call came over -------------------------------------------
@@ -216,9 +227,12 @@ function buildGuard(options: VouchServerOptions): Guard {
   if (options.guard && options.policy) throw new PolicyError('pass guard or policy, not both');
   if (options.guard) {
     if (!(options.guard instanceof Guard)) throw new PolicyError('guard must be a Guard');
+    if (options.audit !== undefined) {
+      throw new PolicyError('pass audit to the Guard you built: new Guard(policy, { audit })');
+    }
     return options.guard;
   }
-  return new Guard(resolvePolicy(options.policy));
+  return new Guard(resolvePolicy(options.policy), options.audit === undefined ? {} : { audit: options.audit });
 }
 
 type Obj = Record<string, unknown>;

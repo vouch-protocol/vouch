@@ -713,6 +713,15 @@ func RevokedListFile(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_revoked_list_file), request)
 }
 
+// GuardAudit runs one rule of a guard's audit trail (vouch_guard_audit):
+// {"fn": "start" | "record" | "place" | "entry", ...}. "start" works out
+// where the trail is and checks it can be written; "record" writes one entry,
+// through the same lock as every other writer. An error means the request
+// was refused.
+func GuardAudit(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_guard_audit), request)
+}
+
 // GuardRules runs one guard rule (vouch_guard_rules): {"fn": "start" |
 // "reasons" | "toolCall" | "step", ...}. An error means refuse.
 func GuardRules(request any) ([]byte, error) {

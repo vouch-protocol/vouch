@@ -1,0 +1,325 @@
+{
+  "about": "The audit entry a guard writes for one decision (entries), and where its trail is (places), as the Rust core gives them (core/vouch-core/src/guard_audit.rs). Each entry case: the request to the guard_audit rule 'entry' (now, policyId, call, decision), the entry it gives, and the first line of a trail that holds it. Each place case: the request to 'place' and its path, required, named and policyId.",
+  "version": 1,
+  "entries": [
+    {
+      "name": "an allowed tool call whose template made the resource",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "read_report",
+        "resource": "reports/q3",
+        "logResource": "reports/q3"
+      },
+      "decision": {
+        "allowed": true,
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "ruleId": "reports",
+        "passport": {
+          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "entry": {
+        "action": "read_report",
+        "actor": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "resource": "reports/q3",
+        "decision": "allowed",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": true,
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f",
+          "ruleId": "reports"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"read_report\", \"actor\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"resource\": \"reports/q3\", \"decision\": \"allowed\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": true, \"credentialId\": \"urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f\", \"ruleId\": \"reports\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"33f9f2b358a14a09c7a1f27dea5f2cee26c2b8439600f5ab1065d9fdd934df3c\"}"
+    },
+    {
+      "name": "an allowed tool call with no template: its arguments are left out",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "pay",
+        "resource": "{\"card\":\"4111-1111-1111-1111\"}",
+        "logResource": null,
+        "arguments": {
+          "card": "4111-1111-1111-1111"
+        }
+      },
+      "decision": {
+        "allowed": true,
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "passport": {
+          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "entry": {
+        "action": "pay",
+        "actor": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "decision": "allowed",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": true,
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"pay\", \"actor\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"decision\": \"allowed\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": true, \"credentialId\": \"urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"96bd535299d5798d2bab417e0deccc4c0aafa1a55d9199b2bcb2dcd2da0e9ab6\"}"
+    },
+    {
+      "name": "a plain check shows its resource",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "transfer",
+        "resource": "accounts/7"
+      },
+      "decision": {
+        "allowed": true,
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "ruleId": null,
+        "passport": {
+          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "entry": {
+        "action": "transfer",
+        "actor": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "resource": "accounts/7",
+        "decision": "allowed",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": true,
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"transfer\", \"actor\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"resource\": \"accounts/7\", \"decision\": \"allowed\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": true, \"credentialId\": \"urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"6e6d084c65e4c0624ac122dfc938593eb1b2946a6ffd53000e6128d67b91d0bb\"}"
+    },
+    {
+      "name": "a refusal with a code, after the credential verified",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "transfer",
+        "resource": "accounts/7"
+      },
+      "decision": {
+        "allowed": false,
+        "reason": "credential already used",
+        "code": "nonce_replay",
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "passport": {
+          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        },
+        "detail": "never recorded",
+        "note": "never recorded"
+      },
+      "entry": {
+        "action": "transfer",
+        "actor": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "resource": "accounts/7",
+        "decision": "denied",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": true,
+          "reason": "credential already used",
+          "code": "nonce_replay",
+          "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"transfer\", \"actor\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"resource\": \"accounts/7\", \"decision\": \"denied\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": true, \"reason\": \"credential already used\", \"code\": \"nonce_replay\", \"credentialId\": \"urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"a96079e86342025409ca62d26cbb41cba76f4ddcea6b5edc2720644444ed1a50\"}"
+    },
+    {
+      "name": "a refusal of a DID that only claims to sign",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "transfer",
+        "resource": "accounts/7"
+      },
+      "decision": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+      },
+      "entry": {
+        "action": "transfer",
+        "actor": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "resource": "accounts/7",
+        "decision": "denied",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": false,
+          "reason": "untrusted issuer"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"transfer\", \"actor\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"resource\": \"accounts/7\", \"decision\": \"denied\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": false, \"reason\": \"untrusted issuer\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"9c1e8b20c86918e64081e8fca015af1069728ed4a074e81b75481624ffd583dd\"}"
+    },
+    {
+      "name": "a refusal with no credential",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "transfer",
+        "resource": "accounts/7"
+      },
+      "decision": {
+        "allowed": false,
+        "reason": "no credential",
+        "issuer": null
+      },
+      "entry": {
+        "action": "transfer",
+        "resource": "accounts/7",
+        "decision": "denied",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": false,
+          "reason": "no credential"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"transfer\", \"resource\": \"accounts/7\", \"decision\": \"denied\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": false, \"reason\": \"no credential\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"699a43319a3ac588f83940c64db337e2c609f331a3337c5ff226c4b1e6cc5a1d\"}"
+    },
+    {
+      "name": "text from a caller is kept short and on one line",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": "read\nall\tof\u0000it",
+        "resource": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+      },
+      "decision": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "issuer": "not a DID"
+      },
+      "entry": {
+        "action": "read all of it",
+        "resource": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr...",
+        "decision": "denied",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": false,
+          "reason": "untrusted issuer"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"read all of it\", \"resource\": \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr...\", \"decision\": \"denied\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": false, \"reason\": \"untrusted issuer\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"320be3bcbc40922051034b317f9965b4c71c9a7c67193d073388a08a06654a3c\"}"
+    },
+    {
+      "name": "a call the guard could not read",
+      "now": "2026-12-27T08:30:00Z",
+      "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+      "call": {
+        "action": null,
+        "logResource": null
+      },
+      "decision": {
+        "allowed": false,
+        "reason": "credential did not verify"
+      },
+      "entry": {
+        "action": "-",
+        "decision": "denied",
+        "timestamp": "2026-12-27T08:30:00Z",
+        "metadata": {
+          "policyId": "sha256:abababababababababababababababababababababababababababababababab",
+          "verified": false,
+          "reason": "credential did not verify"
+        }
+      },
+      "line": "{\"seq\": 0, \"timestamp\": \"2026-12-27T08:30:00Z\", \"action\": \"-\", \"decision\": \"denied\", \"metadata\": {\"policyId\": \"sha256:abababababababababababababababababababababababababababababababab\", \"verified\": false, \"reason\": \"credential did not verify\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"83a5baec54a5b50a3a5fbf313af4fd2ce80d5103d552671058b1af9c21688b1b\"}"
+    }
+  ],
+  "places": [
+    {
+      "name": "the default, with the rules in code",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\"]}}",
+      "given": null,
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": "/srv/app/vouch-audit.jsonl",
+      "required": false,
+      "named": false,
+      "policyId": "sha256:4fc1caa6a6636023df7976ce16080f35d291487cfc960163ccd21c31a0090a4c"
+    },
+    {
+      "name": "off in the policy",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"audit\": false}",
+      "given": null,
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": null,
+      "required": false,
+      "named": false,
+      "policyId": "sha256:5e00b49a74554599b3b919afba79ef2bb85e90da37bea519da9fc0f856df3ba9"
+    },
+    {
+      "name": "a file named in the policy, required",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"audit\": {\"file\": \"logs/a.jsonl\", \"required\": true}}",
+      "given": null,
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": "/srv/app/logs/a.jsonl",
+      "required": true,
+      "named": true,
+      "policyId": "sha256:fe6400156c37bb39d002075e894534faac7a06674efa315c95064018f1956df1"
+    },
+    {
+      "name": "off in code",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\"]}}",
+      "given": false,
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": null,
+      "required": false,
+      "named": false,
+      "policyId": null
+    },
+    {
+      "name": "a whole path in code",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\"]}}",
+      "given": "/var/log/vouch/a.jsonl",
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": "/var/log/vouch/a.jsonl",
+      "required": false,
+      "named": true,
+      "policyId": "sha256:4fc1caa6a6636023df7976ce16080f35d291487cfc960163ccd21c31a0090a4c"
+    },
+    {
+      "name": "required in code",
+      "policy": "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\"]}}",
+      "given": {
+        "required": true
+      },
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": "/srv/app/vouch-audit.jsonl",
+      "required": true,
+      "named": false,
+      "policyId": "sha256:4fc1caa6a6636023df7976ce16080f35d291487cfc960163ccd21c31a0090a4c"
+    },
+    {
+      "name": "the code wins over the policy",
+      "policy": "{\"version\": 1, \"audit\": false}",
+      "given": {
+        "file": "b.jsonl"
+      },
+      "policyFile": null,
+      "folder": "/srv/app",
+      "path": "/srv/app/b.jsonl",
+      "required": false,
+      "named": true,
+      "policyId": "sha256:8159fc607bb67f0182394edadc98f396ff25e23f4a1a92a32b82ae735af17c47"
+    }
+  ]
+}

@@ -1,10 +1,16 @@
 import Foundation
 
-/// The two entry points of the Rust core that the policy and the guard use.
-/// Tests put their own answers here.
+/// The two entry points of the Rust core that the policy and the guard use,
+/// and the guard's audit trail. Tests put their own answers here.
 struct GuardCore {
     var policyRules: (String) throws -> String = { try VouchCore.policyRules(requestJson: $0) }
     var guardRules: (String) throws -> String = { try VouchCore.guardRules(requestJson: $0) }
+    /// Where a guard records each decision, and the writer of one entry. With none,
+    /// as for a core written for a test, the guard records nothing.
+    var guardAudit: ((String) throws -> String)? = nil
+
+    /// The core a guard uses: every rule is the native library's.
+    static var native: GuardCore { GuardCore(guardAudit: { try VouchCore.guardAudit(requestJson: $0) }) }
 
     func askPolicy(_ request: [Json.Member]) throws -> Json {
         try JsonReader.read(policyRules(Json.object(request).text))
@@ -12,6 +18,11 @@ struct GuardCore {
 
     func askGuard(_ request: [Json.Member]) throws -> Json {
         try JsonReader.read(guardRules(Json.object(request).text))
+    }
+
+    func askAudit(_ request: [Json.Member]) throws -> Json {
+        guard let guardAudit = guardAudit else { throw CoreError.Core(message: "this core records nothing") }
+        return try JsonReader.read(guardAudit(Json.object(request).text))
     }
 }
 

@@ -35,6 +35,8 @@ use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::Audit as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::AuditTrail as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;

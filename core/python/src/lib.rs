@@ -181,6 +181,7 @@ fn entry(name: &str) -> Option<Entry> {
         "check_parent_grants" => vouch_core::issuance::check_parent_grants_json,
         "grant_chain_rules" => vouch_core::grant_chain::rules_json,
         "revoked_list_file" => vouch_core::revoked_file::rules_json,
+        "guard_audit" => vouch_core::guard_audit::rules_json,
         "attenuation_rules" => vouch_core::attenuation::rules_json,
         "lineage_rules" => vouch_core::lineage::rules_json,
         "guard_session_refusal" => vouch_core::session_voucher::session_refusal_json,

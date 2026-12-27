@@ -14,6 +14,8 @@ export {
   refusalPayload,
 } from './engine';
 export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, GuardOptions } from './engine';
+export { REASON_AUDIT_NOT_WRITTEN } from './audit';
+export type { AuditOptions, AuditSetting } from './audit';
 export { revoke, unrevoke, revoked } from './revoking';
 export type { RevokeResult, RevokedEntry, RevokeWhat } from './revoking';
 export { GRANT_EPOCH_KEY } from './epochs';

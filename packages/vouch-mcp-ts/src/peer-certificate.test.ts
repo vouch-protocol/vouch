@@ -80,7 +80,8 @@ function newGuard(): Guard {
     { env: {} },
   );
   const spiffe = new SpiffeBindings([alice.binding, bob.binding], { trustDomains: ['example.org'] });
-  return new Guard(policy, { spiffe, log: false });
+  // Many calls at once with a short timeout: the audit trail is tested in audit-trail.test.ts.
+  return new Guard(policy, { spiffe, log: false, audit: false });
 }
 
 const body = async ({ path: p }: { path: string }) => ({ content: [{ type: 'text' as const, text: `read ${p}` }] });

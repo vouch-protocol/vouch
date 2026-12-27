@@ -370,6 +370,14 @@ server at once, give it with `vouch delegate --status-list URL`: then
 
 From code (new in 4.5.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
 
+### "Where is the audit trail? Is it automatic?"
+
+Yes (new in 4.5.0). Each guard writes `vouch-audit.jsonl` next to the policy
+file, one line for each decision. Read it with `vouch history <DID>`. In the
+policy, `"audit": false` turns it off, and `{"file": ..., "required": true}`
+picks the file and refuses a call that cannot be recorded. See
+`reference/budgets-limits-audit.md`.
+
 ### "How do I revoke a specific credential?"
 
 BitstringStatusList: flip the bit at the credential's index, re-sign

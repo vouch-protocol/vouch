@@ -735,6 +735,11 @@ namespace vouch_core {
     [Throws=CoreError]
     string trail_file(string request_json);
 
+    // Where a guard records its decisions, and one entry for each ({"fn":
+    // "place" | "entry" | "start" | "record"}): what every Guard calls.
+    [Throws=CoreError]
+    string guard_audit(string request_json);
+
     // A server's revoked list on disk ({"fn": "revoke" | "unrevoke" |
     // "revoked"}): what Guard.revoke, unrevoke and revoked call.
     [Throws=CoreError]

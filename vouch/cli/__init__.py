@@ -4300,11 +4300,39 @@ def cmd_policy(args: argparse.Namespace) -> int:
             for name in also:
                 print(f"   {name}", file=notes)
         if show:
+            from vouch.guard._engine import audit_place
+
+            try:
+                trail = audit_place(policy)
+            except ValueError as e:
+                trail = None
+                print(f"where a guard records cannot be worked out: {e}", file=notes)
+            else:
+                if trail is None:
+                    print('a guard records no decisions ("audit": false)', file=notes)
+                else:
+                    print(f"a guard records every decision in {trail}", file=notes)
             print(json.dumps(policy.to_dict(), indent=2))
         return 0
     if args.policy_command == "init":
         return _policy_init(args)
     return 2
+
+
+def _default_audit_trail() -> Optional[str]:
+    """The audit trail a guard in this folder writes by default, or None
+    when its policy turns recording off or cannot be read."""
+    from vouch.guard._engine import audit_place
+    from vouch.policy import load_policy
+
+    try:
+        policy = load_policy(None)
+    except PolicyError:
+        policy = None
+    try:
+        return audit_place(policy)
+    except ValueError:
+        return None
 
 
 def cmd_history(args: argparse.Namespace) -> int:
@@ -4350,7 +4378,13 @@ def cmd_history(args: argparse.Namespace) -> int:
             default_validator = None
         if default_validator and os.path.isdir(default_validator):
             validators.append(default_validator)
-        if not flights and not validators:
+        # The trail a guard here writes by default: next to the policy a
+        # server would load (VOUCH_POLICY or ./vouch-policy.json), else in
+        # this folder.
+        trail = _default_audit_trail()
+        if trail is not None and os.path.isfile(trail):
+            audit.append(trail)
+        if not flights and not validators and not audit:
             print(
                 "Error: name at least one source: --audit-trail, --flight-recorder, "
                 "--transparency, --grants, --validator-dir or --vouchers",
@@ -6887,8 +6921,9 @@ def _run_command(argv: "list[str] | None") -> int:
         "proof reads as a plain signed record. With it, the proof set is checked whole and a "
         "grant, log entry or session opening from that signer with no post-quantum proof is "
         "FAILED. With no source "
-        "named it reads ~/.vouch/logs/flight_recorder.log and the default validator data "
-        "directory when they exist. Exit status 1 when any record failed its check.",
+        "named it reads the audit trail a guard writes here by default (vouch-audit.jsonl "
+        "next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and "
+        "the default validator data directory when they exist. Exit status 1 when any record failed its check.",
     )
     p_history.add_argument("did", help="The agent's DID")
     p_history.add_argument(

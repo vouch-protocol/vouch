@@ -63,7 +63,7 @@ pub use crate::rules::RuleDecision;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
-pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
+pub use guard::{Audit, Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
     VerifyOutcome,

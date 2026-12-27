@@ -941,8 +941,30 @@ Each one is an ordinary signed credential.`,
         ],
       },
       {
+        q: 'Where is the audit trail saved? Is it automatic?',
+        a: `Yes, it is automatic (new in 4.5.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
+
+- One line for each decision, allowed or refused, written before the answer goes back.
+- Each line holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or secrets.
+- Each line is linked to the one before it, so a changed or missing line shows.
+
+Read it with \`vouch history <DID>\`. \`vouch policy check --show\` prints where a guard records. Guards in all 8 SDKs and the MCP guard all do this.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'Can I turn the audit trail off, or make it strict?',
+        a: `Put one setting in your policy file:
+
+- \`"audit": false\` turns recording off.
+- \`"audit": {"file": "logs/audit.jsonl"}\` uses that file. A path that is not whole is read from the policy file's folder.
+- \`"audit": {"required": true}\` refuses a call whose entry could not be written, with the reason \`audit not written\`. Use it for strict compliance.
+
+You can also set it in code, and code wins over the policy. In Python: \`Guard(policy, audit=False)\`. In TypeScript: \`new Guard(policy, { audit: false })\`. Every SDK has the same option.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
         q: 'How do I keep a log nobody can quietly edit?',
-        a: `Use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
+        a: `Every guard already keeps one for its own decisions. To record other events, use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
 
 A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.
 
