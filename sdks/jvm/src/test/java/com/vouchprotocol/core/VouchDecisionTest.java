@@ -81,7 +81,7 @@ class VouchDecisionTest {
                 + agent.get("seed_b64") + "\",\"parentCredential\":" + grant + "}";
         // The core's refusal starts with its error kind, and still has the code of the words after it.
         Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential(request));
-        assertTrue(refused.getMessage().startsWith("json error: Delegation refused:"), refused.getMessage());
+        assertTrue(refused.getMessage().startsWith("Delegation refused:"), refused.getMessage());
         assertEquals("subject_issuer_mismatch", refused.getCode());
     }
 
