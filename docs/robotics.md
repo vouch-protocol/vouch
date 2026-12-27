@@ -180,12 +180,14 @@ col = MotionCollector(scope=scope["physicalScope"])
 col.record(force_n=12.0, speed_mps=0.4, near_humans=True, zone="cell-3", time_hm="10:00")
 hb = build_robot_heartbeat(robot_signer, session_id="sess-1", interval_index=0,
                            motion_digest=col.digest(), interval_seconds=30)
-live = is_live(hb)                                    # fresh AND in-envelope
+live = is_live(hb)                                    # fresh, checked AND in-envelope
 ```
 
 The digest also says `scopeChecked`: true when the samples were checked against
 a scope the check can read in full. Only a checked digest with at least one
-sample counts as monitoring evidence in the ISO/TS 15066 conformance profile.
+sample counts as monitoring evidence in the ISO/TS 15066 conformance profile,
+and only a checked digest makes `is_live` true. A digest built with no scope,
+or one that leaves `scopeChecked` out, is not live.
 A sample that does not say whether a person is near is checked against the
 near-humans cap; pass `near_humans=False` to say no person is near.
 

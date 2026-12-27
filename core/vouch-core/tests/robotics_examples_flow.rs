@@ -127,7 +127,7 @@ fn evidence_pack() -> Vec<Value> {
         .record(&MotionSample {
             force_n: Some(12.0),
             speed_mps: Some(0.4),
-            near_humans: true,
+            near_humans: Some(true),
             zone: Some("cell-3".into()),
             ..Default::default()
         })
@@ -260,7 +260,7 @@ fn vla_gate_allows_safe_and_denies_unsafe_actions() {
             PhysicalAction {
                 force_n: Some(20.0),
                 speed_mps: Some(0.3),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },
@@ -272,7 +272,7 @@ fn vla_gate_allows_safe_and_denies_unsafe_actions() {
             PhysicalAction {
                 force_n: Some(10.0),
                 speed_mps: Some(0.2),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },
@@ -283,7 +283,7 @@ fn vla_gate_allows_safe_and_denies_unsafe_actions() {
             "sprint to the dock",
             PhysicalAction {
                 speed_mps: Some(2.5),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },

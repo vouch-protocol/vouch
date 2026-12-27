@@ -1905,7 +1905,7 @@
             },
             {
               "signature": "public static string IsLive(string credentialJson, string nowIso, long intervalSeconds, bool hasIntervalSeconds, long graceIntervals)",
-              "summary": "Core robotics_is_live over the C ABI."
+              "summary": "Core robotics_is_live over the C ABI. A heartbeat is live only when its motion summary says scopeChecked true."
             },
             {
               "signature": "public static string BuildStatusEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)",
@@ -2512,7 +2512,7 @@
             },
             {
               "signature": "public static string CheckPhysicalAction(string scopeJson, string actionJson)",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `CheckSignedPhysicalAction`, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `CheckSignedPhysicalAction`, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say no one is near. Returns JSON {ok, reasons}.",
               "newIn": "4.5.0"
             },
             {
@@ -4578,7 +4578,7 @@
             },
             {
               "signature": "public static String isLive(String credentialJson, String nowIso, long intervalSeconds, boolean hasIntervalSeconds, long graceIntervals)",
-              "summary": "Core `robotics_is_live` over the C ABI."
+              "summary": "Core `robotics_is_live` over the C ABI. A heartbeat is live only when its motion summary says scopeChecked true."
             },
             {
               "signature": "public static String buildStatusEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId)",
@@ -5185,7 +5185,7 @@
             },
             {
               "signature": "public static String checkPhysicalAction(String scopeJson, String actionJson)",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `#checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `#checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say no one is near. Returns JSON {ok, reasons}.",
               "newIn": "4.5.0"
             },
             {
@@ -7180,7 +7180,7 @@
             },
             {
               "signature": "public static func isLive(credentialJson: String, nowIso: String, intervalSeconds: Int64?, graceIntervals: Int64) throws -> Bool",
-              "summary": "Core `robotics_is_live` through the UniFFI binding."
+              "summary": "Core `robotics_is_live` through the UniFFI binding. A heartbeat is live only when its motion summary says `scopeChecked` true."
             },
             {
               "signature": "public static func buildStatusEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String",
@@ -7795,7 +7795,7 @@
             },
             {
               "signature": "public static func checkPhysicalAction(scopeJson: String, actionJson: String) throws -> String",
-              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON `{ok, reasons}`.",
+              "summary": "Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use `checkSignedPhysicalAction`, which verifies the scope credential first. `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say no one is near. Returns JSON `{ok, reasons}`.",
               "newIn": "4.5.0"
             },
             {

@@ -6834,6 +6834,202 @@
    }
   },
   {
+   "name": "liveness: a checked digest within its limits is live",
+   "fn": "is_live",
+   "request": {
+    "credential": {
+     "type": [
+      "VerifiableCredential",
+      "RobotHeartbeatCredential"
+     ],
+     "validFrom": "2026-01-01T00:01:30Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "sessionId": "s-1",
+      "intervalIndex": 0,
+      "intervalSeconds": 60,
+      "motionDigest": {
+       "samples": 3,
+       "maxForceN": 1.0,
+       "maxSpeedMps": 0.1,
+       "maxSpeedNearHumansMps": 0.1,
+       "zoneBreaches": 0,
+       "breachCount": 0,
+       "withinEnvelope": true,
+       "scopeChecked": true
+      }
+     }
+    },
+    "graceIntervals": 2,
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "liveness (all options): a checked digest within its limits is live",
+   "fn": "is_live_params",
+   "request": {
+    "params": {
+     "credential": {
+      "type": [
+       "VerifiableCredential",
+       "RobotHeartbeatCredential"
+      ],
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "sessionId": "s-1",
+       "intervalIndex": 0,
+       "intervalSeconds": 60,
+       "motionDigest": {
+        "samples": 3,
+        "maxForceN": 1.0,
+        "maxSpeedMps": 0.1,
+        "maxSpeedNearHumansMps": 0.1,
+        "zoneBreaches": 0,
+        "breachCount": 0,
+        "withinEnvelope": true,
+        "scopeChecked": true
+       }
+      }
+     },
+     "graceIntervals": 2
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "liveness: a digest that was not checked is not live",
+   "fn": "is_live",
+   "request": {
+    "credential": {
+     "type": [
+      "VerifiableCredential",
+      "RobotHeartbeatCredential"
+     ],
+     "validFrom": "2026-01-01T00:01:30Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "sessionId": "s-1",
+      "intervalIndex": 0,
+      "intervalSeconds": 60,
+      "motionDigest": {
+       "samples": 3,
+       "maxForceN": 1.0,
+       "maxSpeedMps": 0.1,
+       "maxSpeedNearHumansMps": 0.1,
+       "zoneBreaches": 0,
+       "breachCount": 0,
+       "withinEnvelope": true,
+       "scopeChecked": false
+      }
+     }
+    },
+    "graceIntervals": 2,
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "liveness (all options): a digest that was not checked is not live",
+   "fn": "is_live_params",
+   "request": {
+    "params": {
+     "credential": {
+      "type": [
+       "VerifiableCredential",
+       "RobotHeartbeatCredential"
+      ],
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "sessionId": "s-1",
+       "intervalIndex": 0,
+       "intervalSeconds": 60,
+       "motionDigest": {
+        "samples": 3,
+        "maxForceN": 1.0,
+        "maxSpeedMps": 0.1,
+        "maxSpeedNearHumansMps": 0.1,
+        "zoneBreaches": 0,
+        "breachCount": 0,
+        "withinEnvelope": true,
+        "scopeChecked": false
+       }
+      }
+     },
+     "graceIntervals": 2
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "liveness: a digest that does not say it was checked is not live",
+   "fn": "is_live",
+   "request": {
+    "credential": {
+     "type": [
+      "VerifiableCredential",
+      "RobotHeartbeatCredential"
+     ],
+     "validFrom": "2026-01-01T00:01:30Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "sessionId": "s-1",
+      "intervalIndex": 0,
+      "intervalSeconds": 60,
+      "motionDigest": {
+       "samples": 3,
+       "maxForceN": 1.0,
+       "maxSpeedMps": 0.1,
+       "maxSpeedNearHumansMps": 0.1,
+       "zoneBreaches": 0,
+       "breachCount": 0,
+       "withinEnvelope": true
+      }
+     }
+    },
+    "graceIntervals": 2,
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "liveness (all options): a digest that does not say it was checked is not live",
+   "fn": "is_live_params",
+   "request": {
+    "params": {
+     "credential": {
+      "type": [
+       "VerifiableCredential",
+       "RobotHeartbeatCredential"
+      ],
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "sessionId": "s-1",
+       "intervalIndex": 0,
+       "intervalSeconds": 60,
+       "motionDigest": {
+        "samples": 3,
+        "maxForceN": 1.0,
+        "maxSpeedMps": 0.1,
+        "maxSpeedNearHumansMps": 0.1,
+        "zoneBreaches": 0,
+        "breachCount": 0,
+        "withinEnvelope": true
+       }
+      }
+     },
+     "graceIntervals": 2
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
    "name": "verify scope: a misspelt subjectDid is refused",
    "fn": "verify_physical_scope_credential",
    "request": {

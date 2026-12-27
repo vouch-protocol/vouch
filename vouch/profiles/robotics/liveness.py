@@ -29,7 +29,8 @@ zone breaches) and asserts whether those stayed inside the declared envelope:
 A RobotHeartbeatCredential is an eddsa-jcs-2022 VC carrying the robot DID, a
 session id, the interval index, the declared interval length, and the motion
 digest, signed by the robot's own key. Trust freshness is evaluated by
-`is_live`, which requires both a recent heartbeat and an in-envelope digest.
+`is_live`, which requires a recent heartbeat and a digest that was checked
+against a scope (scopeChecked true) and stayed in its envelope.
 """
 
 from __future__ import annotations
@@ -331,6 +332,9 @@ def is_live(
       2. Activity: the motion digest covers at least one sample.
       3. Conformance: the digest is well-formed, reports withinEnvelope true,
          and that flag agrees with a breach count of zero.
+      4. Checked: the digest reports scopeChecked true, so its samples were
+         checked against a scope the check could read in full. A digest built
+         with no scope, or one that leaves scopeChecked out, is not live.
     """
     if type(grace_intervals) is not int or grace_intervals < 1:
         raise RoboticsError("grace_intervals must be an integer of at least 1")

@@ -4849,7 +4849,7 @@ mod tests {
         let action = PhysicalAction {
             force_n: None,
             speed_mps: Some(1.5),
-            near_humans: false,
+            near_humans: Some(false),
             zone: Some("b".into()),
             time_hm: None,
         };
