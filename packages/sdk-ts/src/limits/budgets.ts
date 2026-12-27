@@ -65,7 +65,7 @@ function amountMember(amount: unknown): unknown {
   return amount === undefined ? null : amount;
 }
 
-function publicKeyMember(key: unknown): unknown {
+export function publicKeyMember(key: unknown): unknown {
   if (key instanceof Uint8Array) return encodeEd25519Public(key);
   if (key instanceof KeyObject) {
     return (key.type === 'private' ? null : key.export({ format: 'jwk' })) as unknown;

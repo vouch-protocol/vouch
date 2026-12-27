@@ -311,3 +311,7 @@ func limitText(value any) any {
 	}
 	return string(text)
 }
+
+// decodeExact reads JSON with numbers kept as written (json.Number) where the
+// target holds them as they come.
+func decodeExact(raw []byte, out any) error { return core.IntoNumbers(raw, out) }
