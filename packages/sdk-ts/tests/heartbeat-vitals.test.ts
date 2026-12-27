@@ -380,6 +380,45 @@ describe('heartbeats through the SDK', () => {
     expect(problems[0]).toContain('not delivered');
   });
 
+  // A timer against a service that always gives `answer`: the session id
+  // and interval of each heartbeat it was sent.
+  const beatsAgainst = async (answer: Record<string, unknown>): Promise<Array<[string, number]>> => {
+    const a = await agent();
+    const seen: Array<[string, number]> = [];
+    const problems: string[] = [];
+    await a.startHeartbeats(
+      {
+        did: 'did:web:vitals.example.com',
+        send: async (h) => {
+          seen.push([h.session_id as string, h.interval_index as number]);
+          return answer;
+        },
+      },
+      { every: 0.03, onProblem: (p) => problems.push(p) },
+    );
+    await new Promise((r) => setTimeout(r, 140));
+    a.stopHeartbeats();
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(problems.length).toBe(seen.length);
+    return seen;
+  };
+
+  it('starts no new session when the canary chain is broken', async () => {
+    const seen = await beatsAgainst({ ok: false, reasons: ['canary_chain_broken'] });
+    for (const s of seen) expect(s).toEqual(seen[0]);
+  });
+
+  it('follows a lapsed session with a new one', async () => {
+    const seen = await beatsAgainst({ ok: false, reasons: ['session_lapsed'] });
+    expect(seen[1][0]).not.toBe(seen[0][0]);
+    for (const s of seen) expect(s[1]).toBe(0);
+  });
+
+  it('sends a refused heartbeat again', async () => {
+    const seen = await beatsAgainst({ ok: false, reasons: ['request_too_old'] });
+    for (const s of seen) expect(s).toEqual(seen[0]);
+  });
+
   it('refuses a canary step that does not follow the chain', async () => {
     const a = await agent();
     const session = new HeartbeatSession(a, 'did:web:vitals.example.com');

@@ -663,3 +663,62 @@ func TestCanaryStepMustFollowTheChain(t *testing.T) {
 		t.Fatalf("interval %d", s.IntervalIndex())
 	}
 }
+
+// fixedTarget is a vitals service that always gives the same answer, and
+// keeps the session id and interval of each heartbeat it was sent.
+type fixedTarget struct {
+	answer map[string]any
+	mu     sync.Mutex
+	seen   [][2]any
+}
+
+func (*fixedTarget) DID() string { return "did:web:vitals.example.com" }
+func (f *fixedTarget) Answer(heartbeat any) (map[string]any, error) {
+	h := heartbeat.(map[string]any)
+	f.mu.Lock()
+	f.seen = append(f.seen, [2]any{h["session_id"], h["interval_index"]})
+	f.mu.Unlock()
+	return f.answer, nil
+}
+
+func beatsAgainst(t *testing.T, reason string) [][2]any {
+	t.Helper()
+	a := newHeartbeatAgent(t)
+	target := &fixedTarget{answer: map[string]any{"ok": false, "reasons": []any{reason}}}
+	if err := a.StartHeartbeats(target, 30*time.Millisecond, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(140 * time.Millisecond)
+	a.StopHeartbeats()
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	if len(target.seen) < 3 {
+		t.Fatalf("only %d heartbeats", len(target.seen))
+	}
+	return append([][2]any(nil), target.seen...)
+}
+
+func TestBrokenChainStartsNoNewSession(t *testing.T) {
+	seen := beatsAgainst(t, "canary_chain_broken")
+	for _, s := range seen {
+		if !reflect.DeepEqual(s, seen[0]) {
+			t.Fatalf("the timer moved on: %v", seen)
+		}
+	}
+}
+
+func TestLapsedSessionIsFollowedByANewOne(t *testing.T) {
+	seen := beatsAgainst(t, "session_lapsed")
+	if seen[0][0] == seen[1][0] {
+		t.Fatalf("no new session: %v", seen)
+	}
+}
+
+func TestRefusedHeartbeatIsSentAgain(t *testing.T) {
+	seen := beatsAgainst(t, "request_too_old")
+	for _, s := range seen {
+		if !reflect.DeepEqual(s, seen[0]) {
+			t.Fatalf("the timer moved on: %v", seen)
+		}
+	}
+}

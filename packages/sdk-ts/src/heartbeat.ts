@@ -55,7 +55,7 @@ function rules(request: Json): Json {
 }
 
 function nowText(): string {
-  return new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  return new Date().toISOString();
 }
 
 function publicMultikey(identity: HeartbeatIdentity): string {
@@ -251,6 +251,18 @@ export class HeartbeatSession {
     return this.finish(this.step({ type: 'resend', now: nowText() }));
   }
 
+  /**
+   * What the heartbeat timer does about the service's answer to the
+   * heartbeat sent last, decided by the core: confirm it, start a new
+   * session, or report a problem and send the same heartbeat again.
+   * @internal
+   */
+  _readAnswer(answer: Json): { outcome: string; resend: boolean; problem: string | null } {
+    const out = this.keepStep({ type: 'answer', answer, newSessionId: `urn:uuid:${crypto.randomUUID()}` });
+    if (out.outcome === 'newSession') this.chain = new CanaryChain();
+    return { outcome: out.outcome as string, resend: out.resend === true, problem: (out.problem as string | null) ?? null };
+  }
+
   /** Start a new session that follows this one (or `follow`). */
   startNewSession(follow?: string): string {
     const event: Json = { type: 'newSession', sessionId: `urn:uuid:${crypto.randomUUID()}` };
@@ -429,14 +441,6 @@ function beatsFor(identity: HeartbeatIdentity, to: string | string[]): Beats {
   return beats;
 }
 
-function endsSession(reasons: string[]): boolean {
-  return reasons.some(
-    (r) =>
-      ['session_lapsed', 'missed_heartbeats_unverifiable', 'canary_chain_broken', 'session_superseded'].includes(r) ||
-      r.startsWith('missed_heartbeats:'),
-  );
-}
-
 async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | null> {
   let heartbeat: Json;
   try {
@@ -451,20 +455,19 @@ async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | nul
     beats.resend = true;
     return `the heartbeat was not delivered: ${e instanceof Error ? e.message : String(e)}`;
   }
-  beats.resend = false;
-  if (answer.ok === true && answer.livePass && typeof answer.livePass === 'object') {
-    beats.session.confirm(beats.session.sessionId);
+  let read: { outcome: string; resend: boolean; problem: string | null };
+  try {
+    read = beats.session._readAnswer(answer);
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+  beats.resend = read.resend;
+  if (read.outcome !== 'pass') return read.problem;
+  if (answer.livePass && typeof answer.livePass === 'object') {
     beats.livePass = answer.livePass as Json;
     return null;
   }
-  const refused = new HeartbeatRefused(answer);
-  if (endsSession(refused.reasons)) {
-    beats.session.startNewSession();
-  } else if (refused.reasons.includes('lineage_required')) {
-    const head = (answer.lineageHead as Json | null)?.session;
-    beats.session.startNewSession(typeof head === 'string' ? head : undefined);
-  }
-  return refused.message;
+  return new HeartbeatRefused(answer).message;
 }
 
 /** See `Agent.heartbeat`. */

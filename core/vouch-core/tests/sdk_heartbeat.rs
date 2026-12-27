@@ -280,3 +280,49 @@ fn a_signer_that_signs_with_another_key_is_found_before_sending() {
     assert!(e.contains("does not verify under the agent's key"), "{e}");
     assert_eq!(session.interval_index(), 0);
 }
+
+/// A timer against a service that always gives `answer`: the session id and
+/// interval of each heartbeat it was sent.
+fn beats_against(answer: Value) -> Vec<(String, u64)> {
+    let agent = AgentIdentity::create().unwrap();
+    let seen: Arc<Mutex<Vec<(String, u64)>>> = Arc::default();
+    let log = seen.clone();
+    let target = HeartbeatTarget::Send {
+        did: "did:web:vitals.example.com".into(),
+        send: Arc::new(move |heartbeat: &str| {
+            let h: Value = serde_json::from_str(heartbeat).unwrap();
+            log.lock().unwrap().push((
+                h["session_id"].as_str().unwrap().to_string(),
+                h["interval_index"].as_u64().unwrap(),
+            ));
+            Ok(answer.to_string())
+        }),
+    };
+    agent.start_heartbeats_with(target, Duration::from_millis(30), None).unwrap();
+    std::thread::sleep(Duration::from_millis(140));
+    agent.stop_heartbeats();
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.len() >= 3, "{seen:?}");
+    seen
+}
+
+#[test]
+fn a_broken_canary_chain_starts_no_new_session() {
+    // A second copy of the key may be sending heartbeats: someone must look,
+    // so the timer reports it and sends the same heartbeat again.
+    let seen = beats_against(json!({"ok": false, "reasons": ["canary_chain_broken"]}));
+    assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+}
+
+#[test]
+fn a_lapsed_session_is_followed_by_a_new_one() {
+    let seen = beats_against(json!({"ok": false, "reasons": ["session_lapsed"]}));
+    assert_ne!(seen[0].0, seen[1].0);
+    assert!(seen.iter().all(|s| s.1 == 0), "{seen:?}");
+}
+
+#[test]
+fn a_refused_heartbeat_is_sent_again() {
+    let seen = beats_against(json!({"ok": false, "reasons": ["request_too_old"]}));
+    assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+}

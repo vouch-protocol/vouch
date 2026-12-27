@@ -982,6 +982,175 @@ impl AgentSession {
         Ok(())
     }
 
+    /// True when `head` (a vitals service's chain head, `{"session",
+    /// "opening"}`) is an opening signed with this agent's key that this
+    /// session never signed: only another holder of the key can have made
+    /// it. False when that cannot be shown.
+    fn foreign_head(&self, head: &Map<String, Value>) -> bool {
+        if self.opening_digests.is_empty() {
+            return false;
+        }
+        let Some(opening) = head.get("opening").filter(|o| o.is_object()) else {
+            return false;
+        };
+        if crate::heartbeat_lineage::checked_link(opening, &self.did, &self.public_key).is_none() {
+            return false;
+        }
+        opening
+            .as_object()
+            .and_then(opening_digest)
+            .is_some_and(|digest| !self.opening_digests.contains(&digest))
+    }
+
+    /// Read one vitals service's answer to the heartbeat sent last, as the
+    /// reference's heartbeat timer does: an accepted one confirms the
+    /// session; a lapse or a newer session starts a new session (named
+    /// `new_session_id`) that follows this one; a session the service
+    /// cannot place follows its chain head when this session named no
+    /// predecessor, else sends its openings along. A broken canary chain,
+    /// a frozen agent or a chain head this agent never signed starts
+    /// nothing: someone has to look at it.
+    ///
+    /// Gives `{"outcome", "resend", "problem"}`: `outcome` is `pass`,
+    /// `newSession`, `keyCopy`, `chainBroken` or `refused`; `resend` says
+    /// whether the next beat sends the same heartbeat again; `problem` is
+    /// null or what went wrong, in plain words.
+    pub fn read_answer(&mut self, answer: &Value, new_session_id: &str) -> Result<Map<String, Value>> {
+        let sent = self.pending.as_object().cloned().unwrap_or_default();
+        let sent_session = sent.get("session_id").and_then(Value::as_str).map(str::to_string);
+        let outcome = |outcome: &str, resend: bool, problem: Option<String>| {
+            let mut out = Map::new();
+            out.insert("outcome".into(), json!(outcome));
+            out.insert("resend".into(), json!(resend));
+            out.insert("problem".into(), json!(problem));
+            out
+        };
+        if answer.get("ok") == Some(&Value::Bool(true)) {
+            if let Some(session) = &sent_session {
+                self.confirm(session);
+            }
+            self.attach_lineage = false;
+            return Ok(outcome("pass", false, None));
+        }
+        let reasons: Vec<String> = answer
+            .get("reasons")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().take(8).filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        let has = |name: &str| reasons.iter().any(|r| r == name);
+        let listed = reasons.join(", ");
+        let words = answer
+            .get("words")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::heartbeat_vitals::refusal_words(&reasons));
+        if has("agent_frozen") {
+            return Ok(outcome(
+                "keyCopy",
+                true,
+                Some(format!(
+                    "A vitals service froze this agent (agent_frozen): a second holder of the \
+                     agent's key may have opened a session. Rotate the key. ({listed})"
+                )),
+            ));
+        }
+        if has("session_superseded") {
+            self.new_session(new_session_id, None)?;
+            return Ok(outcome(
+                "newSession",
+                false,
+                Some(
+                    "A newer session of this agent superseded this one (session_superseded): \
+                     another holder of the key may be running. A new session that follows this \
+                     one starts at the next heartbeat."
+                        .into(),
+                ),
+            ));
+        }
+        let lineage: Vec<&str> = reasons
+            .iter()
+            .map(String::as_str)
+            .filter(|r| matches!(*r, "predecessor_mismatch" | "predecessor_lapsed" | "lineage_required"))
+            .collect();
+        if !lineage.is_empty() {
+            let head = answer
+                .get("lineageHead")
+                .or_else(|| answer.get("lineage_head"))
+                .and_then(Value::as_object);
+            if let Some(head) = head {
+                if self.foreign_head(head) {
+                    return Ok(outcome(
+                        "keyCopy",
+                        true,
+                        Some(
+                            "The vitals service's chain head for this agent is an opening signed \
+                             with this agent's key that this agent never signed: another holder \
+                             of the key reached that vitals service first (key_copy_suspected). \
+                             Rotate the key and ask its operator for a reset that names the new key."
+                                .into(),
+                        ),
+                    ));
+                }
+                let followed = head.get("session").and_then(Value::as_str);
+                let unnamed = sent.get("predecessor").map_or(true, Value::is_null);
+                let opening = sent.get("interval_index").and_then(Value::as_u64) == Some(0);
+                if let Some(followed) = followed {
+                    if unnamed
+                        && opening
+                        && Some(followed) != sent_session.as_deref()
+                        && predecessor_problem(&json!({"session": followed})).is_none()
+                    {
+                        self.new_session(new_session_id, Some(followed))?;
+                        return Ok(outcome(
+                            "newSession",
+                            false,
+                            Some(format!(
+                                "The vitals service keeps a chain head for this agent and this \
+                                 session named no predecessor ({}): a new session that follows \
+                                 the head starts at the next heartbeat.",
+                                lineage.join(", ")
+                            )),
+                        ));
+                    }
+                }
+            }
+            self.attach_lineage = true;
+            return Ok(outcome(
+                "refused",
+                true,
+                Some(format!(
+                    "The vitals service could not place this session in the agent's session \
+                     chain: {}. The next heartbeats carry the agent's openings.",
+                    lineage.join(", ")
+                )),
+            ));
+        }
+        if has("canary_chain_broken") {
+            return Ok(outcome(
+                "chainBroken",
+                true,
+                Some(format!(
+                    "The vitals service holds this session's canary chain broken: a second copy \
+                     of the agent's key may be sending heartbeats in it. Someone should look at \
+                     it; no new session starts on its own. ({listed})"
+                )),
+            ));
+        }
+        let lapsed = reasons.iter().any(|r| {
+            matches!(r.as_str(), "session_lapsed" | "missed_heartbeats_unverifiable")
+                || r.starts_with("missed_heartbeats:")
+        });
+        if lapsed && sent_session.as_deref() == Some(self.session_id.as_str()) {
+            self.new_session(new_session_id, None)?;
+            return Ok(outcome(
+                "newSession",
+                false,
+                Some(format!("{words} A new session starts at the next heartbeat.")),
+            ));
+        }
+        Ok(outcome("refused", true, Some(words)))
+    }
+
     /// The session as JSON.
     pub fn to_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
@@ -1053,7 +1222,10 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
 /// and `openingResend` `{"now"}` answer `{"sign": {"signingInput"}}` (`sign`
 /// is null when there is no opening to send again); `signed`
 /// `{"signature"}` (base64) answers `{"request"}` to send; `newSession`
-/// `{"sessionId", "follow"?}`; `follow` `{"sessionId"}`; `confirm`
+/// `{"sessionId", "follow"?}`; `follow` `{"sessionId"}`; `answer`
+/// `{"answer", "newSessionId"}` (one vitals service's answer to the
+/// heartbeat sent last) answers `{"outcome", "resend", "problem",
+/// "sessionId"}` (see [`AgentSession::read_answer`]); `confirm`
 /// `{"sessionId"}`; `to` `{"to"}` (refuses other vitals services than the
 /// session's); `dropAudience` `{"audience", "includePending"?}`;
 /// `adoptAudience` `{"audience"}`; `authorityState` `{"state"}`. Every
@@ -1106,6 +1278,12 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
             answer.insert("sessionId".into(), json!(session.session_id));
         }
         Some("follow") => session.follow(text("sessionId")?)?,
+        Some("answer") => {
+            let given = event.get("answer").ok_or_else(|| no("event.answer is required"))?;
+            let read = session.read_answer(given, text("newSessionId")?)?;
+            answer.extend(read);
+            answer.insert("sessionId".into(), json!(session.session_id));
+        }
         Some("to") => session.check_to(event.get("to").unwrap_or(&Value::Null))?,
         Some("confirm") => session.confirm(text("sessionId")?),
         Some("dropAudience") => {
@@ -1125,7 +1303,7 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
         _ => {
             return Err(no(
                 "event.type must be record, build, resend, openingResend, signed, newSession, \
-                 follow, to, confirm, dropAudience, adoptAudience or authorityState",
+                 follow, answer, to, confirm, dropAudience, adoptAudience or authorityState",
             ))
         }
     }

@@ -44,7 +44,7 @@ func heartbeatRules(request map[string]any) (map[string]any, error) {
 }
 
 func heartbeatNow() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
 func ed25519Multikey(key ed25519.PublicKey) string {
@@ -322,6 +322,29 @@ func (h *HeartbeatSession) Confirm(sessionID string) error {
 	return err
 }
 
+// readAnswer is what the heartbeat timer does about the service's answer to
+// the heartbeat sent last, decided by the core: confirm it, start a new
+// session, or report a problem and send the same heartbeat again.
+func (h *HeartbeatSession) readAnswer(answer map[string]any) (outcome string, resend bool, problem string, err error) {
+	id, err := newUUIDURN()
+	if err != nil {
+		return "", false, "", err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out, err := h.keep(map[string]any{"type": "answer", "answer": answer, "newSessionId": id})
+	if err != nil {
+		return "", false, "", err
+	}
+	outcome, _ = out["outcome"].(string)
+	resend, _ = out["resend"].(bool)
+	problem, _ = out["problem"].(string)
+	if outcome == "newSession" {
+		h.chain = CanaryChain{}
+	}
+	return outcome, resend, problem, nil
+}
+
 func (h *HeartbeatSession) checkTo(to []string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -576,18 +599,6 @@ func beatsFor(agent *AgentIdentity, to []string) (*beatsState, error) {
 	return b, nil
 }
 
-func endsSession(reasons []string) bool {
-	for _, r := range reasons {
-		switch {
-		case r == "session_lapsed", r == "missed_heartbeats_unverifiable",
-			r == "canary_chain_broken", r == "session_superseded",
-			strings.HasPrefix(r, "missed_heartbeats:"):
-			return true
-		}
-	}
-	return false
-}
-
 func (b *beatsState) beat(target HeartbeatTarget) string {
 	var heartbeat map[string]any
 	var err error
@@ -604,27 +615,21 @@ func (b *beatsState) beat(target HeartbeatTarget) string {
 		b.resend = true
 		return "the heartbeat was not delivered: " + err.Error()
 	}
-	b.resend = false
-	if pass, ok := answer["livePass"].(map[string]any); ok && answer["ok"] == true {
-		_ = b.session.Confirm(b.session.SessionID())
+	outcome, resend, problem, err := b.session.readAnswer(answer)
+	if err != nil {
+		return err.Error()
+	}
+	b.resend = resend
+	if outcome != "pass" {
+		return problem
+	}
+	if pass, ok := answer["livePass"].(map[string]any); ok {
 		b.mu.Lock()
 		b.livePass = pass
 		b.mu.Unlock()
 		return ""
 	}
-	refused := refusedFrom(answer)
-	if endsSession(refused.Reasons) {
-		_, _ = b.session.StartNewSession("")
-	} else {
-		for _, r := range refused.Reasons {
-			if r == "lineage_required" {
-				head, _ := answer["lineageHead"].(map[string]any)
-				follow, _ := head["session"].(string)
-				_, _ = b.session.StartNewSession(follow)
-			}
-		}
-	}
-	return refused.Message
+	return refusedFrom(answer).Message
 }
 
 // Heartbeat makes one signed heartbeat for the vitals service to (its DID,

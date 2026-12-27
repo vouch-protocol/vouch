@@ -156,6 +156,17 @@ impl HeartbeatSession {
     pub fn confirm(&mut self, session_id: &str) {
         self.state.confirm(session_id);
     }
+
+    /// What the timer does about the service's answer to the heartbeat
+    /// sent last, decided by the core: `{"outcome", "resend", "problem"}`.
+    fn read_answer(&mut self, answer: &Value) -> Result<serde_json::Map<String, Value>> {
+        let id = crate::issuance::new_credential_id()?;
+        let read = self.state.read_answer(answer, &id)?;
+        if read["outcome"] == json!("newSession") {
+            self.chain = CanaryChain::new();
+        }
+        Ok(read)
+    }
 }
 
 /// Where the heartbeat timer sends: a vitals service in this program, or a
@@ -235,19 +246,6 @@ fn beats_for(agent: &AgentIdentity, to: &[&str]) -> Result<Arc<Beats>> {
     Ok(beats)
 }
 
-/// Reasons that mean the session cannot go on: the agent starts a new one.
-fn ends_session(reasons: &[String]) -> bool {
-    reasons.iter().any(|r| {
-        matches!(
-            r.as_str(),
-            "session_lapsed"
-                | "missed_heartbeats_unverifiable"
-                | "canary_chain_broken"
-                | "session_superseded"
-        ) || r.starts_with("missed_heartbeats:")
-    })
-}
-
 /// One beat of the timer: build (or resend after a failed send), send, and
 /// read the answer.
 fn beat(beats: &Beats, target: &HeartbeatTarget, resend: &mut bool) -> Option<String> {
@@ -268,23 +266,20 @@ fn beat(beats: &Beats, target: &HeartbeatTarget, resend: &mut bool) -> Option<St
             return Some(format!("the heartbeat was not delivered: {e}"));
         }
     };
-    *resend = false;
+    let read = match session.read_answer(&answer) {
+        Ok(read) => read,
+        Err(e) => return Some(e.to_string()),
+    };
+    *resend = read["resend"] == json!(true);
+    if read["outcome"] != json!("pass") {
+        return read["problem"].as_str().map(str::to_string);
+    }
     match refused_or_pass(answer) {
         Ok(pass) => {
-            let id = session.session_id().to_string();
-            session.confirm(&id);
             *lock(&beats.live_pass) = Some(pass);
             None
         }
-        Err(refused) => {
-            if ends_session(&refused.reasons) {
-                let _ = session.start_new_session(None);
-            } else if refused.reasons.iter().any(|r| r == "lineage_required") {
-                let head = refused.answer["lineageHead"]["session"].as_str().map(str::to_string);
-                let _ = session.start_new_session(head.as_deref());
-            }
-            Some(refused.message)
-        }
+        Err(refused) => Some(refused.message),
     }
 }
 
