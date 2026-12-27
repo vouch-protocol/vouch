@@ -33,6 +33,7 @@ use serde_json::{json, Value};
 use super::vitals::{now_ns, refused_or_pass, Vitals};
 use super::{AgentIdentity, BoxError, SignFunction};
 use crate::error::{CoreError, Result};
+use crate::canary::CanaryChain;
 use crate::heartbeat_agent::{vitals_dids, AgentSession};
 
 fn no(message: impl Into<String>) -> CoreError {
@@ -47,6 +48,7 @@ fn now_iso() -> String {
 /// the agent's key and keeps the canary chain going.
 pub struct HeartbeatSession {
     state: AgentSession,
+    chain: CanaryChain,
     sign: SignFunction,
 }
 
@@ -77,6 +79,7 @@ impl HeartbeatSession {
         }
         Ok(Self {
             state: AgentSession::start(&start)?,
+            chain: CanaryChain::new(),
             sign: agent.sign_function()?,
         })
     }
@@ -124,10 +127,12 @@ impl HeartbeatSession {
     /// The next heartbeat, signed, as JSON text. A signer that fails moves
     /// nothing: the next call makes the same heartbeat.
     pub fn build(&mut self) -> Result<String> {
-        let secret = crate::canary::new_secret()?;
+        let (step, fresh) = self.chain.peek()?;
         let mut next = self.state.clone();
-        next.build(&now_iso(), &secret)?;
-        self.finish(next)
+        next.build(&now_iso(), &step.commitment, step.reveal.as_deref())?;
+        let heartbeat = self.finish(next)?;
+        self.chain.keep(fresh);
+        Ok(heartbeat)
     }
 
     /// The last heartbeat again, dated at least a second later. Send it
@@ -143,6 +148,7 @@ impl HeartbeatSession {
     pub fn start_new_session(&mut self, follow: Option<&str>) -> Result<String> {
         let id = crate::issuance::new_credential_id()?;
         self.state.new_session(&id, follow)?;
+        self.chain = CanaryChain::new();
         Ok(id)
     }
 

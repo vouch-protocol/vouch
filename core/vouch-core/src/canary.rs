@@ -169,16 +169,31 @@ impl CanaryChain {
 
     /// Move the chain one heartbeat on.
     pub fn next_heartbeat(&mut self) -> Result<CanaryHeartbeat> {
-        let fresh = new_secret()?;
-        self.step(fresh)
+        let (step, fresh) = self.peek()?;
+        self.keep(fresh);
+        Ok(step)
     }
 
-    /// [`Self::next_heartbeat`] with the secret given (32 random bytes as a
+    /// The next step without moving the chain: the step, and the fresh
+    /// secret to [`Self::keep`] once the heartbeat was signed. Until then
+    /// a heartbeat that failed to sign leaves the chain as it was.
+    pub fn peek(&self) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
+        self.peek_with(new_secret()?)
+    }
+
+    /// [`Self::peek`] with the fresh secret given (32 random bytes as a
     /// canary value), for a host that makes its own randomness.
-    pub fn step(&mut self, secret: Zeroizing<String>) -> Result<CanaryHeartbeat> {
-        let commitment = commitment(&secret)?;
-        let reveal = self.pending.replace(secret).map(|s| s.to_string());
-        Ok(CanaryHeartbeat { commitment, reveal })
+    pub fn peek_with(&self, fresh: Zeroizing<String>) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
+        let step = CanaryHeartbeat {
+            commitment: commitment(&fresh)?,
+            reveal: self.pending.as_ref().map(|s| s.to_string()),
+        };
+        Ok((step, fresh))
+    }
+
+    /// Keep `fresh` as the secret the next heartbeat shows.
+    pub fn keep(&mut self, fresh: Zeroizing<String>) {
+        self.pending = Some(fresh);
     }
 
     /// True when the next heartbeat shows a secret.

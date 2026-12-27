@@ -15,8 +15,10 @@
 //! new session text only after signing has worked, so a signer that fails
 //! moves nothing.
 //!
-//! The session text holds the canary secret that the next heartbeat shows.
-//! Keep it as private as the agent's key.
+//! No secret goes through here: the host keeps the canary chain (see
+//! [`crate::canary::CanaryChain`]) and hands in, for each new heartbeat, the
+//! commitment to its fresh secret and the secret it promised the heartbeat
+//! before. The session checks that the secret opens that promise.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -347,8 +349,9 @@ pub struct AgentSession {
     /// Leaf hashes of the actions waiting to be reported, oldest first.
     pub actions: Vec<String>,
     pub collector: Collector,
-    /// The secret the next heartbeat shows (its commitment was sent).
-    pub canary_secret: Option<String>,
+    /// The commitment the last heartbeat sent: the next one shows the
+    /// secret behind it.
+    pub canary_commitment: Option<String>,
     pub sent_reveals: Vec<String>,
     /// The last heartbeat built, as sent.
     pub pending: Value,
@@ -483,7 +486,7 @@ impl AgentSession {
             resend_opening: Value::Null,
             actions: Vec::new(),
             collector: Collector::default(),
-            canary_secret: None,
+            canary_commitment: None,
             sent_reveals: Vec::new(),
             pending: Value::Null,
             lineage: None,
@@ -646,16 +649,39 @@ impl AgentSession {
         tail(&self.recent_openings, MAX_LINEAGE_LINKS + 1)
     }
 
-    /// Make the next heartbeat. `secret` is a fresh canary secret (32
-    /// random bytes as a canary value). The heartbeat waits for its
-    /// signature in `signing`.
-    pub fn build(&mut self, now: &str, secret: &str) -> Result<()> {
+    /// Make the next heartbeat from the host's canary step: `commitment`
+    /// to a fresh secret, and `reveal`, the secret behind the commitment the
+    /// last heartbeat sent (None for the first heartbeat of a session). The
+    /// heartbeat waits for its signature in `signing`.
+    pub fn build(&mut self, now: &str, commitment: &str, reveal: Option<&str>) -> Result<()> {
         let mut issued = whole_seconds(now)?;
         if let Some(floor) = issued_of(&self.pending) {
             issued = issued.max(floor);
         }
-        let commitment = crate::canary::commitment(secret)?;
-        let reveal = self.canary_secret.clone();
+        if let Some(problem) =
+            crate::canary::value_problem(&Value::from(commitment), "canaryCommitment")
+        {
+            return Err(no(problem));
+        }
+        match (&self.canary_commitment, reveal) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                return Err(no("the first heartbeat of a session shows no canary secret"))
+            }
+            (Some(_), None) => {
+                return Err(no(
+                    "this heartbeat must show the canary secret the last one promised",
+                ))
+            }
+            (Some(last), Some(shown)) => {
+                if !crate::canary::verify_reveal(shown, last)? {
+                    return Err(no(
+                        "the canary secret does not open the commitment of the last heartbeat",
+                    ));
+                }
+            }
+        }
+        let reveal = reveal.map(str::to_string);
         let taken = self.actions.len().min(MAX_ACTIONS_PER_HEARTBEAT);
         let leaves: Vec<crate::merkle::Hash> = self.actions[..taken]
             .iter()
@@ -718,7 +744,7 @@ impl AgentSession {
             self.sent_reveals.push(reveal);
             self.sent_reveals = tail(&self.sent_reveals, MAX_EARLIER_REVEALS);
         }
-        self.canary_secret = Some(secret.to_string());
+        self.canary_commitment = Some(commitment.to_string());
         self.interval_index += 1;
         self.actions.drain(..taken);
         self.collector = Collector::default();
@@ -854,7 +880,7 @@ impl AgentSession {
         session_id_ok(session_id)?;
         self.predecessor = predecessor;
         self.session_id = session_id.to_string();
-        self.canary_secret = None;
+        self.canary_commitment = None;
         self.interval_index = 0;
         self.pending = Value::Null;
         self.sent_reveals.clear();
@@ -996,7 +1022,7 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
 /// One event of the session: `{"agent", "event"}` to `{"agent", ...}`.
 ///
 /// Events: `record` `{"actions"?, "leafHashes"?, "calls"?, "tokens"?,
-/// "resources"?, "drift"?}`; `build` `{"now", "secret"}`, `resend` `{"now"}`
+/// "resources"?, "drift"?}`; `build` `{"now", "commitment", "reveal"}` (the host's canary step), `resend` `{"now"}`
 /// and `openingResend` `{"now"}` answer `{"sign": {"signingInput"}}` (`sign`
 /// is null when there is no opening to send again); `signed`
 /// `{"signature"}` (base64) answers `{"request"}` to send; `newSession`
@@ -1025,7 +1051,11 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
     match event.get("type").and_then(Value::as_str) {
         Some("record") => session.record(event)?,
         Some("build") => {
-            session.build(text("now")?, text("secret")?)?;
+            let reveal = match event.get("reveal") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(text("reveal")?),
+            };
+            session.build(text("now")?, text("commitment")?, reveal)?;
             answer.insert("sign".into(), session.signing_answer()?);
         }
         Some("resend") => {

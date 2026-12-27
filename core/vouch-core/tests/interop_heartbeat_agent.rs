@@ -28,6 +28,8 @@ fn seed_of(v: &Value, name: &str) -> Vec<u8> {
 struct Host {
     agent: Value,
     key: Ed25519KeyPair,
+    /// The canary secret the next heartbeat shows: the host's chain.
+    kept: Option<String>,
 }
 
 fn bare(e: String) -> String {
@@ -57,11 +59,21 @@ impl Host {
         let held = Host {
             agent: out["agent"].clone(),
             key: Ed25519KeyPair::from_seed_slice(&self.key.seed()).unwrap(),
+            kept: None,
         };
         let done = held.step(json!({"type": "signed", "signature": STANDARD.encode(signature)}))?;
         self.agent = done["agent"].clone();
         Ok(Some(done["request"].clone()))
     }
+}
+
+fn build_event(now: &Value, fresh: &str, kept: &Option<String>) -> Value {
+    json!({
+        "type": "build",
+        "now": now,
+        "commitment": vouch_core::canary::commitment(fresh).unwrap(),
+        "reveal": kept,
+    })
 }
 
 fn play(v: &Value, case: &Value) -> Result<(), String> {
@@ -92,6 +104,7 @@ fn play(v: &Value, case: &Value) -> Result<(), String> {
     let mut host = Host {
         agent: started["agent"].clone(),
         key,
+        kept: None,
     };
     let secrets: Vec<String> = case["secrets"]
         .as_array()
@@ -113,13 +126,19 @@ fn play(v: &Value, case: &Value) -> Result<(), String> {
                 host.agent = out["agent"].clone();
                 continue;
             }
-            "build" => host
-                .signed_step(json!({"type": "build", "now": step["now"], "secret": secret()}), true)
-                .map(|r| json!({"request": r})),
+            "build" => {
+                let fresh = secret();
+                let event = build_event(&step["now"], &fresh, &host.kept);
+                let out = host.signed_step(event, true);
+                if out.is_ok() {
+                    host.kept = Some(fresh);
+                }
+                out.map(|r| json!({"request": r}))
+            }
             "buildFails" => {
-                let failed = host
-                    .signed_step(json!({"type": "build", "now": step["now"], "secret": secret()}), false)
-                    .is_err();
+                let fresh = secret();
+                let event = build_event(&step["now"], &fresh, &host.kept);
+                let failed = host.signed_step(event, false).is_err();
                 Ok(json!({"error": failed}))
             }
             "resend" => host
@@ -135,6 +154,7 @@ fn play(v: &Value, case: &Value) -> Result<(), String> {
                 }
                 host.step(event).map(|out| {
                     host.agent = out["agent"].clone();
+                    host.kept = None;
                     json!({"sessionId": out["sessionId"]})
                 })
             }
@@ -199,4 +219,40 @@ fn every_agent_case_signs_as_the_reference() {
         cases.len(),
         failed.join("\n\n")
     );
+}
+
+#[test]
+fn the_host_canary_step_must_follow_the_chain() {
+    let v = vector();
+    let seed = seed_of(&v, "agent-1");
+    let key = Ed25519KeyPair::from_seed_slice(&seed).unwrap();
+    let started = rules_json(&json!({
+        "fn": "agentStart",
+        "did": v["keys"]["agent-1"]["did"],
+        "publicKey": v["keys"]["agent-1"]["publicKey"],
+        "sessionId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "audience": v["keys"]["vitals-1"]["did"],
+    }))
+    .unwrap();
+    let mut host = Host { agent: started["agent"].clone(), key, kept: None };
+    let first = vouch_core::canary::new_secret().unwrap().to_string();
+    let other = vouch_core::canary::new_secret().unwrap().to_string();
+    let now = json!("2026-03-01T12:00:00Z");
+    // The first heartbeat shows no secret.
+    let e = host.signed_step(build_event(&now, &first, &Some(other.clone())), true).unwrap_err();
+    assert!(e.contains("shows no canary secret"), "{e}");
+    host.signed_step(build_event(&now, &first, &None), true).unwrap();
+    // Later ones show the secret the last one promised, and no other.
+    let next = vouch_core::canary::new_secret().unwrap().to_string();
+    let e = host.signed_step(build_event(&now, &next, &None), true).unwrap_err();
+    assert!(e.contains("must show the canary secret"), "{e}");
+    let e = host.signed_step(build_event(&now, &next, &Some(other)), true).unwrap_err();
+    assert!(e.contains("does not open the commitment"), "{e}");
+    let sent = host.signed_step(build_event(&now, &next, &Some(first.clone())), true).unwrap();
+    assert_eq!(sent.unwrap()["canaryReveal"], json!(first));
+    // A signature by another key is refused before anything is sent.
+    let after = vouch_core::canary::new_secret().unwrap().to_string();
+    host.key = Ed25519KeyPair::from_seed_slice(&[3u8; 32]).unwrap();
+    let e = host.signed_step(build_event(&now, &after, &Some(next)), true).unwrap_err();
+    assert!(e.contains("does not verify"), "{e}");
 }

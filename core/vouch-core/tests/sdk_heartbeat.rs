@@ -128,10 +128,10 @@ fn an_agent_is_never_its_own_vitals_service() {
         "audience": v.did(),
     }))
     .unwrap();
-    let secret = vouch_core::canary::new_secret().unwrap();
+    let step = vouch_core::canary::CanaryChain::new().next_heartbeat().unwrap();
     let now = vouch_core::time::epoch_seconds_to_iso((now_us() / 1_000_000) as i64);
     let built = rules_json(&json!({"fn": "agentStep", "agent": start["agent"],
-        "event": {"type": "build", "now": now, "secret": secret.as_str()}}))
+        "event": {"type": "build", "now": now, "commitment": step.commitment, "reveal": null}}))
     .unwrap();
     let input = base64::engine::general_purpose::STANDARD
         .decode(built["sign"]["signingInput"].as_str().unwrap())
