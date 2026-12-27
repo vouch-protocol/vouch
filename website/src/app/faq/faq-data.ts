@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go and Rust. Python, TypeScript and Go can all check the live passes and authority state they produce.`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go and Rust. Python, TypeScript, Go and Rust can all check the live passes and authority state they produce.`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -329,6 +329,8 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (n
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
 Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+
+Heartbeats and the vitals service run in Python, TypeScript, Go and Rust (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
 
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [

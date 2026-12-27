@@ -82,8 +82,8 @@ The heartbeat runtime (sending heartbeats and running a vitals service) is in
 Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
 `Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
 language's style (see `language-sdks.md`). All four run the same rules from the
-Rust core and give the same refusals. TypeScript and Go also check what it
-produces, such as live passes.
+Rust core and give the same refusals, and all four check what it produces,
+such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
 

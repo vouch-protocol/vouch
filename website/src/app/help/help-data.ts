@@ -5646,6 +5646,8 @@ agent.stop_heartbeats();
 
 \`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
 
+The timer works like Python's. It sends a refused heartbeat again, and starts a new session after a lapse. A broken canary chain is reported to you instead, because it means a second copy of the key is running.
+
 | | Vitals service | Guard |
 |---|---|---|
 | It asks | "Are you still alive, and still you?" | "May you do this?" |
@@ -6284,7 +6286,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here run in Python.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
 - Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.

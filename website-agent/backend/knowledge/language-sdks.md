@@ -180,12 +180,14 @@ running and still itself. The agent sends the pass with each call.
 | Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
 | Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
 
-A refusal says why in plain words, the same in every language. A vitals
+A refusal says why in plain words, the same in all four. A vitals
 service never gives a pass to a heartbeat from its own DID or key
 (`subject_is_vitals`), so an agent cannot vouch for itself.
 `HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
-secrets that links one heartbeat to the next. The same classes for C++, .NET,
-Java and Swift are planned.
+secrets that links one heartbeat to the next. The timer resends a refused
+heartbeat and starts a new session after a lapse. A broken canary chain is
+reported to you instead, because it means a second copy of the key is running.
+The same classes for C++, .NET, Java and Swift are planned.
 
 ## Signed media, envelopes and tool checks
 
