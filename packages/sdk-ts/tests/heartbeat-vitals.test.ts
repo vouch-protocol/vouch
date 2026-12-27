@@ -414,6 +414,17 @@ describe('heartbeats through the SDK', () => {
     for (const s of seen) expect(s[1]).toBe(0);
   });
 
+  it('sends a heartbeat again when an ok answer carries no live pass', async () => {
+    const seen = await beatsAgainst({ ok: true, words: { toString: 1 } });
+    for (const s of seen) expect(s).toEqual(seen[0]);
+  });
+
+  it('refuses a timer longer than JavaScript keeps', async () => {
+    const a = await agent();
+    const vitals = new Vitals(await agent());
+    await expect(a.startHeartbeats(vitals, { every: 2 ** 31 })).rejects.toThrow(/every must be at most/);
+  });
+
   it('sends a refused heartbeat again', async () => {
     const seen = await beatsAgainst({ ok: false, reasons: ['request_too_old'] });
     for (const s of seen) expect(s).toEqual(seen[0]);

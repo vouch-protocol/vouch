@@ -445,6 +445,15 @@ fn iso(seconds: i64) -> String {
     crate::time::epoch_seconds_to_iso(seconds)
 }
 
+/// The live pass in a vitals service's answer (`livePass`, or `live_pass`
+/// as the reference's service names it), when it is an object.
+pub fn live_pass_of(answer: &Value) -> Option<&Value> {
+    ["livePass", "live_pass"]
+        .iter()
+        .filter_map(|name| answer.get(*name))
+        .find(|pass| pass.is_object())
+}
+
 /// The digest an agent keeps of an opening it signed: its content without
 /// issued_at, audience or sidecars. None for a heartbeat that is not well
 /// formed.
@@ -1193,7 +1202,7 @@ impl AgentSession {
     /// nothing: someone has to look at it.
     ///
     /// Gives `{"outcome", "resend", "problem"}`: `outcome` is `pass`,
-    /// `newSession`, `keyCopy`, `chainBroken` or `refused`; `resend` says
+    /// `newSession`, `frozen`, `keyCopy`, `chainBroken` or `refused`; `resend` says
     /// whether the next beat sends the same heartbeat again; `problem` is
     /// null or what went wrong, in plain words.
     pub fn read_answer(
@@ -1214,6 +1223,18 @@ impl AgentSession {
             out
         };
         if answer.get("ok") == Some(&Value::Bool(true)) {
+            // Accepted only with a live pass, as the reference reads it.
+            if live_pass_of(answer).is_none() {
+                return Ok(outcome(
+                    "refused",
+                    true,
+                    Some(
+                        "The answer is not a vitals service's answer: it says ok but carries \
+                         no live pass. The next beat sends the same heartbeat again."
+                            .into(),
+                    ),
+                ));
+            }
             if let Some(session) = &sent_session {
                 self.confirm(session);
             }
@@ -1255,7 +1276,7 @@ impl AgentSession {
                 _ => "the answer shows no proof that holds under this agent's key",
             };
             return Ok(outcome(
-                "keyCopy",
+                "frozen",
                 true,
                 Some(format!(
                     "a vitals service froze this agent (agent_frozen): {meaning}"

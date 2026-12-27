@@ -758,3 +758,23 @@ func TestRefusedHeartbeatIsSentAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestOkAnswerWithNoLivePassIsSentAgain(t *testing.T) {
+	a := newHeartbeatAgent(t)
+	target := &fixedTarget{answer: map[string]any{"ok": true, "words": "fine"}}
+	if err := a.StartHeartbeats(target, 30*time.Millisecond, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(140 * time.Millisecond)
+	a.StopHeartbeats()
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	if len(target.seen) < 3 {
+		t.Fatalf("only %d heartbeats", len(target.seen))
+	}
+	for _, s := range target.seen {
+		if !reflect.DeepEqual(s, target.seen[0]) {
+			t.Fatalf("the timer moved on: %v", target.seen)
+		}
+	}
+}
