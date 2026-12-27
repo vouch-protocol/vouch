@@ -57,10 +57,11 @@ from typing import Callable, Dict, List, Optional, Tuple, Union
 from vouch import replay as _replay
 from vouch.replay import NonceStoreError, NonceStoreFullError, NonceTrackerInterface
 
-try:  # pragma: no cover - fcntl is missing only on Windows
+try:  # pragma: no cover - which one is there depends on the platform
     import fcntl
-except ImportError:  # pragma: no cover
+except ImportError:  # pragma: no cover - Windows
     fcntl = None  # type: ignore[assignment]
+    import msvcrt
 
 #: Most live entries a store holds by default.
 DEFAULT_MAX_ENTRIES = 1_000_000
@@ -75,6 +76,31 @@ KEEP_ENDED_SECONDS: float = getattr(_replay, 'KEEP_ENDED_SECONDS', 120.0)
 _DROPPED = '0' * 64
 
 _NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
+#: Windows opens files in text mode unless told not to.
+_BINARY = getattr(os, 'O_BINARY', 0)
+
+
+def _lock_file(fd: int) -> None:
+    """Lock an open file for this holder alone, or raise OSError at once."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:  # pragma: no cover - Windows
+        # Locks one byte from the start of the file, which may be empty.
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+
+def _unlock_file(fd: int) -> None:
+    """Release the lock before the file is closed."""
+    if fcntl is None:  # pragma: no cover - Windows; closing is enough elsewhere
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def _read_at(fd: int, size: int, offset: int) -> bytes:
+    """Read from ``offset``; writes go to the end whatever the position is."""
+    os.lseek(fd, offset, os.SEEK_SET)
+    return os.read(fd, size)
 
 
 def _hashed(key: str) -> str:
@@ -148,15 +174,15 @@ class FileReplayStore(NonceTrackerInterface):
         directory = os.path.dirname(self.path) or '.'
         try:
             os.makedirs(directory, exist_ok=True)
-            self._lock_fd = os.open(f'{self.path}.lock', os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
+            self._lock_fd = os.open(
+                f'{self.path}.lock', os.O_RDWR | os.O_CREAT | _NOFOLLOW | _BINARY, 0o600
+            )
         except OSError as exc:
             raise NonceStoreError(
                 f'cannot open the replay store lock {self.path}.lock: {exc}'
             ) from exc
-        if fcntl is None:  # pragma: no cover
-            return
         try:
-            fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_file(self._lock_fd)
         except OSError as exc:
             os.close(self._lock_fd)
             self._lock_fd = None
@@ -170,7 +196,7 @@ class FileReplayStore(NonceTrackerInterface):
         if os.path.islink(self.path):
             raise NonceStoreError(f'the replay store {self.path} is a symbolic link')
         try:
-            fd = os.open(self.path, os.O_RDONLY | _NOFOLLOW)
+            fd = os.open(self.path, os.O_RDONLY | _NOFOLLOW | _BINARY)
         except FileNotFoundError:
             lines: List[str] = []
         except OSError as exc:
@@ -208,22 +234,30 @@ class FileReplayStore(NonceTrackerInterface):
         """Write the live entries to a fresh file and put it in place."""
         directory = os.path.dirname(self.path) or '.'
         temp: Optional[str] = None
+        closed = False
         try:
             # mkstemp: a new, unpredictable name, created exclusively (O_EXCL),
             # so a link planted next to the store is never written through.
             fd, temp = tempfile.mkstemp(
                 prefix=f'.{os.path.basename(self.path)}.', suffix='.tmp', dir=directory
             )
-            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
                 if self._dropped > -math.inf:
                     handle.write(json.dumps({'k': _DROPPED, 'u': self._dropped}) + '\n')
                 for key, until in self._entries.items():
                     handle.write(json.dumps({'k': key, 'u': until}) + '\n')
                 handle.flush()
                 os.fsync(handle.fileno())
+            # Windows cannot replace a file that is still open.
+            if os.name == 'nt' and self._fd is not None:  # pragma: no cover
+                os.close(self._fd)
+                self._fd = None
+                closed = True
             os.replace(temp, self.path)
             temp = None
         except OSError as exc:
+            if closed:  # pragma: no cover - Windows; keep using the old file
+                self._reopen()
             raise NonceStoreError(f'cannot write the replay store {self.path}: {exc}') from exc
         finally:
             if temp is not None:
@@ -241,7 +275,7 @@ class FileReplayStore(NonceTrackerInterface):
             os.close(self._fd)
             self._fd = None
         try:
-            self._fd = os.open(self.path, os.O_RDWR | os.O_APPEND | _NOFOLLOW)
+            self._fd = os.open(self.path, os.O_RDWR | os.O_APPEND | _NOFOLLOW | _BINARY)
         except OSError as exc:
             raise NonceStoreError(f'cannot open the replay store {self.path}: {exc}') from exc
 
@@ -272,12 +306,12 @@ class FileReplayStore(NonceTrackerInterface):
         """
         assert self._fd is not None
         size = os.fstat(self._fd).st_size
-        if size == 0 or os.pread(self._fd, 1, size - 1) == b'\n':
+        if size == 0 or _read_at(self._fd, 1, size - 1) == b'\n':
             return
         end = size
         while end > 0:
             start = max(0, end - 4096)
-            chunk = os.pread(self._fd, end - start, start)
+            chunk = _read_at(self._fd, end - start, start)
             cut = chunk.rfind(b'\n')
             if cut >= 0:
                 os.ftruncate(self._fd, start + cut + 1)
@@ -342,7 +376,10 @@ class FileReplayStore(NonceTrackerInterface):
                 os.close(self._fd)
                 self._fd = None
             if self._lock_fd is not None:
-                os.close(self._lock_fd)
+                try:
+                    _unlock_file(self._lock_fd)
+                finally:
+                    os.close(self._lock_fd)
                 self._lock_fd = None
 
     def __len__(self) -> int:
