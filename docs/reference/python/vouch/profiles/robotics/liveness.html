@@ -140,7 +140,8 @@ zone breaches) and asserts whether those stayed inside the declared envelope:</p
     "maxSpeedNearHumansMps": <number>, # peak speed observed while a human was near
     "zoneBreaches": <int>,             # samples observed outside an allowed zone
     "breachCount": <int>,              # total samples that violated the envelope
-    "withinEnvelope": <bool>           # breachCount == 0
+    "withinEnvelope": <bool>,          # breachCount == 0
+    "scopeChecked": <bool>             # the samples were checked against a scope
   }</p>
 
 <p>A RobotHeartbeatCredential is an eddsa-jcs-2022 VC carrying the robot DID, a
@@ -207,7 +208,7 @@ digest, signed by the robot's own key. Trust freshness is evaluated by
                             <div id="MotionSample.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
+        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
 
         
     </div>
@@ -240,7 +241,7 @@ digest, signed by the robot's own key. Trust freshness is evaluated by
                             </div>
                             <div id="MotionSample.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>
 
         
     </div>
@@ -310,8 +311,11 @@ many samples fell outside the declared envelope.</p>
 <li><strong>scope:</strong>  Optional physicalScope object (the credentialSubject.physicalScope
 from a PhysicalCapabilityScope credential). When supplied, each recorded
 sample is checked against it and breaches are counted. When omitted, the
-digest still reports observed maxima but cannot judge conformance, so it
-reports withinEnvelope true with a zero breach count.</li>
+digest still reports observed maxima but cannot judge conformance: it
+reports a zero breach count and scopeChecked false. A scope the check
+cannot read in full also gives scopeChecked false (and every sample
+counts as a breach). Only a digest with scopeChecked true and at
+least one sample counts as monitoring evidence in a conformance check.</li>
 </ul>
 </div>
 
@@ -344,7 +348,7 @@ reports withinEnvelope true with a zero breach count.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -357,9 +361,19 @@ reports withinEnvelope true with a zero breach count.</li>
 <ul>
 <li><strong>force_n:</strong>  Force exerted in this sample, newtons.</li>
 <li><strong>speed_mps:</strong>  Speed in this sample, m/s.</li>
-<li><strong>near_humans:</strong>  Whether a human was within the safety distance.</li>
+<li><strong>near_humans:</strong>  Whether a human was within the safety distance. None
+means the sample does not say, and it is checked as if a human
+were near. Pass False to say no human was near.</li>
 <li><strong>zone:</strong>  Zone id the robot was operating in.</li>
 <li><strong>time_hm:</strong>  Local "HH:MM" the sample occurred, for shift-window checks.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>RoboticsError:</strong>  a force or speed that is not a finite non-negative
+number, a <code>near_humans</code> that is not True, False or None, or a
+zone or time that is not a string.</li>
 </ul>
 </div>
 
@@ -391,6 +405,9 @@ reports withinEnvelope true with a zero breach count.</li>
     <a class="headerlink" href="#MotionCollector.digest"></a>
     
             <div class="docstring"><p>Return the motionDigest object for embedding in a heartbeat credential.</p>
+
+<p>It equals the core's digest of the recorded samples: the core judged
+each sample as it was recorded.</p>
 </div>
 
 

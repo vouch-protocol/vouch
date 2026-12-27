@@ -123,7 +123,10 @@ Hardware-sensed grip-release safety confirmation is out of scope for the open la
             <div class="docstring"><p>Build a signed HumanHandoverCredential: the robot released <code>object_id</code> to
 <code>recipient</code> with the given <code>force_n</code> and <code>speed_mps</code> at the moment of handover.
 When <code>scope</code> is given, whether the handover stayed inside the near-human safety
-envelope is computed and carried. Signed by the robot.</p>
+envelope is computed and carried. The scope counts as an envelope only when
+it is well-formed and sets both a force cap (maxForceN) and a speed cap
+(maxSpeedNearHumansMps or maxSpeedMps): a scope that leaves force or speed
+open never puts a handover inside the envelope. Signed by the robot.</p>
 </div>
 
 
