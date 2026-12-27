@@ -76,10 +76,10 @@ describe('Multikey ML-DSA-44', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Signer.signHybrid
+// Signer.signPostQuantum
 // ---------------------------------------------------------------------------
 
-describe('Signer.signHybrid', () => {
+describe('Signer.signPostQuantum', () => {
   test('produces a post-quantum proof set', async () => {
     const { signer } = await newSigner();
     const cred = await signer.signPostQuantum({ intent: intent() });

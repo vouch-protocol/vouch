@@ -1,5 +1,5 @@
 //! Issuing a Vouch Credential, as the Python reference `vouch.signer.Signer`
-//! issues one: `sign` (one eddsa-jcs-2022 proof) and `sign_hybrid` (the
+//! issues one: `sign` (one eddsa-jcs-2022 proof) and `sign_post_quantum` (the
 //! post-quantum proof set of an eddsa-jcs-2022 proof and an mldsa44-jcs-2024
 //! proof, two separate proofs over the same document).
 //!
@@ -678,7 +678,7 @@ pub(crate) fn issue_credential_with(
 }
 
 /// Issue a credential under the post-quantum profile (the reference's
-/// `Signer.sign_hybrid`): a proof set of two separate proofs, eddsa-jcs-2022
+/// `Signer.sign_post_quantum`): a proof set of two separate proofs, eddsa-jcs-2022
 /// and mldsa44-jcs-2024, over the same unsecured document, both with the same
 /// `created`. The ML-DSA-44 key's verificationMethod is the #key-2 slot of the
 /// Ed25519 one.
