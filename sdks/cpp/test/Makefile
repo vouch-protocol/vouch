@@ -43,13 +43,17 @@ test_names: test_names.cpp ../include/vouch.hpp
 test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -pthread test_agent_verify.cpp -o test_agent_verify $(LDFLAGS)
 
+# Guard::revoke and the script functions, against the real core.
+test_revoke: test_revoke.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_revoke.cpp -o test_revoke $(LDFLAGS)
+
 test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
 
 test_audit: test_audit.cpp ../include/vouch_audit.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -Werror test_audit.cpp -o test_audit $(LDFLAGS)
 
-run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust
+run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_revoke
 	LD_LIBRARY_PATH=../lib ./test_audit
 	LD_LIBRARY_PATH=../lib ./test_trust
 	LD_LIBRARY_PATH=../lib ./test_agent
@@ -60,9 +64,10 @@ run: test_audit test_agent test_identity test_agent_verify test_robotics test_he
 	LD_LIBRARY_PATH=../lib ./test_robotics
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_robotics_names
+	LD_LIBRARY_PATH=../lib ./test_revoke
 
 clean:
-	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads
+	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_revoke
 
 .PHONY: run guard clean
 

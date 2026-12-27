@@ -224,7 +224,7 @@ class _Answer:
     reasons: List[str]
     error: Optional[BaseException] = None
     # The vitals service answered with a refusal (as opposed to an error with no
-    # answer, such as a validator that could not be reached).
+    # answer, such as a vitals service that could not be reached).
     refused: bool = False
     # The heartbeats a broken-chain refusal showed.
     evidence: List[Any] = field(default_factory=list)

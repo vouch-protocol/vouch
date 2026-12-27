@@ -116,6 +116,80 @@ public final class Guard {
         this(rules.policy(), options);
     }
 
+    /**
+     * Stop an agent, or one grant, at this server, from its next call on (new
+     * in 4.5.0). The change goes to this server's revoked list, with the same
+     * locks as {@code vouch revoke}. Every guard reads the list again for each
+     * call, so it counts in every process.
+     *
+     * @param what the agent's DID (it stops the agent and everything under it),
+     *     or a grant's JSON text (it stops that grant and every grant made from
+     *     it). Text is never a file's name: give a grant's file as a {@link Path}
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, when {@code what} names no agent or grant, or when the list
+     *     cannot be changed; the list is then as it was
+     */
+    public RevokeResult revoke(String what) {
+        return revokedListCall("revoke", "what", Revoking.whatText(what));
+    }
+
+    /**
+     * Stop one grant, given as its file, from its next call on:
+     * {@code guard.revoke(Path.of("grant.json"))}.
+     *
+     * @param grantFile the grant's file
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, when the file holds no grant, or when the list cannot be changed
+     */
+    public RevokeResult revoke(Path grantFile) {
+        return revokedListCall("revoke", "grantFile", Revoking.grantFile(grantFile));
+    }
+
+    /**
+     * Let an agent or a grant in again, from its next call on. Something that
+     * is not on the list is no error: {@link RevokeResult#changed()} is false.
+     *
+     * @param what what {@link #revoke(String)} was given, or the grant's digest that
+     *     {@link #revoked()} shows
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, or when the list cannot be changed
+     */
+    public RevokeResult unrevoke(String what) {
+        return revokedListCall("unrevoke", "what", Revoking.whatText(what));
+    }
+
+    /**
+     * Let a grant in again, given as its file.
+     *
+     * @param grantFile the grant's file
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, when the file holds no grant, or when the list cannot be changed
+     */
+    public RevokeResult unrevoke(Path grantFile) {
+        return revokedListCall("unrevoke", "grantFile", Revoking.grantFile(grantFile));
+    }
+
+    private RevokeResult revokedListCall(String fn, String key, Object what) {
+        String[] place = revoked.place();
+        return Revoking.change(fn, place[0], place[1], key, what, "guard.unrevoke({})", "guard.revoke({})");
+    }
+
+    /**
+     * What this server has revoked, as {@code vouch revoke} lists it.
+     *
+     * @return one entry for each agent ({@code did}) or grant ({@code grant})
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, or when the list cannot be read
+     */
+    public List<Map<String, String>> revoked() {
+        String[] place = revoked.place();
+        return Revoking.list(place[0], place[1]);
+    }
+
     private static ReplayStore storeFor(Policy policy, ReplayStore given) {
         if (given != null) {
             return given;

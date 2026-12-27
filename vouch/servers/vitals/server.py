@@ -20,7 +20,9 @@ Endpoints:
   GET  /live-passes/{did}/{session_id}   the last issued live pass while it is current
   POST /revoke                        revoke a DID (requires the configured credential)
   POST /reset                         clear one session, a lapse or a broken chain
-                                      included (requires the same credential)
+                                      included (requires the same credential);
+                                      {"unlisted_lapsed": true} clears every lapsed
+                                      session of agents that are not listed
   GET  /healthz                       liveness: the vitals service's DID, its
                                       quorum members and max_missed
 
@@ -116,6 +118,7 @@ from vouch.heartbeat.vitals import (
     HeartbeatValidationResult,
     HeartbeatVitals,
     MemoryHeartbeatStore,
+    _raw_public_key,
 )
 from vouch.heartbeat.lineage import LineageError, LineageRegistry
 from vouch.heartbeat.quorum import HeartbeatQuorum
@@ -576,6 +579,13 @@ def create_vitals_app(
         if any(extra.did == known.did for known in signers):
             raise ValueError(f"two signers for one vitals service: {extra.did}")
         signers.append(extra)
+    # A vitals service never gives a pass to its own identity: a heartbeat
+    # signed as its own DID, or with its own key under another DID, is refused.
+    for vitals in _vitals_of(coordinator):
+        for each in signers:
+            if vitals.vitals_did == each.did:
+                vitals._refuse_own = True
+                vitals._own_key = _raw_public_key(each)
 
     app = FastAPI(title="Vouch Vitals service", version="1")
     if loopback_only or allowed_hosts:
@@ -902,6 +912,20 @@ def create_vitals_app(
             return JSONResponse({"error": "body_not_json"}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"error": "body_not_object"}, status_code=400)
+        if "unlisted_lapsed" in body:
+            # Every lapsed session of an agent that is not listed, at once
+            # (with --lapse-requires-reset). Listed agents are left alone.
+            if body.get("unlisted_lapsed") is not True or len(body) != 1:
+                return JSONResponse({"error": "unlisted_lapsed_must_be_true"}, status_code=400)
+            cleared: List[Tuple[str, str]] = []
+            for v in _vitals_of(coordinator):
+                reset_all = getattr(v, "reset_unlisted_lapsed", None)
+                if callable(reset_all):
+                    cleared.extend(await run_in_threadpool(reset_all))
+            for cleared_did, cleared_session in cleared:
+                live_pass_store.delete(cleared_did, cleared_session)
+            logger.warning("lapsed sessions of unlisted agents reset: %d", len(cleared))
+            return JSONResponse({"reset": True, "unlisted_lapsed": len(cleared)}, status_code=200)
         did = body.get("did")
         session_id = body.get("session_id")
         if not isinstance(did, str) or not did or len(did) > MAX_DID_LENGTH:
@@ -1086,7 +1110,9 @@ _MAX_SESSIONS_PER_UNLISTED_AGENT = 10
 # share is full, the oldest unlisted latch is let go first, and each one is let
 # go a day after it latched (vouch.heartbeat.vitals.MemoryHeartbeatStore). A listed
 # agent's latch is kept until POST /reset. So letting sessions lapse cannot
-# fill an open vitals service for good. Anyone who makes enough did:keys and keeps
+# fill an open vitals service for good. (With --lapse-requires-reset a lapse holds
+# until POST /reset all the same: the vitals service judges a session by the clock
+# and its lineage file, not by what this store still holds.) Anyone who makes enough did:keys and keeps
 # their sessions busy can still crowd out other unlisted agents while they keep
 # at it. Its listed agents are never locked out. Name your agents with --agent
 # wherever you can.
@@ -2052,6 +2078,14 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         raise VitalsSetupError(str(e)) from None
     vitals.accepted = tuple(agents)
     vitals.accept_any_did_key = any_did_key
+    if vitals.lapse_requires_reset and vitals.session_lineage == "enforce" and any_did_key:
+        logger.warning(
+            "--lapse-requires-reset with any did:key accepted: a lapsed session waits for "
+            "POST /reset, and when lapsed sessions of agents you did not list fill their room, "
+            "new agents you did not list are turned away until you reset them. Reset them all "
+            'with POST /reset {"unlisted_lapsed": true}. To avoid it, list the agents you trust '
+            "in heartbeat.vitalsService.agents; listed agents are never turned away"
+        )
     live_passes = LivePassStore()
     vitals.store = _SessionStore(
         # Forget a session only once it has been quiet for 10 intervals, after

@@ -99,6 +99,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>did-webvh-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/revoked-list-edit/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>revoked-list-edit-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/trust-wrappers/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>trust-wrappers-vector.json</Link>

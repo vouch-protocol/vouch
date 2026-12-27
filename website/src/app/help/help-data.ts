@@ -4819,6 +4819,33 @@ The [stop an agent demo](/demos/stop-an-agent/) shows this step by step in your 
 
 {{demo-snippet:stop-an-agent}}
 
+## From code (new in 4.5.0)
+
+You can do the same from Python, on the server you own:
+
+\`\`\`python
+from pathlib import Path
+
+from vouch import Guard
+
+guard = Guard("vouch-policy.json")
+guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
+guard.revoke(Path("grant.json"))   # or stop one grant (the object, or its file as a Path)
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+guard.revoked()                    # who is stopped now
+\`\`\`
+
+A script with no guard uses \`vouch.policy.revoke(what, policy="vouch-policy.json")\`, \`vouch.policy.unrevoke(...)\` and \`vouch.policy.revoked(policy=...)\`.
+
+- **Text is always an agent's DID.** A grant's file is given as a path, such as \`Path("grant.json")\`, so a file can never stand in for an agent.
+- **It is the same list.** These calls change the file \`vouch revoke\` keeps. Every guard reads it again on each call, so the change counts from the next call on, in every process.
+- **Each answer says what it did:** what was stopped, the list file, whether it changed, and the call that undoes it. \`print(result)\` shows what the terminal would say.
+- **A guard whose policy you gave in code** has no list, and says so. Give it the policy as a file, or name a list with \`checks.revokedList\`.
+- **Only the server's owner can do this.** No MCP tool, sidecar route or remote call reaches it, so an agent can't let itself back in. Only the user who owns the list file can change it.
+- **A grant you gave with \`--status-list\`** is taken back on every server with \`vouch revoke grant.json\` on the computer that gave it, as below.
+
+The other SDKs use the same three names: TypeScript (in Node), Go, Rust, C++, .NET, Java and Swift.
+
 ## Take back a grant on every server
 
 A grant can be used at many servers. To stop it at all of them, give it a place in a list on your own website when you make it:
@@ -5390,7 +5417,7 @@ The vitals service checks:
 
 **When a session stops.** A session that misses more than \`max_missed_intervals\` lapses. A broken canary chain locks the session (it "latches"). Either way the session stays refused until an operator resets it, however long the agent keeps resending. Reset it with \`vitals.reset_session(did, session_id)\`, or \`POST /reset\` on \`vouch vitals\`.
 
-The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room.
+The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room. With \`--lapse-requires-reset\` (and \`--session-lineage enforce\`), there is no exception: a lapse waits for a reset, for every agent.
 
 A lapse doesn't stop the agent. \`HeartbeatScheduler\` goes on in a new session that names the lapsed one. A broken chain is reported to you instead, because it means a second copy of the key is running.
 
@@ -5646,7 +5673,7 @@ The vitals service keeps its limits small:
 - At most 100 sessions per agent.
 - An idle session is kept for at least 10 intervals, and long enough that an old heartbeat can't be replayed into it. Then it's forgotten (10 minutes with the defaults).
 
-A lapsed or broken session is never forgotten that way. For a listed agent, it waits for \`POST /reset\`. For an agent that isn't listed, it's let go a day after it latched, or sooner when such latches fill their share (below).
+A lapsed or broken session is never forgotten that way. For a listed agent, it waits for \`POST /reset\`. For an agent that isn't listed, it's let go a day after it latched, or sooner when such latches fill their share (below). With \`--lapse-requires-reset\` (and \`--session-lineage enforce\`), a session quiet for too long counts as lapsed even with no late heartbeat, and it waits for \`POST /reset\` for every agent, also after a restart. A session that was still beating when the vitals service restarted goes on as before. When the room for agents you didn't list is full of lapsed sessions, new agents you didn't list are turned away (agents you listed never are). Clear them all at once with \`POST /reset {"unlisted_lapsed": true}\`, or list the agents you trust in \`heartbeat.vitalsService.agents\`.
 
 ### Sharing room on an open vitals service
 

@@ -368,6 +368,8 @@ server at once, give it with `vouch delegate --status-list URL`: then
 `vouch revoke grant.json`, and put the file it names on your web server. See
 `reference/revocation.md`.
 
+From code (new in 4.5.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
+
 ### "How do I revoke a specific credential?"
 
 BitstringStatusList: flip the bit at the credential's index, re-sign

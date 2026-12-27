@@ -22,6 +22,7 @@ on:
       - "deploy/heartbeat/**"
       - ".github/workflows/publish-heartbeat-image.yml"
       - ".github/scripts/heartbeat-smoke.sh"
+      - "!**/*.md"
   push:
     branches: [main]
     tags: ["heartbeat-v*"]

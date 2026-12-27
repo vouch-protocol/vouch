@@ -336,13 +336,19 @@ def stop(agent: Any) -> None:
     did = getattr(agent, "did", None) or ""
     with _lock:
         beats = _beats.pop(did, None)
-    if beats is None:
-        return
+        if beats is None:
+            return
+        # Recorded with the pop, so a heartbeat from another thread that comes
+        # in while the timer stops opens a session that follows this one.
+        _ended[did] = beats.session.session_id
     with beats.lock:
         timer, beats.timer = beats.timer, None
         if timer is not None:
             timer.stop()
-        _ended[did] = beats.session.session_id
+        with _lock:
+            # The timer may have moved to a new session before it stopped.
+            if did not in _beats:
+                _ended[did] = beats.session.session_id
         beats.close()
 
 

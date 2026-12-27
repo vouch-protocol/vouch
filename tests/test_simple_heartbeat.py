@@ -2,6 +2,7 @@
 pass and HeartbeatSession(agent). The old names are gone."""
 
 import json
+import threading
 import time
 
 import httpx
@@ -372,6 +373,28 @@ def test_timer_starts_and_stops():
     assert agent.live_pass is None
     assert agent.heartbeat_session is None
     agent.stop_heartbeats()  # nothing runs: nothing happens
+
+
+def test_a_heartbeat_while_stopping_follows_the_old_session():
+    # A heartbeat from another thread while stop_heartbeats waits for the timer
+    # opens a session that follows the stopped one, not a new first session
+    # that the vitals service would refuse for good.
+    vitals = Vitals(_agent(), session_lineage="enforce")
+    agent = _agent()
+    vitals.check(agent.heartbeat(to=vitals.did))
+    old = beats._beats[agent.did]
+    old.lock.acquire()
+    stopper = threading.Thread(target=agent.stop_heartbeats)
+    try:
+        stopper.start()
+        _wait(lambda: agent.did not in beats._beats)
+        opening = agent.heartbeat(to=vitals.did)
+    finally:
+        old.lock.release()
+        stopper.join()
+    assert opening["predecessor"] == {"session": old.session.session_id}
+    for heartbeat in (opening, agent.heartbeat(), agent.heartbeat()):
+        assert vitals.check(heartbeat)["type"]
 
 
 def test_timer_reports_problems():

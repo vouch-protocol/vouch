@@ -557,3 +557,26 @@ def test_a_vitals_on_its_own_revoked_list_issues_nothing(signer_identity, tmp_pa
     assert refused.status_code == 503 and "live_pass" not in refused.json()
     write()
     assert beat().status_code == 200
+
+
+def test_the_server_refuses_a_heartbeat_from_its_own_identity():
+    # The HTTP service, like Vitals, never gives a live pass to its own
+    # identity: not under its own DID, and not with its own key under another.
+    import _heartbeat_keys
+    from jwcrypto import jwk
+
+    own = "did:web:own-vitals.example.com"
+    alias = "did:web:alias.example.com"
+    key = jwk.JWK.generate(kty="OKP", crv="Ed25519").export_private()
+    signer = Signer(private_key=key, did=own)
+    _heartbeat_keys._SIGNERS[own] = signer
+    _heartbeat_keys._SIGNERS[alias] = Signer(private_key=key, did=alias)
+    vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=own)
+    client = TestClient(create_vitals_app(coordinator=vitals, signer=signer))
+    for subject in (own, alias):
+        r = client.post("/heartbeat", json=signed_session(subject).build_request().to_dict())
+        body = r.json()
+        assert body["ok"] is False, body
+        assert body["reasons"] == ["subject_is_vitals"]
+    other = signed_session(AGENT_DID).build_request().to_dict()
+    assert client.post("/heartbeat", json=other).json()["ok"] is True

@@ -18,10 +18,19 @@
 name: Robustness
 
 on:
-  # The claims index runs in quick-checks.yml. The cross-language job below
-  # is skipped when only website copy, docs or knowledge files changed.
+  # The claims index runs in quick-checks.yml. A pull request that changes only
+  # website copy, docs or knowledge files does not start this workflow.
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+      - 'website-agent/**'
+      - 'claude-skill/**'
+      - 'openai-gpt/**'
+      - 'gemini-gem/**'
+      - 'gemini-extension/**'
   push:
     branches: [main]
     paths:

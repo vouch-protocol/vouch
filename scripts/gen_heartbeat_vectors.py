@@ -1304,8 +1304,9 @@ def _lineage_scripts(
 def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
     """A store that is full while an agent's session is lapsed. The store
     lets the oldest quiet session go to make room, with lapseRequiresReset
-    too, and a session it let go is forgotten. A store full of live sessions
-    refuses a newcomer as too_many_sessions."""
+    too. A session it let go is forgotten, but with lapseRequiresReset its
+    lapse still holds until a reset. A store full of live sessions refuses a
+    newcomer as too_many_sessions."""
     out: List[Script] = []
     strangers = [key(f"stranger-{i}") for i in range(1, 6)]
     reset = {"sessionLineage": "enforce", "lapseRequiresReset": True}
@@ -1322,8 +1323,9 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             "past its lapse, a fourth newcomer comes, then the agent's own next session. "
             + (
                 "With lapseRequiresReset the store still lets the quiet session go to make "
-                "room, so its lapse is forgotten: the newcomer is taken, and so is the "
-                "agent's next session, also two days later and after the operator's reset."
+                "room, and the newcomer is taken. The lapse holds all the same: the agent's "
+                "next session is refused as predecessor_lapsed, also two days later, and is "
+                "taken after the operator's reset."
                 if name == "enforce"
                 else "Without lapseRequiresReset the quiet session makes room."
             ),
@@ -1355,7 +1357,8 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
     out.append(s)
 
     # Lapses of agents that are not listed fill their share of the room
-    # (maxSessions 8: a share of 2). A listed agent is never refused.
+    # (maxSessions 8: a share of 2). A listed agent is never refused. With
+    # lapseRequiresReset a lapse the store let go still needs a reset.
     listed = key("agent-listed")
     firsts, lates, nexts = [], [], []
     for i, k in enumerate(strangers[:3]):
@@ -1375,10 +1378,10 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             "listed lapse. Then a newcomer, the listed agent, and each lapsed agent's next "
             "session. "
             + (
-                "With lapseRequiresReset the oldest lapse makes room for the newcomer, so "
-                "that agent's lapse is forgotten and its next session is taken. The listed "
-                "agent is taken, and the other two next sessions are refused as "
-                "predecessor_lapsed."
+                "With lapseRequiresReset the oldest lapse makes room for the newcomer, and "
+                "the listed agent is taken. Every next session is refused as "
+                "predecessor_lapsed: a lapse holds until a reset, even once the store let "
+                "it go."
                 if name == "enforce"
                 else "Without lapseRequiresReset the oldest lapse makes room, and every "
                 "session is taken."

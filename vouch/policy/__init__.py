@@ -84,6 +84,9 @@ __all__ = [
     "DEFAULT_MAX_LIFETIME",
     "DEFAULT_POLICY_FILES",
     "grant_too_long",
+    "revoke",
+    "unrevoke",
+    "revoked",
 ]
 
 #: The longest validity window a single-use call accepts by default, in seconds.
@@ -1658,3 +1661,27 @@ def _json(document: Any) -> str:  # pragma: no cover - debugging aid
 
 # Rules writes a policy document and reads it with Policy.from_dict above.
 from vouch.policy._builder import Rules  # noqa: E402
+
+
+def revoke(what: Any, *, policy: Any = None) -> Any:
+    """Stop an agent, or one grant, at the server of ``policy``, from its next
+    call on (new in 4.5.0). See :func:`vouch.policy.revoking.revoke`."""
+    from vouch.policy.revoking import revoke as stop
+
+    return stop(what, policy=policy)
+
+
+def unrevoke(what: Any, *, policy: Any = None) -> Any:
+    """Let an agent or a grant in again at the server of ``policy`` (new in
+    4.5.0). See :func:`vouch.policy.revoking.unrevoke`."""
+    from vouch.policy.revoking import unrevoke as let_in
+
+    return let_in(what, policy=policy)
+
+
+def revoked(*, policy: Any = None) -> Any:
+    """What the server of ``policy`` has revoked (new in 4.5.0). See
+    :func:`vouch.policy.revoking.revoked`."""
+    from vouch.policy.revoking import revoked as listed
+
+    return listed(policy=policy)

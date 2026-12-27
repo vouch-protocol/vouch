@@ -1652,6 +1652,42 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 - A call the server already let through runs to its end. The next one is
   refused.
 
+**From code (new in 4.5.0).** The server's owner can do the same from Python:
+
+```python
+from pathlib import Path
+
+from vouch import Guard
+
+guard = Guard("vouch-policy.json")
+guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
+guard.revoke(Path("grant.json"))   # or stop one grant (the object, or its file as a Path)
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+guard.revoked()                    # who is stopped now
+```
+
+- Text is always an agent's DID. A grant's file is given as a path, such as
+  `Path("grant.json")`, so a file can never stand in for an agent.
+- A script with no guard uses `vouch.policy.revoke(what, policy="vouch-policy.json")`,
+  `vouch.policy.unrevoke(...)` and `vouch.policy.revoked(policy=...)`.
+- These calls change the same list as `vouch revoke`. Every guard reads it
+  again on each call, so a change counts from the next call on, in every
+  process.
+- Each answer says what was stopped, the list file, whether it changed, and
+  the call that undoes it. Printing it shows what the terminal would say.
+- A guard whose policy was given in code has no list, and says so: "This
+  guard's policy is in memory, so it has no revoked list. Give the policy as
+  a file, or name a list with checks.revokedList."
+- A grant that already ended needs nothing: "Nothing to do: that grant ended
+  <time>, so no server accepts it now."
+- Only the server's owner can do this. No MCP tool, sidecar route or remote
+  call reaches these calls, so an agent cannot let itself back in. Only the
+  user who owns the list file can change it.
+- A grant's place in a status list you publish stays with `vouch revoke` on
+  the computer that gave the grant (below).
+- The other SDKs use the same three names: TypeScript (in Node), Go, Rust,
+  C++, .NET, Java and Swift.
+
 **On every server at once.** Give the grant a place in a list you publish on
 your website:
 
@@ -6482,6 +6518,18 @@ trust if session status is sensitive.
 - A lapsed or broken session is never forgotten that way. For a listed agent it
   waits for `POST /reset`. For an agent that isn't listed, it's let go a day after
   it latched, or sooner when such latches fill their share (below).
+- With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
+  that stays quiet for too long counts as lapsed, even with no late heartbeat,
+  and stays lapsed until `POST /reset`, for every agent. A restart doesn't
+  clear it. A session that was still beating when the vitals service restarted
+  goes on as before.
+- When the room for agents you didn't list is full of lapsed sessions, new
+  agents you didn't list are turned away (`too_many_sessions`), and the
+  vitals service says so in its log. Agents you listed are never turned away. Clear
+  one session with `POST /reset {"did": ..., "session_id": ...}`, or every
+  lapsed session of unlisted agents at once with
+  `POST /reset {"unlisted_lapsed": true}`. To avoid it, list the agents you
+  trust in `heartbeat.vitalsService.agents`.
 
 **Open vitals services.** An open vitals service (`acceptAnyDidKey`) shares its room.
 
@@ -6781,6 +6829,9 @@ memory. It drops idle sessions and caps how many it keeps.
 - The latches of other agents share a quarter of the room
   (`max_unlisted_latched`), the oldest going first. Each is let go a day after it
   latched (`unlisted_latch_seconds`).
+- A vitals service with `lapse_requires_reset` in enforce mode doesn't rely on the
+  store for this: a session quiet past its lapse time, or one it holds
+  nothing for, counts as lapsed until `reset_session`.
 
 **Session keys.** Session keys are the JSON array `[subject_did, session_id]`.
 Older versions wrote `did::session_id` keys. Such a key moves to the new form the
@@ -6898,7 +6949,12 @@ Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 - **`missed_heartbeats_unverifiable`**: the vitals service missed more heartbeats than
   the heartbeat carried earlier reveals for. So it couldn't check the chain and
   lapsed the session. Set `earlier_reveals` at least as high as the vitals service's
-  `maxMissed` (`heartbeat.vitalsService`).
+  `maxMissed` (`heartbeat.vitalsService`). With `--lapse-requires-reset` it refuses
+  the heartbeat and leaves the session as it was.
+- **`interval_index_ahead_of_clock`**: with `--lapse-requires-reset`, the
+  heartbeat's `interval_index` skips more intervals than have passed on the
+  vitals service's clock. It's refused and the session goes on. Send one heartbeat
+  per interval, numbered in order.
 - **`stale_interval_index`**: the heartbeat's `interval_index` <= last seen.
   Usually a replayed heartbeat, or a resend sent again unchanged. The vitals service
   rejects it. A quorum member that answers it on two heartbeats in a row is
@@ -8500,7 +8556,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
-- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy.
+- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.
 - `--data-dir DATA_DIR`: Use it when the default ~/.vouch/vitals is wrong for your machine, for example a mounted volume that survives restarts. Give each vitals service its own folder on a local disk: replicas do not share revocations.
 
 ### vouch onboard
@@ -14617,7 +14673,7 @@ This version covers Vouch Protocol 4.2.
   the master copy.
 - A credential travels in the `Vouch-Credential` header, and the guards read no
   request body.
-- The heartbeat vitals service's missed-interval limit is
+- The heartbeat validator's missed-interval limit is
   `heartbeat.validator.maxMissed` in the policy file.
 
 ### v4.1
@@ -14629,7 +14685,7 @@ This version covers Vouch Protocol 4.2.
   - TypeScript uses `@vouch-protocol-official/core-wasm`, which installs with the
     SDK (in a browser or edge runtime, call `initCore(bytes)` once).
   - Go uses cgo.
-- New in TypeScript: `verifyLivePass`, `evaluateTrust` and `initCore`. The
+- New in TypeScript: `verifySessionVoucher`, `evaluateTrust` and `initCore`. The
   TypeScript guard checks session vouchers and authority state for the tiers
   that ask for them.
 - With trusted roots named, TypeScript and Go refuse a credential from an issuer

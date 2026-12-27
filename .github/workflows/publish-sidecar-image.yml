@@ -18,6 +18,7 @@ on:
       - "core/uniffi/**"
       - "sdks/cpp/include/vouch_core.h"
       - ".github/workflows/publish-sidecar-image.yml"
+      - "!**/*.md"
   push:
     branches: [main]
     tags: ["sidecar-v*"]

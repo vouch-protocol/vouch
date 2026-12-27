@@ -444,6 +444,13 @@ vouch revoke AGENT_DID
 
 Name a grant file in place of the DID to stop only that grant.
 
+Stop an agent from code (new in 4.5.0). The guard on your server does the same, and writes the same list:
+
+```python
+guard.revoke("did:key:z6Mk...")    # stop this agent
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+```
+
 You can also write the policy by hand. This one lets a single agent pay invoices, with the DID from `vouch whoami` in place of the placeholder:
 
 ```json
