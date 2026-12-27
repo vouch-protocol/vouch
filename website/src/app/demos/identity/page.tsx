@@ -7,7 +7,7 @@ import TryIt from '../TryIt';
 export const metadata: Metadata = {
   title: 'Identity interactive demos',
   description:
-    'See Vouch Protocol cross-device identity controls run in the browser: a device that acts on a delegated grant and gets revoked when lost, a root identity rebuilt from a threshold of Shamir shares, and a real signature made by two of three custodians without ever putting the key back together.',
+    'See Vouch Protocol cross-device identity controls run in the browser: a device that acts on a delegated grant and gets revoked when lost, a root identity rebuilt from a threshold of recovery shares, and a real signature made by two of three custodians without ever putting the key back together.',
 };
 
 export default function IdentityDemosPage() {
@@ -22,11 +22,11 @@ export default function IdentityDemosPage() {
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
             A private key is the one thing that should never move. Vouch Protocol keeps it in place three ways: each device signs
             with a key it minted itself, a lost root rebuilds from shares that reveal nothing below their threshold, and a
-            group of custodians can sign together while each holds only a share. The first two below walk through the
-            real credential shapes, and the third signs for real in your browser.
+            group of custodians can sign together while each holds only a share. All three run for real in your
+            browser.
           </p>
           <p className="footnote mt-5">
-            These demos follow the shipped SDK modules
+            These demos run what the shipped SDK modules do:
             {' '}<code className="font-mono text-[0.85em]">vouch.identity.fleet</code>,
             {' '}<code className="font-mono text-[0.85em]">vouch.identity.recovery</code>, and
             {' '}<code className="font-mono text-[0.85em]">vouch.identity.threshold</code>. Available in every SDK: Python,
