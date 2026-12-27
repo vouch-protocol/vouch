@@ -992,6 +992,8 @@ const signer = signerFromVouchKey();   // null when VOUCH_KEY is not set
 
 Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. They do not read a key kept in the OS keyring.
 
+New in the next release: \`AgentIdentity\` in Python, these names in Go, Rust, C++, .NET, Java and Swift, and \`AgentIdentity.from_backend\`.
+
 ## A key held somewhere else {#key-elsewhere}
 
 The key can stay in a cloud key service, a hardware key or another process. You give the public key and a function that signs.
@@ -3035,6 +3037,8 @@ epochs.cancel(worker_did)
 \`\`\`
 
 It writes down each worker's epoch before it publishes it. After a restart, \`start\` publishes the stored epoch again. \`cancel\` returns only when every tool says it holds the new epoch, and otherwise raises \`EpochNotConfirmed\`, so call it again. \`publish_to\` gives each state to every tool first and then to the vitals service. If you write your own \`publish\`, make it return what the tools answered.
+
+New in the next release: everything in this guide.
 `,
       },
       {
@@ -3588,6 +3592,8 @@ Go has \`WindowTime\` on \`VerifyOutcome\`. The core's decision and fetch-plan a
 If the caller can see the tool in the server's tool list, the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
 
 A tool the list does not show gets the same answer as a tool that does not exist. Connect an MCP client to get the clearer words. A call your code makes straight to the server object keeps the older words. The server's log tells its owner which policy file and action to change. TypeScript's \`mcp-guard\` does the same.
+
+New in the next release: everything in this guide.
 `,
       },
       {
@@ -3634,6 +3640,8 @@ const guard = new Guard(new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk..
 \`\`\`
 
 The names: Go \`policy.NewRules()\`, Rust \`sdk::Rules\`, C++ \`vouch::Rules\`, .NET, Java and Swift \`Rules\`. \`Rules()\` on its own allows nothing.
+
+New in the next release: \`call\` and \`Rules\`, in every language.
 `,
       },
       {
@@ -3691,6 +3699,8 @@ Every address in a card must belong to the agent that signed it, as plain \`http
 ## Go reads DID documents
 
 Give the Go guard one function that gets JSON from a URL with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`, and \`signer.WithGuardDIDLogFetcher\` for \`did:webvh\`. It asks only for agents your policy accepts, on hosts in \`network.fetchHosts\`. Use HTTPS only, follow no redirects, reach public addresses only, set time and size limits, and call \`signer.CheckNoDuplicateKeys(body)\` before \`json.Unmarshal\`. Keep a fetched document for at most 300 seconds.
+
+New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift, the TypeScript agent card, OpenAI and Hasura checks, and the agent card address rules.
 `,
       },
       {
@@ -4358,6 +4368,8 @@ const signed = signImageNative(data, seed, { did, displayName: 'Ana' });
 | Rust, C++ | \`sign_image_native\` | \`verify_image_native\` |
 
 The same languages can send a credential in a sealed envelope (\`buildEnvelope\`, \`openEnvelope\`), sign where an agent can be reached (\`buildRouteRecord\`, \`verifyRouteRecord\`), and check a signed tool before calling it (\`signTool\`, \`checkTool\`).
+
+New in the next release: these outside Python.
 `,
       },
       {
@@ -5299,6 +5311,8 @@ The DID is still only a claim. So read the attribute as "a credential claiming t
 ## Spans in more languages {#spans-languages}
 
 Every language gives a \`vouch.delegate\` span when an agent hands on a permission, and every language but Rust gives a \`vouch.live_pass.verify\` span when it checks a live pass. A \`vouch.sign\` span covers signing with options, under \`VOUCH_GRANT\`, with a key held elsewhere, and for an MCP call. Each guard can send a span for each decision too. You give it your tracer: Python \`vouch.telemetry.enable\`, TypeScript \`enableTelemetry\`, Go \`signer.EnableTelemetry\`, Rust \`GuardOptions::on_span\`, C++ and .NET \`GuardOptions\`, Java \`Guard.Options.onSpan\`.
+
+New in the next release: these spans outside Python, TypeScript and Go.
 `,
       },
       {
@@ -6978,6 +6992,8 @@ trail.append({ action: 'payment.approved', actor: did, resource: 'invoice:42', d
 | Limits on a permission | \`verify_capability\` | \`verifyCapability\` | \`signer.VerifyCapability\` | \`sdk::verify_capability\` | \`vouch::verify_capability\` | \`Reasoning.VerifyCapability\` | \`Reasoning.verifyCapability\` |
 
 Writers in every language take turns through a lock file next to the trail, so a TypeScript writer and a Python writer can share one file. The details are in [Audit trails](/help/#audit-trails).
+
+New in the next release: these records outside Python.
 `,
       },
       {
@@ -8832,6 +8848,8 @@ collector.record({ forceN: 12, speedMps: 0.4, nearHumans: true, zone: 'cell-3' }
 \`\`\`
 
 The heartbeat must also be recent, hold at least one move and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. In Rust, write \`near_humans: Some(false)\` when no one is near: leaving it out counts as a person near, so the slower speed applies.
+
+New in the next release: the \`scopeChecked\` rule, the grace of 2 and the Rust \`Option<bool>\`.
 `,
       },
       {

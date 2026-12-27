@@ -3189,7 +3189,8 @@ ok, passport = agent.verify(signed, require_post_quantum=True)
 
 `Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
 in a cloud key service or a hardware key. Each credential is checked against
-`public_key` before it is handed out.
+`public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
+`sign_post_quantum` and `from_backend` on an `Agent`.
 
 In other languages:
 
@@ -5639,7 +5640,7 @@ result = await agent.call(session, "read_customer", id=1, target="crm")
 const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'crm' });
 ```
 
-`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x.
+`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in the next release, in every language.
 
 Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `VouchAgent.CallAsync`, Java and Swift `AgentIdentity.call`.
 
@@ -5660,7 +5661,7 @@ const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' });
 ```
 
-`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`.
+`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in the next release, in every language.
 
 ### `vouch trust` and `vouch untrust`
 
@@ -8343,7 +8344,7 @@ evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned
 
 ### The same records in every language
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file.
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in the next release: these records outside Python.
 
 | What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
 |---|---|---|---|---|---|---|---|
@@ -8356,7 +8357,7 @@ TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit
 
 `IssuingEpochs` takes a `store`, such as `FileLimitStore` from `vouch.limit_store`. It writes down each worker's epoch before it publishes it. After a restart, `start` publishes the stored epoch again and returns it, and `cancel` works at once. If the tools turn out to be ahead, `start` goes one epoch after theirs.
 
-`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python.
+`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in the next release.
 
 ---
 
@@ -9806,13 +9807,13 @@ When a credential does not verify, the `help` says which check failed. For examp
 
 A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
 
-The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out.
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
 
 ### The tool exists but is not allowed
 
 If a caller can see a tool in the server's tool list and a call is refused for "no matching rule", the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
 
-A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same.
+A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in the next release.
 
 ### A private key file is refused
 
@@ -10292,6 +10293,7 @@ true. So build the `MotionCollector` with the robot's scope.
 
 With no setting of your own, a robot may miss 2 heartbeats before it stops
 counting as live (`grace_intervals` in Python, `graceIntervals` elsewhere).
+New in the next release: the `scopeChecked` rule and the grace of 2 (before, 3).
 
 The digest also says whether it was checked against a scope it could read in
 full (`scopeChecked`). A sample that leaves out a value the scope limits counts
