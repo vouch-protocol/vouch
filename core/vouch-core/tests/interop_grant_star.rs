@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 use vouch_core::error::CoreError;
 use vouch_core::identity::rules_json;
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::sdk::AgentIdentity;
 
 const NOW: &str = "2026-12-24T12:00:00Z";
 
@@ -40,8 +39,11 @@ fn the_vector_refuses_some_and_grants_some() {
     assert!(all.iter().any(|c| c["expect"]["granted"] == true));
 }
 
+#[cfg(feature = "sdk")]
 #[test]
 fn delegate_plays_the_vector() {
+    use vouch_core::sdk::AgentIdentity;
+
     let boss = AgentIdentity::create().unwrap();
     let helper = AgentIdentity::create().unwrap();
     for c in cases() {

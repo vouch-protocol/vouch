@@ -1,6 +1,6 @@
 // delegate with a * in the resource, against test-vectors/grant-star. Build and
 // run from this folder:
-//   make grant_star_test && LD_LIBRARY_PATH=../lib ./grant_star_test
+//   make test_grant_star && LD_LIBRARY_PATH=../lib ./test_grant_star
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>

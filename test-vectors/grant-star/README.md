@@ -24,8 +24,8 @@ as it is.
 | Python | `tests/test_grant_star_resource.py` |
 | Rust core | `core/vouch-core/tests/interop_grant_star.rs` |
 | TypeScript | `packages/sdk-ts/tests/grant-star.test.ts` |
-| Go | `go-sidecar/signer/grant_star_test.go` |
+| Go | `go-sidecar/signer/test_grant_star.go` |
 | .NET | `sdks/dotnet/VouchCore.Tests/GrantStarTests.cs` |
 | Java | `sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java` |
 | Swift | `sdks/swift/Tests/VouchCoreTests/GrantStarTests.swift` |
-| C++ | `sdks/cpp/test/grant_star_test.cpp` |
+| C++ | `sdks/cpp/test/test_grant_star.cpp` |
