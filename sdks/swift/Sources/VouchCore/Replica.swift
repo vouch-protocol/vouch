@@ -16,7 +16,7 @@ public struct ReplicaOptions {
     }
 }
 
-extension VouchAgent {
+public extension VouchAgent {
     /// Make a replica identity of this agent, and the grant it acts under.
     ///
     /// Two running copies of one agent cannot both hold a live session under one

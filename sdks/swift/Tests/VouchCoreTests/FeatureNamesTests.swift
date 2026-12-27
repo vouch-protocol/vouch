@@ -12,6 +12,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
+        _ = AgentIdentity.issueReplica(action:target:resource:options:)
         _ = AgentIdentity.load(did:)
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
@@ -21,11 +22,13 @@ final class FeatureNamesTests: XCTestCase {
         _ = Attenuation.validateChain(_:options:)
         _ = AuditTrail.self
         _ = DidKey.didKeyFromEd25519Public(_:)
+        _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
         _ = Guard.check(_:_:)
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
         _ = Guard.self
         _ = GuardReason.self
+        _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
