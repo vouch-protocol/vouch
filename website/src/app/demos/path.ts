@@ -62,6 +62,11 @@ export const PATH: Part[] = [
         href: '/demos/authority-freshness/',
       },
       {
+        title: 'Run one agent as many copies',
+        line: 'Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.',
+        href: '/demos/replicas/',
+      },
+      {
         title: 'Make every action say why',
         line: 'The agent states its reason before it acts, and can’t change it afterwards.',
         href: '/demos/reasoned-action/',
