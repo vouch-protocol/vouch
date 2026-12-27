@@ -23,6 +23,10 @@ go build ./cmd/vouch-sidecar
 
 Run `build-native.sh` again after the core changes. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
 
+## Examples
+
+The [credential verification example](examples/verify-credential/README.md) reads a credential from a JSON file, trusts one issuer DID, and shows both a valid result and a refusal after the credential is changed. Run it from this directory with `go run ./examples/verify-credential <credential.json> <trusted-issuer-did>` after building the native core.
+
 ## The signing sidecar
 
 The sidecar holds the agent's signing key in its own process, so the model that asks for signatures never has the key. The agent asks it over HTTP on localhost, and the sidecar signs only what the policy's rules allow for its own DID.

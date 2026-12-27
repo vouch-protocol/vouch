@@ -1,0 +1,33 @@
+# Verify a credential
+
+This example reads a Vouch credential from a JSON file, verifies it with the Go `signer` package, and prints the trusted issuer and refusal reason when the credential does not pass.
+
+Run the commands below from `go-sidecar`. Build the native core once first, then create a credential with the Python CLI and verify it with Go:
+
+```sh
+bash build-native.sh && VOUCH_DIR="$PWD/.vouch-example" vouch init -y
+VOUCH_DIR="$PWD/.vouch-example" vouch sign '{"action":"read","target":"reports-api","resource":"reports/q3"}' --json > credential.json
+go run ./examples/verify-credential credential.json "$(VOUCH_DIR="$PWD/.vouch-example" vouch whoami)"
+```
+
+The third command prints a valid result:
+
+```text
+issuer: did:key:z6Mk...
+valid:  true
+```
+
+Change one character in the credential and run the example again to see the signature refusal:
+
+```sh
+python -c 'from pathlib import Path; p=Path("credential.json"); p.with_name("credential-tampered.json").write_text(p.read_text().replace("reports/q3", "reports/q4", 1))'
+go run ./examples/verify-credential credential-tampered.json "$(VOUCH_DIR="$PWD/.vouch-example" vouch whoami)"
+```
+
+```text
+issuer: did:key:z6Mk...
+valid:  false
+reason: the signature does not verify
+```
+
+The issuer DID is required so a `did:key` credential is accepted only from the identity you name. `VerifyWithReason` is the reason-bearing form of `signer.VerifyWith`, and the example passes the original JSON bytes to the verifier so strict parsing and signature verification use the same input.
