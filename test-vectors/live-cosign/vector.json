@@ -1,0 +1,710 @@
+{
+ "description": "Live authority co-signs from the Python reference (vouch.status.authority). README.md says what each member is.",
+ "version": "1.0",
+ "type": "AuthorityStateCosign",
+ "defaultMaxAgeSeconds": 30,
+ "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+ "prepare": [
+  {
+   "name": "active",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 7,
+    "status": "active",
+    "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z"
+    },
+    "signingInput": "eyJhdXRob3JpdHkiOiJkaWQ6d2ViOnRyZWFzdXJ5LmV4YW1wbGUuY29tIiwiYXV0aG9yaXR5RXBvY2giOjcsImNyZWF0ZWQiOiIyMDI2LTA4LTAyVDEwOjAwOjAwWiIsIm5vbmNlIjoiNmYxYzJhOWUwYjdkNGUzZjhhNWMxZDJlM2Y0MDUxNjIiLCJzdGF0dXMiOiJhY3RpdmUiLCJ0eXBlIjoiQXV0aG9yaXR5U3RhdGVDb3NpZ24ifQ=="
+   }
+  },
+  {
+   "name": "suspended",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 8,
+    "status": "suspended",
+    "nonce": "n-2",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 8,
+     "status": "suspended",
+     "nonce": "n-2",
+     "created": "2026-08-02T10:00:00Z"
+    },
+    "signingInput": "eyJhdXRob3JpdHkiOiJkaWQ6d2ViOnRyZWFzdXJ5LmV4YW1wbGUuY29tIiwiYXV0aG9yaXR5RXBvY2giOjgsImNyZWF0ZWQiOiIyMDI2LTA4LTAyVDEwOjAwOjAwWiIsIm5vbmNlIjoibi0yIiwic3RhdHVzIjoic3VzcGVuZGVkIiwidHlwZSI6IkF1dGhvcml0eVN0YXRlQ29zaWduIn0="
+   }
+  },
+  {
+   "name": "epoch-zero",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+    "authorityEpoch": 0,
+    "status": "active",
+    "nonce": "n-3",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+     "authorityEpoch": 0,
+     "status": "active",
+     "nonce": "n-3",
+     "created": "2026-08-02T10:00:00Z"
+    },
+    "signingInput": "eyJhdXRob3JpdHkiOiJkaWQ6a2V5Ono2TWtoYVhnQlpEdm90RGtMNTI1N2ZhaXp0aUdpQzJRdEtMR3Bibm5FR3RhMmRvSyIsImF1dGhvcml0eUVwb2NoIjowLCJjcmVhdGVkIjoiMjAyNi0wOC0wMlQxMDowMDowMFoiLCJub25jZSI6Im4tMyIsInN0YXR1cyI6ImFjdGl2ZSIsInR5cGUiOiJBdXRob3JpdHlTdGF0ZUNvc2lnbiJ9"
+   }
+  },
+  {
+   "name": "largest-epoch",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 9007199254740991,
+    "status": "revoked",
+    "nonce": "n-4",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 9007199254740991,
+     "status": "revoked",
+     "nonce": "n-4",
+     "created": "2026-08-02T10:00:00Z"
+    },
+    "signingInput": "eyJhdXRob3JpdHkiOiJkaWQ6d2ViOnRyZWFzdXJ5LmV4YW1wbGUuY29tIiwiYXV0aG9yaXR5RXBvY2giOjkwMDcxOTkyNTQ3NDA5OTEsImNyZWF0ZWQiOiIyMDI2LTA4LTAyVDEwOjAwOjAwWiIsIm5vbmNlIjoibi00Iiwic3RhdHVzIjoicmV2b2tlZCIsInR5cGUiOiJBdXRob3JpdHlTdGF0ZUNvc2lnbiJ9"
+   }
+  },
+  {
+   "name": "bad-status",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 7,
+    "status": "paused",
+    "nonce": "n-5",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "error": "status must be one of ('active', 'suspended', 'incident', 'exposure_breached', 'revoked')"
+   }
+  },
+  {
+   "name": "negative-epoch",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": -1,
+    "status": "active",
+    "nonce": "n-6",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "error": "authorityEpoch must be a whole number from 0 to 2^53-1"
+   }
+  },
+  {
+   "name": "epoch-too-large",
+   "request": {
+    "fn": "liveCosignPrepare",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 9007199254740992,
+    "status": "active",
+    "nonce": "n-7",
+    "created": "2026-08-02T10:00:00Z"
+   },
+   "expect": {
+    "error": "authorityEpoch must be a whole number from 0 to 2^53-1"
+   }
+  }
+ ],
+ "build": [
+  {
+   "name": "group-key",
+   "seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABU=",
+   "authority": "did:web:treasury.example.com",
+   "authorityEpoch": 7,
+   "status": "active",
+   "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+   "created": "2026-08-02T10:00:00Z",
+   "expect": {
+    "type": "AuthorityStateCosign",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 7,
+    "status": "active",
+    "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "created": "2026-08-02T10:00:00Z",
+    "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+   }
+  },
+  {
+   "name": "incident",
+   "seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABU=",
+   "authority": "did:web:treasury.example.com",
+   "authorityEpoch": 9,
+   "status": "incident",
+   "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+   "created": "2026-08-02T10:00:00Z",
+   "expect": {
+    "type": "AuthorityStateCosign",
+    "authority": "did:web:treasury.example.com",
+    "authorityEpoch": 9,
+    "status": "incident",
+    "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "created": "2026-08-02T10:00:00Z",
+    "proofValue": "zqSHqE3cZBN1MneNqQQPERtm1gYeSZyBSFwSUZB287iCEgvdsFFaBmTbW5ASzERm9aHZs7VDBXjVfMbEXZxviVzU"
+   }
+  }
+ ],
+ "verify": [
+  {
+   "name": "fresh",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": true,
+    "reason": "live co-sign fresh and valid",
+    "authorityEpoch": 7,
+    "status": "active"
+   }
+  },
+  {
+   "name": "fresh-at-the-limit",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:30.000000Z"
+   },
+   "expect": {
+    "ok": true,
+    "reason": "live co-sign fresh and valid",
+    "authorityEpoch": 7,
+    "status": "active"
+   }
+  },
+  {
+   "name": "replayed-nonce",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "another-action",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_nonce_mismatch",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "stale",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:31.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_stale:age=31s>30s",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "stale-float-limit",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 2.5,
+    "now": "2026-08-02T10:00:03.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_stale:age=3s>2.5s",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "future-dated",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T09:59:29.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_future_dated",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "non-member",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z2Pvzd6eZwiPB6Ds3Xi7hUnurt7X39BdmtSvqcaR87nh95eYfeHMyDLhA7bhTgyWC434s7SrGnvD1CkQKbFwspG6S"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "wrong-group-key",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "eSoC30kLZ5Hes5nlc5EeP82lbOat6jv4J8qBCgXlaqk=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "tampered-epoch",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 8,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "tampered-status",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "suspended",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "tampered-authority",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:evil.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "tampered-signature",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYS11"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_signature_invalid",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "signed-suspended",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 8,
+     "status": "suspended",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z3rZbCnzVztBvvGJkygVZ5Xck61fNPyNzfF6CyZ6XpdRnV49bgsh71mXFAsZ9MfS8JizY7ie6gfiJFunNmH9giaCL"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_status_not_active:status=suspended",
+    "authorityEpoch": 8,
+    "status": "suspended"
+   }
+  },
+  {
+   "name": "wrong-type",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityState",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_wrong_type",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "bad-status",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "paused",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_bad_status",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "bad-epoch",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": -1,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_bad_epoch",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "bad-created",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "yesterday",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_bad_created",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "bad-proof-value",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "not base58"
+    },
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_bad_proof_value",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "short-key",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z5jF53ecZPdJh6gKwsdBkewVhzm6hiJd69mFVhXgWHSP8eqYXxsTNXawAQwMbMYVdbkxzBMDLGCiKvjUKogHPYSVo"
+    },
+    "groupPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_bad_key",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "not-an-object",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": [
+     "AuthorityStateCosign"
+    ],
+    "groupPublicKey": "X8zABJmD2KkB4mwSpv60O3Z2UW3vOqJ+zWn379tTKG0=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "cosign_malformed",
+    "authorityEpoch": null,
+    "status": null
+   }
+  },
+  {
+   "name": "threshold-group",
+   "request": {
+    "fn": "verifyLiveCosign",
+    "cosign": {
+     "type": "AuthorityStateCosign",
+     "authority": "did:web:treasury.example.com",
+     "authorityEpoch": 7,
+     "status": "active",
+     "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+     "created": "2026-08-02T10:00:00Z",
+     "proofValue": "z45gLaAx2G3j8iqGXDPMz6yfYmmhWWEzLvUjyuUQ9vrs5n5bWDWM7FthXiu3YSoD3oohGSueNY2j3Mf6t86qjPSHL"
+    },
+    "groupPublicKey": "ecxJIVWAQkxfUL4aZupdfRAQWEnWofmKOW/jGIQh7Ao=",
+    "expectedNonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+    "maxAgeSeconds": 30,
+    "now": "2026-08-02T10:00:05.000000Z"
+   },
+   "expect": {
+    "ok": true,
+    "reason": "live co-sign fresh and valid",
+    "authorityEpoch": 7,
+    "status": "active"
+   }
+  }
+ ],
+ "threshold": {
+  "cosign": {
+   "type": "AuthorityStateCosign",
+   "authority": "did:web:treasury.example.com",
+   "authorityEpoch": 7,
+   "status": "active",
+   "nonce": "6f1c2a9e0b7d4e3f8a5c1d2e3f405162",
+   "created": "2026-08-02T10:00:00Z",
+   "proofValue": "z45gLaAx2G3j8iqGXDPMz6yfYmmhWWEzLvUjyuUQ9vrs5n5bWDWM7FthXiu3YSoD3oohGSueNY2j3Mf6t86qjPSHL"
+  },
+  "groupPublicKey": "ecxJIVWAQkxfUL4aZupdfRAQWEnWofmKOW/jGIQh7Ao="
+ }
+}

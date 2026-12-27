@@ -34,6 +34,7 @@ mod guard;
 mod identity;
 mod policy;
 mod replay;
+mod replica;
 mod revoke;
 
 // Entry points that later work fills in. Each holds only its doc line now.
@@ -77,6 +78,7 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,

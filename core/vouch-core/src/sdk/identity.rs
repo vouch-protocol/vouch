@@ -475,12 +475,26 @@ impl AgentIdentity {
         parent_credential: Option<Value>,
         post_quantum: bool,
     ) -> Result<String> {
+        self.issue_with_status(intent, valid_seconds, parent_credential, post_quantum, None)
+    }
+
+    /// [`Self::issue`] with a W3C `credentialStatus` entry, covered by the
+    /// proof.
+    pub(super) fn issue_with_status(
+        &self,
+        intent: Value,
+        valid_seconds: Option<i64>,
+        parent_credential: Option<Value>,
+        post_quantum: bool,
+        credential_status: Option<Value>,
+    ) -> Result<String> {
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
             now: protocol_time(SystemTime::now()),
             valid_seconds: Some(valid_seconds.unwrap_or(self.default_expiry_seconds)),
             parent_credential,
+            credential_status,
             known_keys: KnownGrantKeys {
                 ed25519: self.keys(),
                 ..Default::default()

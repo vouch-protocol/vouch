@@ -1,0 +1,596 @@
+{
+ "description": "Replica identities from the Python reference (vouch.delegation.replica.issue_replica_identity). README.md says what each member is.",
+ "version": "1.0",
+ "now": "2026-05-01T12:00:00Z",
+ "replicaOf": "replicaOf",
+ "parent": {
+  "did": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+  "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs=",
+  "ed25519PublicKey": "Q6ro673tuWlBXQILASERgCJyKld3WMX6iNzZ2KIRZTM="
+ },
+ "replica": {
+  "did": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+  "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=",
+  "ed25519PublicKey": "EmK8bVQIo8TgJaoMFeZPaRl82ziRG+WtNEqUl3nfPaY="
+ },
+ "other": {
+  "did": "did:key:z6MkiQW1fCfRcQ5veDZcEiwBA5jWAF4sYM5wm3GZTPmRWnqk",
+  "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0=",
+  "ed25519PublicKey": "OrnMJuLkFC6ADWKUI2QvSXCLIPj06zaBlbhO/GSSimc="
+ },
+ "grant": {
+  "@context": [
+   "https://www.w3.org/ns/credentials/v2",
+   "https://vouch-protocol.com/contexts/v1"
+  ],
+  "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+  "type": [
+   "VerifiableCredential",
+   "VouchCredential"
+  ],
+  "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+  "validFrom": "2026-05-01T12:00:00Z",
+  "validUntil": "2026-05-02T12:00:00Z",
+  "credentialSubject": {
+   "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+   "vouchVersion": "1.0",
+   "intent": {
+    "action": "read",
+    "target": "crm",
+    "resource": "customers",
+    "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+    "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+   }
+  },
+  "proof": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": "DataIntegrityProof",
+   "cryptosuite": "eddsa-jcs-2022",
+   "created": "2026-05-01T12:00:00Z",
+   "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+   "proofPurpose": "assertionMethod",
+   "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+  }
+ },
+ "issue": [
+  {
+   "name": "replica-grant",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs=",
+     "ed25519PublicKey": "Q6ro673tuWlBXQILASERgCJyKld3WMX6iNzZ2KIRZTM="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "crm",
+     "resource": "customers",
+     "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "validSeconds": 86400
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "id": null,
+     "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+     ],
+     "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "validFrom": "2026-05-01T12:00:00Z",
+     "validUntil": "2026-05-02T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "vouchVersion": "1.0",
+      "intent": {
+       "action": "read",
+       "target": "crm",
+       "resource": "customers",
+       "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+       "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "proofPurpose": "assertionMethod",
+      "proofValue": null
+     }
+    }
+   }
+  },
+  {
+   "name": "with-status",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs=",
+     "ed25519PublicKey": "Q6ro673tuWlBXQILASERgCJyKld3WMX6iNzZ2KIRZTM="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "pay",
+     "target": "bank",
+     "resource": "accounts/7",
+     "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "validSeconds": 3600,
+     "credentialStatus": {
+      "id": "https://status.example.com/lists/1#42",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "42",
+      "statusListCredential": "https://status.example.com/lists/1"
+     }
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "id": null,
+     "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+     ],
+     "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "validFrom": "2026-05-01T12:00:00Z",
+     "validUntil": "2026-05-01T13:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "vouchVersion": "1.0",
+      "intent": {
+       "action": "pay",
+       "target": "bank",
+       "resource": "accounts/7",
+       "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+       "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+      }
+     },
+     "credentialStatus": {
+      "id": "https://status.example.com/lists/1#42",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "42",
+      "statusListCredential": "https://status.example.com/lists/1"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "proofPurpose": "assertionMethod",
+      "proofValue": null
+     }
+    }
+   }
+  },
+  {
+   "name": "own-did",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs=",
+     "ed25519PublicKey": "Q6ro673tuWlBXQILASERgCJyKld3WMX6iNzZ2KIRZTM="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "crm",
+     "resource": "customers",
+     "delegatee": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+     "validSeconds": 86400
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "error": "a replica needs a DID of its own"
+   }
+  }
+ ],
+ "act": [
+  {
+   "name": "replica-acts",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=",
+     "ed25519PublicKey": "EmK8bVQIo8TgJaoMFeZPaRl82ziRG+WtNEqUl3nfPaY="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "parentCredential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-02T12:00:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "crm",
+        "resource": "customers",
+        "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-05-01T12:00:00Z",
+       "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+      }
+     },
+     "action": "read",
+     "target": "crm",
+     "resource": "customers/7"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "id": null,
+     "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+     ],
+     "issuer": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "validFrom": "2026-05-01T12:00:00Z",
+     "validUntil": "2026-05-01T12:05:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+      "vouchVersion": "1.0",
+      "intent": {
+       "action": "read",
+       "target": "crm",
+       "resource": "customers/7"
+      },
+      "delegationChain": [
+       {
+        "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+        "subject": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "intent": {
+         "action": "read",
+         "target": "crm",
+         "resource": "customers/7"
+        },
+        "validFrom": "2026-05-01T12:00:00Z",
+        "validUntil": "2026-05-02T12:00:00Z",
+        "parentProofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83K",
+        "parentCredential": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+         ],
+         "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+         "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+         ],
+         "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+         "validFrom": "2026-05-01T12:00:00Z",
+         "validUntil": "2026-05-02T12:00:00Z",
+         "credentialSubject": {
+          "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+          "vouchVersion": "1.0",
+          "intent": {
+           "action": "read",
+           "target": "crm",
+           "resource": "customers",
+           "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+           "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+          }
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2",
+           "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T12:00:00Z",
+          "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+         }
+        }
+       }
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm#z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+      "proofPurpose": "assertionMethod",
+      "proofValue": null
+     }
+    }
+   }
+  },
+  {
+   "name": "wider-resource",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=",
+     "ed25519PublicKey": "EmK8bVQIo8TgJaoMFeZPaRl82ziRG+WtNEqUl3nfPaY="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "parentCredential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-02T12:00:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "crm",
+        "resource": "customers",
+        "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-05-01T12:00:00Z",
+       "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+      }
+     },
+     "action": "read",
+     "target": "crm",
+     "resource": "salaries/7"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "error": "Delegation violates resource-narrowing rule: child resource 'salaries/7' is not a sub-resource of parent 'customers'. You asked to sign for 'salaries/7', and the grant you sign under covers only 'customers'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one"
+   }
+  },
+  {
+   "name": "other-action",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=",
+     "ed25519PublicKey": "EmK8bVQIo8TgJaoMFeZPaRl82ziRG+WtNEqUl3nfPaY="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "parentCredential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-02T12:00:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "crm",
+        "resource": "customers",
+        "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-05-01T12:00:00Z",
+       "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+      }
+     },
+     "action": "delete",
+     "target": "crm",
+     "resource": "customers/7"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "error": "Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one"
+   }
+  },
+  {
+   "name": "replica-delegates",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=",
+     "ed25519PublicKey": "EmK8bVQIo8TgJaoMFeZPaRl82ziRG+WtNEqUl3nfPaY="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "parentCredential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-02T12:00:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "crm",
+        "resource": "customers",
+        "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-05-01T12:00:00Z",
+       "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+      }
+     },
+     "action": "read",
+     "target": "crm",
+     "resource": "customers",
+     "delegatee": "did:key:z6MkiQW1fCfRcQ5veDZcEiwBA5jWAF4sYM5wm3GZTPmRWnqk"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "error": "Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)"
+   }
+  },
+  {
+   "name": "not-the-replica",
+   "request": {
+    "fn": "sign",
+    "keys": {
+     "did": "did:key:z6MkiQW1fCfRcQ5veDZcEiwBA5jWAF4sYM5wm3GZTPmRWnqk",
+     "ed25519Seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0=",
+     "ed25519PublicKey": "OrnMJuLkFC6ADWKUI2QvSXCLIPj06zaBlbhO/GSSimc="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "parentCredential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000e011",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-02T12:00:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "crm",
+        "resource": "customers",
+        "delegatee": "did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm",
+        "replicaOf": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-05-01T12:00:00Z",
+       "verificationMethod": "did:key:z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi#z6Mkj1QWovRj6cehquSdcKeZTRVEipSVMvKov9zFeGH2eCGi",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zzhuuf8Wr3SM3HL5PshYYGBCJWcv52hcuyqYMioGRNrW2b72DhouyhrTrygAY83KmZ4vacYmcQ61exa2NSYHDRjc"
+      }
+     },
+     "action": "read",
+     "target": "crm",
+     "resource": "customers/7"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "error": "Delegation refused: the parent grant names delegatee 'did:key:z6Mkfh2hwabKXXeMrgdwdYgR33PWpGzABziriYDkwm7DzZWm', not this signer 'did:key:z6MkiQW1fCfRcQ5veDZcEiwBA5jWAF4sYM5wm3GZTPmRWnqk'"
+   }
+  }
+ ]
+}
