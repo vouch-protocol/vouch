@@ -482,6 +482,77 @@ public class VouchAgent {
         return GuardNative.write(credential);
     }
 
+    /** How long a replica grant lasts when nothing is said: one day. */
+    public static final int DEFAULT_REPLICA_SECONDS = 86400;
+
+    // A replica grant, signed by this identity alone. It is never signed under
+    // the grant VOUCH_GRANT names: the replica copies this identity, it is not
+    // a step further down a chain.
+    private String replicaGrant(String replicaDid, String action, String target, String resource, int validSeconds,
+            String credentialStatus) {
+        if (did.equals(replicaDid)) throw new VouchAgentException("a replica needs a DID of its own");
+        Map<String, Object> what = request("action", action, "target", target, "resource", resource,
+                "delegatee", replicaDid, "replicaOf", did, "validSeconds", (long) validSeconds);
+        if (credentialStatus != null) {
+            Object status;
+            try {
+                status = JsonReader.parseStrict(credentialStatus);
+            } catch (IllegalArgumentException e) {
+                status = null;
+            }
+            if (!(status instanceof Map) && !(status instanceof List)) {
+                throw new VouchAgentException("credentialStatus must be an object, or a list of them");
+            }
+            what.put("credentialStatus", status);
+        }
+        Object credential;
+        if (backend == null) {
+            credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
+                    "postQuantum", false)).get("credential");
+        } else {
+            Map<String, Object> prepared = prepare(what);
+            byte[] signature;
+            try {
+                signature = backend.apply(Base64.getDecoder().decode((String) prepared.get("signingInput")));
+            } catch (RuntimeException e) {
+                throw new VouchAgentException("the signing backend did not sign");
+            }
+            credential = rules(request("fn", "attach", "prepared", prepared.get("prepared"), "publicKey", publicB64,
+                    "signature", signature == null ? "" : Base64.getEncoder().encodeToString(signature)))
+                    .get("credential");
+        }
+        return GuardNative.write(credential);
+    }
+
+    /**
+     * Make a replica identity of this agent: a running copy with a DID of its
+     * own, and the grant it acts under. The replica may do this action, at this
+     * service, on this resource and what is under it, and no more. It signs with
+     * {@link Replica#grant()} as its parent credential. It cannot hand the grant
+     * on: every verifier refuses a chain that goes on past a replica grant
+     * ({@code replica_chain_too_long}).
+     *
+     * @throws VouchAgentException the replica has this identity's own DID, the
+     *     status entry is not a JSON object or list, or the core refuses to sign
+     */
+    public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options) {
+        ReplicaOptions o = options == null ? new ReplicaOptions() : options;
+        AgentIdentity replica = o.replica() != null ? o.replica() : AgentIdentity.create((String) null);
+        String grant = replicaGrant(replica.did(), action, target, resource,
+                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus());
+        return new Replica(replica, grant);
+    }
+
+    /** {@link #issueReplica(String, String, String, ReplicaOptions)} with a fresh did:key replica, for one day. */
+    public final Replica issueReplica(String action, String target, String resource) {
+        return issueReplica(action, target, resource, null);
+    }
+
+    // True when the Ed25519 key is held elsewhere, so no seed is here.
+    final boolean keyHeldElsewhere() {
+        return backend != null;
+    }
+
     /**
      * Verify with whom you trust named: a chain of grants must start at a
      * {@link AgentVerifyOptions#trustedRoot}. One use, as {@link #verify} is.
