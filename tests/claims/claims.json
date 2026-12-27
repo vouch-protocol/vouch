@@ -9552,7 +9552,7 @@
       "tests": [
         "tests/test_signed_refuses.py::test_an_adapter_around_an_agent_uses_its_credential_once_and_only_as_given",
         "tests/test_signed_refuses.py::test_a_credential_a_helper_took_in_never_runs_a_second_call",
-        "packages/sdk-ts/tests/ai-sdk.test.ts::an adapter around an Agent uses its credential once, and only the copy the Agent gave",
+        "packages/sdk-ts/tests/ai-sdk.test.ts::an adapter around an AgentIdentity uses its credential once, and only the copy the AgentIdentity gave",
         "packages/sdk-ts/tests/ai-sdk.test.ts::a credential a helper took in never runs a second call, even one that overlaps"
       ],
       "languages": [
@@ -9983,7 +9983,7 @@
       "text": "A timeout below 0, or one that is not a number, is refused when you make the client.",
       "tests": [
         "tests/test_sidecar_client.py::test_a_timeout_that_is_no_number_of_seconds_is_refused",
-        "packages/sdk-ts/tests/sidecar-client-token.test.ts::a timeout of %s is refused when the client is made"
+        "packages/sdk-ts/tests/sidecar-client-token.test.ts::a timeoutSeconds of %s is refused when the client is made"
       ],
       "languages": [
         "python",

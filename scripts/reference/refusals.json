@@ -233,7 +233,7 @@
   },
   "the chain's starting point is not trusted: pass trusted roots": {
     "meaning": "A delegation chain was checked without any trusted roots.",
-    "fix": "Pass the trusted roots to the chain check (trusted_roots in Python, trustedRoots in TypeScript)."
+    "fix": "Pass the trusted roots to the chain check (trusted_root in Python, trustedRoot in TypeScript)."
   },
   "verifier_budget_exceeded": {
     "meaning": "The delegation chain is larger than the verifier's budget allows.",
@@ -341,7 +341,7 @@
   },
   "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set": {
     "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
-    "fix": "Sign with both proofs (signing.hybrid, or sign_hybrid)."
+    "fix": "Sign with both proofs (signing.hybrid, or sign_post_quantum)."
   },
   "the credential has no proof": {
     "meaning": "The credential is not signed.",
@@ -349,7 +349,7 @@
   },
   "a post-quantum proof is required": {
     "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
-    "fix": "Sign with both proofs: set signing.hybrid, or use sign_hybrid."
+    "fix": "Sign with both proofs: set signing.hybrid, or use sign_post_quantum."
   },
   "no ML-DSA-44 key to check the post-quantum proof with": {
     "meaning": "The credential carries a post-quantum proof, and the verifier has no ML-DSA-44 key for the issuer.",
@@ -661,11 +661,11 @@
   },
   "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries": {
     "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
-    "fix": "Sign again with sign_hybrid (signHybrid): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both."
+    "fix": "Sign again with sign_post_quantum (signPostQuantum): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both."
   },
   "an SLH-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
     "meaning": "The credential carries an slhdsa128-jcs-2024 proof on its own. A post-quantum proof is accepted only next to the Ed25519 proof.",
-    "fix": "Sign again with sign_hybrid and the SLH-DSA key, so the proof set holds both proofs."
+    "fix": "Sign again with sign_post_quantum and the SLH-DSA key, so the proof set holds both proofs."
   },
   "no SLH-DSA key to check the post-quantum proof with": {
     "meaning": "The credential carries an SLH-DSA proof that must be checked, and no SLH-DSA key for the issuer was found.",
@@ -705,7 +705,7 @@
   },
   "the credential's proofs do not include a required cryptosuite": {
     "meaning": "A suite the verifier requires (requireSuites, a pinned or resolved post-quantum key, or one the issuer's DID document publishes) is missing from the credential's proofs.",
-    "fix": "Sign with every required suite (sign_hybrid with the right suites), or check the verifier's requireSuites and pinned keys."
+    "fix": "Sign with every required suite (sign_post_quantum with the right suites), or check the verifier's requireSuites and pinned keys."
   },
   "spiffe_id_malformed": {
     "meaning": "The text is not a valid SPIFFE ID: it must be spiffe://<trust domain>/<path>, with a path for a workload, no query or fragment, and only the allowed characters.",
