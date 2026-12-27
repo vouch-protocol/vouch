@@ -3,7 +3,10 @@ name = "vouch-core-wasm"
 version = "4.4.0"
 edition = "2021"
 authors = ["Ramprasad Anandam Gaddam"]
-description = "Vouch Protocol core, WASM build (browser + Node): JCS canonicalization, Ed25519, did:key/multikey, Data Integrity (eddsa-jcs-2022), credentials, delegation, dual-proof ML-DSA-44, and BitstringStatusList revocation. Thin wasm-bindgen wrapper over the canonical vouch-core crate."
+description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
+homepage = "https://vouch-protocol.org"
+keywords = ["vouch-protocol", "ai-agents", "agent-identity", "mcp", "delegation"]
+categories = ["cryptography", "wasm"]
 license = "Apache-2.0"
 repository = "https://github.com/vouch-protocol/vouch"
 

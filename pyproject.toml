@@ -11,7 +11,7 @@ build-backend = "maturin"
 [project]
 name = "vouch-protocol"
 version = "4.4.1"
-description = "The Identity & Reputation Standard for AI Agents"
+description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 readme = "README.md"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
@@ -30,7 +30,17 @@ classifiers = [
     "Topic :: Security :: Cryptography",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-keywords = ["ai", "agents", "identity", "cryptography", "did", "verifiable-credentials"]
+keywords = [
+    "vouch-protocol",
+    "ai-agents",
+    "agent-identity",
+    "mcp",
+    "verifiable-credentials",
+    "delegation",
+    "authorization",
+    "did",
+    "robotics",
+]
 
 dependencies = [
     "jwcrypto>=1.5.0",
@@ -123,7 +133,7 @@ spiffe = ["spiffe==0.4.0; python_version >= '3.10'"]
 aws = ["boto3>=1.40.0"]
 gcp = ["google-cloud-kms>=3.0.0"]
 
-# Framework integrations (vouch.integrations.*). These replace the separate
+# Framework integrations (vouch.integrations.*). These replaced the old
 # vouch-langchain, vouch-langgraph, vouch-crewai, vouch-goose, vouch-a2a,
 # vouch-openai, vouch-mlflow and vouch-safetensors packages. ADK, MLflow,
 # safetensors and n8n integrations import nothing from outside, so their

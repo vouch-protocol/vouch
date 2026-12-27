@@ -444,6 +444,9 @@ impl AgentIdentity {
         resource: &str,
         options: DelegateOptions,
     ) -> Result<String> {
+        if let Some(problem) = crate::grant_chain::grant_resource_problem(resource) {
+            return Err(refused(problem));
+        }
         let mut intent =
             json!({"action": action, "target": target, "resource": resource, "delegatee": to});
         if let Some(most) = options.max_spend {
