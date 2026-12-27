@@ -5,12 +5,13 @@
 // seed}, the seed in standard base64. A request that cannot be used, or a rule
 // that refuses to sign, throws.
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { ruleCall } from './core';
-import { LOCK_WAIT_MS, takeTrailLock } from './trail-lock';
+import { LOCK_WAIT_MS, takeTrailLock, trailFileIo } from './trail-lock';
 import { accountability, asText, type Answer, type Params } from './records';
 
 export type { Answer, Params } from './records';
@@ -461,22 +462,249 @@ export interface AuditEntry {
 
 const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
-/** The trail's text, or null when there is no file. A link is refused. */
+/** The trail's whole text, or null when there is no file. A link is refused. */
 function trailText(file: string): string | null {
-  let fd: number;
+  const fd = openTrailFile(file);
+  if (fd === null) return null;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | NO_FOLLOW | (fs.constants.O_NONBLOCK ?? 0));
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+    if (stat.size > BigInt(MAX_SOURCE_BYTES)) throw new Error('the trail file is too large to read here');
+    return trailFileIo.readWhole(fd).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * The refusals of the core's trail writer for a file it would write: more
+ * than one hard link, another owner, or write for the group or for others.
+ */
+function checkWritable(stat: fs.BigIntStats, file: string): void {
+  if (!stat.isFile()) throw new Error(`the audit trail path ${file} is not a regular file`);
+  if (stat.nlink !== 1n) throw new Error(`the audit trail file ${file} has more than one hard link; refusing it`);
+  if (process.platform === 'win32') return;
+  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
+  if (uid !== undefined && stat.uid !== BigInt(uid)) {
+    throw new Error(`the audit trail file ${file} is owned by another user; refusing it`);
+  }
+  if ((stat.mode & 0o022n) !== 0n) {
+    throw new Error(
+      `the audit trail file ${file} can be written by other users; refusing it. ` +
+        'Take away write for the group and for others (chmod go-w) and try again',
+    );
+  }
+}
+
+/**
+ * How a trail file looked right after this writer last read or wrote it:
+ * which file it is, its size, and its last line. While the file is the same
+ * one, no shorter, and still has that line where it was, the next append
+ * reads only what other writers added after it.
+ */
+interface Seen {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  /** When the file was last changed, to tell a file written over from one left alone. */
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  /** The last line of the file, with its newline. */
+  last: Buffer;
+  /** The hash of the last TAIL_BYTES of the file: an edit there within one clock tick changes it. */
+  tail: string;
+}
+
+/** How much of the end of the trail each append compares byte for byte, as the core does. */
+const TAIL_BYTES = 16 * 1024;
+
+/** The SHA-256 of the last TAIL_BYTES of the first `size` bytes of the file (all of them when there are fewer). */
+function tailOf(fd: number, size: number): string {
+  const length = Math.min(size, TAIL_BYTES);
+  const bytes = Buffer.alloc(length);
+  if (length > 0 && trailFileIo.readAt(fd, bytes, size - length) !== length) return '';
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** The last line of whole lines of text, with its newline; empty for no text. */
+function lastLine(bytes: Buffer): Buffer {
+  if (bytes.length === 0) return bytes;
+  const start = bytes.length < 2 ? 0 : bytes.lastIndexOf(0x0a, bytes.length - 2) + 1;
+  return Buffer.from(bytes.subarray(start));
+}
+
+/** The byte at `at`, or -1 when it cannot be read. */
+function byteAt(fd: number, at: number): number {
+  const one = Buffer.alloc(1);
+  return fs.readSync(fd, one, 0, 1, at) === 1 ? one[0] : -1;
+}
+
+/**
+ * Where to read on from when the trail is as this writer left it, give or
+ * take what other writers added after it; undefined to read it all. It is
+ * when the file is the same one, longer or untouched, and this writer's last line
+ * is still at its old place, byte for byte, as the entry that brought the
+ * chain to `state`. A rewrite that keeps a valid chain changes that line,
+ * because each entry's hash feeds the next.
+ */
+function readOnFrom(fd: number, now: fs.BigIntStats, seen: Seen | undefined, state: Answer): number | undefined {
+  if (seen === undefined) return undefined;
+  if (now.dev !== seen.dev || now.ino !== seen.ino || now.size < seen.size) return undefined;
+  // Another writer only ever adds: the same size after a change means the
+  // file was written over, so it is all read again.
+  if (now.size === seen.size && (now.mtimeNs !== seen.mtimeNs || now.ctimeNs !== seen.ctimeNs)) return undefined;
+  if (seen.size === 0n) return state.count === 0 ? 0 : undefined;
+  const size = Number(seen.size);
+  const length = seen.last.length;
+  if (length === 0 || length > size || seen.last[length - 1] !== 0x0a) return undefined;
+  if (byteAt(fd, size - 1) !== 0x0a) return undefined;
+  const last = Buffer.alloc(length);
+  if (trailFileIo.readAt(fd, last, size - length) !== length) return undefined;
+  if (tailOf(fd, size) !== seen.tail) return undefined;
+  return last.equals(seen.last) && isLastEntry(last, state) ? size : undefined;
+}
+
+/** Whether a line is the entry that brought the chain to `state`: its seq and entry_hash. */
+function isLastEntry(line: Buffer, state: Answer): boolean {
+  try {
+    const entry = JSON.parse(line.toString('utf8')) as { seq?: unknown; entry_hash?: unknown };
+    return typeof state.count === 'number' && state.count > 0 && entry.seq === state.count - 1 && entry.entry_hash === state.head;
+  } catch {
+    return false;
+  }
+}
+
+/** How much of a trail is read and checked at a time. */
+const SCAN_BYTES = 8 * 1024 * 1024;
+/** The longest line a trail may hold, as the core's own file reader allows. */
+const MAX_LINE_BYTES = 64 * 1024 * 1024;
+
+/** What a pass over a trail file found. */
+interface Scanned {
+  /** The core's check of every line read: {ok, reasons, state, provenCount, ...}. */
+  answer: Answer;
+  /** Where the read stopped: the file's size as read. */
+  end: number;
+  /** The last line, with its newline when it has one. */
+  last: Buffer;
+}
+
+/** The entry count a check is about (the signed head's or the state to hold), or -1 for the first part. */
+function countChecked(checks: Params): number {
+  const hold = checks.mustHold as Answer[] | undefined;
+  if (Array.isArray(hold) && hold.length > 0) return hold[0].count;
+  if (typeof checks.signedHead === 'string') {
+    try {
+      const count = (JSON.parse(checks.signedHead) as { count?: unknown }).count;
+      if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) return count;
+    } catch {
+      // The core says what is wrong with it.
+    }
+  }
+  return -1;
+}
+
+/** The lines and the entries (lines that are not empty) of whole lines of bytes. */
+function lineCounts(bytes: Buffer): { lines: number; entries: number } {
+  let lines = 0;
+  let entries = 0;
+  let start = 0;
+  for (;;) {
+    const end = bytes.indexOf(0x0a, start);
+    if (end < 0) break;
+    lines += 1;
+    if (end > start) entries += 1;
+    start = end + 1;
+  }
+  return { lines, entries };
+}
+
+/** A refusal for a line, numbered from the file's first line. */
+function numbered(answer: Answer, before: number): Answer {
+  if (before === 0 || typeof answer.malformedLine !== 'number') return answer;
+  const line = answer.malformedLine + before;
+  const reasons = (answer.reasons as string[]).map((r) => (r.startsWith('line_malformed:') ? `line_malformed:${line}` : r));
+  return { ...answer, reasons, malformedLine: line };
+}
+
+/**
+ * Check a trail file from byte `from` to its end, a part at a time, so a
+ * trail of any size is checked without holding it all: only where the chain
+ * stands and the last line are kept. `after` is where the chain stands at
+ * `from` (none from the start). `checks` (a signed head, states it must
+ * hold) go with the part that holds the entry they are about.
+ */
+function scanTrail(fd: number, from: number, after: Answer | undefined, checks: Params): Scanned {
+  trailFileIo.scanned(after === undefined);
+  const at = countChecked(checks);
+  let checksLeft = Object.keys(checks).length > 0;
+  let state = after;
+  let proven = 0;
+  let signedBy: unknown = null;
+  let pos = from;
+  let carry: Buffer = Buffer.alloc(0);
+  let before = 0;
+  let last: Buffer = Buffer.alloc(0);
+  // No bigger than the file needs: an append mostly reads a line or none.
+  const part = Buffer.allocUnsafe(Math.max(4096, Math.min(SCAN_BYTES, Number(fs.fstatSync(fd).size) - from)));
+  // One part of whole lines (or the last line without its newline) to the core.
+  const check = (text: string, entries: number, final: boolean): Answer | undefined => {
+    const withChecks = checksLeft && (final || at < 0 || at <= (state?.count ?? 0) + entries);
+    const got = accountability('trailRead', { text, ...(state ? { after: state } : {}), ...(withChecks ? checks : {}) });
+    if (got.ok !== true) return numbered(got, before);
+    if (withChecks) {
+      checksLeft = false;
+      proven = got.provenCount ?? 0;
+      signedBy = got.signedBy ?? null;
+    }
+    state = got.state;
+    return final ? { ...got, provenCount: proven, signedBy } : undefined;
+  };
+  const tooLong = (): Scanned => ({
+    answer: {
+      ok: false,
+      reasons: [`line_malformed:${before + 1}`],
+      brokenAt: null,
+      malformedLine: before + 1,
+      state: null,
+      provenCount: 0,
+      signedBy: null,
+    },
+    end: pos,
+    last,
+  });
+  for (;;) {
+    const n = trailFileIo.readAt(fd, part, pos);
+    if (n === 0) break;
+    pos += n;
+    const bytes = carry.length > 0 ? Buffer.concat([carry, part.subarray(0, n)]) : part.subarray(0, n);
+    const end = bytes.lastIndexOf(0x0a);
+    carry = Buffer.from(bytes.subarray(end + 1));
+    if (carry.length > MAX_LINE_BYTES) return tooLong();
+    if (end < 0) continue;
+    const whole = bytes.subarray(0, end + 1);
+    last = lastLine(whole);
+    const counts = lineCounts(whole);
+    const refused = check(whole.toString('utf8'), counts.entries, false);
+    if (refused) return { answer: refused, end: pos, last };
+    before += counts.lines;
+  }
+  if (carry.length > 0) last = carry;
+  if (carry.length === 0 && !checksLeft && state !== undefined) {
+    // Every line read was checked, and nothing is left to ask.
+    return { answer: { ok: true, reasons: [], brokenAt: null, malformedLine: null, state, provenCount: proven, signedBy }, end: pos, last };
+  }
+  const answer = check(carry.toString('utf8'), carry.length > 0 ? 1 : 0, true) as Answer;
+  return { answer, end: pos, last };
+}
+
+/** The trail open for reading, or null when there is no file. A link is refused. */
+function openTrailFile(file: string): number | null {
+  try {
+    return fs.openSync(file, fs.constants.O_RDONLY | NO_FOLLOW | (fs.constants.O_NONBLOCK ?? 0));
   } catch (e) {
     if ((e as { code?: string }).code === 'ENOENT') return null;
     throw e;
-  }
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
-    if (stat.size > MAX_SOURCE_BYTES) throw new Error('the trail file is too large to read here');
-    return fs.readFileSync(fd).toString('utf8');
-  } finally {
-    fs.closeSync(fd);
   }
 }
 
@@ -511,19 +739,41 @@ export class AuditTrail {
   /** How many entries the signed head given at open covers. */
   readonly provenCount: number;
   private current: Answer;
+  /** How the file looked after this writer last read or wrote it, or undefined to read it all again. */
+  private seen: Seen | undefined;
   /** How long an append waits for another writer to finish. */
   lockWaitMs: number = LOCK_WAIT_MS;
 
   /**
    * Opens a trail (a missing file is a new one) and checks every line. With a
    * signed head and its signer's key, the file must hold what the head covers.
+   * A trail of any size opens: it is read a part at a time.
    */
   constructor(file: string, signedHead?: string, publicKey?: string) {
     this.path = path.resolve(file);
-    const got = accountability('trailRead', { text: trailText(this.path) ?? '', ...headMembers(signedHead, publicKey) });
-    if (got.ok !== true) throw new Error(`the audit trail does not verify: ${got.reasons.join(', ')}`);
-    this.current = got.state;
-    this.provenCount = got.provenCount ?? 0;
+    const checks = headMembers(signedHead, publicKey);
+    const fd = openTrailFile(this.path);
+    if (fd === null) {
+      const got = accountability('trailRead', { text: '', ...checks });
+      if (got.ok !== true) throw new Error(`the audit trail does not verify: ${got.reasons.join(', ')}`);
+      this.current = got.state;
+      this.provenCount = got.provenCount ?? 0;
+      return;
+    }
+    try {
+      const stat = fs.fstatSync(fd, { bigint: true });
+      if (!stat.isFile()) throw new Error(`${this.path} is not a regular file`);
+      const { answer, end, last } = scanTrail(fd, 0, undefined, checks);
+      if (answer.ok !== true) throw new Error(`the audit trail does not verify: ${answer.reasons.join(', ')}`);
+      this.current = answer.state;
+      this.provenCount = answer.provenCount ?? 0;
+      // The file as it was read: whole lines, and every byte of it.
+      if (end === 0 || last[last.length - 1] === 0x0a) {
+        this.seen = { dev: stat.dev, ino: stat.ino, size: BigInt(end), mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, last, tail: tailOf(fd, end) };
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 
   /** Where the chain stands: {count, head}. */
@@ -531,41 +781,65 @@ export class AuditTrail {
     return { ...this.current };
   }
 
-  /** Writes one entry. A refused entry writes nothing. */
+  /** Writes one entry, and syncs it to disk. A refused entry writes nothing. */
   append(entry: AuditEntry): Answer {
+    return this.appendWith(entry, true);
+  }
+
+  /**
+   * Writes one entry; `sync` says whether to wait until it is on disk. A
+   * guard whose trail is not required leaves that to the system. Not part of
+   * the public API.
+   */
+  private appendWith(entry: AuditEntry, sync: boolean): Answer {
     const record: Params = { timestamp: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
     for (const [name, value] of Object.entries(entry)) if (value !== undefined) record[name] = value;
     const release = takeTrailLock(this.path, this.lockWaitMs);
     try {
-      return this.appendLocked(record);
+      return this.appendLocked(record, sync);
     } finally {
       release();
     }
   }
 
-  private appendLocked(record: Params): Answer {
+  private appendLocked(record: Params, sync: boolean): Answer {
     const fd = fs.openSync(
       this.path,
-      fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW,
+      fs.constants.O_RDWR | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW,
       0o600,
     );
+    const seen = this.seen;
+    // Set again only once this append is written whole.
+    this.seen = undefined;
     try {
-      const before = fs.fstatSync(fd);
-      if (!before.isFile() || before.nlink !== 1) throw new Error(`${this.path} is not a plain file of its own`);
-      const text = trailText(this.path) ?? '';
-      if (text !== '' && !text.endsWith('\n')) {
+      const before = fs.fstatSync(fd, { bigint: true });
+      if (!before.isFile() || before.nlink !== 1n) throw new Error(`${this.path} is not a plain file of its own`);
+      checkWritable(before, this.path);
+      const size = Number(before.size);
+      if (size > 0 && byteAt(fd, size - 1) !== 0x0a) {
         throw new Error('the trail ends in a half written line, so nothing was written');
       }
-      const held = accountability('trailRead', { text, mustHold: [this.current] });
+      // While the trail is as this writer left it, only what other writers
+      // added since is read, and it must carry on this writer's chain.
+      // Otherwise it is all read again, and must still hold this chain.
+      const from = readOnFrom(fd, before, seen, this.current);
+      const scanned =
+        from === undefined
+          ? scanTrail(fd, 0, undefined, { mustHold: [this.current] })
+          : scanTrail(fd, from, this.current, {});
+      const held = scanned.answer;
       if (held.ok !== true) throw new Error(`the audit trail does not verify: ${held.reasons.join(', ')}`);
+      if (scanned.end !== size) throw new Error('another program wrote to the trail at the same moment');
       const got = ruleCall<Answer>('accountabilityRules', { fn: 'trailAppend', state: held.state, entry: record });
       const line = Buffer.from(`${got.line}\n`, 'utf8');
       if (fs.writeSync(fd, line) !== line.length) throw new Error('the line was not written whole');
-      fs.fsyncSync(fd);
-      if (fs.fstatSync(fd).size !== before.size + line.length) {
+      if (sync) trailFileIo.sync(fd);
+      const after = fs.fstatSync(fd, { bigint: true });
+      if (after.size !== before.size + BigInt(line.length)) {
         throw new Error('another program wrote to the trail at the same moment');
       }
       this.current = got.state;
+      this.seen = { dev: after.dev, ino: after.ino, size: after.size, mtimeNs: after.mtimeNs, ctimeNs: after.ctimeNs, last: line, tail: tailOf(fd, Number(after.size)) };
       return got;
     } finally {
       fs.closeSync(fd);

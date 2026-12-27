@@ -17,6 +17,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +118,21 @@ type TierAuthority struct {
 	RequireLiveCosign bool
 }
 
+// AuditPolicy is the policy's "audit" member: where a guard records each
+// decision. Recording is on unless the policy turns it off, in
+// vouch-audit.jsonl next to the policy file.
+type AuditPolicy struct {
+	// Off is "audit": false.
+	Off bool
+	// File is the file the policy names, as written: next to the policy when
+	// it is not a whole path. "" means vouch-audit.jsonl there.
+	File string
+	// Required refuses a call whose entry could not be written.
+	Required bool
+	// Written is whether the policy wrote an "audit" member at all.
+	Written bool
+}
+
 // Policy is a loaded, checked policy.
 type Policy struct {
 	Version         int
@@ -146,6 +162,11 @@ type Policy struct {
 	// file is the whole path of the file Load read, also when the program has
 	// since gone to another folder.
 	file string
+	// text is the policy's JSON text, as read. A guard names the policy in
+	// its audit trail by it.
+	text []byte
+	// Audit is where a guard records each decision ("audit").
+	Audit AuditPolicy
 
 	// Keys is trust.keys: a pinned key per DID.
 	Keys map[string]PinnedKey
@@ -388,14 +409,22 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 	for _, pr := range problems {
 		r.err(pr.pointer, pr.message)
 	}
-	return r.policy(doc, getenv)
+	p, err := r.policy(doc, getenv)
+	if p != nil {
+		p.text = append([]byte(nil), raw...)
+	}
+	return p, err
 }
 
 // FromDocument checks an already-parsed document (for tests and callers that
 // hold one).
 func FromDocument(doc interface{}, source string, getenv func(string) string) (*Policy, error) {
 	r := &reader{source: source}
-	return r.policy(doc, getenv)
+	p, err := r.policy(doc, getenv)
+	if p != nil {
+		p.text, _ = json.Marshal(doc)
+	}
+	return p, err
 }
 
 // -- the checks ------------------------------------------------------------------
@@ -910,7 +939,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		r.err("/", "policy must be a JSON object")
 		return nil, &Error{Lines: r.errors}
 	}
-	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics")
+	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics", "audit")
 	if v, has := d["version"]; !has {
 		r.err("/version", "version is required")
 	} else if v == "1" {
@@ -1134,6 +1163,8 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.Robotics.MaxInputBytes = r.ceiling(rb, "maxInputBytes", "/robotics", DefaultRoboticsMaxInputBytes, 1024*1024, RoboticsCeilingBytes, "bytes")
 	p.Robotics.MaxItems = r.ceiling(rb, "maxItems", "/robotics", DefaultRoboticsMaxItems, 10000, RoboticsCeilingItems, "items")
 
+	p.Audit = r.audit(d["audit"])
+
 	if p.Chain == "required" && len(p.Roots) == 0 {
 		r.err("/checks/chain", "a chain is required but trust.roots is empty, so nothing says where a chain may start")
 	}
@@ -1151,6 +1182,46 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		return nil, &Error{Lines: r.errors}
 	}
 	return p, nil
+}
+
+// audit reads "audit": false, true, or {"file"?, "required"?}, with the
+// same messages as the core and Python.
+func (r *reader) audit(v interface{}) AuditPolicy {
+	const p = "/audit"
+	switch x := v.(type) {
+	case nil:
+		return AuditPolicy{}
+	case bool:
+		return AuditPolicy{Off: !x, Written: true}
+	case obj:
+		out := AuditPolicy{Written: true}
+		s := r.obj(x, p, "file", "required")
+		if f, has := s["file"]; has {
+			file, isText := f.(string)
+			switch {
+			case !isText || file == "":
+				r.err(p+"/file", "must be a non-empty string")
+			case utf8.RuneCountInString(file) > 4096 || hasControlOrDelete(file):
+				r.err(p+"/file", "must be at most 4096 characters, with no control characters")
+			default:
+				out.File = file
+			}
+		}
+		out.Required = r.boolean(s, "required", p, false)
+		return out
+	}
+	r.err(p, `must be false, true, or an object with "file" and "required"`)
+	return AuditPolicy{Written: true}
+}
+
+// hasControlOrDelete reports a character below a space, or DEL.
+func hasControlOrDelete(s string) bool {
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *reader) vitalsService(v interface{}) {

@@ -93,7 +93,7 @@ describe('building a guard', () => {
     expect(REASONS).toContain('intent not fresh');
     expect(REASONS).toContain('credential not readable');
     expect(REASONS).toContain('request body too large');
-    expect(REASONS.length).toBe(25);
+    expect(REASONS.length).toBe(26);
   });
 });
 

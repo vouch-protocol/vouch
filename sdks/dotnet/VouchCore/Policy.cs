@@ -81,7 +81,7 @@ public sealed class Policy
     {
         string file = PolicyFile.Find(path);
         // Kept as it was given: a ".." after a link means the folder the link leads to.
-        string full = Path.Combine(Directory.GetCurrentDirectory(), file);
+        string full = Path.IsPathRooted(file) ? file : Path.Combine(Directory.GetCurrentDirectory(), file);
         return Read(file, full, w => w.WriteBase64String("textB64", PolicyFile.Read(file)));
     }
 

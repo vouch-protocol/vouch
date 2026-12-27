@@ -35,3 +35,6 @@ func (ts *TestSigner) MLDSAPublic() *mldsa65.PublicKey {
 func GenerateTestKEMKeyPair() (*mlkem.DecapsulationKey768, string, error) {
 	return GenerateKEMKeyPair()
 }
+
+// ShownResource is shownResource, for the shared vector's test.
+var ShownResource = shownResource
