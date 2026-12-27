@@ -555,3 +555,13 @@ def test_cleaning_up_by_hand_keeps_what_ended_a_moment_ago(monkeypatch):
         assert await t.cleanup_expired() == 1
 
     asyncio.run(run())
+
+
+def test_a_mark_the_guard_takes_back_can_be_made_again():
+    redis = _FakeRedis(sync=True)
+    redis.delete = lambda name: int(redis.data.pop(name, None) is not None)
+    for store in (MemoryNonceTracker(), RedisNonceTracker(redis)):
+        assert store.check_and_mark_sync("k", FAR) is True
+        assert store.check_and_mark_sync("k", FAR) is False
+        store._release_sync("k")
+        assert store.check_and_mark_sync("k", FAR) is True

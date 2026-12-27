@@ -80,13 +80,18 @@ func (g *Guard) CheckOpenAIToolCall(toolCall, credential any, opts OpenAIToolCal
 		call.Amount = &spends
 	}
 	call.logArgs = argumentsDigest(args)
-	out.GuardDecision = g.concluded(call, call.logArgs, func() GuardDecision { return g.decide(credential, call) })
-	if out.Allowed {
-		encoded, err := core.Marshal(arguments)
-		if err != nil { // they were read from JSON a moment ago
-			out.GuardDecision = guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
-			return out
+	// The arguments the function runs with, read before the decision, so
+	// that the decision recorded and logged is the one the caller gets.
+	encoded, encodeErr := core.Marshal(arguments)
+	// The audit trail shows the action alone, as the log does, and never the
+	// arguments.
+	out.GuardDecision = g.concluded(call, call.logArgs, nil, func() GuardDecision {
+		if encodeErr != nil { // they were read from JSON a moment ago
+			return guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
 		}
+		return g.decide(credential, call)
+	})
+	if out.Allowed {
 		out.Arguments = encoded
 	}
 	return out

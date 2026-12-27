@@ -80,6 +80,15 @@ extern "C" char* vouch_policy_rules(const char* request, char** err) {
 extern "C" char* vouch_guard_rules(const char* request, char** err) {
   return play(guard_script, "vouch_guard_rules", request, err);
 }
+// The tests here are of the steps with the core: with a scripted policy, the
+// audit trail is off. The trail is tested in test_guard_audit.cpp.
+extern "C" char* vouch_guard_audit(const char* request, char** err) {
+  static const Script off = [](const Json&) {
+    return std::string(
+        "{\"policyId\":null,\"path\":null,\"required\":false,\"named\":false,\"ok\":false,\"say\":null,\"error\":null}");
+  };
+  return play(policy_script ? off : Script(), "vouch_guard_audit", request, err);
+}
 
 static std::string fn_of(const Json& request) { return request.at("fn").as_text(); }
 

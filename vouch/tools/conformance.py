@@ -423,6 +423,8 @@ def check_sidecar_allow_deny() -> CheckResult:
                 env={},
             ),
             replay_store=MemoryNonceTracker(),
+            # A self-test records nothing in the folder it is run from.
+            audit=False,
         )
 
     call = Call("read", "https://conformance.test/data")

@@ -157,6 +157,28 @@ public sealed class Decision
             LogLine = $"DENY   -  {GuardNative.OneLine(action)}  -  {GuardReason.DidNotVerify} ({detail}) [{note}]",
         };
     }
+
+    /// <summary>The refusal when the policy requires an entry in the audit trail and it could not be written.</summary>
+    internal static Decision AuditNotWritten(Decision was)
+    {
+        string? help = null;
+        try
+        {
+            help = Vouch.HelpFor(GuardReason.AuditNotWritten, null);
+        }
+        catch (Exception)
+        {
+            // Without help it is still a refusal.
+        }
+        return new Decision(false, GuardReason.AuditNotWritten)
+        {
+            Help = help,
+            Note = "audit_not_written",
+            Issuer = was.Issuer,
+            Tier = was.Tier,
+            LogLine = $"DENY   -  -  -  {GuardReason.AuditNotWritten} [audit_not_written]",
+        };
+    }
 }
 
 /// <summary>A guarded function did not run, because its call was refused. The message is the reason.</summary>
@@ -244,6 +266,16 @@ public sealed class GuardOptions
 
     /// <summary>Takes one line for each decision. Leave it out to write them to standard error.</summary>
     public Action<string>? Log { get; init; }
+
+    /// <summary>
+    /// Where the guard records each decision (new in 4.5.0): <see cref="Core.Audit.Off"/>,
+    /// <see cref="Core.Audit.File"/> or <see cref="Core.Audit.Required"/>. Leave it out for the
+    /// policy's <c>"audit"</c>, and without that for <c>vouch-audit.jsonl</c> next to the policy file.
+    /// </summary>
+    public Audit? Audit { get; init; }
+
+    /// <summary>Takes what the guard says about its audit trail: the level ("info" or "warning") and the text. Leave it out for standard error.</summary>
+    internal Action<string, string>? Say { get; init; }
 }
 
 /// <summary>
@@ -276,6 +308,9 @@ public sealed class Guard
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<string> _log;
     private readonly SeenVersions _seen;
+    private readonly CoreRules? _audit;
+    private readonly Recording? _recording;
+    private readonly Action<string, string> _say;
     private readonly SpiffeBindings? _spiffe;
     private readonly Action<string>? _onSpan;
     private readonly string[] _partners;
@@ -291,11 +326,12 @@ public sealed class Guard
 
     /// <summary>A guard for a policy.</summary>
     /// <exception cref="PolicyException">The policy cannot protect anything as it is, such as when it trusts nobody or has no rules.</exception>
-    public Guard(Policy policy, GuardOptions? options = null) : this(policy, options, GuardNative.GuardRules)
+    public Guard(Policy policy, GuardOptions? options = null) : this(policy, options, GuardNative.GuardRules, audit: GuardNative.GuardAudit)
     {
     }
 
-    internal Guard(Policy policy, GuardOptions? options, CoreRules core, SeenVersions? seen = null)
+    /// <summary>A guard over these core rules. With no <paramref name="audit"/> it records nothing, as for a core written for a test.</summary>
+    internal Guard(Policy policy, GuardOptions? options, CoreRules core, SeenVersions? seen = null, CoreRules? audit = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         options ??= new GuardOptions();
@@ -343,7 +379,13 @@ public sealed class Guard
             if (_spiffe is not null) w.WriteJson("workspace", _spiffe.ToJson());
         }))).Errors();
         if (errors.Count > 0) throw new PolicyException(errors);
+        _say = options.Say ?? ((_, text) => Console.Error.WriteLine(text));
+        _audit = audit;
+        _recording = audit is null ? null : StartRecording(audit, policy, options.Audit, _say);
     }
+
+    /// <summary>The file this guard records each decision in (new in 4.5.0). Null when recording is off.</summary>
+    public string? AuditPath => _recording?.Path;
 
     /// <summary>
     /// Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0).
@@ -393,11 +435,11 @@ public sealed class Guard
     /// <param name="credential">The credential exactly as it was received, or null when none came.</param>
     /// <param name="call">What is about to run.</param>
     public Decision Check(string? credential, Call call)
-        => Spanned("function", call?.Action, call?.Tier, () => Answer(call?.Action, () =>
+        => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
             return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, default);
-        }));
+        }, Plain(call));
 
     /// <summary>
     /// <see cref="Check"/> for a call whose amount only your tool can say. <paramref name="amount"/> is
@@ -405,12 +447,12 @@ public sealed class Guard
     /// refuses the call. <see cref="Call.Amount"/> is not used.
     /// </summary>
     public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)
-        => Spanned("function", call?.Action, call?.Tier, () => Answer(call?.Action, () =>
+        => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
             ArgumentNullException.ThrowIfNull(amount);
             return Decide(Input(credential, w => call.Write(w, withAmount: false)), call.LivePass, call.Consume, default, amount);
-        }));
+        }, Plain(call));
 
     /// <summary>
     /// Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its
@@ -419,11 +461,11 @@ public sealed class Guard
     /// <param name="card">The card, as the text you received.</param>
     /// <param name="singleUse">The credential counts once, and is held to the shorter lifetime.</param>
     public Decision CheckAgentCard(string card, bool singleUse = false)
-        => Spanned("a2a", "operate", null, () => Answer("operate", () => Decide(w =>
+        => Answer("a2a", "operate", null, () => Decide(w =>
         {
             w.WriteText("card", card ?? throw new ArgumentNullException(nameof(card)));
             w.WriteBoolean("singleUse", singleUse);
-        }, null, singleUse, default)));
+        }, null, singleUse, default), new JsonObject { ["action"] = "operate", ["resource"] = null });
 
     /// <summary>
     /// Whether a tool call an OpenAI model asked for may run. Run the function with
@@ -434,7 +476,10 @@ public sealed class Guard
     /// <param name="resource">As in <see cref="CheckToolCall"/>.</param>
     /// <param name="amount">As in <see cref="CheckToolCall"/>.</param>
     public Decision CheckOpenAIToolCall(string toolCall, string? credential, string? resource = null, string? amount = null)
-        => Spanned("openai", null, null, () => Answer(null, () =>
+    {
+        // The call as the trail shows it: never its arguments.
+        JsonObject seen = ToolSeen(default);
+        return Answer("openai", null, null, () =>
         {
             JsonElement read = GuardNative.Parse(_core(GuardNative.Request("openaiCall", w =>
             {
@@ -444,14 +489,16 @@ public sealed class Guard
             })));
             JsonElement call = read.GetProperty("call");
             if (call.ValueKind != JsonValueKind.Object) throw new JsonException("the tool call cannot be read");
+            Shown(seen, ToolSeen(call));
             return DecideRaw(credential, call.GetRawText(), read.GetProperty("arguments"));
-        }));
+        }, seen);
+    }
 
-    /// <summary>The call a Hasura request stands for, decided, logged and on a span.</summary>
+    /// <summary>The call a Hasura request stands for, decided, recorded, logged and on a span.</summary>
     internal Decision DecideHasura(string? credential, JsonElement call)
     {
         string? action = call.Text("action");
-        return Spanned("hasura", action, call.Text("tier"), () => Answer(action, () => DecideRaw(credential, call.GetRawText(), default)));
+        return Answer("hasura", action, call.Text("tier"), () => DecideRaw(credential, call.GetRawText(), default), Shown(call));
     }
 
     internal CoreRules Core => _core;
@@ -466,9 +513,8 @@ public sealed class Guard
     };
 
     /// <summary>Put the decision on a span, and give it back unchanged.</summary>
-    private Decision Spanned(string transport, string? action, string? tier, Func<Decision> decide)
+    private Decision Spanned(string transport, string? action, string? tier, Decision d)
     {
-        Decision d = decide();
         if (_onSpan is null) return d;
         try
         {
@@ -510,7 +556,10 @@ public sealed class Guard
     /// <param name="amount">The argument that holds what the call spends, such as "cost".</param>
     /// <param name="inputSchema">The tool's input schema, as JSON text. Its defaults are filled in for arguments the caller left out, and <paramref name="resource"/> and <paramref name="amount"/> can then name only arguments the tool has.</param>
     public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)
-        => Spanned("mcp", null, null, () => Answer("tools/call", () =>
+    {
+        // The call as the trail shows it: never its arguments.
+        JsonObject seen = ToolSeen(default);
+        return Answer("mcp", null, null, () =>
         {
             JsonElement read = GuardNative.Parse(_core(GuardNative.Request("toolCall", w =>
             {
@@ -522,8 +571,11 @@ public sealed class Guard
             string? credential = read.GetProperty("credential").GetString();
             JsonElement arguments = read.GetProperty("arguments");
             if (arguments.ValueKind != JsonValueKind.Object) throw new JsonException("the answer has no arguments");
-            return DecideRaw(credential, read.GetProperty("call").GetRawText(), arguments);
-        }));
+            JsonElement call = read.GetProperty("call");
+            Shown(seen, ToolSeen(call));
+            return DecideRaw(credential, call.GetRawText(), arguments);
+        }, seen, failedAs: "tools/call");
+    }
 
     /// <summary>Check a call, and run <paramref name="body"/> only on a yes.</summary>
     /// <exception cref="RefusedException">The call was refused, and nothing ran.</exception>
@@ -566,9 +618,17 @@ public sealed class Guard
         if (!decision.Allowed) throw new RefusedException(decision);
     }
 
-    /// <summary>Run one check and log it. Whatever fails on the way, the log included, is a refusal.</summary>
-    internal Decision Answer(string? action, Func<Decision> decide)
+    /// <summary>
+    /// Every check goes through here: run it, record it in the audit trail, log it as one line and
+    /// put it on a span, before the answer goes back. Whatever fails on the way, the log included,
+    /// is a refusal. <paramref name="seen"/> is the call as the audit trail shows it, read once the
+    /// check is done (never a tool call's arguments). <paramref name="action"/> and
+    /// <paramref name="tier"/> are what the span shows, and the action is what the log shows for a
+    /// check that could not be finished, unless <paramref name="failedAs"/> says another.
+    /// </summary>
+    private Decision Answer(string? transport, string? action, string? tier, Func<Decision> decide, JsonObject seen, string? failedAs = null)
     {
+        failedAs ??= action;
         Decision decision;
         try
         {
@@ -576,18 +636,153 @@ public sealed class Guard
         }
         catch (Exception e)
         {
-            decision = Decision.NotFinished(action, e);
+            decision = Decision.NotFinished(failedAs, e);
         }
+        // Record first, then log once: a refusal for an entry not written brings its own line, in place of the decision's.
+        decision = Recorded(seen, decision);
         try
         {
             _log(decision.LogLine ?? throw new JsonException("a decision without its log line"));
-            return decision;
         }
         catch (Exception e)
         {
-            return decision.Allowed ? Decision.NotFinished(action, e) : decision;
+            if (decision.Allowed) decision = Decision.NotFinished(failedAs, e);
+        }
+        return transport is null ? decision : Spanned(transport, action, tier, decision);
+    }
+
+    /// <summary>A check of a call the core wrote, recorded and logged with no span, for the shared vectors.</summary>
+    internal Decision Answer(string? action, Func<Decision> decide)
+        => Answer(null, action, null, decide, new JsonObject { ["action"] = action, ["resource"] = null });
+
+    /// <summary>A plain call as the audit trail shows it: its action and resource.</summary>
+    private static JsonObject Plain(Call? call) => new() { ["action"] = call?.Action, ["resource"] = call?.Resource };
+
+    /// <summary>
+    /// What the audit trail shows of a call the core read: its action, and the resource a tool call's
+    /// template made (logResource, never its arguments) or else the resource.
+    /// </summary>
+    private static JsonObject Shown(JsonElement call)
+    {
+        if (call.ValueKind != JsonValueKind.Object) return ToolSeen(default);
+        if (call.TryGetProperty("logResource", out _)) return ToolSeen(call);
+        return new JsonObject { ["action"] = call.Text("action"), ["resource"] = call.Text("resource") };
+    }
+
+    /// <summary>A tool call as the audit trail shows it: its action and logResource only, which is null when no template made the resource. Never its arguments.</summary>
+    private static JsonObject ToolSeen(JsonElement call)
+    {
+        bool read = call.ValueKind == JsonValueKind.Object;
+        return new JsonObject { ["action"] = read ? call.Text("action") : null, ["logResource"] = read ? call.Text("logResource") : null };
+    }
+
+    /// <summary>Put what was read in the place of what the trail shows.</summary>
+    private static void Shown(JsonObject seen, JsonObject read)
+    {
+        seen["action"] = read["action"]?.DeepClone();
+        seen["logResource"] = read["logResource"]?.DeepClone();
+    }
+
+    /// <summary>
+    /// Write the decision to the audit trail, before it goes back. When the policy requires an
+    /// entry and it could not be written, the answer is a no. A clock or a writer that fails is
+    /// an entry not written.
+    /// </summary>
+    private Decision Recorded(JsonObject call, Decision decision)
+    {
+        if (_recording is not { } recording || _audit is null || !(recording.On || recording.Required)) return decision;
+        bool written = false;
+        try
+        {
+            JsonElement answer = GuardNative.Parse(_audit(GuardNative.Request("record", w =>
+            {
+                w.WriteText("path", recording.Path);
+                w.WriteString("now", Time(_clock()));
+                w.WriteText("policyId", recording.PolicyId);
+                w.WritePropertyName("call");
+                call.WriteTo(w);
+                w.WriteStartObject("decision");
+                w.WriteBoolean("allowed", decision.Allowed);
+                w.WriteText("reason", decision.Reason);
+                w.WriteText("code", decision.Code);
+                w.WriteText("issuer", decision.Issuer);
+                w.WriteText("ruleId", decision.RuleId);
+                w.WritePropertyName("passport");
+                if (decision.Passport.ValueKind == JsonValueKind.Object) decision.Passport.WriteTo(w);
+                else w.WriteNullValue();
+                w.WriteEndObject();
+            })));
+            written = answer.TryGetProperty("written", out JsonElement done) && done.ValueKind == JsonValueKind.True;
+            Say(answer);
+        }
+        catch (Exception)
+        {
+            // Not written.
+        }
+        return written || !recording.Required ? decision : Decision.AuditNotWritten(decision);
+    }
+
+    /// <summary>Say what the core's answer says about the audit trail, if anything. Saying it never fails a call.</summary>
+    private void Say(JsonElement answer)
+    {
+        if (!answer.TryGetProperty("say", out JsonElement say) || say.ValueKind != JsonValueKind.Object || say.Text("text") is not string text) return;
+        try
+        {
+            _say(say.Text("level") ?? "info", text);
+        }
+        catch (Exception)
+        {
+            // A note that cannot be said is no reason to refuse.
         }
     }
+
+    /// <summary>Where this guard records, from the setting in code or the policy. A file named on purpose that cannot be written stops the start.</summary>
+    private static Recording? StartRecording(CoreRules core, Policy policy, Audit? audit, Action<string, string> say)
+    {
+        JsonElement answer;
+        try
+        {
+            answer = GuardNative.Parse(core(GuardNative.Request("start", w =>
+            {
+                w.WriteText("policy", policy.Text);
+                w.WriteText("policyFile", policy.File);
+                // The current folder counts only with no policy file. It is unknown when it was
+                // removed, and the core then refuses only where it is needed.
+                w.WriteText("folder", CurrentFolder());
+                if (audit is null) w.WriteNull("given");
+                else audit.Write(w);
+            })));
+        }
+        catch (Exception e) when (e is VouchException or JsonException)
+        {
+            throw new PolicyException(e.Message);
+        }
+        if (answer.Text("error") is string error) throw new PolicyException(error);
+        if (answer.TryGetProperty("say", out JsonElement said) && said.ValueKind == JsonValueKind.Object && said.Text("text") is string text)
+            say(said.Text("level") ?? "info", text);
+        if (answer.Text("path") is not string path) return null;
+        return new Recording(
+            path,
+            answer.TryGetProperty("required", out JsonElement required) && required.ValueKind == JsonValueKind.True,
+            answer.Text("policyId") ?? "",
+            answer.TryGetProperty("ok", out JsonElement ok) && ok.ValueKind == JsonValueKind.True);
+    }
+
+    /// <summary>The current folder, or null when it cannot be read, such as when it was removed.</summary>
+    private static string? CurrentFolder()
+    {
+        try
+        {
+            return System.IO.Directory.GetCurrentDirectory();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Where a guard records: the file, whether an entry is required, the policy's id, and whether the file could be written at the start.</summary>
+    private sealed record Recording(string Path, bool Required, string PolicyId, bool On);
 
     /// <summary>Decide a call the core has written, handed back to it exactly as it came. Its credential is good for one call.</summary>
     internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments)

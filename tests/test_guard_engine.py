@@ -1004,8 +1004,11 @@ def test_the_vocabulary_matches_the_typescript_engine():
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1] / "packages/sdk-ts/src"
-    # The rules' reasons live in policy/rules.ts, which the engine imports.
-    ts = (src / "guard/engine.ts").read_text() + (src / "policy/rules.ts").read_text()
+    # The rules' reasons live in policy/rules.ts, and the audit reason in
+    # guard/audit.ts, which the engine imports.
+    ts = "".join(
+        (src / f).read_text() for f in ("guard/engine.ts", "policy/rules.ts", "guard/audit.ts")
+    )
     for reason in REASONS:
         assert f"'{reason}'" in ts, reason
 

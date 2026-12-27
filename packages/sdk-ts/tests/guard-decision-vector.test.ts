@@ -522,7 +522,7 @@ function readToolCall(given: Obj): Obj {
   call.logArgs = engine.argsDigest(asSent);
   try {
     call.resource = callResource(args, given.resource ?? undefined);
-    const plain = call.resource.length <= 128 && /^[\x20-\x7e]*$/.test(call.resource);
+    const plain = engine.shortResource(call.resource) !== undefined;
     if (given.resource !== null && plain) call.logResource = call.resource;
     const text = given.resource === null ? callResource(asSent) : call.resource;
     if (text !== call.resource) call.resourceAsSent = text;

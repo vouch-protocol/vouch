@@ -415,6 +415,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_chain_rules(RustBuffer request
 RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_digest(RustBuffer grant_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_AUDIT
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_AUDIT
+RustBuffer uniffi_vouch_core_uniffi_fn_func_guard_audit(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_AUTHORITY_REFUSAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_AUTHORITY_REFUSAL
 RustBuffer uniffi_vouch_core_uniffi_fn_func_guard_authority_refusal(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -2246,6 +2251,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_chain_rules(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_digest(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_AUDIT
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_AUDIT
+uint16_t uniffi_vouch_core_uniffi_checksum_func_guard_audit(void
     
 );
 #endif

@@ -32,6 +32,7 @@ public static class GuardReason
     public const string ResourceOutsideScope = "resource outside scope";
     public const string InvalidResource = "invalid resource";
     public const string MalformedRules = "malformed rules";
+    public const string AuditNotWritten = "audit not written";
 #pragma warning restore CS1591
 
     /// <summary>Every reason a guard can give.</summary>
@@ -40,5 +41,6 @@ public static class GuardReason
         NoCredential, NotReadable, BodyTooLarge, UntrustedIssuer, DidNotVerify, Mismatch, AlreadyUsed, Revoked, Suspended,
         StatusUnavailable, GrantRevoked, GrantSuspended, GrantStatusUnavailable, NotProtected, Busy, BusyIssuer, NoSession,
         LowTrust, AuthorityNotFresh, IntentNotFresh, UnknownDid, NoMatchingRule, ResourceOutsideScope, InvalidResource, MalformedRules,
+        AuditNotWritten,
     });
 }

@@ -18,6 +18,9 @@ use crate::multikey;
 // The answer when the guard cannot come to one.
 const REASON: &str = "credential did not verify";
 const DETAIL: &str = "signature, issuer binding, or validity window failed";
+/// The note on a refusal whose audit entry could not be written: the same
+/// in every SDK.
+const AUDIT_NOTE: &str = "audit_not_written";
 
 /// One call: what is done, and on what.
 ///
@@ -236,6 +239,7 @@ type Core = Box<dyn Fn(&Value) -> crate::Result<Value> + Send + Sync>;
 /// sets its own time limit, and does not follow a redirect to another host.
 #[derive(Default)]
 pub struct GuardOptions {
+    audit: Option<Audit>,
     replay_store: Option<Arc<dyn ReplayStore>>,
     /// How to get each kind of thing that the core can ask for.
     fetch: Vec<(&'static str, Fetch)>,
@@ -368,11 +372,91 @@ impl GuardOptions {
         self
     }
 
-    /// Take one line for each decision. Without it, nothing is logged.
+    /// Take one line for each decision. Without it, nothing is logged. The
+    /// guard's own notes, such as where it records, go to standard error.
     pub fn log(mut self, log: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.log = Some(Box::new(log));
         self
     }
+
+    /// Where the guard records its decisions. It wins over the policy's
+    /// `"audit"`. Without it, the guard records in `vouch-audit.jsonl` next
+    /// to the policy file (or in the current folder), as the policy says.
+    ///
+    /// ```no_run
+    /// use vouch_core::sdk::{Audit, GuardOptions};
+    ///
+    /// let off = GuardOptions::new().audit(Audit::off());
+    /// let strict = GuardOptions::new().audit(Audit::file("logs/audit.jsonl").required());
+    /// ```
+    pub fn audit(mut self, audit: Audit) -> Self {
+        self.audit = Some(audit);
+        self
+    }
+}
+
+/// Where a [`Guard`] records each decision, set in code (new in 4.5.0).
+///
+/// By default a guard writes one entry for each decision, allowed or
+/// refused, to `vouch-audit.jsonl` next to the policy file, before its
+/// answer goes back. Read it with `vouch history <DID>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Audit {
+    off: bool,
+    file: Option<std::path::PathBuf>,
+    required: bool,
+}
+
+impl Audit {
+    /// Record nothing.
+    pub fn off() -> Self {
+        Audit {
+            off: true,
+            ..Audit::default()
+        }
+    }
+
+    /// Record in this file. A guard whose named file cannot be written does
+    /// not start.
+    pub fn file(path: impl Into<std::path::PathBuf>) -> Self {
+        Audit {
+            file: Some(path.into()),
+            ..Audit::default()
+        }
+    }
+
+    /// Refuse a call whose entry could not be written (`audit not written`).
+    pub fn required(mut self) -> Self {
+        self.off = false;
+        self.required = true;
+        self
+    }
+
+    /// The setting as the core reads it.
+    fn given(&self) -> Value {
+        if self.off {
+            return json!(false);
+        }
+        let mut given = Map::new();
+        if let Some(file) = &self.file {
+            given.insert("file".into(), json!(file.display().to_string()));
+        }
+        if self.required {
+            given.insert("required".into(), json!(true));
+        }
+        Value::Object(given)
+    }
+}
+
+/// Where a running guard records.
+#[derive(Debug, Clone)]
+struct Recording {
+    path: String,
+    required: bool,
+    policy_id: String,
+    /// False when the default place could not be written at start: the
+    /// guard then serves without recording.
+    on: bool,
 }
 
 mod extras;
@@ -410,6 +494,7 @@ pub struct Guard {
     policy: Policy,
     store: Arc<dyn ReplayStore>,
     revoked: Option<RevokedList>,
+    recording: Option<Recording>,
     seen: &'static SeenVersions,
     options: GuardOptions,
     core: Core,
@@ -467,8 +552,10 @@ impl Guard {
                 ))
             }
         };
+        let recording = start_recording(&policy, &options)?;
         let guard = Guard {
             revoked: RevokedList::of(&policy)?,
+            recording,
             policy,
             store,
             seen: &SEEN_VERSIONS,
@@ -497,6 +584,14 @@ impl Guard {
     /// The policy this guard decides with.
     pub(super) fn policy_used(&self) -> &Policy {
         &self.policy
+    }
+
+    /// The file this guard records each decision in. None when recording is
+    /// off.
+    pub fn audit_path(&self) -> Option<&std::path::Path> {
+        self.recording
+            .as_ref()
+            .map(|recording| std::path::Path::new(recording.path.as_str()))
     }
 
     /// The whole path of the revoked list this guard reads, if it has one.
@@ -592,7 +687,8 @@ impl Guard {
     /// ```
     pub fn check_tool_call_with(&self, params_json: &str, tool: ToolOptions) -> Decision {
         const UNREADABLE: &str = "the tool call cannot be read";
-        self.spanned("mcp", &Value::Null, || {
+        // The call as the trail shows it: never its arguments.
+        self.spanned_seen("mcp", &Value::Null, |seen| {
             let params = parse_json_no_duplicates(params_json);
             let asked = (self.core)(&json!({
                 "fn": "toolCall",
@@ -611,6 +707,7 @@ impl Guard {
             if !asked["call"].is_object() || !asked["arguments"].is_object() {
                 Err(UNREADABLE)?;
             }
+            *seen = shown_call(&asked["call"]);
             let (mut decision, line) = self.decide(credential, &asked["call"])?;
             if decision.allowed {
                 decision.arguments = Some(asked["arguments"].clone());
@@ -619,19 +716,80 @@ impl Guard {
         })
     }
 
-    /// The answer of `decide`, logged. No answer, for any cause, is a no.
-    fn answer(&self, decide: impl FnOnce() -> Answer) -> Decision {
-        let answer = guarded(decide).unwrap_or(Err("the check stopped halfway".into()));
-        let (decision, line) = answer.unwrap_or_else(|note| {
-            // One line in the log stays one line.
-            let note = note.replace(char::is_control, " ");
-            let line = format!("DENY   -  -  -  {REASON} ({DETAIL}) [{note}]");
-            (Decision::refused(&note), Some(line))
+    /// Write the decision to the trail, before it goes back. When the policy
+    /// requires an entry and it could not be written, the answer is the
+    /// refusal, and the line to log for it.
+    fn recorded(&self, call: &Value, decision: Decision) -> Result<Decision, (Decision, String)> {
+        let Some(recording) = self.recording.as_ref().filter(|r| r.on || r.required) else {
+            return Ok(decision);
+        };
+        let request = || json!({
+            "fn": "record",
+            "path": recording.path,
+            "now": protocol_time(self.now()),
+            "policyId": recording.policy_id,
+            "call": call,
+            "decision": {
+                "allowed": decision.allowed,
+                "reason": decision.reason,
+                "code": decision.code,
+                "issuer": decision.issuer,
+                "ruleId": decision.rule_id,
+                "passport": decision.passport,
+            },
         });
+        // A clock or a writer that fails is an entry not written.
+        let answer = guarded(|| crate::guard_audit::rules_json(&request()).ok()).flatten();
+        let written = answer.as_ref().is_some_and(|a| a["written"] == true);
+        if let Some(say) = answer.as_ref().and_then(|a| a["say"]["text"].as_str()) {
+            self.say(say);
+        }
+        if written || !recording.required {
+            return Ok(decision);
+        }
+        let reason = crate::guard_audit::REASON_AUDIT_NOT_WRITTEN;
+        let line = format!("DENY   -  -  -  {reason} [{AUDIT_NOTE}]");
+        let refused = Decision {
+            allowed: false,
+            reason: Some(reason.into()),
+            detail: None,
+            help: help_for(reason, None).map(Into::into),
+            code: None,
+            note: Some(AUDIT_NOTE.into()),
+            issuer: decision.issuer,
+            rule_id: None,
+            tier: decision.tier,
+            passport: None,
+            arguments: None,
+        };
+        Err((refused, line))
+    }
+
+    /// A note from the guard itself: to standard error.
+    fn say(&self, text: &str) {
+        say_to(text);
+    }
+
+    /// The answer of `decide`, logged. No answer, for any cause, is a no.
+    #[cfg(test)]
+    fn answer(&self, decide: impl FnOnce() -> Answer) -> Decision {
+        let (decision, line) = self.settled(guarded(decide));
         match self.log(line.as_deref()) {
             Ok(()) => decision,
             Err(note) => Decision::refused(note),
         }
+    }
+
+    /// A decision and its log line from what `decide` gave: no answer, for
+    /// any cause, is a no.
+    fn settled(&self, answer: Option<Answer>) -> (Decision, Option<String>) {
+        let answer = answer.unwrap_or(Err("the check stopped halfway".into()));
+        answer.unwrap_or_else(|note| {
+            // One line in the log stays one line.
+            let note = note.replace(char::is_control, " ");
+            let line = format!("DENY   -  -  -  {REASON} ({DETAIL}) [{note}]");
+            (Decision::refused(&note), Some(line))
+        })
     }
 
     fn log(&self, line: Option<&str>) -> Result<(), &'static str> {
@@ -738,7 +896,30 @@ impl Guard {
 
     /// `decide`, logged, and on a span.
     fn spanned(&self, transport: &str, call: &Value, decide: impl FnOnce() -> Answer) -> Decision {
-        let decision = self.answer(decide);
+        self.spanned_seen(transport, call, |_| decide())
+    }
+
+    /// The answer of `decide`, recorded in the audit trail, logged as one
+    /// line and put on a span. The trail shows `call`, or what `decide` puts
+    /// in its place (never a tool call's arguments). No answer, for any
+    /// cause, is a no.
+    fn spanned_seen(
+        &self,
+        transport: &str,
+        call: &Value,
+        decide: impl FnOnce(&mut Value) -> Answer,
+    ) -> Decision {
+        let mut seen = shown_call(call);
+        let answer = guarded(|| decide(&mut seen));
+        let (decision, line) = self.settled(answer);
+        let (decision, line) = match self.recorded(&seen, decision) {
+            Ok(decision) => (decision, line),
+            Err((refused, line)) => (refused, Some(line)),
+        };
+        let decision = match self.log(line.as_deref()) {
+            Ok(()) => decision,
+            Err(note) => Decision::refused(note),
+        };
         self.span(transport, call, &decision);
         decision
     }
@@ -836,6 +1017,60 @@ impl Guard {
     }
 }
 
+/// A note from the guard itself, such as where it records: to standard
+/// error, apart from the log of decisions, which keeps one line for each.
+/// What the audit trail shows of a call: its action, and the resource a
+/// tool call's template made (`logResource`, never its arguments) or else
+/// the resource. A call not read yet shows neither.
+fn shown_call(call: &Value) -> Value {
+    match call.as_object() {
+        Some(c) if c.contains_key("logResource") => {
+            json!({"action": c.get("action"), "logResource": c.get("logResource")})
+        }
+        Some(c) => json!({"action": c.get("action"), "resource": c.get("resource")}),
+        None => json!({"action": null, "logResource": null}),
+    }
+}
+
+fn say_to(text: &str) {
+    eprintln!("{text}");
+}
+
+/// Work out where the guard records, and check it can write there. A file
+/// named on purpose that cannot be written stops the start.
+fn start_recording(
+    policy: &Policy,
+    options: &GuardOptions,
+) -> Result<Option<Recording>, PolicyError> {
+    // The current folder counts only with no policy file. It is unknown
+    // when it was removed, and the core then refuses only where it is needed.
+    let folder = std::env::current_dir().ok().map(|f| f.display().to_string());
+    let given = options.audit.as_ref().map_or(Value::Null, Audit::given);
+    let answer = crate::guard_audit::rules_json(&json!({
+        "fn": "start",
+        "policy": policy.text,
+        "policyFile": policy.file().map(|f| f.display().to_string()),
+        "folder": folder,
+        "given": given,
+    }))
+    .map_err(|e| PolicyError::new(e.to_string()))?;
+    if let Some(error) = answer["error"].as_str() {
+        return Err(PolicyError::new(error));
+    }
+    if let Some(text) = answer["say"]["text"].as_str() {
+        say_to(text);
+    }
+    let Some(path) = answer["path"].as_str() else {
+        return Ok(None);
+    };
+    Ok(Some(Recording {
+        path: path.into(),
+        required: answer["required"] == true,
+        policy_id: answer["policyId"].as_str().unwrap_or_default().into(),
+        on: answer["ok"] == true,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,8 +1104,12 @@ mod tests {
         )
     }
 
+    /// The tests here are of the steps with the core: the trail is tested
+    /// in tests/interop_guard_audit.rs.
     fn alone() -> GuardOptions {
-        GuardOptions::new().replay_store(MemoryReplayStore::new())
+        GuardOptions::new()
+            .replay_store(MemoryReplayStore::new())
+            .audit(Audit::off())
     }
 
     fn yes() -> Value {
@@ -1047,7 +1286,7 @@ mod tests {
             asked[0],
             json!({
                 "fn": "step",
-                "policy": "the policy",
+                "policy": policy().text,
                 "credential": "a credential",
                 "call": {"action": "read", "resource": "reports/7", "consume": false},
                 "now": "1970-01-01T00:00:01Z",
