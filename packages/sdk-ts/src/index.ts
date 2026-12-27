@@ -786,6 +786,15 @@ export type {
   AuthorityFreshnessVerdict,
 } from './authority-state';
 
+// Heartbeats: the agent's session, the vitals service and the canary chain.
+export {
+  CanaryChain,
+  HeartbeatRefused,
+  HeartbeatSession,
+  Vitals,
+} from './heartbeat';
+export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
+
 // Heartbeat session lineage: the equivocation proof (two openings of one
 // agent that follow the same session in different sessions), byte-identical
 // with the Python module and the Rust core.

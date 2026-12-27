@@ -248,6 +248,13 @@ impl LineageFile {
     }
 
     fn save(&mut self) {
+        for name in ["pending", "openings"] {
+            match self.data.get_mut(name) {
+                Some(Value::Array(list)) => list.iter_mut().for_each(float_drift),
+                Some(one @ Value::Object(_)) => float_drift(one),
+                _ => {}
+            }
+        }
         self.text =
             Some(dumps_with(&Value::Object(self.data.clone()), FILE_STYLE, None).unwrap_or_default());
     }
@@ -300,6 +307,21 @@ impl LineageFile {
         if waiting {
             self.data.insert("pending".into(), Value::Null);
             self.save();
+        }
+    }
+}
+
+/// A heartbeat's drift score is a float in the reference's file (`0.0`), even
+/// after a host's own JSON reader wrote it as `0`.
+fn float_drift(heartbeat: &mut Value) {
+    if let Some(score) = heartbeat
+        .get_mut("behavioralDigest")
+        .and_then(|d| d.get_mut("intentDriftScore"))
+    {
+        if let Some(f) = score.as_f64() {
+            if let Some(n) = serde_json::Number::from_f64(f) {
+                *score = Value::Number(n);
+            }
         }
     }
 }
@@ -1013,10 +1035,15 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
             "authorityState",
             "authorityEpoch",
             "lineage",
+            "asText",
         ],
     )?;
     let session = AgentSession::start(members)?;
-    Ok(json!({"agent": session.to_json(), "lineageFile": session.lineage_file()}))
+    let mut agent = session.to_json();
+    if crate::grant_chain::truthy(members.get("asText")) {
+        agent = Value::String(agent.to_string());
+    }
+    Ok(json!({"agent": agent, "lineageFile": session.lineage_file()}))
 }
 
 /// One event of the session: `{"agent", "event"}` to `{"agent", ...}`.
@@ -1035,8 +1062,8 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
 pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let members = object(request, &["fn", "agent", "event"])?;
-    let mut session =
-        AgentSession::from_json(members.get("agent").ok_or_else(|| no("agent is required"))?)?;
+    let (state, as_text) = crate::heartbeat_vitals::state_in(members.get("agent"), "agent")?;
+    let mut session = AgentSession::from_json(&state)?;
     let event = members
         .get("event")
         .and_then(Value::as_object)
@@ -1104,6 +1131,10 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
     }
     answer.insert("lineageFile".into(), json!(session.lineage_file()));
     answer.insert("intervalIndex".into(), json!(session.interval_index));
-    answer.insert("agent".into(), session.to_json());
+    let agent = session.to_json();
+    answer.insert(
+        "agent".into(),
+        if as_text { Value::String(agent.to_string()) } else { agent },
+    );
     Ok(Value::Object(answer))
 }

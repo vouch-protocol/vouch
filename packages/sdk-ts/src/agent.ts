@@ -46,6 +46,13 @@ import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } 
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { encodeMLDSA44Public } from './multikey';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
+import {
+  heartbeat as makeHeartbeat,
+  livePassOf,
+  startHeartbeats as startBeats,
+  stopHeartbeats as stopBeats,
+  type HeartbeatTarget,
+} from './heartbeat';
 import { grantFor, signChecked } from './operator-grant';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
@@ -273,6 +280,41 @@ export class Agent {
 
   get signer(): Signer {
     return this.signerInstance;
+  }
+
+  /**
+   * One signed heartbeat for the vitals service `to` (its DID, or the DIDs
+   * of several). Send it to the service: `vitals.check(heartbeat)` gives the
+   * live pass. With `retry: true`, the last heartbeat again with a fresh time
+   * (after a failed send or a lost answer).
+   *
+   * @throws Error `to` names this agent, or another vitals service than the
+   *   first call named (call `stopHeartbeats()` first to move).
+   */
+  heartbeat(opts: { to: string | string[]; retry?: boolean }): Promise<Record<string, unknown>> {
+    return makeHeartbeat(this, opts);
+  }
+
+  /**
+   * Send a heartbeat to `to` now and then every `every` seconds (60 by
+   * default), until `stopHeartbeats()`. `agent.livePass` is the latest live
+   * pass. `onProblem` hears each refusal or failed send in plain words.
+   */
+  startHeartbeats(
+    to: HeartbeatTarget,
+    opts?: { every?: number; onProblem?: (problem: string) => void },
+  ): Promise<void> {
+    return startBeats(this, to, opts);
+  }
+
+  /** Stop the heartbeats. The next session follows the one that ended. */
+  stopHeartbeats(): void {
+    stopBeats(this);
+  }
+
+  /** The latest live pass the heartbeat timer got, while it is valid, or null. */
+  get livePass(): Record<string, unknown> | null {
+    return livePassOf(this);
   }
 
   /** The raw private key. Gated: requires `allowKeyExport: true`. */

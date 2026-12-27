@@ -757,6 +757,9 @@ impl Verdict {
             "reasons": self.reasons,
             "warnings": self.warnings,
             "evidence": self.evidence,
+            "evidenceText": self.evidence.iter().map(|e| {
+                String::from_utf8(crate::jcs::canonicalize(e)).unwrap_or_default()
+            }).collect::<Vec<_>>(),
             "equivocation": self.equivocation,
             "lineageHead": self.lineage_head,
             "livePass": self.live_pass,
@@ -1847,7 +1850,7 @@ fn now_of(members: &Map<String, Value>) -> Result<i128> {
 /// `{"vitals"}`, the text the host keeps and hands back to `vitalsStep`.
 pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let members = object(request, &["fn", "settings", "now", "journal"])?;
+    let members = object(request, &["fn", "settings", "now", "journal", "asText"])?;
     let settings = VitalsSettings::from_json(
         members
             .get("settings")
@@ -1860,7 +1863,27 @@ pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
             .ok_or_else(|| json_err("journal must be the journal's text"))?;
         service.load_journal(text)?;
     }
-    Ok(json!({"vitals": service.to_json()}))
+    Ok(json!({"vitals": state_out(service.to_json(), crate::grant_chain::truthy(members.get("asText")))}))
+}
+
+/// The state as the host keeps it: JSON, or JSON text (for a host whose own
+/// JSON reader would change big or float numbers).
+fn state_out(state: Value, as_text: bool) -> Value {
+    if as_text {
+        Value::String(state.to_string())
+    } else {
+        state
+    }
+}
+
+/// The state the host handed back, as JSON or as JSON text, and whether it
+/// came as text.
+pub(crate) fn state_in(given: Option<&Value>, name: &str) -> Result<(Value, bool)> {
+    match given {
+        Some(Value::String(text)) => Ok((crate::jcs::parse_deep(text)?, true)),
+        Some(v @ Value::Object(_)) => Ok((v.clone(), false)),
+        _ => Err(json_err(format!("{name} is required"))),
+    }
 }
 
 /// One event: `{"vitals", "now", "event"}` to `{"vitals", "answer",
@@ -1876,11 +1899,8 @@ pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
 pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let members = object(request, &["fn", "vitals", "now", "event"])?;
-    let mut service = VitalsService::from_json(
-        members
-            .get("vitals")
-            .ok_or_else(|| json_err("vitals is required"))?,
-    )?;
+    let (state, as_text) = state_in(members.get("vitals"), "vitals")?;
+    let mut service = VitalsService::from_json(&state)?;
     let now = now_of(members)?;
     let event = members
         .get("event")
@@ -1959,5 +1979,5 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
         }
     };
     let journal = service.take_journal();
-    Ok(json!({"vitals": service.to_json(), "answer": answer, "journal": journal}))
+    Ok(json!({"vitals": state_out(service.to_json(), as_text), "answer": answer, "journal": journal}))
 }
