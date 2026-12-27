@@ -1157,7 +1157,9 @@ On a laptop, a software stand-in plays the chip, so you can build and test with 
 
 A robot's limits use five names: \`maxForceN\`, \`maxSpeedMps\`, \`maxSpeedNearHumansMps\`, \`allowedZones\` and \`shiftWindows\`. Limits that set none of them, or that spell one wrong, allow nothing. So \`{"maxForceNN": 20}\` stops the robot, and the reason says which name is unknown.
 
-A move has to give each value its limits name. If the limits cap force, the move says its force. If they list zones, the move says its zone. A move that leaves one out comes back as \`field_missing\`. A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: false\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
+A move has to give each value its limits name. If the limits cap force, the move says its force. If they list zones, the move says its zone. A move that leaves one out comes back as \`field_missing\`. A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: Some(false)\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
+
+The same goes for a robot's heartbeat. It counts the robot as live only when its moves were checked against limits it could read. A heartbeat built with no limits says nothing about how the robot moved, so it does not count.
 
 The same rules hold for leases, grants for a region, operating domains and handovers, in every language. A check also stops when its request spells a name wrong, such as \`subjectDID\` for \`subjectDid\`, so a pin on the robot is never skipped.`,
         helpLinks: [{ label: 'Physical limits', href: '/help/#robotics-capability' }],

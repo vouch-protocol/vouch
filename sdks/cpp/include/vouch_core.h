@@ -1115,7 +1115,8 @@ char *vouch_robotics_verify_heartbeat(const char *credential_json,
 
 /**
  * C entry point for `robotics_is_live`. `interval_seconds` is used only when
- * `has_interval_seconds` is true; returns "true"/"false".
+ * `has_interval_seconds` is true; returns "true"/"false". A heartbeat is live
+ * only when its motion summary says `scopeChecked` true.
  */
 char *vouch_robotics_is_live(const char *credential_json,
                              const char *now_iso,

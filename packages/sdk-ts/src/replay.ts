@@ -153,10 +153,10 @@ export class MemoryReplayStore implements ReplayStore {
 
   /**
    * Forget `key`, which a guard marked for a call it then refused because its
-   * audit entry could not be written. Not part of the public API.
-   * @internal
+   * audit entry could not be written. Not part of the public API: the guard
+   * reaches it by name.
    */
-  releaseKey(key: string): void {
+  private releaseKey(key: string): void {
     this.seen.delete(key);
   }
 

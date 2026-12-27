@@ -673,29 +673,27 @@ pub struct ShiftWindow {
 /// A proposed actuation to check against a scope. `None` numerics mean "not
 /// specified" (a meaningful zero is still `Some(0.0)`).
 ///
-/// `PhysicalAction::default()` has `near_humans: true`, so an action that does
-/// not say whether a person is near is checked against the near-humans speed
-/// cap, the same as the JSON calls and every SDK.
-#[derive(Debug, Clone)]
+/// `near_humans` is `None` when the action does not say whether a person is
+/// near, and `None` counts as near: the action is checked against the
+/// near-humans speed cap, the same as the JSON calls and every SDK. Only
+/// `Some(false)` says no person is near. `PhysicalAction::default()` leaves it
+/// `None`.
+#[derive(Debug, Clone, Default)]
 pub struct PhysicalAction {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
-    /// Whether a person is near. `true` (the default) applies the lower
-    /// near-humans speed cap; `false` says no person is near.
-    pub near_humans: bool,
+    /// Whether a person is near. `None` (not said) and `Some(true)` apply the
+    /// lower near-humans speed cap; only `Some(false)` says no person is near.
+    pub near_humans: Option<bool>,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
 }
 
-impl Default for PhysicalAction {
-    fn default() -> Self {
-        Self {
-            force_n: None,
-            speed_mps: None,
-            near_humans: true,
-            zone: None,
-            time_hm: None,
-        }
+impl PhysicalAction {
+    /// True unless the action says plainly that no person is near
+    /// (`near_humans: Some(false)`).
+    pub fn counts_as_near_humans(&self) -> bool {
+        self.near_humans != Some(false)
     }
 }
 
@@ -922,8 +920,8 @@ pub fn verify_physical_scope_credential(
 /// `field_missing`, because an action with no speed is unchecked, never
 /// "slow enough". An empty zone or shift-window list allows nothing. Near
 /// humans, the speed cap is the lower of `maxSpeedMps` and
-/// `maxSpeedNearHumansMps`. `near_humans: false` says no person is near;
-/// [`PhysicalAction::default()`] counts as near.
+/// `maxSpeedNearHumansMps`. Only `near_humans: Some(false)` says no person
+/// is near; `None` (not said) counts as near.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
     crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
@@ -979,18 +977,15 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
     }
     if let Some(speed) = action.speed_mps {
         let mut c = cap("maxSpeedMps");
-        if action.near_humans {
+        let near_humans = action.counts_as_near_humans();
+        if near_humans {
             if let Some(near) = cap("maxSpeedNearHumansMps") {
                 c = Some(c.map_or(near, |g| g.min(near)));
             }
         }
         if let Some(c) = c {
             if speed > c {
-                let label = if action.near_humans {
-                    "near_humans "
-                } else {
-                    ""
-                };
+                let label = if near_humans { "near_humans " } else { "" };
                 reasons.push(format!("{label}speed_exceeded: {speed} m/s > {c} m/s"));
             }
         }
@@ -2540,28 +2535,26 @@ pub const DEFAULT_GRACE_INTERVALS: i64 = 2;
 /// One observed motion sample. `None` numerics mean "not specified" (a meaningful
 /// zero is still `Some(0.0)`), matching [`PhysicalAction`].
 ///
-/// `MotionSample::default()` has `near_humans: true`: a sample that does not
-/// say whether a person was near counts as near.
-#[derive(Debug, Clone)]
+/// `near_humans` is `None` when the sample does not say whether a person was
+/// near, and `None` counts as near. Only `Some(false)` says no person was
+/// near. `MotionSample::default()` leaves it `None`.
+#[derive(Debug, Clone, Default)]
 pub struct MotionSample {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
-    /// Whether a person was near. `true` (the default) counts the sample
-    /// against the near-humans speed cap; `false` says no person was near.
-    pub near_humans: bool,
+    /// Whether a person was near. `None` (not said) and `Some(true)` count the
+    /// sample against the near-humans speed cap; only `Some(false)` says no
+    /// person was near.
+    pub near_humans: Option<bool>,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
 }
 
-impl Default for MotionSample {
-    fn default() -> Self {
-        Self {
-            force_n: None,
-            speed_mps: None,
-            near_humans: true,
-            zone: None,
-            time_hm: None,
-        }
+impl MotionSample {
+    /// True unless the sample says plainly that no person was near
+    /// (`near_humans: Some(false)`).
+    pub fn counts_as_near_humans(&self) -> bool {
+        self.near_humans != Some(false)
     }
 }
 
@@ -2622,7 +2615,7 @@ impl MotionCollector {
         }
         if let Some(s) = sample.speed_mps {
             self.max_speed = self.max_speed.max(s);
-            if sample.near_humans {
+            if sample.counts_as_near_humans() {
                 self.max_speed_near = self.max_speed_near.max(s);
             }
         }
@@ -2846,7 +2839,9 @@ pub fn verify_robot_heartbeat(
 /// (the cadence is the verifier's `interval_seconds` when given, else the
 /// heartbeat's declared interval capped at [`MAX_INTERVAL_SECONDS`]); the
 /// motion digest covers at least one sample; and the digest is well-formed and
-/// reports withinEnvelope true. Malformed input returns `false`.
+/// reports both withinEnvelope true and scopeChecked true. A digest whose
+/// samples were not checked against a scope (scopeChecked false or left out)
+/// is not live. Malformed input returns `false`.
 pub fn is_live(
     credential: &Value,
     now_iso: &str,
@@ -2892,8 +2887,11 @@ pub fn is_live_capped(
         Some(d) if validate_motion_digest(d).is_ok() => d,
         _ => return Ok(false),
     };
+    // A digest whose samples were not checked against a readable scope says
+    // nothing about the envelope, so it never makes a robot live.
     if digest.get("samples").and_then(|v| v.as_u64()).unwrap_or(0) == 0
         || digest.get("withinEnvelope") != Some(&Value::Bool(true))
+        || digest.get("scopeChecked") != Some(&Value::Bool(true))
     {
         return Ok(false);
     }
@@ -8338,7 +8336,7 @@ mod tests {
                 speed_mps: Some(1.5),
                 zone: Some("warehouse-a".into()),
                 time_hm: Some("09:30".into()),
-                near_humans: false,
+                near_humans: Some(false),
                 ..Default::default()
             },
         );
@@ -8351,7 +8349,7 @@ mod tests {
                     speed_mps: Some(1.5),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
-                    near_humans: false,
+                    near_humans: Some(false),
                     ..Default::default()
                 }
             )
@@ -8363,7 +8361,7 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     speed_mps: Some(1.5),
-                    near_humans: true,
+                    near_humans: Some(true),
                     force_n: Some(50.0),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
@@ -8377,7 +8375,7 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     speed_mps: Some(1.5),
-                    near_humans: false,
+                    near_humans: Some(false),
                     force_n: Some(50.0),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
@@ -8394,7 +8392,7 @@ mod tests {
                     force_n: Some(50.0),
                     speed_mps: Some(1.5),
                     time_hm: Some("09:30".into()),
-                    near_humans: false,
+                    near_humans: Some(false),
                     ..Default::default()
                 }
             )
@@ -8408,7 +8406,7 @@ mod tests {
                     force_n: Some(50.0),
                     speed_mps: Some(1.5),
                     zone: Some("warehouse-a".into()),
-                    near_humans: false,
+                    near_humans: Some(false),
                     ..Default::default()
                 }
             )
@@ -8925,7 +8923,7 @@ mod tests {
             .record(&MotionSample {
                 force_n: Some(12.0),
                 speed_mps: Some(0.4),
-                near_humans: false,
+                near_humans: Some(false),
                 zone: Some("cell-3".into()),
                 time_hm: None,
             })
@@ -8934,7 +8932,7 @@ mod tests {
             .record(&MotionSample {
                 force_n: Some(20.0),
                 speed_mps: Some(0.2),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 time_hm: None,
             })
@@ -8950,7 +8948,7 @@ mod tests {
         let digest = json!({
             "samples": 2, "maxForceN": 20.0, "maxSpeedMps": 0.4,
             "maxSpeedNearHumansMps": 0.2, "zoneBreaches": 0, "breachCount": 0,
-            "withinEnvelope": true
+            "withinEnvelope": true, "scopeChecked": true
         });
         let hb = build_robot_heartbeat(
             &seed,
@@ -8973,6 +8971,39 @@ mod tests {
         // Fresh and in-envelope: live. Stale: not live.
         assert!(is_live(&hb, "2026-01-01T00:01:00Z", None, DEFAULT_GRACE_INTERVALS).unwrap());
         assert!(!is_live(&hb, "2026-01-01T01:00:00Z", None, DEFAULT_GRACE_INTERVALS).unwrap());
+
+        // A digest whose samples were not checked against a scope, or that
+        // does not say, is never live, even when fresh and within envelope.
+        for unchecked in [Some(json!(false)), None] {
+            let mut hb3 = hb.clone();
+            let d = hb3["credentialSubject"]["motionDigest"]
+                .as_object_mut()
+                .unwrap();
+            match unchecked {
+                Some(v) => {
+                    d.insert("scopeChecked".into(), v);
+                }
+                None => {
+                    d.remove("scopeChecked");
+                }
+            }
+            assert!(!is_live(&hb3, "2026-01-01T00:01:00Z", None, DEFAULT_GRACE_INTERVALS).unwrap());
+        }
+        // A digest built with no scope reports scopeChecked false: not live.
+        let mut no_scope = MotionCollector::new(None);
+        no_scope
+            .record(&MotionSample {
+                speed_mps: Some(0.1),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut hb4 = hb.clone();
+        hb4["credentialSubject"]["motionDigest"] = no_scope.digest();
+        assert_eq!(
+            hb4["credentialSubject"]["motionDigest"]["scopeChecked"],
+            json!(false)
+        );
+        assert!(!is_live(&hb4, "2026-01-01T00:01:00Z", None, DEFAULT_GRACE_INTERVALS).unwrap());
 
         // Out-of-envelope heartbeat is never live, even when fresh.
         let breached = json!({
@@ -9512,7 +9543,7 @@ mod tests {
                 force_n: Some(50.0),
                 zone: Some("warehouse-a".into()),
                 speed_mps: Some(1.0),
-                near_humans: false,
+                near_humans: Some(false),
                 ..Default::default()
             },
             Some(&lease),
@@ -9527,7 +9558,7 @@ mod tests {
                 force_n: Some(120.0),
                 speed_mps: Some(1.0),
                 zone: Some("warehouse-a".into()),
-                near_humans: false,
+                near_humans: Some(false),
                 ..Default::default()
             },
             Some(&lease),
@@ -9552,7 +9583,7 @@ mod tests {
             &subject,
             &PhysicalAction {
                 force_n: Some(50.0),
-                near_humans: false,
+                near_humans: Some(false),
                 ..Default::default()
             },
             Some(&lease),
@@ -11612,7 +11643,7 @@ mod port_hardening_tests {
     fn malformed_scope_fields_are_violations() {
         let force = PhysicalAction {
             force_n: Some(5000.0),
-            near_humans: false,
+            near_humans: Some(false),
             ..Default::default()
         };
         for cap in [json!("100"), json!(null), json!(true), json!([100])] {
@@ -11621,7 +11652,7 @@ mod port_hardening_tests {
         }
         let speed = PhysicalAction {
             speed_mps: Some(9.0),
-            near_humans: true,
+            near_humans: Some(true),
             ..Default::default()
         };
         let r = check_physical_action(
@@ -11631,7 +11662,7 @@ mod port_hardening_tests {
         assert!(!r.ok);
         let zone = PhysicalAction {
             zone: Some("A".into()),
-            near_humans: false,
+            near_humans: Some(false),
             ..Default::default()
         };
         for zones in [json!("A"), json!({"A": true}), json!(7)] {
@@ -11639,7 +11670,7 @@ mod port_hardening_tests {
         }
         let late = PhysicalAction {
             time_hm: Some("23:00".into()),
-            near_humans: false,
+            near_humans: Some(false),
             ..Default::default()
         };
         for ws in [
@@ -11656,7 +11687,7 @@ mod port_hardening_tests {
         // Native NaN in an action never passes a cap.
         let nan = PhysicalAction {
             force_n: Some(f64::NAN),
-            near_humans: false,
+            near_humans: Some(false),
             ..Default::default()
         };
         assert!(!check_physical_action(&json!({"maxForceN": 10.0}), &nan).ok);

@@ -501,7 +501,8 @@ public enum VouchRobotics {
         try VouchCore.roboticsVerifyHeartbeat(credentialJson: credentialJson, robotPublicKey: robotPublicKey, issuerDid: issuerDid, nowIso: nowIso)
     }
 
-    /// Core `robotics_is_live` through the UniFFI binding.
+    /// Core `robotics_is_live` through the UniFFI binding. A heartbeat is live
+    /// only when its motion summary says `scopeChecked` true.
     public static func isLive(credentialJson: String, nowIso: String, intervalSeconds: Int64?, graceIntervals: Int64) throws -> Bool {
         try VouchCore.roboticsIsLive(credentialJson: credentialJson, nowIso: nowIso, intervalSeconds: intervalSeconds, graceIntervals: graceIntervals)
     }
@@ -1323,7 +1324,8 @@ public enum VouchRobotics {
     /// `checkSignedPhysicalAction`, which verifies the scope credential first.
     /// `scopeJson` is the physicalScope object (maxForceN, maxSpeedMps,
     /// maxSpeedNearHumansMps, allowedZones, shiftWindows). `actionJson` may hold
-    /// forceN, speedMps, nearHumans, zone and timeHm. Returns JSON `{ok, reasons}`.
+    /// forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts
+    /// as a person near; send false to say no one is near. Returns JSON `{ok, reasons}`.
     public static func checkPhysicalAction(scopeJson: String, actionJson: String) throws -> String {
         let scope = try objectPart(scopeJson, "scopeJson")
         let action = try objectPart(actionJson, "actionJson")

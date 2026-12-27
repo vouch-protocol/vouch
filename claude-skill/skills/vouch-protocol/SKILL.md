@@ -629,7 +629,7 @@ trust handshake (`build_hello` / `build_accept` / `build_confirm` with a
 (`build_killswitch_credential`), a scannable offline passport
 (`build_passport` / `encode_passport` into a `vouch-passport:` URI), a liveness
 heartbeat (`MotionCollector` / `build_robot_heartbeat` / `is_live`, fresh plus
-in-envelope so trust is renewed not assumed), robot credential revocation
+checked against the robot's scope and in-envelope, so trust is renewed not assumed), robot credential revocation
 (`attach_credential_status` / `check_credential_status` per credential, plus the
 whole-DID `RevocationRegistry`), and an accountable safety record (`SafetyEventLog`,
 `build_safety_record` / `verify_safety_record`, a portable tamper-evident incident
