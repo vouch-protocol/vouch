@@ -186,7 +186,7 @@ def build_trust_entropy_vector() -> dict:
             {
                 "name": f"compute_trust_at_elapsed_{elapsed}s",
                 "function": "compute_trust_at",
-                "input": {"live_pass": base, "at_time": _iso(at)},
+                "input": {"livePass": base, "at_time": _iso(at)},
                 "expected": {"trust": te.compute_trust_at(base, at)},
             }
         )
@@ -197,7 +197,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "compute_trust_at_overflow_guard_returns_zero",
             "function": "compute_trust_at",
-            "input": {"live_pass": overflow, "at_time": _iso(at_overflow)},
+            "input": {"livePass": overflow, "at_time": _iso(at_overflow)},
             "expected": {"trust": te.compute_trust_at(overflow, at_overflow)},
         }
     )
@@ -208,7 +208,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "evaluate_trust_passes_low_threshold",
             "function": "evaluate_trust",
-            "input": {"live_pass": pass_live_pass, "threshold": 0.3, "at_time": _iso(at_eval)},
+            "input": {"livePass": pass_live_pass, "threshold": 0.3, "at_time": _iso(at_eval)},
             "expected": te.evaluate_trust(pass_live_pass, 0.3, at_eval).to_dict(),
         }
     )
@@ -216,7 +216,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "evaluate_trust_fails_high_threshold",
             "function": "evaluate_trust",
-            "input": {"live_pass": pass_live_pass, "threshold": 0.5, "at_time": _iso(at_eval)},
+            "input": {"livePass": pass_live_pass, "threshold": 0.5, "at_time": _iso(at_eval)},
             "expected": te.evaluate_trust(pass_live_pass, 0.5, at_eval).to_dict(),
         }
     )
@@ -237,7 +237,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "time_until_threshold_reachable",
             "function": "time_until_threshold",
-            "input": {"live_pass": reachable, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
+            "input": {"livePass": reachable, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": tut.total_seconds() if tut is not None else None},
         }
     )
@@ -246,7 +246,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "time_until_threshold_above_initial_is_zero",
             "function": "time_until_threshold",
-            "input": {"live_pass": reachable, "threshold": 2.0, "from_time": FIXED_NOW_ISO},
+            "input": {"livePass": reachable, "threshold": 2.0, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": above.total_seconds() if above is not None else None},
         }
     )
@@ -256,7 +256,7 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "time_until_threshold_zero_lambda_is_none",
             "function": "time_until_threshold",
-            "input": {"live_pass": constant, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
+            "input": {"livePass": constant, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": never.total_seconds() if never is not None else None},
         }
     )
@@ -613,7 +613,7 @@ def build_heartbeat_vector() -> dict:
             "expected": {
                 "ok": accept.ok,
                 "reasons": accept.reasons,
-                "live_pass": accept.live_pass,
+                "livePass": accept.live_pass,
             },
         },
         {
@@ -623,7 +623,7 @@ def build_heartbeat_vector() -> dict:
             "expected": {
                 "ok": reject.ok,
                 "reasons": reject.reasons,
-                "live_pass": reject.live_pass,
+                "livePass": reject.live_pass,
             },
         },
     ]
@@ -730,7 +730,7 @@ def build_quorum_vector() -> dict:
                 "votes_for": approve_result.votes_for,
                 "approving_dids": approve_result.approving_dids,
                 "rejections": approve_result.rejections,
-                "live_pass": approve_result.live_pass,
+                "livePass": approve_result.live_pass,
             },
         },
         {
@@ -748,7 +748,7 @@ def build_quorum_vector() -> dict:
                 "votes_for": reject_result.votes_for,
                 "approving_dids": reject_result.approving_dids,
                 "rejections": reject_result.rejections,
-                "live_pass": reject_result.live_pass,
+                "livePass": reject_result.live_pass,
             },
         },
     ]

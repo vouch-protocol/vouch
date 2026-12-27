@@ -419,6 +419,26 @@ describe('heartbeats through the SDK', () => {
     for (const s of seen) expect(s).toEqual(seen[0]);
   });
 
+  it('takes a live pass only under its one name, livePass', async () => {
+    const a = await agent();
+    const vitals = new Vitals(await agent());
+    await a.startHeartbeats({
+      did: vitals.did,
+      send: async (h) => {
+        const { livePass, ...rest } = await vitals.answer(h);
+        return { ...rest, live_pass: livePass };
+      },
+    });
+    expect(a.livePass).toBeNull();
+    a.stopHeartbeats();
+  });
+
+  it('reads a refusal with odd words or reasons without throwing', () => {
+    const e = new HeartbeatRefused({ ok: false, words: { toString: 1 }, reasons: ['too_old', 3] });
+    expect(e.message).toBe('The vitals service refused this heartbeat.');
+    expect(e.reasons).toEqual(['too_old']);
+  });
+
   it('refuses a timer longer than JavaScript keeps', async () => {
     const a = await agent();
     const vitals = new Vitals(await agent());
