@@ -149,9 +149,15 @@ function rawKey(key: Uint8Array | crypto.KeyObject): Uint8Array | null {
  *
  * @example
  * ```ts
- * import { verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
+ * import * as crypto from 'crypto';
+ * import { buildLiveAuthorityCosign, verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
  *
- * const result = verifyLiveAuthorityCosign(cosign, groupPublicKey, { expectedNonce: 'the-verifier-nonce' });
+ * const group = crypto.generateKeyPairSync('ed25519');
+ * const cosign = await buildLiveAuthorityCosign(
+ *   { authorityDid: 'did:web:treasury.example.com', authorityEpoch: 7, nonce: 'the-verifier-nonce' },
+ *   (bytes) => new Uint8Array(crypto.sign(null, bytes, group.privateKey)),
+ * );
+ * const result = verifyLiveAuthorityCosign(cosign, group.publicKey, { expectedNonce: 'the-verifier-nonce' });
  * if (!result.ok) throw new Error(`refused: ${result.reason}`);
  * ```
  */
