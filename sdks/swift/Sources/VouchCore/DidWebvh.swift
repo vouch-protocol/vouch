@@ -38,25 +38,25 @@ public enum DidWebvh {
         seed: Data, domain: String, path: [String] = [], now: Date = Date()
     ) throws -> Created {
         let request: [String: Any] = [
-            "seed": seed.base64EncodedString(), "domain": domain, "path": path, "now": VouchAgent.iso(now),
+            "seed": seed.base64EncodedString(), "domain": domain, "path": path, "now": AgentIdentity.iso(now),
         ]
-        let answer = try VouchCore.createDidWebvhLog(requestJson: try VouchAgent.jsonText(request))
+        let answer = try VouchCore.createDidWebvhLog(requestJson: try AgentIdentity.jsonText(request))
         guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else {
-            throw CoreError.Core(message: "the core gave no answer")
+            throw VouchError.Core(message: "the core gave no answer")
         }
         if let error = object["error"] as? [String: Any] {
             throw Refused(code: error["code"] as? String ?? "invalidDid", text: error["text"] as? String ?? "")
         }
         guard let did = object["did"] as? String, let log = object["log"] as? String,
               let url = object["url"] as? String
-        else { throw CoreError.Core(message: "the core gave no log") }
+        else { throw VouchError.Core(message: "the core gave no log") }
         return Created(did: did, log: log, url: url)
     }
 
     /// Create a did:webvh DID for the key of `identity` (its own DID is not
     /// used). An identity whose key is held elsewhere cannot.
     public static func createLog(
-        identity: VouchAgent, domain: String, path: [String] = [], now: Date = Date()
+        identity: AgentIdentity, domain: String, path: [String] = [], now: Date = Date()
     ) throws -> Created {
         try createLog(seed: identity.seedData, domain: domain, path: path, now: now)
     }

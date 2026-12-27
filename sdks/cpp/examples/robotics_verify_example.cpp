@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
   // The robot's key is trusted for its DID only: a bare key never vouches for
   // a did:web issuer.
   const std::string robot_did = "did:web:robot.example.com";
-  const std::string subject = vouch::robotics::verify_identity(identity, robot_pub, robot_did);
+  const std::string subject = vouch::robotics::verify_robot_identity(identity, robot_pub, robot_did);
   const bool identity_ok = subject != "null" && contains(subject, "Acme Robotics");
   const bool proof_ok = vouch::robotics::verify_robot_credential(identity, robot_pub, "", robot_did);
   std::printf("robot identity verifies: %s (%s)\n", identity_ok ? "true" : "false",
@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
   // 3. The VLA pre-actuation scope gate: allow the safe actions, deny the
   //    over-speed and out-of-zone ones.
   //    The gate checks the SIGNED scope credential, verified against its issuer.
-  const std::string scope = vouch::robotics::build_scope(
+  const std::string scope = vouch::robotics::build_physical_scope_credential(
       kAssessorSeedB64,
       "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\","
       "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
   std::printf("\nVLA pre-actuation gate:\n");
   bool gate_ok = true;
   for (const Case& c : cases) {
-    const std::string result = vouch::robotics::check_action(
+    const std::string result = vouch::robotics::check_signed_physical_action(
         scope, c.action, kAssessorPubB64, "did:web:assessor.example.com", robot_did);
     const bool ok = contains(result, "\"ok\":true");
     if (ok != c.want_ok) gate_ok = false;

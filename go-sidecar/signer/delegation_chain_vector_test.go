@@ -145,7 +145,7 @@ func TestFleetNarrowsActionAndTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := VerifyDelegatedChain([]map[string]any{grant, leaf}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 		})
 		if r.OK || !strings.Contains(r.Reason, "not within the granted") {
 			t.Fatalf("%s/%s: expected refusal, got ok=%v reason=%q", c.action, c.target, r.OK, r.Reason)

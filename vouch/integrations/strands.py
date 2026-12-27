@@ -14,7 +14,7 @@ the agent's identity, before the tool runs. Two ways in:
 
 Use one or the other for a tool, so each call is signed once.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as an error tool result and the run goes on. Pass
@@ -143,7 +143,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -168,7 +168,7 @@ def sign_tools(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -206,7 +206,7 @@ def sign_tools(
 def signing_middleware(
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -222,7 +222,7 @@ def signing_middleware(
         from strands.middleware import ExecuteToolStage
         from vouch.integrations.strands import signing_middleware
 
-        agent.add_middleware(ExecuteToolStage, signing_middleware(parent=grant,
+        agent.add_middleware(ExecuteToolStage, signing_middleware(parent_credential=grant,
                                                                   resource="calendar:{user}"))
 
     It takes the options of :func:`sign_tools`. A call that cannot be signed
@@ -233,7 +233,7 @@ def signing_middleware(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,

@@ -380,7 +380,7 @@ static void edge_and_binding_checks() {
       {"cross_check_perception", r::cross_check_perception, false},
       {"node_standing", r::node_standing, false},
       {"is_quarantined", r::is_quarantined, false},
-      {"custody_chain_ok", r::custody_chain_ok, false},
+      {"custody_chain_ok", r::bundle_custody_chain_ok, false},
       {"conditional_revocation_active", r::conditional_revocation_active, false},
       {"preserves_or_narrows", r::preserves_or_narrows, false},
       {"epoch_acceptable", r::epoch_acceptable, false},
@@ -430,7 +430,7 @@ static void edge_and_binding_checks() {
     robot = robot.substr(1, robot.size() - 2);
     std::string got;
     if (fn == "\"killswitch\"") {
-      got = r::verify_killswitch(cred, "", trusted == "null" ? "" : trusted, "", now);
+      got = r::verify_killswitch_credential(cred, "", trusted == "null" ? "" : trusted, "", now);
     } else if (fn == "\"decommission\"") {
       got = r::verify_decommission(cred, "", trusted == "null" ? "" : trusted, "", now);
     } else if (fn == "\"access_grant\"") {
@@ -438,7 +438,7 @@ static void edge_and_binding_checks() {
                                        ",\"now\":\"" + now + "\"}",
                                    "");
     } else if (fn == "\"lease\"" && trusted == "null") {
-      got = r::verify_lease(cred, "", now, "", "", robot);
+      got = r::verify_delegation_lease(cred, "", now, "", "", robot);
     } else {
       continue;
     }
@@ -489,7 +489,7 @@ static void edge_and_binding_checks() {
                          ",\"custodyHead\":" + top_field(c, "custodyHead") +
                          ",\"historyOnly\":" + top_field(c, "historyOnly") +
                          ",\"now\":" + top_field(c, "now") + "}";
-    std::string got = r::verify_custody_chain(params);
+    std::string got = r::verify_ownership_chain(params);
     std::string expect = top_field(c, "expect");
     ran++;
     if (top_field(got, "ok") == top_field(expect, "ok") &&
@@ -864,7 +864,7 @@ int main() {
     const std::string seed = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
     const std::string pub = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
     const std::string issuer = "did:web:assessor.example.com";
-    std::string scope = vouch::robotics::build_scope(
+    std::string scope = vouch::robotics::build_physical_scope_credential(
         seed,
         "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
         "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
@@ -873,15 +873,15 @@ int main() {
 
     std::string ok_action =
         "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string ok_result = vouch::robotics::check_action(scope, ok_action, pub, issuer);
+    std::string ok_result = vouch::robotics::check_signed_physical_action(scope, ok_action, pub, issuer);
     check(ok_result.find("\"ok\":true") != std::string::npos, "action within scope allowed");
 
     std::string bad_action =
         "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string bad_result = vouch::robotics::check_action(scope, bad_action, pub, issuer);
+    std::string bad_result = vouch::robotics::check_signed_physical_action(scope, bad_action, pub, issuer);
     check(bad_result.find("\"ok\":false") != std::string::npos, "over-speed action denied");
     // A bare key never vouches for a did:web issuer, so the scope is not used.
-    std::string bare = vouch::robotics::check_action(scope, ok_action, pub);
+    std::string bare = vouch::robotics::check_signed_physical_action(scope, ok_action, pub);
     check(bare.find("\"ok\":false") != std::string::npos, "unbound scope key refused");
   }
 

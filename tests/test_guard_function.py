@@ -23,7 +23,7 @@ from vouch.guard import (
     require,
     require_all,
 )
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "tools"
 
@@ -32,7 +32,7 @@ def make_guard(did, rules=None, store=None):
     rules = rules or [{"did": did, "allow": [{"action": "*", "resource": "**"}]}]
     return Guard(
         policy({"issuers": [did]}, rules, target=TARGET, checks={"revocation": False}),
-        replay_store=store or MemoryNonceTracker(),
+        replay_store=store or MemoryReplayStore(),
     )
 
 
@@ -247,7 +247,7 @@ def test_a_callable_object_with_an_async_call_is_awaited():
 def test_an_untrusted_issuer_is_refused_before_anything_is_remembered():
     did, _ = identity()
     _, stranger = identity()
-    store = MemoryNonceTracker(max_size=5)
+    store = MemoryReplayStore(max_size=5)
 
     @require(make_guard(did, store=store))
     def tool(i: int) -> int:
@@ -356,7 +356,7 @@ def test_amount_holds_a_spending_cap_to_what_a_call_spends():
             target=TARGET,
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     ran = []
 
@@ -382,9 +382,9 @@ def test_every_way_to_sign_takes_the_amount():
     """What an action spends is a named argument, like its resource, so a
     capped grant is as easy to sign under as any other."""
     import vouch
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    company, agent = Agent(persist=False), Agent(persist=False)
+    company, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
     keys = vouch.generate_identity()
     named = {"action": "pay", "target": TARGET, "resource": "pay/bob"}
 
@@ -400,7 +400,12 @@ def test_every_way_to_sign_takes_the_amount():
         agent.signer.sign({**named, "amount": 7}, amount=5, parent_credential=under),
         vouch.sign(keys, **named, amount=5, parent_credential=grant(keys.did)),
         vouch.sign_intent(
-            "pay", target=TARGET, resource="pay/bob", amount=5, signer=agent, parent=under
+            "pay",
+            target=TARGET,
+            resource="pay/bob",
+            amount=5,
+            signer=agent,
+            parent_credential=under,
         ),
     ]
     assert [c["credentialSubject"]["intent"]["amount"] for c in signed] == [5] * 5
@@ -495,10 +500,10 @@ def test_a_wrapper_that_signs_uses_what_the_function_runs_with():
     import decimal
 
     import vouch
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.autosign import SigningRefusedError
 
-    company, agent = Agent(persist=False), Agent(persist=False)
+    company, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
     grant = company.delegate(
         action="pay", target=TARGET, resource="pay", to=agent.did, max_spend=100
     )
@@ -509,7 +514,7 @@ def test_a_wrapper_that_signs_uses_what_the_function_runs_with():
 
     settings = {
         "signer": agent.signer,
-        "parent": grant,
+        "parent_credential": grant,
         "resource": "pay/{team}/{to}",
         "amount": "total",
     }
@@ -552,10 +557,10 @@ def test_a_wrapper_that_signs_uses_what_the_function_runs_with():
 
 
 def test_the_openai_check_holds_a_path_and_a_cap():
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.guard.openai import check_tool_call
 
-    company, agent = Agent(persist=False), Agent(persist=False)
+    company, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
     grant = company.delegate(
         action="pay", target=TARGET, resource="pay", to=agent.did, max_spend=100
     )
@@ -563,7 +568,7 @@ def test_the_openai_check_holds_a_path_and_a_cap():
     checks = {"revocation": False}
     guard = Guard(
         policy({"roots": [company.did]}, rules, target=TARGET, checks=checks),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     settings = {"resource": "pay/{to}", "amount": "total"}
 

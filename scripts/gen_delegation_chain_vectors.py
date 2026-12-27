@@ -169,7 +169,7 @@ def build() -> Dict[str, Any]:
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(now.replace("Z", "+00:00")),
-            trusted_roots=roots,
+            trusted_root=roots,
         )
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
@@ -1175,7 +1175,7 @@ def pq_vector() -> Dict[str, Any]:
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(NOW.replace("Z", "+00:00")),
-            trusted_roots=[root.did],
+            trusted_root=[root.did],
             mldsa44_key_resolver=ml_keys.get,
             require_post_quantum=require_pq,
         )
@@ -1390,7 +1390,7 @@ def flat_vector() -> Dict[str, Any]:
 
     def case(name, credential, expected, note, roots=None):
         roots = roots or [root.did]
-        got = verify_delegation_chain(credential, now=at_now, trusted_roots=roots)
+        got = verify_delegation_chain(credential, now=at_now, trusted_root=roots)
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
         cases.append(
@@ -1559,7 +1559,7 @@ def flat_vector() -> Dict[str, Any]:
         ),
     ):
         leaf = _generated(form, n)
-        got = verify_delegation_chain(leaf, now=at_now, trusted_roots=[gen_root])
+        got = verify_delegation_chain(leaf, now=at_now, trusted_root=[gen_root])
         if got != expected:
             raise SystemExit(f"{form} {n}: reference returned {got!r}, intended {expected!r}")
         generated.append(
@@ -1627,7 +1627,7 @@ def flat_vector() -> Dict[str, Any]:
     def fleet_case(name, creds, trusted_dids, expected, note):
         trusted = {did: keys[did] for did in trusted_dids}
         got = presented_chain_problem(creds)
-        result = verify_delegated_chain(creds, trusted_roots=trusted, replay_store=False)
+        result = verify_delegated_chain(creds, trusted_root=trusted, replay_store=False)
         if got != expected or result.ok is not (expected is None):
             raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
         if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":

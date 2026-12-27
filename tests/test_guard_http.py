@@ -17,7 +17,7 @@ from _guard_kit import identity, policy
 from vouch._help import help_for
 from vouch.exceptions import PolicyError
 from vouch.guard import Guard, http_resource
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "api"
 GRAPHQL = "https://api.acme.example/v1/graphql"
@@ -27,7 +27,7 @@ def make_guard(trust, rules=None, store=None, **sections):
     rules = rules or [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
     sections.setdefault("checks", {"revocation": False})
     return Guard(
-        policy(trust, rules, target=TARGET, **sections), replay_store=store or MemoryNonceTracker()
+        policy(trust, rules, target=TARGET, **sections), replay_store=store or MemoryReplayStore()
     )
 
 
@@ -667,7 +667,7 @@ def test_hasura_a_revoked_root_stops_its_delegates(asynchronous):
             target=TARGET,
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         revocation_registry=_Registry({root_did}),
     )
     webhook = HasuraWebhook(guard, resource=GRAPHQL)
@@ -690,7 +690,7 @@ def test_hasura_an_unrevoked_chain_passes_and_a_silent_registry_refuses():
                 target=TARGET,
                 checks={"revocation": False},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             revocation_registry=registry,
         )
 

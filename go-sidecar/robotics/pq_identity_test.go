@@ -1,4 +1,4 @@
-// Tests that a robot credential signed with SignPq verifies through the normal
+// Tests that a robot credential signed with SignRobotPostQuantum verifies through the normal
 // robot-identity path as well as through the post-quantum-specific verifier.
 
 package robotics
@@ -28,17 +28,17 @@ func mintedRobotIdentity(t *testing.T) (map[string]any, *SoftwareRootOfTrust, *s
 func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsPq(signed) {
+	if !IsPostQuantum(signed) {
 		t.Fatal("expected a post-quantum credential")
 	}
 
 	ok, subject := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()})
 	if !ok {
-		t.Fatal("a SignPq robot credential must verify through VerifyRobotIdentity")
+		t.Fatal("a SignRobotPostQuantum robot credential must verify through VerifyRobotIdentity")
 	}
 	if subject["make"] != "Acme" {
 		t.Fatalf("unexpected subject: %v", subject)
@@ -59,7 +59,7 @@ func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 // post-quantum) must reject it, not accept it as a classical credential.
 func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 	}
 	stripped["proof"] = classical
 
-	if IsPq(stripped) {
+	if IsPostQuantum(stripped) {
 		t.Fatal("stripped credential should not report as post-quantum")
 	}
 	if ok, _ := VerifyRobotIdentity(stripped, kd(stripped, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}); ok {
@@ -98,7 +98,7 @@ func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 func TestVerifyRobotIdentityNeedsMLDSAKeyForProofSet(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}

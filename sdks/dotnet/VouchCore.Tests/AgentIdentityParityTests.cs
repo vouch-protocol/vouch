@@ -21,7 +21,7 @@ public class AgentIdentityParityTests
     private static string Swapped(string text, string from, string to) => text.Replace(from, to, StringComparison.Ordinal);
 
     // The identity signs post-quantum, and the proofs verify against its own keys.
-    private static void SignsPostQuantum(VouchAgent agent)
+    private static void SignsPostQuantum(AgentIdentity agent)
     {
         string credential = agent.Sign("read", "files", "a", new SignOptions { PostQuantum = true });
         VerifyOutcome checkedIt = agent.VerifyWithOptions(credential, new AgentVerifyOptions { RequirePostQuantum = true });
@@ -73,7 +73,7 @@ public class AgentIdentityParityTests
             Assert.Equal(me.Did, again.Did);
             Assert.Equal(me.PublicKeyB64, again.PublicKeyB64);
             Assert.True(me.VerifyWithOptions(again.Sign("read", "files", "a"), new AgentVerifyOptions()).Valid);
-            Assert.Equal(me.Did, VouchAgent.Load().Did);
+            Assert.Equal(me.Did, AgentIdentity.Load().Did);
             SignsPostQuantum(me);
             SignsPostQuantum(again);
             Assert.Throws<VouchException>(() => AgentIdentity.Load("did:web:other.example"));

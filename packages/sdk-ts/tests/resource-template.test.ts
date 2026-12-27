@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, callResource, requireGuard, type VouchCredential } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, requireGuard, type VouchCredential } from '../src/index';
 import { STAR_FROM_FUNCTION } from '../src/guard/engine';
 import { checkResource, fillTemplate, TemplateError } from '../src/template';
 
@@ -43,7 +43,7 @@ describe('resource-template vector', () => {
 });
 
 it('a guarded handler acts on what its template says', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     {
       version: 1,
@@ -72,8 +72,8 @@ it('a guarded handler acts on what its template says', async () => {
 });
 
 it('a guarded handler with arguments needs a template that names one', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
-  const stranger = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
+  const stranger = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     {
       version: 1,
@@ -122,7 +122,7 @@ it('a guarded handler with arguments needs a template that names one', async () 
 });
 
 it('a resource function gives one name, never a pattern', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     {
       version: 1,
@@ -153,7 +153,7 @@ it('a resource function gives one name, never a pattern', async () => {
 });
 
 it('a guarded handler says what to fix for an amount past 64 bits', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     {
       version: 1,

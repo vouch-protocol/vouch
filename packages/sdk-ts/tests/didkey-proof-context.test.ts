@@ -64,15 +64,15 @@ describe('did:key key names', () => {
     const cred = (await signer.sign({ intent: INTENT })) as unknown as Record<string, unknown>;
     const proof = cred.proof as Record<string, unknown>;
     expect(proof.verificationMethod).toBe(`${did}#${mb}`);
-    const out = await Verifier.verify(cred, undefined, 30, { trustedRoots: [did], replayStore: false });
-    expect(out.isValid).toBe(true);
+    const out = await Verifier.verify(cred, undefined, 30, { trustedRoot: [did], replayStore: false });
+    expect(out.valid).toBe(true);
   });
 
   it('the earlier #key-1 name and the earlier form verify; other names are refused', async () => {
     const { signer, did, key, publicKeyJwk } = await didKeySigner();
     const cred = (await signer.sign({ intent: INTENT })) as unknown as Record<string, unknown>;
     const check = async (c: Record<string, unknown>) =>
-      (await Verifier.verify(c, publicKeyJwk, 30, { trustedRoots: [did], replayStore: false })).isValid;
+      (await Verifier.verify(c, publicKeyJwk, 30, { trustedRoot: [did], replayStore: false })).valid;
     expect(await check(resigned(cred, key, `${did}#key-1`))).toBe(true);
     // Signed before this release: #key-1 and no proof @context.
     expect(await check(resigned(cred, key, `${did}#key-1`, true))).toBe(true);
@@ -117,7 +117,7 @@ describe('proof @context', () => {
     const did = `did:key:${keys.publicKeyMultikey}`;
     const ml = generateMLDSA44KeyPair();
     const signer = new Signer({ privateKey: keys.privateKeyJwk, did, mldsa44Key: ml });
-    const cred = (await signer.signHybrid({ intent: INTENT })) as unknown as Record<string, unknown>;
+    const cred = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Record<string, unknown>;
     const proofs = cred.proof as Array<Record<string, unknown>>;
     expect(proofs[0].verificationMethod).toBe(`${did}#${keys.publicKeyMultikey}`);
     expect(proofs[1].verificationMethod).toBe(`${did}#key-2`);

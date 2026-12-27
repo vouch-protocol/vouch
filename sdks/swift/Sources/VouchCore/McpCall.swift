@@ -88,13 +88,13 @@ func coreRule(_ members: [Json.Member]) throws -> Json {
 
 func coreStore(_ members: [Json.Member]) throws -> Json {
     let answer = try JsonReader.read(identityStore(requestJson: Json.object(members).text))
-    if let refused = answer["refusal"]?.string { throw CoreError.Core(message: refused) }
+    if let refused = answer["refusal"]?.string { throw VouchError.Core(message: refused) }
     return answer
 }
 
 /// The text of an error from the core, as it was said.
 func said(_ error: Error) -> String {
-    if case CoreError.Core(let message) = error { return message }
+    if case VouchError.Core(let message) = error { return message }
     return String(describing: error)
 }
 
@@ -118,11 +118,11 @@ private struct Grant {
     let named: Bool
 }
 
-extension VouchAgent {
+extension AgentIdentity {
     private func grantUnder(_ given: String?) throws -> Grant {
         if let given = given, !given.isEmpty {
             guard let parent = try? JsonReader.read(given) else {
-                throw CoreError.Core(message: "parent_credential is not valid JSON")
+                throw VouchError.Core(message: "parent_credential is not valid JSON")
             }
             return Grant(parent: parent, under: " under the grant", named: true)
         }
@@ -140,7 +140,7 @@ extension VouchAgent {
             ["action", "target", "resource", "amount"].contains($0.name) && !$0.value.isNull
         }
         guard let what = try JSONSerialization.jsonObject(with: Data(Json.object(kept).text.utf8)) as? [String: Any]
-        else { throw CoreError.Core(message: "nothing was signed") }
+        else { throw VouchError.Core(message: "nothing was signed") }
         let seconds = count(sign["validSeconds"])
         return try made(what, validSeconds: seconds > 0 ? Int64(seconds) : nil, reputationScore: nil,
                         parentCredential: parentCredential, postQuantum: false)
@@ -223,8 +223,7 @@ extension VouchAgent {
             guard let page = readObject(try session.listTools(cursor)) else {
                 throw CallNotSent(message: "\(tool) was not sent: the tool list cannot be read")
             }
-            let next = [page["nextCursor"]?.string, page["next_cursor"]?.string]
-                .compactMap { $0 }.first { !$0.isEmpty }
+            let next = page["nextCursor"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             var request: [Json.Member] = [Json.Member("fn", .string("readListing"))]
             request += optional("seen", session.seen) + optional("listing", listing)
             let tools = page["tools"].flatMap { $0.isNull ? nil : $0 } ?? .array([])
@@ -292,7 +291,7 @@ public extension VouchTools {
     /// runs. Each takes its arguments as a JSON object and the credential of the
     /// call. A call that cannot be signed does not run.
     public static func signTools(
-        _ agent: VouchAgent,
+        _ agent: AgentIdentity,
         _ tools: [String: (String, String) throws -> String],
         options: SignToolsOptions = SignToolsOptions()
     ) -> [String: (String) throws -> String] {

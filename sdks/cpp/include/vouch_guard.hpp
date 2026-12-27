@@ -14,6 +14,7 @@
 #ifndef VOUCH_GUARD_HPP
 #define VOUCH_GUARD_HPP
 
+#include <initializer_list>
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -680,9 +681,15 @@ class Rules {
   }
 
   // Who may start a chain of grants: one DID, or a list of them.
-  [[nodiscard]] Rules trusted_root(const std::string& did) const { return trusted_roots({did}); }
-  [[nodiscard]] Rules trusted_roots(const std::vector<std::string>& dids) const {
-    return trust("roots", dids, "name the trusted root once, as trusted_root or trusted_roots, not both");
+  [[nodiscard]] Rules trusted_root(const std::string& did) const {
+    return trusted_root(std::vector<std::string>{did});
+  }
+  [[nodiscard]] Rules trusted_root(const std::vector<std::string>& dids) const {
+    return trust("roots", dids, "name the trusted root once");
+  }
+  // For a braced list such as trusted_root({"did:web:a.example", "did:web:b.example"}).
+  [[nodiscard]] Rules trusted_root(std::initializer_list<std::string> dids) const {
+    return trusted_root(std::vector<std::string>(dids));
   }
   // Who may call without a grant.
   [[nodiscard]] Rules issuers(const std::vector<std::string>& dids) const {

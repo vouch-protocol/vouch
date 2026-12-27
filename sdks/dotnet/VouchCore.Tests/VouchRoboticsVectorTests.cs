@@ -186,11 +186,20 @@ public class VouchRoboticsVectorTests
     public void FullSurfaceEntryPointsMatchPython()
     {
         Assert.Equal("uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo", VouchRobotics.ConfigHash("{\"b\":1,\"a\":[2,\"x\"]}"));
-        Assert.Equal("false", VouchRobotics.IsPq("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
+        Assert.Equal("false", VouchRobotics.IsPostQuantum("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
     }
 
+    // Core operations the SDK calls by a fuller name.
+    private static readonly Dictionary<string, string> Methods = new()
+    {
+        ["build_robot_identity"] = "BuildRobotIdentityCredential",
+        ["build_custody_transfer"] = "BuildBundleCustodyTransfer",
+        ["verify_custody_transfer"] = "VerifyBundleCustodyTransfer",
+        ["custody_chain_ok"] = "BundleCustodyChainOk",
+    };
+
     private static string Pascal(string snake)
-        => string.Concat(snake.Split('_').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1)));
+        => Methods.TryGetValue(snake, out string? method) ? method : string.Concat(snake.Split('_').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1)));
 
     [Fact]
     public void EdgeVectorMatchesPython()
@@ -285,7 +294,7 @@ public class VouchRoboticsVectorTests
                 return got;
             }
             case "bundle_custody":
-                got["ok"] = Parse(VouchRobotics.CustodyChainOk(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
+                got["ok"] = Parse(VouchRobotics.BundleCustodyChainOk(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
                     ("bundleId", c["bundleId"]), ("originator", c["originator"]), ("trustedIssuers", trusted), ("now", now))));
                 return got;
             case "physical_quorum":
@@ -297,7 +306,7 @@ public class VouchRoboticsVectorTests
                     ("taskId", c["taskId"]), ("originActor", c["originActor"]), ("requireRelease", c["requireRelease"]),
                     ("now", now))))!.AsObject();
             case "ownership_chain":
-                return Parse(VouchRobotics.VerifyCustodyChain(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
+                return Parse(VouchRobotics.VerifyOwnershipChain(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
                     ("robotDid", c["robotDid"]), ("originOwner", c["originOwner"]), ("custodyHead", c["custodyHead"]),
                     ("historyOnly", c["historyOnly"]), ("now", now))))!.AsObject();
             case "key_rotation":
@@ -319,14 +328,14 @@ public class VouchRoboticsVectorTests
                 string r;
                 switch (c["fn"]!.GetValue<string>())
                 {
-                    case "killswitch": r = VouchRobotics.VerifyKillswitch(cred, "", t, null, n); break;
+                    case "killswitch": r = VouchRobotics.VerifyKillswitchCredential(cred, "", t, null, n); break;
                     case "decommission": r = VouchRobotics.VerifyDecommission(cred, "", t, null, n); break;
                     case "access_grant":
                         r = VouchRobotics.VerifyAccessGrant(P(("grant", c["credential"]), ("trustedOperators", trusted), ("now", now)), "");
                         break;
                     case "lease":
                         if (t is not null) return null; // the wrapper call takes no trusted list
-                        r = VouchRobotics.VerifyLease(cred, "", n, null, null, robot);
+                        r = VouchRobotics.VerifyDelegationLease(cred, "", n, null, null, robot);
                         break;
                     case "conformance_attestation":
                         if (t is not null) return null;
@@ -349,7 +358,7 @@ public class VouchRoboticsVectorTests
             case "blackbox_open":
                 try
                 {
-                    got["payload"] = Parse(VouchRobotics.BlackboxOpen(c["entry"]!.ToJsonString(), B64UrlToB64(c["aesKeyB64Url"]!.GetValue<string>())));
+                    got["payload"] = Parse(VouchRobotics.BlackboxOpenEntry(c["entry"]!.ToJsonString(), B64UrlToB64(c["aesKeyB64Url"]!.GetValue<string>())));
                     got["opens"] = true;
                 }
                 catch (VouchException)

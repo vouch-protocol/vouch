@@ -43,7 +43,7 @@ func TestAGuardReadsADIDWebVHLog(t *testing.T) {
 		}
 		sign := w.signer.Sign
 		if tc.both {
-			sign = w.signer.SignHybrid
+			sign = w.signer.SignPostQuantum
 		}
 		cred, err := sign(SignOptions{Intent: intent})
 		if err != nil {

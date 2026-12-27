@@ -14,9 +14,9 @@ from vouch.identity import spiffe
 
 @pytest.fixture
 def bindings_file(tmp_path):
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    agents = [Agent(persist=False) for _ in range(2)]
+    agents = [AgentIdentity(persist=False) for _ in range(2)]
     made = [
         spiffe.issue_binding(agent.signer, f"spiffe://example.org/{name}")
         for agent, name in zip(agents, ("alice", "bob"))
@@ -148,7 +148,7 @@ class _Site:
         return Guard(resolve_policy(policy), spiffe=bindings, did_fetch=self.document)
 
     def call(self, guard, peer="spiffe://example.org/billing", **more):
-        sign = self.signer.sign_hybrid if self.post_quantum else self.signer.sign
+        sign = self.signer.sign_post_quantum if self.post_quantum else self.signer.sign
         signed = sign({"action": "read", "target": "files", "resource": "reports/q3"})
         return guard.check(signed, Call("read", "reports/q3", peer_spiffe_id=peer, **more))
 
@@ -320,9 +320,9 @@ def test_a_sent_binding_looks_up_nobody_but_the_caller(tmp_path):
 
 def test_a_did_key_agent_and_a_look_up_that_fails(tmp_path):
     """The same answer whenever the look-up failed: at the start, or later."""
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    agent, name = Agent(persist=False), "spiffe://example.org/alice"
+    agent, name = AgentIdentity(persist=False), "spiffe://example.org/alice"
     down = [False]
 
     def look_up(did):
@@ -458,15 +458,18 @@ def test_a_file_that_is_too_large_is_not_read(bindings_file, monkeypatch):
 
 def test_an_agent_signs_as_its_signer_does(tmp_path):
     """Wherever a helper takes the signer, it takes the Agent that holds it."""
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.integrations import a2a, mlflow
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     card = {"name": "files", "url": "https://agent.example/a2a"}
-    assert a2a.sign_agent_card(agent, card, hybrid=True)["vouchCredential"]["issuer"] == agent.did
+    assert (
+        a2a.sign_agent_card(agent, card, post_quantum=True)["vouchCredential"]["issuer"]
+        == agent.did
+    )
     model = tmp_path / "model.bin"
     model.write_bytes(b"weights")
-    assert mlflow.sign_model(agent, str(model), hybrid=True)["issuer"] == agent.did
+    assert mlflow.sign_model(agent, str(model), post_quantum=True)["issuer"] == agent.did
     held = spiffe.SpiffeBindings([spiffe.issue_binding(agent, "spiffe://example.org/alice")])
     assert held.refusal(agent.did, "spiffe://example.org/alice") is None
 
@@ -749,11 +752,11 @@ def test_vouch_bind_does_not_hold_the_folder_while_a_pipe_waits(at_home):
 
 
 def test_a_guard_that_checks_no_workspace_refuses_a_call_that_names_one():
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.guard._engine import DETAIL_NO_WORKSPACE_CHECK
     from vouch.policy import resolve_policy
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     policy = {
         "version": 1,
         "target": "files",
@@ -791,10 +794,10 @@ def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     import subprocess
     import sys
 
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     folder, _run, did = at_home
-    helper = Agent(persist=False).did
+    helper = AgentIdentity(persist=False).did
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     words = ["--to", helper, "--action", "read", "--resource", "reports", "--out", "/dev/stdout"]
     done = subprocess.run(
@@ -817,11 +820,11 @@ def test_what_goes_to_the_output_is_added_to_it(at_home):
     import subprocess
     import sys
 
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     folder, _run, did = at_home
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    words = ["delegate", "--to", Agent(persist=False).did, "--action", "read"]
+    words = ["delegate", "--to", AgentIdentity(persist=False).did, "--action", "read"]
     words += ["--resource", "reports", "--out"]
     everything = folder / "all.txt"
     for mode in ("w", "a"):

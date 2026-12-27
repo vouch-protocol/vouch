@@ -257,7 +257,7 @@ func TestSignCapsValidity(t *testing.T) {
 
 	for name, body := range map[string]string{
 		"over the cap":          `{` + intent + `,"validSeconds":601}`,
-		"over the cap, alias":   `{` + intent + `,"valid_seconds":86400}`,
+		"far over the cap":      `{` + intent + `,"validSeconds":86400}`,
 		"payload, over the cap": `{"payload":{"action":"a"},"expiry_seconds":601}`,
 	} {
 		if rec := do(t, h, http.MethodPost, "/sign", body); rec.Code != http.StatusBadRequest {
@@ -266,8 +266,8 @@ func TestSignCapsValidity(t *testing.T) {
 	}
 
 	for field, want := range map[string]time.Duration{
-		`"validSeconds":120`:  120 * time.Second,
-		`"valid_seconds":600`: 600 * time.Second,
+		`"validSeconds":120`: 120 * time.Second,
+		`"validSeconds":600`: 600 * time.Second,
 	} {
 		rec := do(t, h, http.MethodPost, "/sign", `{`+intent+`,`+field+`}`)
 		if rec.Code != http.StatusOK {

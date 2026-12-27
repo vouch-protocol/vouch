@@ -198,7 +198,7 @@ def sign_peer_message(
         target=governor_did,
         resource=input_resource(content),
         signer=peer_signer,
-        parent=grant,
+        parent_credential=grant,
         publish=False,
         valid_seconds=valid_seconds,
     )

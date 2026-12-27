@@ -1062,12 +1062,12 @@ def main():
         "build_custody_transfer",
         a,
         {"relayDid": a.did, "bundleId": "bundle-1", "previousCustodian": origin, "epoch": 1},
-        bundle.build_custody_transfer(
+        bundle.build_bundle_custody_transfer(
             a.signer, bundle_id="bundle-1", previous_custodian=origin, epoch=1
         ),
     )
     t2 = resign(
-        bundle.build_custody_transfer(
+        bundle.build_bundle_custody_transfer(
             bb.signer, bundle_id="bundle-1", previous_custodian=a.did, epoch=2
         ),
         bb,
@@ -1076,7 +1076,7 @@ def main():
         "custody transfer verifies",
         "verify_custody_transfer",
         {"credential": t1, "publicKeys": km(a), "now": NOW},
-        verdict(bundle.verify_custody_transfer(t1, xs(km(a)))),
+        verdict(bundle.verify_bundle_custody_transfer(t1, xs(km(a)))),
     )
     for label, chain in (("in order", [t1, t2]), ("gap", [t2])):
         add(
@@ -1089,7 +1089,7 @@ def main():
                 "originator": origin,
                 "now": NOW,
             },
-            bundle.custody_chain_ok(
+            bundle.bundle_custody_chain_ok(
                 chain, bundle_id="bundle-1", originator=origin, public_keys=xs(km(a, bb)), now=NOW
             ),
         )
@@ -1652,13 +1652,13 @@ def main():
 
     sk_transfers = [
         resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 sk[0].signer, bundle_id="bundle-1", previous_custodian=origin, epoch=1
             ),
             sk[0],
         ),
         resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 sk[1].signer, bundle_id="bundle-1", previous_custodian=sk[0].did, epoch=2
             ),
             sk[1],
@@ -1677,7 +1677,7 @@ def main():
             f"custody chain did:key relays, {label}",
             "custody_chain_ok",
             params,
-            bundle.custody_chain_ok(
+            bundle.bundle_custody_chain_ok(
                 sk_transfers,
                 bundle_id="bundle-1",
                 originator=origin,

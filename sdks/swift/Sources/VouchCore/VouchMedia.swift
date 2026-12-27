@@ -27,14 +27,14 @@ enum VouchRules {
 
     static func text(_ request: Members) throws -> String {
         guard JSONSerialization.isValidJSONObject(request) else {
-            throw CoreError.Core(message: "the members are not JSON values")
+            throw VouchError.Core(message: "the members are not JSON values")
         }
         return String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
     }
 
     static func read(_ answer: String) throws -> Members {
         guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? Members else {
-            throw CoreError.Core(message: "the core's answer is not a JSON object")
+            throw VouchError.Core(message: "the core's answer is not a JSON object")
         }
         return object
     }
@@ -72,7 +72,7 @@ public enum VouchMedia {
     /// The SHA-256 digest of a file's bytes, as a record holds it.
     public static func computeFileDigest(_ data: Data) throws -> String {
         guard let digest = try VouchRules.bytes(["fn": "fileDigest"], data).0["digest"] as? String else {
-            throw CoreError.Core(message: "the core gave no digest")
+            throw VouchError.Core(message: "the core gave no digest")
         }
         return digest
     }
@@ -110,7 +110,7 @@ public enum VouchMedia {
                 documents[did] = host.fetchDocument?(did).map { $0 as Any } ?? NSNull()
             }
         }
-        throw CoreError.Core(message: "the check did not finish")
+        throw VouchError.Core(message: "the check did not finish")
     }
 
     public static func finishImageNative(_ m: Members) throws -> Members { try run("recordFinish", m, false) }
@@ -144,7 +144,7 @@ public enum VouchMedia {
     public static func embedWatermark(_ sound: Data, members: Members) throws -> (answer: Members, sound: Data) {
         let request = VouchRules.request("watermarkEmbed", members, needsNow: true)
         let (answer, marked) = try VouchRules.bytes(request, sound)
-        guard let marked else { throw CoreError.Core(message: "the core gave no sound") }
+        guard let marked else { throw VouchError.Core(message: "the core gave no sound") }
         return (answer, marked)
     }
 
@@ -262,7 +262,7 @@ public enum VouchTransport {
     public static func routeFloor(_ m: Members) throws -> Members { try run("routeFloor", m, true) }
 
     private static func member(_ answer: Members, _ name: String) throws -> String {
-        guard let text = answer[name] as? String else { throw CoreError.Core(message: "the core gave no \(name)") }
+        guard let text = answer[name] as? String else { throw VouchError.Core(message: "the core gave no \(name)") }
         return text
     }
 

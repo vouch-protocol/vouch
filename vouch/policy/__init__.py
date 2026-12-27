@@ -1693,7 +1693,7 @@ def replay_store_for(policy: Policy) -> Optional[Any]:
             "network.replayStore names a Redis store, which needs the redis package: "
             "pip install redis. Refusing to start without the shared replay store."
         ) from None
-    from vouch.replay import RedisNonceTracker
+    from vouch.replay import RedisReplayStore
 
     try:
         client = redis.Redis.from_url(url)
@@ -1712,7 +1712,7 @@ def replay_store_for(policy: Policy) -> Optional[Any]:
         raise PolicyError(
             "the replay store did not answer. Refusing to start without the shared replay store."
         )
-    return RedisNonceTracker(client)
+    return RedisReplayStore(client)
 
 
 def _json(document: Any) -> str:  # pragma: no cover - debugging aid

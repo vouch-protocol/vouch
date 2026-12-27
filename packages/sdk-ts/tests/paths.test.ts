@@ -10,7 +10,7 @@ import * as path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, loadPolicy } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, PolicyError, loadPolicy } from '../src/index';
 import { parseKeySpec } from '../src/keysource';
 import { EncryptedFileKeyStore } from '../src/keystore';
 import { grantFor } from '../src/operator-grant';
@@ -102,11 +102,11 @@ describe.skipIf(process.platform === 'win32')('a path', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('the folder a path means', () => {
-  let company: Agent;
-  let agent: Agent;
+  let company: AgentIdentity;
+  let agent: AgentIdentity;
 
   beforeEach(async () => {
-    [company, agent] = await Promise.all([0, 1].map(() => Agent.create(undefined, { persist: false })));
+    [company, agent] = await Promise.all([0, 1].map(() => AgentIdentity.create(undefined, { persist: false })));
   });
 
   const policy = (folder: string, checks?: Record<string, unknown>) =>

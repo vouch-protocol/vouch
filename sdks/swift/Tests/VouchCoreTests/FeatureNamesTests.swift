@@ -57,7 +57,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
-        _ = Vouch.sign(_:seed:verificationMethod:created:)
+        _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)
         _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
         _ = Vouch.verifyDidWebvhLog(_:)
@@ -65,7 +65,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = VouchFetch.safeFetchJson(_:network:)
         _ = VouchFleet.DeviceRegistry.self
         _ = VouchMedia.signImageNative(_:seed:members:)
-        _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
+        _ = VouchRobotics.mintRobotIdentity(robotSeed:paramsJson:)
         _ = VouchTools.signTools(_:_:options:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
         _ = verifyEquivocationProof(proofJson:publicKey:)

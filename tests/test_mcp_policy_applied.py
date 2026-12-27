@@ -213,7 +213,7 @@ def test_a_server_policy_does_not_let_this_server_sign_anything(own):
     # it, and the credential works where the root is trusted.
     grant = json.dumps(delegate(**wire, to=did, signer=root, valid_seconds=600))
     signed = json.loads(notary.sign(**wire, parent=grant))
-    assert vouch.verify(signed, trusted_roots=[root.get_did()]).valid
+    assert vouch.verify(signed, trusted_root=[root.get_did()]).valid
     signed = json.loads(notary.sign(**wire, parent=grant, post_quantum=True))
     assert [p["cryptosuite"] for p in signed["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
     assert signed["credentialSubject"]["delegationChain"][0]["issuer"] == root.get_did()

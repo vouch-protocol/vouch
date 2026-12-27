@@ -95,11 +95,11 @@ func VerifyOwnershipTransfer(cred map[string]any, ownerKeys Keys, robotDID strin
 		"credential", jsonOrEmpty(cred), "robotDid", optStr(robotDID), "now", nowArg(now)), cred)
 }
 
-// BuildCustodyHeadOptions configures BuildCustodyHead. Owner is the toOwner of
+// BuildOwnershipHeadOptions configures BuildOwnershipHead. Owner is the toOwner of
 // the newest transfer the robot accepted, or the origin owner before any
 // transfer. An empty HeadTransferID omits the field (none before any
 // transfer); an empty Challenge omits the field; a zero AttestedAt uses now.
-type BuildCustodyHeadOptions struct {
+type BuildOwnershipHeadOptions struct {
 	RobotDID       string
 	Owner          string
 	HeadTransferID string
@@ -107,12 +107,12 @@ type BuildCustodyHeadOptions struct {
 	AttestedAt     time.Time
 }
 
-// BuildCustodyHead builds a RobotCustodyHead: the robot signs who owns it now
+// BuildOwnershipHead builds a RobotCustodyHead: the robot signs who owns it now
 // and which transfer it follows. The robot signs this when it accepts a
 // transfer, and again whenever a verifier asks (pass the verifier's Challenge so
 // the answer can't be replayed). A former owner no longer holds the robot, so it
 // can't get a fresh head that names itself after a sale. The issuer is RobotDID.
-func BuildCustodyHead(robotSigner *signer.Signer, opts BuildCustodyHeadOptions) (map[string]any, error) {
+func BuildOwnershipHead(robotSigner *signer.Signer, opts BuildOwnershipHeadOptions) (map[string]any, error) {
 	if opts.RobotDID == "" || opts.Owner == "" {
 		return nil, errors.New("robotics: robot_did and owner are required")
 	}
@@ -123,14 +123,14 @@ func BuildCustodyHead(robotSigner *signer.Signer, opts BuildCustodyHeadOptions) 
 	}))
 }
 
-// VerifyCustodyChainOptions configures VerifyCustodyChain. RobotDID and
+// VerifyOwnershipChainOptions configures VerifyOwnershipChain. RobotDID and
 // OriginOwner are required: a chain with no known starting owner proves
 // nothing, since anyone can sign a first transfer of any robot from themselves
 // to themselves. CustodyHead is the robot's own signed head; it must confirm the
 // end of the chain. A zero MaxAgeSeconds uses the core's default of one day; an
 // empty Challenge asks for none. HistoryOnly checks the links alone, for an
 // audit of past sales. A zero Now uses the host clock.
-type VerifyCustodyChainOptions struct {
+type VerifyOwnershipChainOptions struct {
 	RobotDID      string
 	OriginOwner   string
 	CustodyHead   map[string]any
@@ -140,15 +140,15 @@ type VerifyCustodyChainOptions struct {
 	Now           time.Time
 }
 
-// CustodyChainResult is what VerifyCustodyChain found. CurrentOwner is set only
+// OwnershipChainResult is what VerifyOwnershipChain found. CurrentOwner is set only
 // when the robot's custody head confirmed it (empty with HistoryOnly). LastOwner
 // is the toOwner of the last link.
-type CustodyChainResult struct {
+type OwnershipChainResult struct {
 	CurrentOwner string
 	LastOwner    string
 }
 
-// VerifyCustodyChain verifies a chain of custody and who owns the robot now.
+// VerifyOwnershipChain verifies a chain of custody and who owns the robot now.
 //
 // The links: every transfer verifies under the owner who signed it (keys from
 // publicKeys), names the previous link's id as its prevTransferId, is dated no
@@ -158,13 +158,13 @@ type CustodyChainResult struct {
 // key even when publicKeys has no entry for it.
 //
 // The end: a chain cut short still links, so the robot's own CustodyHead (see
-// BuildCustodyHead) must confirm it. The head must verify under the robot's key
+// BuildOwnershipHead) must confirm it. The head must verify under the robot's key
 // (in publicKeys under the robot DID; a did:key robot needs none), name the last
 // transfer and its toOwner, be no older than MaxAgeSeconds and, when Challenge
 // is given, carry it. Without a head the result is not ok unless HistoryOnly.
-func VerifyCustodyChain(transfers []map[string]any, publicKeys map[string]ed25519.PublicKey, opts VerifyCustodyChainOptions) (bool, CustodyChainResult) {
+func VerifyOwnershipChain(transfers []map[string]any, publicKeys map[string]ed25519.PublicKey, opts VerifyOwnershipChainOptions) (bool, OwnershipChainResult) {
 	if opts.RobotDID == "" || opts.OriginOwner == "" {
-		return false, CustodyChainResult{}
+		return false, OwnershipChainResult{}
 	}
 	params := map[string]any{
 		"transfers": anyMaps(transfers), "publicKeys": pubMap(publicKeys),
@@ -177,11 +177,11 @@ func VerifyCustodyChain(transfers []map[string]any, publicKeys map[string]ed2551
 	}
 	res, err := rcallObject("verify_custody_chain", map[string]any{"now": nowArg(opts.Now), "params": params})
 	if err != nil || res["ok"] != true {
-		return false, CustodyChainResult{}
+		return false, OwnershipChainResult{}
 	}
 	current, _ := res["currentOwner"].(string)
 	last, _ := res["lastOwner"].(string)
-	return true, CustodyChainResult{CurrentOwner: current, LastOwner: last}
+	return true, OwnershipChainResult{CurrentOwner: current, LastOwner: last}
 }
 
 // ---------------------------------------------------------------------------
@@ -311,36 +311,4 @@ func VerifyDecommission(cred map[string]any, keys Keys, opts VerifyDecommissionO
 	return paramsSubject("verify_decommission_params", cred, keys, opts.Now, map[string]any{
 		"robotDid": optStr(opts.RobotDID), "trustedAuthorities": setList(opts.TrustedAuthorities),
 	})
-}
-
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
-// The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
-// also names who holds a task (custody.go) and which relay carries a data
-// bundle (dtn.go), so these say "ownership". Each calls the first name, so
-// both give the same answer.
-
-// BuildOwnershipHeadOptions configures BuildOwnershipHead. It is
-// BuildCustodyHeadOptions under its shared name: one type, two names.
-type BuildOwnershipHeadOptions = BuildCustodyHeadOptions
-
-// VerifyOwnershipChainOptions configures VerifyOwnershipChain. It is
-// VerifyCustodyChainOptions under its shared name: one type, two names.
-type VerifyOwnershipChainOptions = VerifyCustodyChainOptions
-
-// OwnershipChainResult is CustodyChainResult under its shared name.
-type OwnershipChainResult = CustodyChainResult
-
-// BuildOwnershipHead is BuildCustodyHead by its shared name: the robot signs
-// who owns it now and which transfer it follows.
-func BuildOwnershipHead(robotSigner *signer.Signer, opts BuildOwnershipHeadOptions) (map[string]any, error) {
-	return BuildCustodyHead(robotSigner, opts)
-}
-
-// VerifyOwnershipChain is VerifyCustodyChain by its shared name: the sales of
-// a robot, and who owns it now.
-func VerifyOwnershipChain(transfers []map[string]any, publicKeys map[string]ed25519.PublicKey, opts VerifyOwnershipChainOptions) (bool, OwnershipChainResult) {
-	return VerifyCustodyChain(transfers, publicKeys, opts)
 }

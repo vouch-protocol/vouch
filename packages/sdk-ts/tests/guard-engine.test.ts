@@ -5,7 +5,7 @@
  */
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PolicyError,
@@ -99,7 +99,7 @@ describe('building a guard', () => {
 
 describe('the decision', () => {
   test('a credential for exactly this call is accepted once', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const signed = await agent.sign(intent());
     expect((await g.check(signed, { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
@@ -108,8 +108,8 @@ describe('the decision', () => {
   });
 
   test('an untrusted issuer is refused before verifying or remembering anything', async () => {
-    const trusted = await Agent.create(undefined, { persist: false });
-    const stranger = await Agent.create(undefined, { persist: false });
+    const trusted = await AgentIdentity.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const { store, calls } = spyStore();
     const g = guard({ issuers: [trusted.did] }, {}, store);
     const d = await g.check(await stranger.sign(intent()), { action: 'read', resource: 'reports/q3' });
@@ -118,7 +118,7 @@ describe('the decision', () => {
   });
 
   test('a refusal never uses the credential up', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const signed = await agent.sign(intent());
     const wrong = await g.check(signed, { action: 'read', resource: 'reports/q4' });
@@ -130,7 +130,7 @@ describe('the decision', () => {
   });
 
   test('the action and target details match the Python wording', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const d = await g.check(await agent.sign(intent('write')), { action: 'read', resource: 'reports/q3' });
     expect(d.detail).toBe("intent.action is 'write', called 'read'");
@@ -139,7 +139,7 @@ describe('the decision', () => {
   });
 
   test('a policy with no target says so, when it wraps a handler and when it is asked', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
       { env: {} },
@@ -183,7 +183,7 @@ describe('the decision', () => {
   });
 
   test('a forged signature from a trusted issuer does not verify', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const signed = (await agent.sign(intent())) as unknown as Record<string, Record<string, unknown>>;
     signed.proof.proofValue = 'z' + '1'.repeat(86);
@@ -192,7 +192,7 @@ describe('the decision', () => {
   });
 
   test('a genuine credential gets the rules reason; a forged one only its verification failure', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       {
         version: 1,
@@ -213,7 +213,7 @@ describe('the decision', () => {
   });
 
   test('a long-lived credential is refused', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const d = await g.check(await agent.sign({ ...intent(), validSeconds: 20 * 3600 } as never), {
       action: 'read',
@@ -231,7 +231,7 @@ describe('network.fetchHosts', () => {
   test.each(['attacker.acme.com', 'acme.com%3A8443', 'deep.attacker.acme.com'])(
     'names hosts exactly, so %s is outside ["acme.com"]',
     async (domain) => {
-      const agent = await Agent.create(domain, { persist: false });
+      const agent = await AgentIdentity.create(domain, { persist: false });
       const d = await fenced(['acme.com']).check(await agent.sign(intent()), call);
       expect(d.allowed).toBe(false);
       expect(d.note).toBe('host not in fetchHosts');
@@ -243,7 +243,7 @@ describe('network.fetchHosts', () => {
       ['auth.acme.com', 'auth.acme.com'],
       ['acme.com%3A8443', 'acme.com:8443'],
     ]) {
-      const agent = await Agent.create(domain, { persist: false });
+      const agent = await AgentIdentity.create(domain, { persist: false });
       const d = await fenced([listed]).check(await agent.sign(intent()), call);
       // Offline here, so it does not verify; it is not stopped by fetchHosts.
       expect(d.note).not.toBe('host not in fetchHosts');
@@ -253,8 +253,8 @@ describe('network.fetchHosts', () => {
 
 describe('trusted roots and chains', () => {
   test('a credential without a chain from a non-root is refused before verification', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const other = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const { store, calls } = spyStore();
     const g = guard({ roots: [root.did], issuers: [other.did] }, {}, store);
     const d = await g.check(await other.sign(intent()), { action: 'read', resource: 'reports/q3' });
@@ -263,14 +263,14 @@ describe('trusted roots and chains', () => {
   });
 
   test('a root signing for itself is accepted', async () => {
-    const root = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ roots: [root.did] });
     expect((await g.check(await root.sign(intent()), { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
   });
 
   test('an unlisted delegate whose chain starts at a root is accepted within its grant', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const worker = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const worker = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.delegate({ ...intent(), resource: 'reports', to: worker.did } as never);
     const child = await worker.sign({ ...intent(), parentCredential: grant } as never);
     const g = guard({ roots: [root.did] });
@@ -281,8 +281,8 @@ describe('trusted roots and chains', () => {
   });
 
   test('a delegation grant is not a call credential', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const worker = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const worker = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.delegate({ ...intent(), to: worker.did } as never);
     const d = await guard({ issuers: [root.did] }).check(grant, { action: 'read', resource: 'reports/q3' });
     expect(d.detail).toBe('a delegation grant is not a call credential');
@@ -291,7 +291,7 @@ describe('trusted roots and chains', () => {
 
 describe('equivocation proofs and authority', () => {
   test('authority facts are asked only with a source, and a stale epoch refuses on the sensitive tier', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
       { env: {} },
@@ -308,7 +308,7 @@ describe('equivocation proofs and authority', () => {
   });
 
   test('what a revoked authority says does not count', async () => {
-    const [agent, boss] = [await Agent.create(undefined, { persist: false }), await Agent.create(undefined, { persist: false })];
+    const [agent, boss] = [await AgentIdentity.create(undefined, { persist: false }), await AgentIdentity.create(undefined, { persist: false })];
     const folder = mkdtempSync(join(tmpdir(), 'authority-'));
     const file = join(folder, 'vouch-policy.json');
     const authority = { enforceEpoch: true };
@@ -333,7 +333,7 @@ describe('equivocation proofs and authority', () => {
   });
 
   test('a live pass this engine cannot check is no live session', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const d = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3', livePass: {} });
     expect(d.reason).toBe('no live session');
@@ -342,7 +342,7 @@ describe('equivocation proofs and authority', () => {
 
 describe('plain handlers', () => {
   test('requireGuard runs a handler only for a credential for exactly this call', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const writeFile = requireGuard(g, async (args: { path: string }) => `wrote ${args.path}`, { action: 'write' });
     const signed = await agent.sign(intent('write', callResource({ path: '/x' })));
@@ -353,7 +353,7 @@ describe('plain handlers', () => {
   });
 
   test('requireAll shares one guard, so a credential is accepted once across handlers', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const [a, b] = requireAll(g, [async function tool() { return 'a'; }, async function tool2() { return 'b'; }]);
     const signed = await agent.sign(intent('tool', callResource({})));
@@ -365,7 +365,7 @@ describe('plain handlers', () => {
 
 describe('web-standard Request', () => {
   test('a POST binds the URL and the body', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const body = '{"amount":5}';
     const resource = httpResource('POST', 'https://api.example/charge', new TextEncoder().encode(body));
@@ -405,7 +405,7 @@ describe('web-standard Request', () => {
   });
 
   test("a resource template is filled from the route's parameters", async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const get = async (signedFor: string, options: Partial<Parameters<typeof checkRequest>[2]>) => {
       const credential = JSON.stringify(await agent.sign(intent('read', signedFor)));
@@ -423,7 +423,7 @@ describe('web-standard Request', () => {
   });
 
   test("a resource function's result with '*' is refused", async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const show = async (event: string) => {
       const credential = JSON.stringify(await agent.sign(intent('show', `calendar/${event}`)));
@@ -444,7 +444,7 @@ describe('web-standard Request', () => {
   });
 
   test('a template that names none of the path parameters is logged once', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -463,7 +463,7 @@ describe('web-standard Request', () => {
   });
 
   test('two routes with one action and different templates are each logged', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -484,7 +484,7 @@ describe('web-standard Request', () => {
 
 describe('release 4.0 review', () => {
   test('a window a few nanoseconds over maxLifetime is refused, never accepted twice', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] }, { credential: { maxLifetime: '12h' } });
     const base = (await agent.sign({ ...intent('read', 'r'), validSeconds: 43200 })) as unknown as Record<string, unknown>;
     const { proof: _proof, ...body } = base;
@@ -499,7 +499,7 @@ describe('release 4.0 review', () => {
   });
 
   test('a window of exactly maxLifetime is accepted once, then refused as used', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] }, { credential: { maxLifetime: '12h' } });
     const cred = await agent.sign({ ...intent('read', 'r'), validSeconds: 43200 });
     expect((await g.check(cred, { action: 'read', resource: 'r' })).allowed).toBe(true);
@@ -528,7 +528,7 @@ describe('release 4.0 review', () => {
   });
 
   test('an HTTP credential binds the method', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const forGet = JSON.stringify(await agent.sign(intent('items', httpResource('GET', 'https://api.example/items'))));
     const asDelete = await checkRequest(g, new Request('https://api.example/items', { method: 'DELETE', headers: { 'Vouch-Credential': forGet } }), { action: 'items' });
@@ -538,7 +538,7 @@ describe('release 4.0 review', () => {
   });
 
   test('PATCH and DELETE with a body bind the body', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     for (const method of ['PATCH', 'DELETE']) {
       const body = '{"id":7}';
@@ -560,7 +560,7 @@ describe('release 4.0 review', () => {
 
 describe('HTTP binding without the body', () => {
   test('bindBody false binds the method and the URL only', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const cred = JSON.stringify(await agent.sign(intent('charge', 'POST https://api.example/charge')));
     const ok = await checkRequest(
@@ -576,7 +576,7 @@ describe('network.fetchHosts on every fetch', () => {
   const call = { action: 'read', resource: 'reports/q3' };
 
   test('a pinned did:web outside fetchHosts is never fetched', async () => {
-    const agent = await Agent.create('unlisted.example', { persist: false });
+    const agent = await AgentIdentity.create('unlisted.example', { persist: false });
     const asked: string[] = [];
     const policy = policyFromObject(
       {

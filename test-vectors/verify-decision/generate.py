@@ -132,7 +132,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
         with mock.patch.object(verifier, "_fetch_document", fetch_document):
             if "trustedKeys" in req or "requireTrustedIssuer" in req:
                 v = verifier.Verifier(
-                    trusted_roots=req.get("trustedKeys"),
+                    trusted_root=req.get("trustedKeys"),
                     clock_skew_seconds=skew,
                     replay_store=False,
                     check_status=req.get("checkStatus", True),
@@ -147,7 +147,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     req["credential"],
                     public_key=req.get("publicKey"),
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoots"),
                     mldsa44_public_key=req.get("mldsa44PublicKey"),
                     slhdsa128_public_key=req.get("slhdsa128PublicKey"),
                     now=now,
@@ -163,7 +163,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     public_key=req.get("publicKey"),
                     clock_skew_seconds=skew,
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoots"),
                     now=now,
                     mldsa44_public_key=req.get("mldsa44PublicKey"),
                     allow_did_resolution=True,
@@ -334,7 +334,7 @@ INTENT = {
 def sign(party: Party, intent=None, *, hybrid=False, offset=0, seconds=300, **kw) -> Dict[str, Any]:
     with frozen_clock():
         s = party.signer()
-        fn = s.sign_hybrid if hybrid else s.sign
+        fn = s.sign_post_quantum if hybrid else s.sign
         return fn(
             dict(intent or INTENT),
             valid_from=_start(offset),
@@ -1134,7 +1134,7 @@ def build_cases():
         triple,
         documents={slh_web.did: slh_web.document(with_slh=False)},
     )
-    ed_slh = sign(slh_web, hybrid=True, suites=["slhdsa128-jcs-2024"])
+    ed_slh = sign(slh_web, hybrid=True, post_quantum_suites=["slhdsa128-jcs-2024"])
     add(
         "Ed25519 and SLH-DSA proof set, keys handed over",
         ed_slh,
@@ -1143,7 +1143,7 @@ def build_cases():
     )
     add(
         "document publishes the SLH-DSA key, proof set without the SLH-DSA proof",
-        sign(slh_web, hybrid=True, suites=["mldsa44-jcs-2024"]),
+        sign(slh_web, hybrid=True, post_quantum_suites=["mldsa44-jcs-2024"]),
         documents=slh_doc,
     )
     add("document publishes the SLH-DSA key, single proof", sign(slh_web), documents=slh_doc)

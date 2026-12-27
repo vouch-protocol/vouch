@@ -1069,7 +1069,7 @@ def remember_once(
       was already used", "the credential expired", or why the store could not
       answer).
     """
-    from vouch.replay import NonceStoreError
+    from vouch.replay import ReplayStoreError
 
     def ended_by_now() -> Optional[str]:
         ended = _has_ended(credential, timefmt.resolve_now(), clock_skew_seconds)
@@ -1085,7 +1085,7 @@ def remember_once(
     try:
         key, expires_at = replay_identity(credential, clock_skew_seconds)
         first_use = mark(key, expires_at)
-    except (NonceStoreError, TypeError, ValueError):
+    except (ReplayStoreError, TypeError, ValueError):
         return "the replay store could not answer"
     if first_use is not True:
         return REASON_REPLAYED
@@ -1217,9 +1217,9 @@ def default_replay_store() -> Any:
     global _process_store
     with _process_store_lock:
         if _process_store is None:
-            from vouch.replay import MemoryNonceTracker
+            from vouch.replay import MemoryReplayStore
 
-            _process_store = MemoryNonceTracker()
+            _process_store = MemoryReplayStore()
         return _process_store
 
 
@@ -1347,7 +1347,7 @@ class Verifier:
 
     def __init__(
         self,
-        trusted_roots: Optional[Dict[str, str]] = None,
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
         allow_did_resolution: bool = True,
         clock_skew_seconds: int = 30,
         *,
@@ -1361,7 +1361,6 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_suites: Optional[Iterable[str]] = None,
-        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ):
         """
         Initialize the Verifier.
@@ -1372,11 +1371,7 @@ class Verifier:
             domain is short for its did:web). With a map, the keys are also
             used for those issuers. A DID given without a key may start a
             chain, and its key is found as for any other issuer. An empty
-            list or map trusts nobody. This is the name every Vouch Protocol
-            SDK uses.
-          trusted_roots: The earlier name of ``trusted_root``, for a map
-            from DID to public key. It means the same and keeps working.
-            Give one of the two.
+            list or map trusts nobody.
           allow_did_resolution: If True, fetch did:web documents and did:webvh
             logs for keys.
           clock_skew_seconds: Allowed clock drift for timestamp validation,
@@ -1399,7 +1394,7 @@ class Verifier:
             credential is accepted without being remembered.
           fetch_budget_seconds: The most time one verification spends
             fetching DID documents and status lists.
-          require_trusted_issuer: Accept only issuers in ``trusted_roots``
+          require_trusted_issuer: Accept only issuers in ``trusted_root``
             (an offline allowlist); any other issuer is refused, even a
             did:key whose signature verifies.
           did_webvh_record: The record of the highest version seen of each
@@ -1414,18 +1409,15 @@ class Verifier:
 
         Raises:
           ValueError: the clock skew is outside 0 to 120 seconds, or a
-            ``trusted_roots`` entry names no DID or carries a key that is
+            ``trusted_root`` entry names no DID or carries a key that is
             not a JWK.
-          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable,
-            or ``trusted_root`` and ``trusted_roots`` are both given.
+          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
-        from vouch._names import one_of
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
         from vouch.trusted_roots import normalize_root
 
-        roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
-        # Under the shared name, one DID or a list of DIDs is taken too.
-        # Those DIDs may start a chain and bring no key with them.
+        roots = trusted_root
+        # One DID or a list of DIDs may start a chain and brings no key.
         root_dids: List[str] = []
         if trusted_root is not None and not isinstance(trusted_root, Mapping):
             root_dids = _normalize_trusted_roots(trusted_root)[1] or []
@@ -1437,7 +1429,7 @@ class Verifier:
         self._trusted_roots: Dict[str, jwk.JWK] = {}
         self._allow_resolution = allow_did_resolution
         self._clock_skew = clock_skew_seconds
-        self._replay_store = _replay_store_for(replay_store, MemoryNonceTracker)
+        self._replay_store = _replay_store_for(replay_store, MemoryReplayStore)
         self._check_status = check_status
         self._status_fetch = status_fetch
         self._require_post_quantum = require_post_quantum
@@ -1448,7 +1440,7 @@ class Verifier:
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
         # Any map, even an empty one, limits the starting points to the
-        # roots it names; leaving trusted_roots unset is the only way to
+        # roots it names; leaving trusted_root unset is the only way to
         # trust any issuer. An entry that does not read is an error, so a
         # typo can never turn a configured map into "trust anyone".
         self._roots_given = roots is not None
@@ -1580,7 +1572,7 @@ class Verifier:
         clock_skew_seconds: int = 30,
         *,
         key_resolver: Optional[Callable[[str], Any]] = None,
-        trusted_roots: Optional[Any] = None,
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
         now: Optional[datetime] = None,
         mldsa44_public_key: Optional[Union[bytes, str]] = None,
         allow_did_resolution: bool = True,
@@ -1603,7 +1595,6 @@ class Verifier:
         revoked_list: Optional[str] = None,
         fetch_hosts: Collection[str] = (),
         _list_ends: Optional[Dict[str, int]] = None,
-        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1658,10 +1649,7 @@ class Verifier:
             a list of DIDs (a bare domain means its did:web), or a
             `{did: key}` map (its keys are also used for those issuers). When
             None, there are none, and a chained credential is refused. An
-            empty list trusts nobody. This is the name every Vouch Protocol
-            SDK uses.
-          trusted_roots: The earlier name of `trusted_root`. It means the
-            same and keeps working. Give one of the two.
+            empty list trusts nobody.
           now: Evaluation time, timezone-aware (default: now, UTC). A naive
             datetime is refused.
           mldsa44_public_key: The issuer's ML-DSA-44 public key (1312 raw bytes
@@ -1734,13 +1722,9 @@ class Verifier:
             carries a post-quantum proof, and no ML-DSA-44 key was given.
           vouch.timefmt.ProtocolTimeError: `now` is naive or the skew is out
             of range.
-          TypeError: `trusted_root` is not a DID, a list of DIDs or a map,
-            `trusted_root` and `trusted_roots` are both given, or
+          TypeError: `trusted_root` is not a DID, a list of DIDs or a map, or
             `did_webvh_record` or `did_log_fetcher` is not usable.
         """
-        from vouch._names import one_of
-
-        trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
         moment = timefmt.resolve_now(now)
         timefmt.check_clock_skew(clock_skew_seconds)
         return _verify(
@@ -1759,7 +1743,7 @@ class Verifier:
                 did_log_fetcher=_log_fetcher(did_log_fetcher),
                 fetch_hosts=fetch_hosts,
             ),
-            trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
             moment=moment,
             clock=timefmt.resolve_now if now is None else None,
             skew=clock_skew_seconds,
@@ -1830,7 +1814,7 @@ class Verifier:
         credential: Union[Dict[str, Any], str],
         *,
         key_resolver: Optional[Callable[[str], Any]] = None,
-        trusted_roots: Optional[Any] = None,
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
         mldsa44_public_key: Optional[Union[bytes, str]] = None,
         now: Optional[datetime] = None,
         expected_resource: Optional[str] = None,
@@ -1841,7 +1825,6 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         require_pinned_did_key: bool = True,
         slhdsa128_public_key: Optional[Union[bytes, str]] = None,
-        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ) -> VerifyOutcome:
         """
         Verify a W3C Vouch Credential, finding the issuer's key from this
@@ -1860,8 +1843,7 @@ class Verifier:
         Delegation-chain grant issuers resolve through `key_resolver` when
         given, otherwise through this verifier's trusted roots and DID
         resolution. The chain's trusted starting points are `trusted_root`
-        (one DID, a list of DIDs, or a `{did: key}` map; `trusted_roots` is
-        its earlier name, so give one of the two), else this verifier's
+        (one DID, a list of DIDs, or a `{did: key}` map), else this verifier's
         trusted roots.
 
         Other options default to this verifier's settings; see
@@ -1872,7 +1854,6 @@ class Verifier:
         return self._check(
             credential,
             key_resolver=key_resolver,
-            trusted_roots=trusted_roots,
             trusted_root=trusted_root,
             mldsa44_public_key=mldsa44_public_key,
             slhdsa128_public_key=slhdsa128_public_key,
@@ -1892,7 +1873,7 @@ class Verifier:
         *,
         public_key: Any = None,
         key_resolver: Optional[Callable[[str], Any]] = None,
-        trusted_roots: Optional[Any] = None,
+        trusted_root: Optional[Any] = None,
         mldsa44_public_key: Any = None,
         slhdsa128_public_key: Any = None,
         now: Optional[datetime] = None,
@@ -1907,15 +1888,12 @@ class Verifier:
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_pinned_did_key: bool = True,
         list_ends: Optional[Dict[str, int]] = None,
-        trusted_root: Optional[Any] = None,
     ) -> VerifyOutcome:
         """One verification with this verifier's settings (shared by
         check_vouch_credential and acheck_vouch_credential). ``list_ends``,
         when given, is filled with the last moment each status list used still
         counts, so a chain check can judge them again later."""
-        from vouch._names import one_of
-
-        roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
+        roots = trusted_root
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
         if roots is None and (self._roots_given or self._trusted_roots):
@@ -1945,7 +1923,7 @@ class Verifier:
                 webvh_record=record,
                 did_log_fetcher=did_log_fetcher or self._did_log_fetcher,
             ),
-            trusted_roots=roots,
+            trusted_root=roots,
             moment=moment,
             clock=timefmt.resolve_now if now is None else None,
             skew=self._clock_skew,
@@ -2021,10 +1999,10 @@ class Verifier:
         return _ed25519_from_raw(found[0]) if len(found) == 1 else None
 
 
-def _resolve_roots(trusted_roots: Optional[Any]) -> Tuple[Dict[str, Any], Optional[List[str]]]:
+def _resolve_roots(trusted_root: Optional[Any]) -> Tuple[Dict[str, Any], Optional[List[str]]]:
     """The caller's trusted roots. A library verifier never reads a personal
     list or the environment: only the roots it is given count."""
-    return _normalize_trusted_roots(trusted_roots)
+    return _normalize_trusted_roots(trusted_root)
 
 
 def _window_seconds(cred: Dict[str, Any]) -> float:
@@ -2301,7 +2279,7 @@ def _verify_core(
     explicit_key: Any,
     explicit_ml_key: Any,
     source: _KeySource,
-    trusted_roots: Optional[Any],
+    trusted_root: Optional[Any],
     moment: datetime,
     skew: Union[int, float],
     require_post_quantum: bool,
@@ -2386,7 +2364,7 @@ def _verify_core(
     from vouch.replay import check_replay_window
 
     check_replay_window(max_replay_window)
-    root_keys, root_dids = _resolve_roots(trusted_roots)
+    root_keys, root_dids = _resolve_roots(trusted_root)
     for did, key in root_keys.items():
         source._trusted.setdefault(did, key)
     source.pin_roots(root_dids)
@@ -2570,14 +2548,14 @@ def _verify_core(
 def _mark_used(replay_store: Any, replay: Dict[str, Any], moment: datetime) -> Optional[str]:
     """Mark one credential used (``replay`` is the core's ``{"key",
     "expiresAt"}``): None the first time, else the refusal."""
-    from vouch.replay import NonceStoreError
+    from vouch.replay import ReplayStoreError
 
     mark = getattr(replay_store, "check_and_mark_sync", None)
     if not callable(mark):
         return "the replay store has no synchronous check-and-mark"
     try:
         first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
-    except (NonceStoreError, TypeError, ValueError):
+    except (ReplayStoreError, TypeError, ValueError):
         return "the replay store could not answer"
     if first_use is not True:
         return REASON_REPLAYED
@@ -2628,7 +2606,7 @@ def verify(
     *,
     allow_did_resolution: bool = True,
     key_resolver: Optional[Callable[[str], Any]] = None,
-    trusted_roots: Optional[Any] = None,
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     mldsa44_public_key: Optional[Union[bytes, str]] = None,
     now: Optional[datetime] = None,
     expected_resource: Optional[str] = None,
@@ -2652,7 +2630,6 @@ def verify(
     revoked_list: Optional[str] = None,
     fetch_hosts: Collection[str] = (),
     _list_ends: Optional[Dict[str, int]] = None,
-    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2682,10 +2659,7 @@ def verify(
       trusted_root: who you trust to start a delegation chain: one DID, a
         list of DIDs, or a ``{did: key}`` map (a bare domain means its
         did:web). When omitted there are none, and a chained credential is
-        refused. An empty list trusts nobody. This is the name every Vouch
-        Protocol SDK uses.
-      trusted_roots: the earlier name of ``trusted_root``. It means the same
-        and keeps working. Give one of the two.
+        refused. An empty list trusts nobody.
       mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
         (or a did:webvh issuer's latest state) is consulted.
@@ -2765,7 +2739,6 @@ def verify(
     Raises:
       vouch.exceptions.PolicyError: ``policy`` is a path or dict that does
         not load.
-      TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
 
     Example:
       ```python
@@ -2778,9 +2751,6 @@ def verify(
       print(ok, passport.iss == agent.did)  # True True
       ```
     """
-    from vouch._names import one_of
-
-    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     if credential is None:
         # Lazy import avoids a hard dependency cycle at module load time.
         from vouch.autosign import current_credential
@@ -2804,7 +2774,7 @@ def verify(
             mldsa44_public_key=mldsa44_public_key,
             slhdsa128_public_key=slhdsa128_public_key,
             key_resolver=key_resolver,
-            trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
             replay_store=replay_store,
             grant=as_grant and _names_delegatee(credential),
         )
@@ -2826,7 +2796,7 @@ def verify(
         mldsa44_public_key = options["mldsa44_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
         key_resolver = options["key_resolver"]
-        trusted_roots = options["trusted_roots"]
+        trusted_root = options["trusted_root"]
         replay_store = options["replay_store"]
         clock_skew_seconds = options["clock_skew_seconds"]
         require_post_quantum = require_post_quantum or options["require_post_quantum"]
@@ -2863,7 +2833,7 @@ def verify(
         public_key=public_key,
         clock_skew_seconds=clock_skew_seconds,
         key_resolver=key_resolver,
-        trusted_roots=trusted_roots,
+        trusted_root=trusted_root,
         mldsa44_public_key=mldsa44_public_key,
         allow_did_resolution=allow_did_resolution,
         require_post_quantum=require_post_quantum,
@@ -3457,7 +3427,7 @@ def _policy_options(
     public_key: Any,
     mldsa44_public_key: Any,
     key_resolver: Optional[Callable[[str], Any]],
-    trusted_roots: Optional[Any],
+    trusted_root: Optional[Any],
     replay_store: Optional[Any],
     slhdsa128_public_key: Any = None,
     grant: bool = False,
@@ -3475,7 +3445,7 @@ def _policy_options(
       any issuer. A pinned key is the issuer's key and the grant issuers'
       keys; a pinned ML-DSA-44 or SLH-DSA key is the issuer's too, and makes
       that suite's proof required. ``roots`` (else the issuers and pinned DIDs) are the chain's
-      trusted starting points unless ``trusted_roots`` is given.
+      trusted starting points unless ``trusted_root`` is given.
     - ``credential``: ``maxBytes``, ``maxLifetime``, ``maxGrantLifetime``, ``clockSkew``,
       ``requirePostQuantum``, ``requireSuites`` (the cryptosuites the
       credential's proofs must include).
@@ -3547,8 +3517,8 @@ def _policy_options(
 
         return resolve
 
-    if trusted_roots is None:
-        trusted_roots = trust.chain_roots() or None
+    if trusted_root is None:
+        trusted_root = trust.chain_roots() or None
     if replay_store is None:
         replay_store = replay_store_for(policy)
     return {
@@ -3558,7 +3528,7 @@ def _policy_options(
         "key_resolver": key_resolver,
         "mldsa44_key_resolver": pinned_pq("mldsa44"),
         "slhdsa128_key_resolver": pinned_pq("slhdsa128"),
-        "trusted_roots": trusted_roots,
+        "trusted_root": trusted_root,
         "replay_store": replay_store,
         "clock_skew_seconds": policy.credential.clock_skew,
         "require_post_quantum": policy.credential.require_post_quantum,
@@ -3591,7 +3561,7 @@ def verify_delegation_chain(
     credential: Union[Dict[str, Any], str],
     *,
     key_resolver: Optional[Callable[[str], Any]] = None,
-    trusted_roots: Optional[Any] = None,
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     clock_skew_seconds: int = 30,
     now: Optional[datetime] = None,
     require_post_quantum: bool = False,
@@ -3601,16 +3571,14 @@ def verify_delegation_chain(
     did_webvh_record: Optional[Any] = None,
     did_log_fetcher: Optional[Callable[[str], Any]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
-    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
 ) -> Optional[str]:
     """
     Verify a credential's embedded `delegationChain`. Returns None when the
     chain is valid (or absent), otherwise a stable reason code.
 
     `trusted_root` says who you trust to start the chain: one DID, a list of
-    DIDs, or a `{did: key}` map. `trusted_roots` is its earlier name and means
-    the same, so give one of the two (both is a TypeError). With neither, or
-    with an empty list, nobody is trusted and a chain is refused.
+    DIDs, or a `{did: key}` map. Without it, or with an empty list, nobody is
+    trusted and a chain is refused.
 
     Which signatures: each grant's Ed25519 signature is always checked. With
     `require_post_quantum`, each grant needs a post-quantum signature too
@@ -3678,9 +3646,6 @@ def verify_delegation_chain(
     not checked here; the full verifier checks a grant's credentialStatus with
     the credential's.
     """
-    from vouch._names import one_of
-
-    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     moment = timefmt.resolve_now(now)
     timefmt.check_clock_skew(clock_skew_seconds)
     webvh_record = _webvh_record(did_webvh_record)
@@ -3699,7 +3664,7 @@ def verify_delegation_chain(
     # An absent or empty delegationChain is no chain.
     if not subject.get("delegationChain"):
         return None
-    root_keys, root_dids = _resolve_roots(trusted_roots)
+    root_keys, root_dids = _resolve_roots(trusted_root)
     request: Dict[str, Any] = {
         "credential": cred,
         "now": _micro(moment),
@@ -3740,37 +3705,37 @@ def verify_delegation_chain(
 
 
 def _normalize_trusted_roots(
-    trusted_roots: Optional[Any],
+    trusted_root: Optional[Any],
 ) -> Tuple[Dict[str, Any], Optional[List[str]]]:
     """`{did: key}` -> (keys, dids); `[did, ...]` / `did` -> ({}, dids); None -> ({}, None).
 
     A bare domain means its did:web identifier.
 
     Raises:
-      TypeError: trusted_roots is not a map, a string, or a list of strings.
+      TypeError: trusted_root is not a map, a string, or a list of strings.
       ValueError: an entry is not a DID or domain name.
     """
     from vouch.trusted_roots import normalize_root
 
-    if trusted_roots is None:
+    if trusted_root is None:
         return {}, None
-    if isinstance(trusted_roots, Mapping):
+    if isinstance(trusted_root, Mapping):
         keys: Dict[str, Any] = {}
-        for did, key in trusted_roots.items():
+        for did, key in trusted_root.items():
             if not isinstance(did, str):
-                raise TypeError("trusted_roots keys must be DIDs (strings)")
+                raise TypeError("trusted_root keys must be DIDs (strings)")
             keys[normalize_root(did)] = key
         return keys, list(keys)
-    if isinstance(trusted_roots, str):
-        return {}, [normalize_root(trusted_roots)]
-    if isinstance(trusted_roots, Iterable):
+    if isinstance(trusted_root, str):
+        return {}, [normalize_root(trusted_root)]
+    if isinstance(trusted_root, Iterable):
         dids = []
-        for did in trusted_roots:
+        for did in trusted_root:
             if not isinstance(did, str):
-                raise TypeError("trusted_roots must be a list of DIDs (strings)")
+                raise TypeError("trusted_root must be a list of DIDs (strings)")
             dids.append(normalize_root(did))
         return {}, dids
-    raise TypeError("trusted_roots must be a {did: key} map or a list of DIDs")
+    raise TypeError("trusted_root must be a {did: key} map or a list of DIDs")
 
 
 def _coerce_slhdsa128_public_key(key: Any) -> Optional[bytes]:

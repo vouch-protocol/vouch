@@ -66,12 +66,12 @@ public final class RootOfTrust {
     private RootOfTrust() {}
 
     /** A fresh did:key identity. */
-    public static VouchAgent generateDidKeyIdentity() {
-        return VouchAgent.create(null);
+    public static AgentIdentity generateDidKeyIdentity() {
+        return AgentIdentity.create(null);
     }
 
     /** The root's own credential. A null scope is ["ai-agent", "robot"]. */
-    public static String buildRootOfTrust(VouchAgent root, String name, List<String> scope, BuildOptions options) {
+    public static String buildRootOfTrust(AgentIdentity root, String name, List<String> scope, BuildOptions options) {
         Map<String, Object> request = map("kind", "root", "name", name);
         if (scope != null) request.put("scope", scope);
         return build(root, request, options);
@@ -79,24 +79,18 @@ public final class RootOfTrust {
 
     /** The root recognizes {@code issuerDid}. Null actions is ["issueAgentIdentity"]. */
     public static String buildRecognizedIssuer(
-            VouchAgent root, String issuerDid, List<String> recognizedActions, BuildOptions options) {
+            AgentIdentity root, String issuerDid, List<String> recognizedActions, BuildOptions options) {
         Map<String, Object> request = map("kind", "recognizedIssuer", "subjectDid", issuerDid);
         if (recognizedActions != null) request.put("recognizedActions", recognizedActions);
         return build(root, request, options);
     }
 
     /** A recognized issuer binds an agent's DID to its attributes (a JSON object). */
-    public static String buildAgentIdentity(
-            VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options) {
+    public static String buildAgentIdentityCredential(
+            AgentIdentity issuer, String subjectDid, String attributesJson, BuildOptions options) {
         Object attributes = TrustNative.read(attributesJson);
         if (attributes == null) throw new Vouch.VouchException("attributes must be a non-empty dict");
         return build(issuer, map("kind", "agentIdentity", "subjectDid", subjectDid, "attributes", attributes), options);
-    }
-
-    /** The same call under the name every Vouch Protocol SDK shares. */
-    public static String buildAgentIdentityCredential(
-            VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options) {
-        return buildAgentIdentity(issuer, subjectDid, attributesJson, options);
     }
 
     private static Map<String, Object> ask(Map<String, Object> request) {
@@ -104,7 +98,7 @@ public final class RootOfTrust {
     }
 
     // Build the unsigned credential in the core, then sign it with one signature.
-    private static String build(VouchAgent signer, Map<String, Object> request, BuildOptions options) {
+    private static String build(AgentIdentity signer, Map<String, Object> request, BuildOptions options) {
         BuildOptions o = options == null ? new BuildOptions() : options;
         request.put("op", "build");
         request.put("issuerDid", signer.did());
@@ -117,7 +111,7 @@ public final class RootOfTrust {
             request.put("credentialStatus", status);
         }
         Object credential = ask(request).get("credential");
-        return Vouch.sign(GuardNative.write(credential), signer.seedB64(), VouchAgent.signerMethod(signer.did()),
+        return Vouch.attachProof(GuardNative.write(credential), signer.seedB64(), AgentIdentity.signerMethod(signer.did()),
                 ProtocolTime.formatProtocolTime(o.created != null ? o.created : Instant.now()));
     }
 
@@ -174,7 +168,7 @@ public final class RootOfTrust {
             if ("key".equals(kind)) {
                 String did = JsonReader.string(question, "did");
                 String key = options.pinnedKeys == null ? null : options.pinnedKeys.get(did);
-                if (key == null) key = VouchAgent.publicKeyForIssuer(did);
+                if (key == null) key = AgentIdentity.publicKeyForIssuer(did);
                 keys.add(map("did", did, "vm", JsonReader.member(question, "vm"), "publicKey", key));
             } else if ("revoked".equals(kind) && options.isRevoked != null) {
                 String which = JsonReader.string(question, "which");

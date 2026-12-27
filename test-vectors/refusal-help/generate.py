@@ -276,7 +276,7 @@ def build():
         core = more[1] if len(more) > 1 else None
         result = verify_delegated_chain(
             credentials,
-            trusted_roots=roots,
+            trusted_root=roots,
             allow_did_resolution=False,
             replay_store=False,
             revoked=revoked,

@@ -143,15 +143,14 @@ def test_a_lesson_is_a_notebook_with_its_outputs_cleared(path):
     assert "/etc/vouch" not in text
 
 
-def test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder():
+def test_the_first_lesson_runs_in_a_throwaway_folder():
     source = "".join("".join(cell["source"]) for cell in _load(FIRST_LESSON)["cells"])
     # It shows the one-line call and the rules in Python.
     assert "await assistant.call(client, " in source
     assert "await helper.call(client, " in source
     assert "from vouch.policy import Rules" in source
     assert "from vouch import AgentIdentity" in source
-    assert "`Agent` is the same class" in source
-    assert "the note uses the older name, Agent" in source
+    assert "`Agent`" not in source
     assert 'os.environ["VOUCH_DIR"]' in source
     # The folder removes itself, even when a cell fails before the last one.
     assert "tempfile.TemporaryDirectory(" in source

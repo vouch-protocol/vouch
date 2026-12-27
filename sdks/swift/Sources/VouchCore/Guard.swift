@@ -105,7 +105,7 @@ public struct Decision: Sendable {
         code = nil
         switch failure {
         case let failure as GuardFailure: note = failure.rawValue
-        case CoreError.Core(let message): note = Decision.oneLine(message)
+        case VouchError.Core(let message): note = Decision.oneLine(message)
         // Only the kind of any other error: its text may hold anything.
         default: note = String(describing: type(of: failure))
         }

@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from vouch import (
-    Agent,
+    AgentIdentity,
     Call,
     Guard,
     HeartbeatRefused,
@@ -41,7 +41,7 @@ def _own_lineage_dir(tmp_path, monkeypatch):
 
 
 def _agent(**kw):
-    return Agent(persist=False, **kw)
+    return AgentIdentity(persist=False, **kw)
 
 
 def _restart():
@@ -108,7 +108,7 @@ def test_a_second_agent_object_of_one_key_shares_the_session():
     agent = _agent(allow_key_export=True)
     vitals = Vitals(_agent())
     vitals.check(agent.heartbeat(to=vitals.did))
-    twin = Agent.load(agent.private_key_jwk, did=agent.did)
+    twin = AgentIdentity.load(agent.private_key_jwk, did=agent.did)
     heartbeat = twin.heartbeat()
     assert heartbeat["interval_index"] == 1
     assert vitals.check(heartbeat)
@@ -200,7 +200,7 @@ def test_vitals_refuses_a_heartbeat_from_its_own_did():
 
 def test_vitals_refuses_its_own_key_under_another_did():
     agent = _agent(allow_key_export=True)
-    alias = Agent.load(agent.private_key_jwk, did="did:web:vitals.example")
+    alias = AgentIdentity.load(agent.private_key_jwk, did="did:web:vitals.example")
     vitals = Vitals(alias)
     assert vitals.did != agent.did
     with pytest.raises(HeartbeatRefused) as caught:
@@ -297,13 +297,13 @@ def test_a_restart_follows_the_last_session(_own_lineage_dir, mode, delivered):
     agent = _agent(allow_key_export=True)
     lineage.AgentLineageStore(agent.did, _own_lineage_dir, create=True).close()
     vitals = Vitals(_agent(), session_lineage=mode)
-    first = Agent.load(agent.private_key_jwk, did=agent.did)
+    first = AgentIdentity.load(agent.private_key_jwk, did=agent.did)
     opening = first.heartbeat(to=vitals.did)
     assert opening["predecessor"] == "genesis"
     if delivered:
         vitals.check(opening)
     _restart()
-    later = Agent.load(agent.private_key_jwk, did=agent.did)
+    later = AgentIdentity.load(agent.private_key_jwk, did=agent.did)
     heartbeat = later.heartbeat(to=vitals.did)
     assert heartbeat["predecessor"] == {"session": opening["session_id"]}
     assert heartbeat["lineage"]  # the earlier openings ride along
@@ -334,9 +334,9 @@ def test_the_timer_resends_an_unconfirmed_opening_after_a_restart(_own_lineage_d
         return reply
 
     vitals._answer = spy
-    lost = Agent.load(agent.private_key_jwk, did=agent.did).heartbeat(to=vitals.did)
+    lost = AgentIdentity.load(agent.private_key_jwk, did=agent.did).heartbeat(to=vitals.did)
     _restart()
-    later = Agent.load(agent.private_key_jwk, did=agent.did)
+    later = AgentIdentity.load(agent.private_key_jwk, did=agent.did)
     problems = []
     later.start_heartbeats(vitals, every=1, on_problem=problems.append)
     _wait(lambda: len(seen) >= 2)

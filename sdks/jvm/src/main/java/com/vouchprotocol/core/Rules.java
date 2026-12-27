@@ -26,7 +26,7 @@ public final class Rules {
 
     static final String SOURCE = "<rules>";
 
-    private static final String ROOT_TWICE = "name the trusted root once, as trustedRoot or trustedRoots, not both";
+    private static final String ROOT_TWICE = "name the trusted root once";
 
     private final Map<String, Object> document;
     private final GuardNative.Core core;
@@ -73,26 +73,6 @@ public final class Rules {
      */
     public Rules trustedRoot(Collection<String> dids) {
         return trust(Collections.singletonMap("roots", dids), ROOT_TWICE);
-    }
-
-    /**
-     * The same as {@link #trustedRoot(String...)}.
-     *
-     * @param dids one DID or more
-     * @return the new rules
-     */
-    public Rules trustedRoots(String... dids) {
-        return trustedRoot(dids);
-    }
-
-    /**
-     * The same as {@link #trustedRoot(Collection)}.
-     *
-     * @param dids the DIDs. An empty list trusts nobody.
-     * @return the new rules
-     */
-    public Rules trustedRoots(Collection<String> dids) {
-        return trustedRoot(dids);
     }
 
     /**

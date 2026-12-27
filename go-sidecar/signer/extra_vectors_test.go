@@ -329,7 +329,7 @@ func TestTelemetrySpanVector(t *testing.T) {
 				}
 				options := []VerifyOption{WithNow(given.Now), WithoutReplayStore()}
 				if len(given.TrustedRoots) > 0 {
-					options = append(options, WithTrustedRoots(given.TrustedRoots...))
+					options = append(options, WithTrustedRoot(given.TrustedRoots...))
 				}
 				_, _, _, _ = VerifyWithReason(credential, options...)
 			case "live_pass.verify":

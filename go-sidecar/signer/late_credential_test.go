@@ -583,9 +583,9 @@ func TestADeviceChainWhoseLastStepEndsDuringTheCheckIsRefused(t *testing.T) {
 	store := NewMemoryReplayStore(10)
 	c.secondUse(t, func() (bool, string) {
 		result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
-			ReplayStore:  store,
-			Revoked:      func(string) bool { c.lookUp(); return false },
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			ReplayStore: store,
+			Revoked:     func(string) bool { c.lookUp(); return false },
 		})
 		return result.OK, result.Reason
 	})
@@ -681,7 +681,7 @@ func TestAnIdentityThatEndsDuringTheWalkIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{
+	ident, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{
 		SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"},
 		ValidSeconds: int(lateLife / time.Second), ValidFrom: c.start, Created: c.start,
 	})
@@ -777,8 +777,8 @@ func TestASeparateGrantWhoseProofEndsDuringTheCheckIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		return VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
-			ReplayStore:  store,
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			ReplayStore: store,
 			Revoked: func(string) bool {
 				if revokedSlow {
 					c.lookUp()

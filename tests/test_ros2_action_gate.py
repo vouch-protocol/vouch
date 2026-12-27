@@ -627,7 +627,10 @@ def grant_for(operator, delegate, robot_did, **kwargs):
 
 def request_under(delegate, robot_did, grant, **changes):
     return sign_action_request(
-        delegate, robot_did=robot_did, action=dict(IN_SCOPE_ACTION, **changes), parent=grant
+        delegate,
+        robot_did=robot_did,
+        action=dict(IN_SCOPE_ACTION, **changes),
+        parent_credential=grant,
     )
 
 
@@ -788,7 +791,7 @@ class TestOperatorGrants(unittest.TestCase):
             delegate,
             robot_did="did:web:other-robot.example.com",
             action=IN_SCOPE_ACTION,
-            parent=grant,
+            parent_credential=grant,
         )
         decision = core.evaluate(request)
         self.assertEqual(decision.reasons, [grant_rules.GRANT_NOT_FOR_THIS_ROBOT])
@@ -818,7 +821,7 @@ class TestOperatorGrants(unittest.TestCase):
         outcome = verify(
             request,
             allow_did_resolution=False,
-            trusted_roots=[operator.get_did()],
+            trusted_root=[operator.get_did()],
             check_status=False,
             replay_store=False,
         )
@@ -972,7 +975,9 @@ class TestMissingFieldsAreRefused(unittest.TestCase):
         action.pop("zone")
         action["speedMps"] = None
         decision = core.evaluate(
-            sign_action_request(delegate, robot_did=info["did"], action=action, parent=grant)
+            sign_action_request(
+                delegate, robot_did=info["did"], action=action, parent_credential=grant
+            )
         )
         self.assertFalse(decision.allowed)
         self.assertIn("field_missing: speed_mps", decision.reasons)
@@ -1196,7 +1201,7 @@ class TestReplayAcrossRestarts(unittest.TestCase):
         self.assertEqual(replay_store_path_from_params(defaults()), "")
 
     def test_store_file_survives_a_cut_off_write_and_refuses_a_changed_one(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = os.path.join(tempfile.mkdtemp(prefix="vouch-gate-"), "replay.jsonl")
@@ -1216,7 +1221,7 @@ class TestReplayAcrossRestarts(unittest.TestCase):
             lines = handle.read().splitlines()
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("not a replay entry\n" + "\n".join(lines) + "\n")
-        with self.assertRaises(NonceStoreError) as raised:
+        with self.assertRaises(ReplayStoreError) as raised:
             FileReplayStore(path, clock=lambda: 1500.0)
         self.assertIn("not a replay entry", str(raised.exception))
 
@@ -1347,13 +1352,13 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         store.close()
 
     def test_a_full_store_refuses_rather_than_forgets(self):
-        from vouch.replay import NonceStoreFullError
+        from vouch.replay import ReplayStoreFullError
         from vouch_ros2.replaystore import FileReplayStore
 
         store = FileReplayStore(self._path(), clock=lambda: 1000.0, max_entries=3)
         for i in range(3):
             self.assertTrue(store.check_and_mark_sync(f"k{i}", 2000.0))
-        with self.assertRaises(NonceStoreFullError):
+        with self.assertRaises(ReplayStoreFullError):
             store.check_and_mark_sync("k3", 2000.0)
         self.assertFalse(store.check_and_mark_sync("k0", 2000.0))
         store.close()
@@ -1361,7 +1366,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
     def test_after_the_clock_is_set_back_the_store_does_not_guess(self):
         """The clock jumps ahead, entries are dropped, and it is set back, with
         and without a restart in between."""
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         for restarts in (False, True):
@@ -1380,7 +1385,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
                     store.close()
                     store = opened()
                 for key in ("used", "new"):
-                    with self.assertRaisesRegex(NonceStoreError, "clock"):
+                    with self.assertRaisesRegex(ReplayStoreError, "clock"):
                         store.check_and_mark_sync(key, 1600.0)
                 self.assertFalse(store.check_and_mark_sync("ahead", 9100.0))
             moment[0] = 1301.0
@@ -1460,7 +1465,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         restarted.close()
 
     def test_a_planted_link_is_never_written_through(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = self._path()
@@ -1474,18 +1479,18 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         self.assertFalse(os.path.islink(path))
         linked = os.path.join(os.path.dirname(path), "linked.jsonl")
         os.symlink(victim, linked)
-        with self.assertRaises(NonceStoreError):
+        with self.assertRaises(ReplayStoreError):
             FileReplayStore(linked, clock=lambda: 1000.0)
         with open(victim, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "IMPORTANT\n")
 
     def test_two_gates_cannot_share_a_store(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = self._path()
         first = FileReplayStore(path, clock=lambda: 1000.0)
-        with self.assertRaises(NonceStoreError):
+        with self.assertRaises(ReplayStoreError):
             FileReplayStore(path, clock=lambda: 1000.0)
         first.close()
         FileReplayStore(path, clock=lambda: 1000.0).close()

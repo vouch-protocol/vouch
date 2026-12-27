@@ -342,9 +342,9 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 		s, err := VerifyBundleTrust(p.obj("credential"), keys, p.s("payloadHash"), r, now)
 		return subjOrNil(s), err
 	case "verify_custody_transfer":
-		return subjOrNil(VerifyCustodyTransfer(p.obj("credential"), keys, now)), nil
+		return subjOrNil(VerifyBundleCustodyTransfer(p.obj("credential"), keys, now)), nil
 	case "custody_chain_ok":
-		return CustodyChainOk(evidence("transfers"), p.s("bundleId"), p.s("originator")), nil
+		return BundleCustodyChainOk(evidence("transfers"), p.s("bundleId"), p.s("originator")), nil
 	case "sparse_merkle_root":
 		return map[string]any{"root": edgeTree(p.strs("revokedIds")).RootMultibase()}, nil
 	case "build_non_revocation_proof":
@@ -438,7 +438,7 @@ func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
 		if v, ok := p.m["previousCustodian"].(string); ok {
 			prev = &v
 		}
-		return BuildCustodyTransfer(s, p.s("bundleId"), prev, p.i("epoch"))
+		return BuildBundleCustodyTransfer(s, p.s("bundleId"), prev, p.i("epoch"))
 	case "build_revocation_accumulator_root":
 		return BuildRevocationAccumulatorRoot(s, edgeTree(p.strs("revokedIds")), p.i("epoch"))
 	case "build_conditional_revocation":
@@ -447,7 +447,7 @@ func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
 		return BuildRevocationRenewal(s, p.s("targetCredentialId"), p.s("subjectDid"), p.i("renewalEpoch"))
 	case "build_robot_identity":
 		t, _ := time.Parse(time.RFC3339, p.s("validFrom"))
-		return BuildRobotIdentity(s, BuildRobotIdentityOptions{RobotDID: p.s("robotDid"), HardwareKeyMultibase: p.s("hardwareKeyMultibase"),
+		return BuildRobotIdentityCredential(s, BuildRobotIdentityCredentialOptions{RobotDID: p.s("robotDid"), HardwareKeyMultibase: p.s("hardwareKeyMultibase"),
 			Attributes: p.obj("attributes"), ValidSeconds: int(p.i("validSeconds")), ValidFrom: t, Created: t,
 			CredentialID: p.s("credentialId"), HardwareRootKeyMultibase: p.s("hardwareRootKeyMultibase")})
 	}

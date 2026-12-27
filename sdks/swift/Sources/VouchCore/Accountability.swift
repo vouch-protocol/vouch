@@ -196,7 +196,7 @@ public enum Reasoning {
 
     /// May this chain of limited permissions do this action? The request is
     /// {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
-    /// "rootIssuer"? | "trustedRoots"?, "maxCaveats"?}; the answer is {"ok",
+    /// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
     /// "reason"}. keyOf gives an issuer's key (a Multikey, or nil for none: a
     /// did:key then uses the key it holds). revoked says whether a link id or a
     /// DID is revoked; left out, nothing is. A lookup that throws refuses.

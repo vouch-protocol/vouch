@@ -52,7 +52,7 @@ other tool on the server by its arguments::
 
     SignEachCall(session, target="files", resource={"read_file": "files/{path}"})
 
-Pass ``parent=`` (the grant the agent was handed) to sign under a delegation.
+Pass ``parent_credential=`` (the grant the agent was handed) to sign under a delegation.
 A call outside the grant is not sent: the model gets an error result instead.
 So does a call whose resource cannot be filled from its arguments. These
 refusals come back to the model as the tool's error text, where a plain tool
@@ -160,7 +160,7 @@ class SignEachCall:
             Resource templates the servers publish are not read in this mode,
             so the resource is ``resource=`` or the JCS form of the arguments.
         signer: The agent's signer. Default: the identity ``vouch init`` saved.
-        parent: The grant (or grant chain) the agent was handed, to sign under.
+        parent_credential: The grant (or grant chain) the agent was handed, to sign under.
         target: The target the server checks (the policy's ``target``, by default
             its name). Needed unless ``connections`` is given. With
             ``connections``, a ``{server_name: target}`` map instead (a single
@@ -207,7 +207,7 @@ class SignEachCall:
         connection: Optional[Dict[str, Any]] = None,
         connections: Optional[Mapping[str, Dict[str, Any]]] = None,
         signer: Optional[Signer] = None,
-        parent: Optional[ParentCredential] = None,
+        parent_credential: Optional[ParentCredential] = None,
         target: Optional[Union[str, Mapping[str, str]]] = None,
         resource: Optional[ResourceSpec] = None,
         action: Optional[str] = None,
@@ -258,7 +258,7 @@ class SignEachCall:
         self._connection = connection
         self._connections = connections
         self._signer = signer
-        self._parent = parent
+        self._parent = parent_credential
         self._target = target if isinstance(target, str) else None
         self._targets = targets
         self._resource = resource
@@ -270,7 +270,7 @@ class SignEachCall:
         # How each call is signed: the one signing path AgentIdentity.call shares.
         self._signing = CallSigning(
             signer=signer,
-            parent=parent,
+            parent=parent_credential,
             action=action,
             resource=resource,
             use_published_resource=self._use_published,
@@ -302,7 +302,7 @@ class SignEachCall:
         """What the calls of a tool loaded under ``server_name`` are signed with."""
         settings = {
             "signer": self._signer,
-            "parent": self._parent,
+            "parent_credential": self._parent,
             "action": self._action,
             "target": self._target_for(server_name),
             "resource": self._resource,
@@ -503,7 +503,7 @@ def sign_adapter_tool(
     tool: Any,
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[str] = None,
     target: Optional[str] = None,
     resource: Optional[ResourceSpec] = None,
@@ -561,7 +561,7 @@ def sign_adapter_tool(
         server_name = None
     given = {
         "signer": signer,
-        "parent": parent,
+        "parent_credential": parent_credential,
         "action": action,
         "target": target,
         "resource": resource,
@@ -586,7 +586,7 @@ def sign_adapter_tool(
         session,
         connection=connection,
         signer=settings.get("signer"),
-        parent=settings.get("parent"),
+        parent_credential=settings.get("parent_credential"),
         target=target,
         resource=settings.get("resource"),
         action=settings.get("action"),

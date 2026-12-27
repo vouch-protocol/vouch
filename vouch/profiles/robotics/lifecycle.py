@@ -119,7 +119,7 @@ def verify_ownership_transfer(
     return True, subject
 
 
-def build_custody_head(
+def build_ownership_head(
     robot_signer: Any,
     *,
     robot_did: str,
@@ -164,7 +164,7 @@ def build_custody_head(
     )
 
 
-def verify_custody_chain(
+def verify_ownership_chain(
     transfers: List[Dict[str, Any]],
     public_keys: Dict[str, Any],
     *,
@@ -187,7 +187,7 @@ def verify_custody_chain(
     anyone can sign a first transfer of any robot from themselves).
 
     The end: a chain cut short still links, so the robot's own
-    ``custody_head`` (see :func:`build_custody_head`) must confirm it. The head
+    ``custody_head`` (see :func:`build_ownership_head`) must confirm it. The head
     must verify under the robot's key (from ``public_keys``, or a did:key
     robot's own), name the last transfer and its toOwner, be no older than
     ``max_age_seconds`` (one day by default) and, when ``challenge`` is given,
@@ -226,18 +226,6 @@ def verify_custody_chain(
     if not isinstance(res, dict) or not res.get("ok"):
         return False, None
     return True, res.get("currentOwner")
-
-
-# The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
-# also names who holds a task (custody.py) and which relay carries a data
-# bundle (bundle.py), so these say "ownership". Each is the same function
-# under a second name: both give the same answer.
-
-#: :func:`build_custody_head` by its shared name (``buildOwnershipHead``).
-build_ownership_head = build_custody_head
-
-#: :func:`verify_custody_chain` by its shared name (``verifyOwnershipChain``).
-verify_ownership_chain = verify_custody_chain
 
 
 # ---------------------------------------------------------------------------
@@ -456,8 +444,6 @@ __all__ = [
     "DECOMMISSION_TYPE",
     "build_ownership_transfer",
     "verify_ownership_transfer",
-    "build_custody_head",
-    "verify_custody_chain",
     "build_ownership_head",
     "verify_ownership_chain",
     "build_key_rotation",

@@ -8,7 +8,7 @@ import * as crypto from 'node:crypto';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { Agent, Guard, MemoryReplayStore, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject } from '@vouch-protocol-official/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -25,7 +25,7 @@ afterEach(() => {
 async function served() {
   const lines: string[] = [];
   vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(' ')));
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }] },
     { env: {} },
@@ -64,7 +64,7 @@ describe('a refused call logs the resource digest and the arguments digest apart
   it('the path is a digest of its own, so a reader can check a guess', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(' ')));
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }] },
       { env: {} },

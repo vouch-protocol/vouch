@@ -9,14 +9,14 @@
  * the recommended default for robot credentials, so they stay unforgeable
  * across the robot's whole service life.
  *
- *   - signPq: attach a post-quantum proof set to a robot credential.
+ *   - signRobotPostQuantum: attach a post-quantum proof set to a robot credential.
  *   - verifyRobotCredential: verify a robot credential whether it carries a
  *     classical proof or a proof set, auto-detected from the proof, so a
  *     fleet can move to PQ gradually without breaking the classical
  *     credentials already in the field. The earlier composite proof
  *     (`hybrid-eddsa-mldsa44-jcs-2026`) is refused by every verifier as of
- *     4.0; issue such credentials again as a proof set (migrateToPq).
- *   - migrateToPq: re-sign a fielded robot's classical credential under PQ.
+ *     4.0; issue such credentials again as a proof set (migrateToPostQuantum).
+ *   - migrateToPostQuantum: re-sign a fielded robot's classical credential under PQ.
  *
  * This is the open layer: post-quantum signing, backward-compatible
  * verification, and a software re-signing migration path. Managed PQ key
@@ -102,9 +102,10 @@ function pqVerificationMethods(
 /**
  * Attach a post-quantum proof SET (an `eddsa-jcs-2022` proof plus an
  * `mldsa44-jcs-2024` proof) to a pre-built robot `credential`. Any existing
- * proof is replaced.
+ * proof is replaced. It is a different call from `Signer.signPostQuantum`,
+ * which makes a new credential.
  */
-export async function signPq(
+export async function signRobotPostQuantum(
   credential: Record<string, unknown>,
   signer: Signer
 ): Promise<Record<string, unknown>> {
@@ -114,7 +115,7 @@ export async function signPq(
   }
   const vms = pqVerificationMethods(body, signer);
   // A robot credential's proof set is the Ed25519 and ML-DSA-44 pair.
-  return signer.attachProofHybrid(body, {
+  return signer.attachProofSet(body, {
     ed25519VerificationMethod: vms.ed25519,
     mldsa44VerificationMethod: vms.mldsa44,
     suites: [MLDSA44_CRYPTOSUITE_ID],
@@ -122,7 +123,7 @@ export async function signPq(
 }
 
 /** True when the credential carries a post-quantum proof (decided by the core). */
-export function isPq(credential: Record<string, unknown>): boolean {
+export function isPostQuantum(credential: Record<string, unknown>): boolean {
   try {
     return rcall<boolean>('is_pq', { credential });
   } catch {
@@ -135,7 +136,7 @@ export function isPq(credential: Record<string, unknown>): boolean {
  * both proofs of the proof set must verify. One proof object is refused, the
  * earlier composite proof included. The core verifies.
  */
-export function verifyPq(
+export function verifyRobotPostQuantum(
   credential: Record<string, unknown>,
   ed25519PublicKey: crypto.KeyObject | Record<string, unknown> | string,
   mldsa44PublicKey: Uint8Array | string
@@ -211,27 +212,9 @@ export function verifyRobotCredential(
  * Re-sign a fielded robot's classical `credential` under the post-quantum
  * proof set, preserving its body. The signer holds the robot's current key.
  */
-export async function migrateToPq(
+export async function migrateToPostQuantum(
   credential: Record<string, unknown>,
   signer: Signer
 ): Promise<Record<string, unknown>> {
-  return signPq(credential, signer);
+  return signRobotPostQuantum(credential, signer);
 }
-
-// The names every Vouch Protocol SDK shares for a robot credential's
-// post-quantum signatures. Each is the same function under a second name:
-// both give the same answer. signRobotPostQuantum always makes two signatures
-// (Ed25519 and ML-DSA-44) on a credential you already built. It is a
-// different call from Signer.signHybrid, which makes a new credential.
-
-/** {@link signPq} by its shared name. */
-export const signRobotPostQuantum = signPq;
-
-/** {@link verifyPq} by its shared name. */
-export const verifyRobotPostQuantum = verifyPq;
-
-/** {@link isPq} by its shared name. */
-export const isPostQuantum = isPq;
-
-/** {@link migrateToPq} by its shared name. */
-export const migrateToPostQuantum = migrateToPq;

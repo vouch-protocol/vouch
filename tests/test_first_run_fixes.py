@@ -75,7 +75,7 @@ def _save(domain=None, password=None):
 
 def _verifies(credential, did):
     ok, passport = vouch.verify(
-        credential, trusted_roots=[did], replay_store=False, allow_did_resolution=False
+        credential, trusted_root=[did], replay_store=False, allow_did_resolution=False
     )
     return ok and passport.iss == did
 
@@ -103,7 +103,7 @@ def test_agent_saves_a_locked_file_with_the_passphrase(keystore, monkeypatch, na
 
     monkeypatch.setattr(ks, "KeyringKeyStore", _NoKeyring)
     monkeypatch.setenv(name, PASSPHRASE)
-    agent = vouch.Agent()
+    agent = vouch.AgentIdentity()
     km = KeyManager()
     assert km.is_locked(agent.did)
     assert km.load_identity(agent.did, PASSPHRASE).did == agent.did

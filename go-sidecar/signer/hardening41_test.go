@@ -44,8 +44,8 @@ func TestAParentGrantDigestFromAStrangerIsRefusedWithRootsNamed(t *testing.T) {
 	forged := resignWith(t, cred, id.Seed, stranger.VerificationMethodID())
 	for name, opts := range map[string][]VerifyOption{
 		"no roots":              {WithoutReplayStore()},
-		"roots":                 {WithoutReplayStore(), WithTrustedRoots(root.DID())},
-		"roots, chain rule off": {WithoutReplayStore(), WithTrustedRoots(root.DID()), WithChainOutsideRoots()},
+		"roots":                 {WithoutReplayStore(), WithTrustedRoot(root.DID())},
+		"roots, chain rule off": {WithoutReplayStore(), WithTrustedRoot(root.DID()), WithChainOutsideRoots()},
 	} {
 		if ok, _, reason, _ := VerifyWithReason(forged, opts...); ok {
 			t.Errorf("%s: a forged sub-grant was accepted (%q)", name, reason)
@@ -70,7 +70,7 @@ func TestTheCoreDecidesOnTheReceivedText(t *testing.T) {
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return false
 		}
-		ok, _, _, _ := VerifyWithReason(decoded, WithCredentialText(raw), WithoutReplayStore(), WithTrustedRoots(s.DID()))
+		ok, _, _, _ := VerifyWithReason(decoded, WithCredentialText(raw), WithoutReplayStore(), WithTrustedRoot(s.DID()))
 		return ok
 	}
 	if !accept(text) {

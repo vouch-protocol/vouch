@@ -8,7 +8,7 @@ final class VouchRoboticsTests: XCTestCase {
     private let issuerSeed = Data(repeating: 3, count: 32)
     private let issuerDid = "did:web:assessor.example.com"
     private func signedScope() throws -> String {
-        try VouchRobotics.buildScope(
+        try VouchRobotics.buildPhysicalScopeCredential(
             signerSeed: issuerSeed,
             paramsJson: """
                 {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:r",\
@@ -36,7 +36,7 @@ final class VouchRoboticsTests: XCTestCase {
         """
 
     func testCheckActionAllowsWithinScope() throws {
-        let report = try VouchRobotics.checkAction(
+        let report = try VouchRobotics.checkSignedPhysicalAction(
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),
@@ -46,7 +46,7 @@ final class VouchRoboticsTests: XCTestCase {
     }
 
     func testCheckActionRejectsOverSpeedNearHumans() throws {
-        let report = try VouchRobotics.checkAction(
+        let report = try VouchRobotics.checkSignedPhysicalAction(
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),

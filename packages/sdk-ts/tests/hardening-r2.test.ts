@@ -68,15 +68,15 @@ describe('a post-quantum lookup that fails', () => {
   it('refuses rather than dropping the requirement', async () => {
     const p = party();
     const cred = await p.signer.sign({ intent: INTENT as never });
-    const opts = { replayStore: false as never, trustedRoots: [p.did] };
-    expect((await verify(cred, undefined, { ...opts, mldsa44KeyResolver: () => null })).isValid).toBe(true);
+    const opts = { replayStore: false as never, trustedRoot: [p.did] };
+    expect((await verify(cred, undefined, { ...opts, mldsa44KeyResolver: () => null })).valid).toBe(true);
     const failing = {
       ...opts,
       mldsa44KeyResolver: () => {
         throw new Error('kms down');
       },
     };
-    expect((await verify(cred, undefined, failing)).isValid).toBe(false);
+    expect((await verify(cred, undefined, failing)).valid).toBe(false);
   });
 });
 

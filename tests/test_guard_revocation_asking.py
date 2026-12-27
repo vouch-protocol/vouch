@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from vouch import Agent, Call, Guard, Policy
+from vouch import AgentIdentity, Call, Guard, Policy
 from vouch.exceptions import PolicyError
 from vouch.status import registry as rv
 from vouch.status.registry import (
@@ -27,7 +27,7 @@ from vouch.status.registry import (
     RevocationUnavailable,
 )
 
-AGENT = Agent(persist=False)
+AGENT = AgentIdentity(persist=False)
 CALL = Call(action="read", resource="r/x")
 
 

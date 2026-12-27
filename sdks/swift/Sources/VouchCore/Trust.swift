@@ -34,7 +34,7 @@ public struct TrustEntropyError: Error, LocalizedError, CustomStringConvertible 
 }
 
 private func coreMessage(_ error: Error) -> String {
-    if case CoreError.Core(let message) = error { return message }
+    if case VouchError.Core(let message) = error { return message }
     return String(describing: error)
 }
 
@@ -88,7 +88,7 @@ private func micros(_ date: Date) -> String {
     let at = date.timeIntervalSince1970
     let seconds = at.rounded(.down)
     let rest = min(999_999, Int((at - seconds) * 1_000_000))
-    let whole = VouchAgent.iso(Date(timeIntervalSince1970: seconds)).dropLast()
+    let whole = AgentIdentity.iso(Date(timeIntervalSince1970: seconds)).dropLast()
     return "\(whole).\(String(String(1_000_000 + rest).dropFirst()))Z"
 }
 
@@ -152,7 +152,7 @@ public enum ProtocolTime {
 
     /// "YYYY-MM-DDTHH:MM:SSZ", whole seconds, UTC.
     public static func formatProtocolTime(_ date: Date) -> String {
-        VouchAgent.iso(Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)))
+        AgentIdentity.iso(Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)))
     }
 }
 
@@ -652,13 +652,13 @@ public enum RootOfTrust {
     private static let used = MemoryReplayStore()
 
     /// A fresh did:key identity.
-    public static func generateDidKeyIdentity() throws -> VouchAgent {
-        try VouchAgent.create()
+    public static func generateDidKeyIdentity() throws -> AgentIdentity {
+        try AgentIdentity.create()
     }
 
     /// The root's own credential. A nil scope is ["ai-agent", "robot"].
     public static func buildRootOfTrust(
-        _ root: VouchAgent, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()
+        _ root: AgentIdentity, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()
     ) throws -> String {
         var pairs: [(String, Json)] = [("kind", .string("root")), ("name", .string(name))]
         if let scope = scope { pairs.append(("scope", texts(scope))) }
@@ -667,7 +667,7 @@ public enum RootOfTrust {
 
     /// The root recognizes `issuerDid`. Nil actions is ["issueAgentIdentity"].
     public static func buildRecognizedIssuer(
-        _ root: VouchAgent, issuerDid: String, recognizedActions: [String]? = nil,
+        _ root: AgentIdentity, issuerDid: String, recognizedActions: [String]? = nil,
         options: BuildOptions = BuildOptions()
     ) throws -> String {
         var pairs: [(String, Json)] = [("kind", .string("recognizedIssuer")), ("subjectDid", .string(issuerDid))]
@@ -676,8 +676,8 @@ public enum RootOfTrust {
     }
 
     /// A recognized issuer binds an agent's DID to its attributes (a JSON object).
-    public static func buildAgentIdentity(
-        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
+    public static func buildAgentIdentityCredential(
+        _ issuer: AgentIdentity, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
     ) throws -> String {
         guard let attributes = readValue(attributesJson) else {
             throw TrustError(message: "attributes must be a non-empty dict")
@@ -686,13 +686,6 @@ public enum RootOfTrust {
             issuer,
             [("kind", .string("agentIdentity")), ("subjectDid", .string(subjectDid)), ("attributes", attributes)],
             options)
-    }
-
-    /// The same call under the name every Vouch Protocol SDK shares.
-    public static func buildAgentIdentityCredential(
-        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
-    ) throws -> String {
-        try buildAgentIdentity(issuer, subjectDid: subjectDid, attributesJson: attributesJson, options: options)
     }
 
     private static func rule(_ request: Json) throws -> Json {
@@ -704,7 +697,7 @@ public enum RootOfTrust {
     }
 
     // Build the unsigned credential in the core, then sign it with one signature.
-    private static func build(_ signer: VouchAgent, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
+    private static func build(_ signer: AgentIdentity, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
         var pairs = head
         pairs.append(("op", .string("build")))
         pairs.append(("issuerDid", .string(signer.did)))
@@ -719,8 +712,8 @@ public enum RootOfTrust {
         guard let credential = try rule(object(pairs))["credential"] else {
             throw TrustError(message: "no credential was built")
         }
-        return try Vouch.sign(
-            credential.text, seed: signer.seedData, verificationMethod: VouchAgent.signerMethod(signer.did),
+        return try Vouch.attachProof(
+            credential.text, seed: signer.seedData, verificationMethod: AgentIdentity.signerMethod(signer.did),
             created: ProtocolTime.formatProtocolTime(options.created ?? Date()))
     }
 
@@ -773,7 +766,7 @@ public enum RootOfTrust {
             switch question?["kind"]?.string {
             case "key":
                 let did = question?["did"]?.string ?? ""
-                let key = options.pinnedKeys[did] ?? VouchAgent.publicKeyForIssuer(did)
+                let key = options.pinnedKeys[did] ?? AgentIdentity.publicKeyForIssuer(did)
                 keys.append(
                     object([
                         ("did", .string(did)), ("vm", question?["vm"] ?? .null),

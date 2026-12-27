@@ -32,14 +32,14 @@ describe("the DID document's id", () => {
     const { keys, document, check } = await setup();
     const { id: _id, ...noId } = document;
     for (const key of [undefined, keys.publicKeyMultikey]) {
-      expect((await check(document, key)).isValid).toBe(true);
+      expect((await check(document, key)).valid).toBe(true);
       for (const doc of [{ ...document, id: 'did:web:other.example' }, noId, { ...document, id: [DID] }, { ...document, id: null }]) {
-        expect((await check(doc, key)).isValid, JSON.stringify(doc.id)).toBe(false);
+        expect((await check(doc, key)).valid, JSON.stringify(doc.id)).toBe(false);
       }
     }
     // No document at all: the key handed over decides, as in every SDK.
-    expect((await check(undefined, keys.publicKeyMultikey)).isValid).toBe(true);
-    expect((await check(undefined)).isValid).toBe(false);
+    expect((await check(undefined, keys.publicKeyMultikey)).valid).toBe(true);
+    expect((await check(undefined)).valid).toBe(false);
   });
 
   test('the exported lookup still refuses a document of another DID', async () => {

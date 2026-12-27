@@ -7,11 +7,11 @@ from vouch.profiles.robotics import (
     CLASSICAL_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
     SoftwareRootOfTrust,
-    is_pq,
-    migrate_to_pq,
+    is_post_quantum,
+    migrate_to_post_quantum,
     mint_robot_identity,
-    sign_pq,
-    verify_pq,
+    sign_robot_post_quantum,
+    verify_robot_post_quantum,
     verify_robot_credential,
 )
 from vouch.profiles.robotics.identity import ROBOT_IDENTITY_TYPE
@@ -31,11 +31,11 @@ class TestPQSigning(unittest.TestCase):
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="SN-1"
         )
-        return sign_pq(classical, self.robot)
+        return sign_robot_post_quantum(classical, self.robot)
 
     def test_sign_pq_emits_a_proof_set(self):
         cred = self._identity_pq()
-        self.assertTrue(is_pq(cred))
+        self.assertTrue(is_post_quantum(cred))
         proofs = cred["proof"]
         self.assertIsInstance(proofs, list)
         self.assertEqual(
@@ -68,8 +68,8 @@ class TestPQSigning(unittest.TestCase):
             verification_method=self.robot.verification_method_id(),
         )
         self.assertEqual(body["proof"]["cryptosuite"], COMPOSITE_CRYPTOSUITE)
-        self.assertFalse(is_pq(body))
-        self.assertFalse(verify_pq(body, self.kp.public_key_jwk, ml_pub))
+        self.assertFalse(is_post_quantum(body))
+        self.assertFalse(verify_robot_post_quantum(body, self.kp.public_key_jwk, ml_pub))
         self.assertFalse(
             verify_robot_credential(
                 body, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
@@ -77,7 +77,7 @@ class TestPQSigning(unittest.TestCase):
         )
         self.assertFalse(verify_robot_credential(body, {self.kp.did: self.kp.public_key_jwk}))
         # The same body under a proof set verifies.
-        again = migrate_to_pq(body, self.robot)
+        again = migrate_to_post_quantum(body, self.robot)
         self.assertTrue(
             verify_robot_credential(
                 again, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
@@ -87,50 +87,54 @@ class TestPQSigning(unittest.TestCase):
     def test_an_agent_whose_identity_holds_no_pq_key_gets_a_robotics_error(self):
         """No key is made up: the refusal says how to add one, in the error
         robot code catches."""
-        from vouch import Agent
+        from vouch import AgentIdentity
         from vouch.profiles.robotics.identity import RoboticsError
 
-        agent = Agent.from_keypair(self.kp)
+        agent = AgentIdentity.from_keypair(self.kp)
         classical = mint_robot_identity(
             agent.signer, self.root, make="Acme", model="AR-7", serial="SN-1"
         )
         with self.assertRaises(RoboticsError) as refused:
-            sign_pq(classical, agent.signer)
+            sign_robot_post_quantum(classical, agent.signer)
         self.assertIn("agent.add_post_quantum_key()", str(refused.exception))
         self.assertIsNone(getattr(agent.signer, "_mldsa44_secret", None))
 
     def test_an_agent_whose_identity_holds_a_pq_key_signs_with_it(self):
-        from vouch import Agent
+        from vouch import AgentIdentity
         from vouch.keys import new_post_quantum_key
 
         self.kp.additional_keys.append(new_post_quantum_key())
-        agent = Agent.from_keypair(self.kp)
+        agent = AgentIdentity.from_keypair(self.kp)
         classical = mint_robot_identity(
             agent.signer, self.root, make="Acme", model="AR-7", serial="SN-1"
         )
-        cred = sign_pq(classical, agent.signer)
-        self.assertTrue(verify_pq(cred, self.kp.public_key_jwk, self.kp.mldsa44_keypair()[0]))
+        cred = sign_robot_post_quantum(classical, agent.signer)
+        self.assertTrue(
+            verify_robot_post_quantum(cred, self.kp.public_key_jwk, self.kp.mldsa44_keypair()[0])
+        )
 
     def test_pq_credential_verifies(self):
         cred = self._identity_pq()
         ml_pub = self.robot.public_key_mldsa44()
-        self.assertTrue(verify_pq(cred, self.kp.public_key_jwk, ml_pub))
+        self.assertTrue(verify_robot_post_quantum(cred, self.kp.public_key_jwk, ml_pub))
 
     def test_pq_accepts_mldsa_multikey_string(self):
         cred = self._identity_pq()
         ml_multikey = self.robot.public_key_mldsa44_multikey()
-        self.assertTrue(verify_pq(cred, self.kp.public_key_jwk, ml_multikey))
+        self.assertTrue(verify_robot_post_quantum(cred, self.kp.public_key_jwk, ml_multikey))
 
     def test_tampered_pq_credential_fails(self):
         cred = self._identity_pq()
         cred["credentialSubject"]["make"] = "Tampered"
         ml_pub = self.robot.public_key_mldsa44()
-        self.assertFalse(verify_pq(cred, self.kp.public_key_jwk, ml_pub))
+        self.assertFalse(verify_robot_post_quantum(cred, self.kp.public_key_jwk, ml_pub))
 
     def test_wrong_pq_key_fails(self):
         cred = self._identity_pq()
         _, other = _robot("other.example.com")
-        self.assertFalse(verify_pq(cred, self.kp.public_key_jwk, other.public_key_mldsa44()))
+        self.assertFalse(
+            verify_robot_post_quantum(cred, self.kp.public_key_jwk, other.public_key_mldsa44())
+        )
 
 
 class TestDualVerify(unittest.TestCase):
@@ -142,14 +146,14 @@ class TestDualVerify(unittest.TestCase):
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
-        self.assertFalse(is_pq(classical))
+        self.assertFalse(is_post_quantum(classical))
         self.assertTrue(verify_robot_credential(classical, {self.kp.did: self.kp.public_key_jwk}))
 
     def test_dual_verify_handles_hybrid(self):
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
-        pq = sign_pq(classical, self.robot)
+        pq = sign_robot_post_quantum(classical, self.robot)
         ml_pub = self.robot.public_key_mldsa44()
         self.assertTrue(
             verify_robot_credential(
@@ -161,7 +165,7 @@ class TestDualVerify(unittest.TestCase):
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
-        pq = sign_pq(classical, self.robot)
+        pq = sign_robot_post_quantum(classical, self.robot)
         self.assertFalse(verify_robot_credential(pq, {self.kp.did: self.kp.public_key_jwk}))
 
     def test_stripped_pq_proof_set_is_not_downgraded_to_classical(self):
@@ -174,7 +178,7 @@ class TestDualVerify(unittest.TestCase):
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
-        pq = sign_pq(classical, self.robot)
+        pq = sign_robot_post_quantum(classical, self.robot)
         ml_pub = self.robot.public_key_mldsa44()
 
         # The attacker strips the proof set down to just the standalone
@@ -186,7 +190,7 @@ class TestDualVerify(unittest.TestCase):
 
         # The extracted Ed25519 proof is itself genuine, so it is not detected
         # as a post-quantum credential any more.
-        self.assertFalse(is_pq(stripped))
+        self.assertFalse(is_post_quantum(stripped))
 
         # A caller that requires post-quantum (passes the ML-DSA-44 key) must
         # reject the downgraded credential.
@@ -206,10 +210,10 @@ class TestMigration(unittest.TestCase):
         kp, robot = _robot()
         root = SoftwareRootOfTrust(kind="TPM")
         classical = mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-9")
-        self.assertFalse(is_pq(classical))
+        self.assertFalse(is_post_quantum(classical))
 
-        migrated = migrate_to_pq(classical, robot)
-        self.assertTrue(is_pq(migrated))
+        migrated = migrate_to_post_quantum(classical, robot)
+        self.assertTrue(is_post_quantum(migrated))
         # The credential body is preserved, only the proof changed.
         self.assertEqual(migrated["credentialSubject"], classical["credentialSubject"])
         self.assertEqual(migrated["type"], classical["type"])

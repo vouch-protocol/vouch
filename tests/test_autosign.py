@@ -231,7 +231,7 @@ class TestDelegation:
 
         # The call's intent must sit inside the grant: same action and target,
         # a sub-resource of the granted resource.
-        @signed(action="charge", target="api.bank", resource="invoices/42", parent=grant)
+        @signed(action="charge", target="api.bank", resource="invoices/42", parent_credential=grant)
         def charge_invoice(invoice_id):
             return current_credential()
 
@@ -242,7 +242,7 @@ class TestDelegation:
         assert chain[0]["subject"] == env_identity.did
         # The agent's credential verifies under its own key, and its chain
         # verifies against the principal's key.
-        ok, _ = Verifier.verify(cred, pubkey, trusted_roots={kp.did: kp.public_key_jwk})
+        ok, _ = Verifier.verify(cred, pubkey, trusted_root={kp.did: kp.public_key_jwk})
         assert ok
 
     def test_narrowing_is_enforced_no_widened_credential(self, env_identity, principal):
@@ -263,7 +263,7 @@ class TestDelegation:
         autosign._current_credential.set(None)
         ran = []
 
-        @signed(action="charge", target="api.bank", resource="payroll", parent=grant)
+        @signed(action="charge", target="api.bank", resource="payroll", parent_credential=grant)
         def overreach():
             ran.append(1)
             return "ran"
@@ -285,7 +285,7 @@ class TestDelegation:
             signer=psigner,
         )
 
-        @signed(action="charge", target="api.bank", resource="invoices/42", parent=grant)
+        @signed(action="charge", target="api.bank", resource="invoices/42", parent_credential=grant)
         def ok_call():
             return current_credential()
 

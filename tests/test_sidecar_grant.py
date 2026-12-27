@@ -80,7 +80,7 @@ def _verifies_under(root_pair, url, credential):
     return vouch.verify(
         credential,
         public_key=agent_key,
-        trusted_roots=[root_pair.did],
+        trusted_root=[root_pair.did],
         key_resolver=lambda did: root_pair.public_key_jwk if did == root_pair.did else None,
         replay_store=False,
         allow_did_resolution=False,

@@ -335,7 +335,7 @@ func TestFlatVectorFleet(t *testing.T) {
 				}
 				roots[did] = raw
 			}
-			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true})
+			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true})
 			if r.OK != (c.Expected == nil) {
 				t.Fatalf("ok = %v (%s), want %v", r.OK, r.Reason, c.Expected == nil)
 			}

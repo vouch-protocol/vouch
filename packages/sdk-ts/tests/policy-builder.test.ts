@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { Guard } from '../src/guard/engine';
 import { PolicyError, policyFromObject, resolvePolicy } from '../src/policy';
 import { Rules, type RuleOptions, type RulesOptions } from '../src/policy/builder';
@@ -214,9 +214,6 @@ describe('a mistake', () => {
   });
 
   it('is a trusted root given twice', () => {
-    const both = /name the trusted root once, as trustedRoot or trustedRoots, not both/;
-    expect(() => new Rules({ trustedRoot: DID, trustedRoots: [DID] })).toThrow(both);
-    expect(() => new Rules({ trustedRoot: [], trustedRoots: DID })).toThrow(both);
     expect(() => new Rules({ trustedRoot: DID, trust: { roots: [DID] } })).toThrow('trust.roots is given twice');
     expect(() => new Rules({ issuers: [DID], trust: { issuers: [] } })).toThrow('trust.issuers is given twice');
     expect(() => new Rules({ rules: [] } as unknown as RulesOptions)).toThrow('add rules with .allow(...)');
@@ -227,11 +224,8 @@ describe('the trusted root', () => {
   it.each<[string, RulesOptions]>([
     ['one DID', { trustedRoot: DID }],
     ['a list', { trustedRoot: [DID] }],
-    ['the other name', { trustedRoots: [DID] }],
-    ['the other name, one DID', { trustedRoots: DID }],
     ['in trust', { trust: { roots: [DID] } }],
     ['beside the rest of trust', { trustedRoot: DID, trust: { acceptDelegates: true } }],
-    ['one of them with no value', { trustedRoot: DID, trustedRoots: undefined }],
   ])('is read as %s', (_name, options) => {
     expect(new Rules(options).trust.roots).toEqual([DID]);
   });
@@ -285,15 +279,15 @@ describe('in place of a policy', () => {
   });
 
   it('runs a guard, for a grant from the trusted root', async () => {
-    const [boss, helper, stranger] = await Promise.all([1, 2, 3].map(() => Agent.create(undefined, { persist: false })));
+    const [boss, helper, stranger] = await Promise.all([1, 2, 3].map(() => AgentIdentity.create(undefined, { persist: false })));
     const rules = new Rules({ target: 'crm', trustedRoot: boss.did, checks: { revocation: false } }).allow('read', {
       resource: 'customers/**',
     });
     const guard = new Guard(rules, { replayStore: new MemoryReplayStore() });
     const ask = { action: 'read', target: 'crm', resource: 'customers/7' };
-    const grant = async (from: Agent, resource: string) =>
+    const grant = async (from: AgentIdentity, resource: string) =>
       (await from.delegate({ action: 'read', target: 'crm', resource, to: helper.did })) as never;
-    const under = async (from: Agent, resource = 'customers') =>
+    const under = async (from: AgentIdentity, resource = 'customers') =>
       helper.sign({ ...ask, parentCredential: await grant(from, resource) });
     const good = await under(boss);
     const call = { action: 'read', resource: 'customers/7' };

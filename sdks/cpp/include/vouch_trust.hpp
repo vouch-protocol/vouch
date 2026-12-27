@@ -747,7 +747,7 @@ inline std::string build_recognized_issuer(const TrustSigner& root, const std::s
 }
 
 // A recognized issuer binds an agent's DID to its attributes (a JSON object).
-inline std::string build_agent_identity(const TrustSigner& issuer, const std::string& subject_did,
+inline std::string build_agent_identity_credential(const TrustSigner& issuer, const std::string& subject_did,
                                         const std::string& attributes_json,
                                         const TrustBuildOptions& options = TrustBuildOptions()) {
   detail::Json request = detail::Json::object();
@@ -755,12 +755,6 @@ inline std::string build_agent_identity(const TrustSigner& issuer, const std::st
   request.set("subjectDid", detail::Json::text(subject_did));
   request.set("attributes", detail::Json::parse(attributes_json));
   return detail_::build(issuer, request, options);
-}
-
-inline std::string build_agent_identity_credential(const TrustSigner& issuer, const std::string& subject_did,
-                                                   const std::string& attributes_json,
-                                                   const TrustBuildOptions& options = TrustBuildOptions()) {
-  return build_agent_identity(issuer, subject_did, attributes_json, options);
 }
 
 namespace detail_ {

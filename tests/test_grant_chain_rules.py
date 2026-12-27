@@ -128,15 +128,15 @@ def chain(p):
 def _every_path(cred, holder: Signer, roots):
     """The reason each Python verifier gives (None when it accepts)."""
     key = holder.get_public_key_multikey()
-    out = {"verify_delegation_chain": verify_delegation_chain(cred, trusted_roots=roots)}
-    outcome = Verifier.verify(cred, public_key=key, trusted_roots=roots, replay_store=False)
+    out = {"verify_delegation_chain": verify_delegation_chain(cred, trusted_root=roots)}
+    outcome = Verifier.verify(cred, public_key=key, trusted_root=roots, replay_store=False)
     out["Verifier.verify"] = None if outcome.valid else outcome.reason
     # did:key issuers: the key comes from the DID itself.
     checked = Verifier(allow_did_resolution=False).check_vouch_credential(
-        cred, trusted_roots=roots, replay_store=False
+        cred, trusted_root=roots, replay_store=False
     )
     out["check_vouch_credential"] = None if checked.valid else checked.reason
-    module = vouch.verify(cred, trusted_roots=roots, replay_store=False)
+    module = vouch.verify(cred, trusted_root=roots, replay_store=False)
     out["vouch.verify"] = None if module.valid else module.reason
     shape = Verifier.check_structure_only(cred)
     out["check_structure_only"] = None if shape.valid else shape.reason
@@ -145,7 +145,7 @@ def _every_path(cred, holder: Signer, roots):
         return await Verifier.averify(
             cred,
             public_key=key,
-            trusted_roots=roots,
+            trusted_root=roots,
             allow_did_resolution=False,
             replay_store=False,
         )
@@ -209,7 +209,7 @@ def test_a_sub_grant_alone_verifies_and_its_passport_names_the_parent(p, chain):
     ).passport
     assert root_passport.parent_grant_digest is None
     leaf = p["b"].sign(intent=_ci(), parent_credential=grant_chain(g1, g2))
-    ok, leaf_passport = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    ok, leaf_passport = vouch.verify(leaf, trusted_root=[root.did], replay_store=False)
     assert ok and leaf_passport.parent_grant_digest is None
 
 
@@ -224,7 +224,7 @@ def _roots(*signers: Signer) -> dict:
 
 def _fleet(creds, roots):
     return verify_delegated_chain(
-        creds, trusted_roots=roots, allow_did_resolution=False, replay_store=False
+        creds, trusted_root=roots, allow_did_resolution=False, replay_store=False
     )
 
 
@@ -421,7 +421,7 @@ def test_a_chain_built_by_the_signer_passes_its_own_check(p, chain):
     g3 = b.sign(intent=_gi(c.did), parent_credential=grant_chain(chain["g1"], chain["g2"]))
     handoff = grant_chain(grant_chain(chain["g1"], chain["g2"]), g3)
     leaf = c.sign(intent=_ci(), parent_credential=handoff, valid_seconds=86400)
-    assert verify_delegation_chain(leaf, trusted_roots=[p["root"].did]) is None
+    assert verify_delegation_chain(leaf, trusted_root=[p["root"].did]) is None
 
 
 @pytest.mark.parametrize(
@@ -481,7 +481,7 @@ def test_an_issuer_object_is_carried_as_its_id(p):
     grant = _resign(root, grant)
     cred = a.sign(intent=_ci(), parent_credential=grant, valid_seconds=60)
     assert cred["credentialSubject"]["delegationChain"][0]["issuer"] == root.did
-    assert verify_delegation_chain(cred, trusted_roots=[root.did]) is None
+    assert verify_delegation_chain(cred, trusted_root=[root.did]) is None
 
 
 @pytest.mark.parametrize("issuer", [42, {"id": 5}, {"name": "Root"}, ["did:key:z"]])
@@ -551,7 +551,7 @@ def test_cli_sign_with_a_delegatee_under_a_parent_prints_the_grant_chain(p, chai
     longer.write_text(json.dumps(out))
     assert cli.main(["sign", json.dumps(_ci()), "--json", "--parent", str(longer), *_who(c)]) == 0
     cred = json.loads(capsys.readouterr().out)
-    assert verify_delegation_chain(cred, trusted_roots=[root.did]) is None
+    assert verify_delegation_chain(cred, trusted_root=[root.did]) is None
     # Without a delegatee the output is the credential, as before.
     assert cli.main(["sign", json.dumps(_ci()), "--json", "--parent", str(handed), *_who(b)]) == 0
     assert isinstance(json.loads(capsys.readouterr().out), dict)
@@ -728,7 +728,7 @@ def test_fleet_refuses_a_non_object_anywhere_before_any_other_rule(p, chain):
 
 @pytest.mark.parametrize("value", [5, 2.5, True], ids=["int", "float", "bool"])
 def test_fleet_refuses_a_chain_that_is_not_iterable(value):
-    result = verify_delegated_chain(value, trusted_roots={}, allow_did_resolution=False)
+    result = verify_delegated_chain(value, trusted_root={}, allow_did_resolution=False)
     assert not result.ok
     assert result.reason == "the chain is not a list of credentials"
 
@@ -886,7 +886,7 @@ def test_a_post_quantum_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p):
     pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
     root, a, b = p["root"], p["a"], p["b"]
     with pytest.raises(ValueError) as e:
-        a.sign_hybrid(intent=_gi(b.did), parent_credential=_nan_grant(root, _gi(a.did)))
+        a.sign_post_quantum(intent=_gi(b.did), parent_credential=_nan_grant(root, _gi(a.did)))
     assert str(e.value) == PLAIN_JSON
 
 
@@ -916,7 +916,7 @@ def test_credential_delegation_chain_reads_each_grant(p, chain, _home):
     root, b = p["root"], p["b"]
     g1, g2 = chain["g1"], chain["g2"]
     leaf = b.sign(intent=_ci(), parent_credential=grant_chain(g1, g2), valid_seconds=60)
-    ok, passport = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    ok, passport = vouch.verify(leaf, trusted_root=[root.did], replay_store=False)
     assert ok
     read = Credential(leaf).delegation_chain
     assert read == passport.delegation_chain
@@ -956,9 +956,9 @@ def test_credential_verify_takes_trusted_roots(p, chain, _home):
     wrapped = Credential(leaf)
     ok, _ = wrapped.verify(allow_did_resolution=False)
     assert not ok
-    ok, passport = wrapped.verify(allow_did_resolution=False, trusted_roots=[root.did])
+    ok, passport = wrapped.verify(allow_did_resolution=False, trusted_root=[root.did])
     assert ok and passport.delegation_chain[0].issuer == root.did
-    ok, _ = wrapped.verify(allow_did_resolution=False, trusted_roots=[p["root2"].did])
+    ok, _ = wrapped.verify(allow_did_resolution=False, trusted_root=[p["root2"].did])
     assert not ok
 
 
@@ -1161,7 +1161,7 @@ def test_a_proof_value_that_is_not_a_string_binds_as_empty(p, chain, value):
     leaf = p["a"].sign(intent=_ci(), parent_credential=chain["g1"], valid_seconds=60)
     leaf["credentialSubject"]["delegationChain"][0]["parentCredential"] = grant
     assert Credential(leaf).delegation_chain[0].parent_proof_value == ""
-    assert verify_delegation_chain(leaf, trusted_roots=[p["root"].did]) is not None
+    assert verify_delegation_chain(leaf, trusted_root=[p["root"].did]) is not None
 
 
 def test_the_binding_reads_no_proof_as_empty():

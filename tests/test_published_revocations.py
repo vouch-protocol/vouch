@@ -21,7 +21,7 @@ from vouch import Call, Guard, KeyPair, Policy, Signer, generate_identity
 from vouch import cli
 from vouch.keys import KeyManager
 from vouch.net.fetch import default_fetcher
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status import _issued
 from vouch.status.list import StatusList
 
@@ -97,7 +97,7 @@ def ask(agent, grant, owner, document=None):
     }
     guard = Guard(
         Policy.from_dict(policy),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         status_fetch=lambda url: json.loads(listed(url).read_text()),
         did_fetch=lambda did: document,
     )
@@ -703,7 +703,7 @@ def test_a_new_list_on_the_website_counts_at_the_next_call(run, owner, agent, mo
         rules = [{"did": "*", "allow": [{**rule, "tier": tier}]}]
         trust = {"roots": [owner.did]}
         policy = {"version": 1, "target": "files", "trust": trust, "rules": rules}
-        return Guard(Policy.from_dict(policy), replay_store=MemoryNonceTracker())
+        return Guard(Policy.from_dict(policy), replay_store=MemoryReplayStore())
 
     def answer(guard):
         decision = guard.check(agent.sign(INTENT, parent_credential=grant), CALL)

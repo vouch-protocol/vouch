@@ -45,7 +45,7 @@ Every guarded tool's listing says what to sign, in its ``_meta`` under
 ``com.vouch-protocol/intent``: ``{"resource": "reports/{path}"}`` for a
 template, ``{"arguments": "all"}`` for a tool that signs all its arguments, and
 ``"amount"`` beside either when the tool names one. A ``resource=`` function
-says nothing there, as only the server can run it. ``Agent.call`` reads this
+says nothing there, as only the server can run it. ``AgentIdentity.call`` reads this
 listing and signs exactly what it says.
 
 ``guard_server(server, guard=...)`` guards a server that is already built: an

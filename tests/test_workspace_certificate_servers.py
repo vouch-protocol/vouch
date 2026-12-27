@@ -28,7 +28,7 @@ import pytest
 from _spiffe_kit import Authority
 from cryptography.hazmat.primitives import serialization
 
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.guard import Guard
 from vouch.guard.fastapi import RouteGuard
 from vouch.identity import spiffe
@@ -123,7 +123,7 @@ class Site:
             "impostor",
             self.other_ca.svid(uris=["spiffe://example.org/alice"], **self.times),
         )
-        self.alice, self.bob = Agent(persist=False), Agent(persist=False)
+        self.alice, self.bob = AgentIdentity(persist=False), AgentIdentity(persist=False)
         self.bindings = [
             spiffe.issue_binding(self.alice.signer, "spiffe://example.org/alice"),
             spiffe.issue_binding(self.bob.signer, "spiffe://example.org/bob"),

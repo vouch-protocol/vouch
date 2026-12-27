@@ -47,7 +47,7 @@ from vouch.profiles.robotics import (
     hash_fused_output,
     mint_robot_identity,
     report_digest,
-    sign_pq,
+    sign_robot_post_quantum,
 )
 
 ROBOT_SEED = bytes(range(32))
@@ -82,7 +82,7 @@ def main():
     # Post-quantum: the same robot identity re-signed under the hybrid
     # classical-plus-ML-DSA-44 cryptosuite. Other languages verify it (the ML-DSA
     # key is generated at build time and pinned alongside the credential).
-    pq_identity = sign_pq(dict(identity), signer)
+    pq_identity = sign_robot_post_quantum(dict(identity), signer)
     robot_mldsa44_public_multikey = signer.public_key_mldsa44_multikey()
 
     config = {"temperature": 0.0, "max_torque": 12.5, "guardrails": ["no_humans_zone"]}

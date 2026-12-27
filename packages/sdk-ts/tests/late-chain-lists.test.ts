@@ -14,7 +14,7 @@ import {
   MemoryReplayStore,
   Signer,
   StatusList,
-  buildAgentIdentity,
+  buildAgentIdentityCredential,
   buildProof,
   buildRecognizedIssuer,
   buildRootOfTrust,
@@ -136,7 +136,7 @@ describe('a fleet chain', () => {
       const moving = slowOne === 'the store' ? mark : asked;
       const check = () =>
         verifyDelegatedChain([grant, credential(device, 60, INTENT)], {
-          trustedRoots: { [root.did]: root.multikey },
+          trustedRoot: { [root.did]: root.multikey },
           revoked: (who: string) => who === device.did && asked(),
           replayStore: store,
         });
@@ -185,7 +185,7 @@ describe('an identity chain', () => {
         validSeconds: life('recognized'),
         validFrom: at(0),
       });
-      const identity = await buildAgentIdentity(issuer, {
+      const identity = await buildAgentIdentityCredential(issuer, {
         subjectDid: agent.getDid(),
         attributes: { owner: 'Acme' },
         validSeconds: life('identity'),
@@ -232,7 +232,7 @@ describe('an identity chain', () => {
         validSeconds: YEAR,
         validFrom: at(0),
       });
-      const identity = await buildAgentIdentity(issuer, {
+      const identity = await buildAgentIdentityCredential(issuer, {
         subjectDid: agent.did,
         attributes: { owner: 'Acme' },
         validSeconds: YEAR,
@@ -257,7 +257,7 @@ describe('an identity chain', () => {
           rootCredential,
           actionCredential: credential(agent, 60, INTENT, status),
           replayStore: store,
-          trustedRoots: agentDid === 'did:web' ? { [agent.did]: jwk } : undefined,
+          pinnedKeys: agentDid === 'did:web' ? { [agent.did]: jwk } : undefined,
         });
 
       vi.setSystemTime(at(100 + SKEW - 1));

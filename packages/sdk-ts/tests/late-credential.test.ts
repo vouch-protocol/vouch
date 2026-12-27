@@ -13,7 +13,7 @@ import * as crypto from 'crypto';
 import { vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   StatusList,
@@ -475,11 +475,11 @@ describe('verify and the chains', () => {
       const check = () => run({ fetchDidDocument: async (url: string) => fetch(url) });
       const first = await check();
       // The three share a store where they can, so only the first of them is new.
-      if (!first.isValid) expect(first.error).toBe('this credential was already used');
+      if (!first.valid) expect(first.reason).toBe('this credential was already used');
       vi.setSystemTime(at(BEFORE));
       fetch.to = AFTER;
       const during = await check();
-      expect([during.isValid, during.error]).toEqual([false, EXPIRED]);
+      expect([during.valid, during.reason]).toEqual([false, EXPIRED]);
     }
   });
 
@@ -490,7 +490,7 @@ describe('verify and the chains', () => {
     const options = { fetchDidLog: async () => fetch(), replayStore: forgetful() };
     const credential = signed(issuer);
     const [first, during] = await twice(() => verify(credential, undefined, options), fetch);
-    expect([first.isValid, during.isValid, during.error]).toEqual([true, false, EXPIRED]);
+    expect([first.valid, during.valid, during.reason]).toEqual([true, false, EXPIRED]);
   });
 
   test('when a resolver, the status list or the store is slow', async () => {
@@ -500,14 +500,14 @@ describe('verify and the chains', () => {
     const credential = signed(agent);
     const options = { keyResolver: () => resolver(), allowDidResolution: false, replayStore: store };
     const [first, during] = await twice(() => verify(credential, undefined, options), resolver);
-    expect([first.isValid, during.isValid, during.error]).toEqual([true, false, EXPIRED]);
+    expect([first.valid, during.valid, during.reason]).toEqual([true, false, EXPIRED]);
 
     vi.setSystemTime(at(0));
     const { root, credential: chained, list } = company();
     const fetch = slow(() => list);
-    const lists = { trustedRoots: [root.did], fetchStatusList: async () => fetch(), replayStore: store };
+    const lists = { trustedRoot: [root.did], fetchStatusList: async () => fetch(), replayStore: store };
     const [one, two] = await twice(() => verify(chained, undefined, lists), fetch);
-    expect([one.isValid, two.isValid, two.error]).toEqual([true, false, EXPIRED]);
+    expect([one.valid, two.valid, two.reason]).toEqual([true, false, EXPIRED]);
 
     vi.setSystemTime(at(0));
     const plain = newKey();
@@ -516,12 +516,12 @@ describe('verify and the chains', () => {
     const again = signed(plain);
     // The store still holds the key just past the end: a second use is a replay.
     const [a, b] = await twice(() => verify(again, plain.multikey, slowly), mark);
-    expect([a.isValid, b.isValid, b.error]).toEqual([true, false, 'this credential was already used']);
+    expect([a.valid, b.valid, b.reason]).toEqual([true, false, 'this credential was already used']);
     // Once the store has let go of the key, the check after it refuses.
     vi.setSystemTime(at(0));
     const later = signed(plain);
     const [c, e] = await twice(() => verify(later, plain.multikey, slowly), mark, FORGOTTEN);
-    expect([c.isValid, e.isValid, e.error]).toEqual([true, false, EXPIRED]);
+    expect([c.valid, e.valid, e.reason]).toEqual([true, false, EXPIRED]);
   });
 
   test('with no replay store, a credential that ended is refused', async () => {
@@ -531,7 +531,7 @@ describe('verify and the chains', () => {
     resolver.to = AFTER;
     const options = { keyResolver: () => resolver(), allowDidResolution: false, replayStore: false as const };
     const outcome = await verify(signed(agent), undefined, options);
-    expect([outcome.isValid, outcome.error]).toEqual([false, EXPIRED]);
+    expect([outcome.valid, outcome.reason]).toEqual([false, EXPIRED]);
   });
 
   test('another call that let go of ended keys meanwhile makes no difference', async () => {
@@ -549,10 +549,10 @@ describe('verify and the chains', () => {
       return agent.multikey;
     };
     const check = () => verify(credential, undefined, { keyResolver, allowDidResolution: false, replayStore: store });
-    expect((await check()).isValid).toBe(true);
+    expect((await check()).valid).toBe(true);
     vi.setSystemTime(at(BEFORE));
     late = true;
-    expect((await check()).isValid).toBe(false);
+    expect((await check()).valid).toBe(false);
   });
 
   test('a time the caller fixed stays fixed', async () => {
@@ -570,16 +570,16 @@ describe('verify and the chains', () => {
     };
     const check = (seconds: number, replayStore: ReplayStore | false) =>
       verify(credential, undefined, { keyResolver, allowDidResolution: false, replayStore, now: at(seconds) });
-    for (takes of [0, 5000, 40_000]) expect((await check(LIFE + SKEW, false)).isValid).toBe(true);
+    for (takes of [0, 5000, 40_000]) expect((await check(LIFE + SKEW, false)).valid).toBe(true);
     takes = 5000;
-    expect((await check(LIFE, new MemoryReplayStore())).isValid).toBe(true);
+    expect((await check(LIFE, new MemoryReplayStore())).valid).toBe(true);
     const outcome = await check(BEFORE, new MemoryReplayStore());
-    expect([outcome.isValid, outcome.error]).toEqual([false, EXPIRED]);
+    expect([outcome.valid, outcome.reason]).toEqual([false, EXPIRED]);
     // Part of a second counts too.
     takes = 250;
-    expect((await check(LIFE + SKEW - 5, new MemoryReplayStore())).isValid).toBe(true);
+    expect((await check(LIFE + SKEW - 5, new MemoryReplayStore())).valid).toBe(true);
     const late = await check(LIFE + SKEW - 0.1, new MemoryReplayStore());
-    expect([late.isValid, late.error]).toEqual([false, EXPIRED]);
+    expect([late.valid, late.reason]).toEqual([false, EXPIRED]);
   });
 
   test('a shared store with a fixed time is asked at that time', async () => {
@@ -599,7 +599,7 @@ describe('verify and the chains', () => {
       return agent.multikey;
     };
     const result = await verify(signed(agent), undefined, { keyResolver, allowDidResolution: false, replayStore: store, now: at(0) });
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
     expect(asked).toEqual([at(0).getTime()]);
   });
 
@@ -637,14 +637,14 @@ describe('verify and the chains', () => {
   });
 
   test('a device chain whose last step ends during the check', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await enrollDevice(root, { deviceDid: device.did, ...INTENT });
     const action = await device.sign({ ...INTENT, parentCredential: grant, validSeconds: LIFE } as never);
     const asked = slow(() => false);
     const check = (replayStore: ReplayStore | false) =>
       verifyDelegatedChain([grant, action], {
-        trustedRoots: { [root.did]: root.publicKeyJwk },
+        trustedRoot: { [root.did]: root.publicKeyJwk },
         // The last question asked, once every signature was checked.
         revoked: (who: string) => who === (action as unknown as Obj).id && asked(),
         replayStore,
@@ -685,7 +685,7 @@ describe('verify and the chains', () => {
       const timed = { ...action, validFrom: iso(now), validUntil: iso(new Date(now.getTime() + 40_000)) };
       const actionCred = { ...timed, proof: buildProof(timed, { privateKey: device.priv, verificationMethod: device.method, created: now }) };
       return verifyDelegatedChain([grant, actionCred], {
-        trustedRoots: { [root.did]: root.multikey },
+        trustedRoot: { [root.did]: root.multikey },
         revoked: (who: string) => who === device.did && asked(),
         checkStatus: false,
         replayStore,
@@ -717,10 +717,10 @@ describe('verify and the chains', () => {
     const credential = signed(agent);
     const check = (seconds: number, replayStore: ReplayStore | false) =>
       verify(credential, agent.multikey, { replayStore, now: at(seconds) });
-    expect((await check(LIFE + SKEW, false)).isValid).toBe(true);
+    expect((await check(LIFE + SKEW, false)).valid).toBe(true);
     const stored = await check(LIFE + SKEW, new MemoryReplayStore());
-    expect([stored.isValid, stored.error]).toEqual([false, EXPIRED]);
-    expect((await check(LIFE + SKEW - 1, new MemoryReplayStore())).isValid).toBe(true);
+    expect([stored.valid, stored.reason]).toEqual([false, EXPIRED]);
+    expect((await check(LIFE + SKEW - 1, new MemoryReplayStore())).valid).toBe(true);
   });
 
   test('a credential that has ended is not remembered as a first use', async () => {
@@ -838,17 +838,17 @@ describe('a status list or an authority state that stops counting during the che
     const { root, again, list } = company({}, 100);
     const { store, mark } = slowStore();
     const check = () =>
-      verify(again(), undefined, { trustedRoots: [root.did], replayStore: store, fetchStatusList: async () => list });
+      verify(again(), undefined, { trustedRoot: [root.did], replayStore: store, fetchStatusList: async () => list });
     vi.setSystemTime(at(100 + SKEW - 1));
-    expect((await check()).isValid).toBe(true);
+    expect((await check()).valid).toBe(true);
     mark.to = 100 + SKEW + 5;
     vi.setSystemTime(at(100 + SKEW - 1));
     const during = await check();
-    expect([during.isValid, during.error]).toEqual([false, 'delegation_status_unavailable']);
+    expect([during.valid, during.reason]).toEqual([false, 'delegation_status_unavailable']);
     mark.to = undefined;
     vi.setSystemTime(at(100 + SKEW + 5));
     const direct = await check();
-    expect([direct.isValid, direct.error]).toEqual([false, 'delegation_status_unavailable']);
+    expect([direct.valid, direct.reason]).toEqual([false, 'delegation_status_unavailable']);
   });
 
   test('the status list end rule reads every time on the list', () => {

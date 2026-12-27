@@ -25,7 +25,7 @@ JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
 BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
-`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working. (`vouch::AgentIdentity` is new in 4.5.0; on 4.4.1 use `vouch::Agent`)
+`vouch::AgentIdentity` holds an identity and signs with it.
 `AgentIdentity::verify` decides on the Rust core and accepts the agent's own
 credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
@@ -133,14 +133,12 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 
 ## Names shared with the other SDKs
 
-In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.
+In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `trusted_root`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verify_with_roots` for trusted roots.)
-
-- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names. The positional `verify_with_keys`, `verify_with_roots` and `verify_with_root_keys` are the earlier forms.
+- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names.
 - `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `vouch::attach_proof` adds one signature (Ed25519) to a finished credential.
-- `vouch::generate_slhdsa128` makes an SLH-DSA key pair. `vouch::slhdsa128_generate` is its earlier name.
+- `vouch::generate_slhdsa128` makes an SLH-DSA key pair.
 
 ```cpp
 vouch::VerifyOptions options;
@@ -166,7 +164,7 @@ When a chain of grants is refused, or a credential was already used, there is al
 ```cpp
 #include "vouch.hpp"
 
-vouch::Agent agent = vouch::Agent::create("agent.example");
+vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 agent.trust("did:web:partner.example", partner_public_key_b64);   // an issuer you accept
 
 if (agent.verify(credential_json)) {
@@ -175,27 +173,27 @@ if (agent.verify(credential_json)) {
 }
 ```
 
-`Agent::verify` says yes only when all of this is true:
+`AgentIdentity::verify` says yes only when all of this is true:
 
-- The issuer is this agent, or one you named with `Agent::trust`. A did:key counts only once you have named it.
+- The issuer is this agent, or one you named with `AgentIdentity::trust`. A did:key counts only once you have named it.
 - The signature is good, and that issuer's key made it.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
 - It names no status list, or you handed the list over and the credential is not cancelled in it.
 
-`Agent::verify` does not do these things:
+`AgentIdentity::verify` does not do these things:
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
 - **It does not check post-quantum signatures.** It refuses a credential that carries one. `vouch::verify_decision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`Agent::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
-An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Agent::verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `AgentIdentity::verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
 ```cpp
 // You fetched the list. The URL is in credentialStatus.statusListCredential.
@@ -209,9 +207,9 @@ vouch::VerifyOutcome outcome =
 if (!outcome.valid) std::cout << outcome.reason << "\n";
 ```
 
-Fetch a list over https, and only from the website of an issuer you trust. `Agent::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+Fetch a list over https, and only from the website of an issuer you trust. `AgentIdentity::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`Agent::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Audit trail, history and actions that wait
 

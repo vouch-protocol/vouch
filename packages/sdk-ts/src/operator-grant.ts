@@ -68,11 +68,11 @@ export const OTHER_CALL = 'the signer gave back a credential for another call';
 /** What a signer that gave back a credential it gave before is told. */
 export const GIVEN_BEFORE = 'the signer gave back a credential it gave before';
 /**
- * What a signer that gave back a copy of the credential an Agent made for this
+ * What a signer that gave back a copy of the credential an AgentIdentity made for this
  * call is told: the helper above takes the very object back, nothing else.
  */
 export const COPY_GIVEN =
-  'the signer gave back a copy of the credential its Agent made: hand back the very object Agent.sign returned';
+  'the signer gave back a copy of the credential its AgentIdentity made: hand back the very object AgentIdentity.sign returned';
 /** What a signer that gave back a credential its own key did not sign is told. */
 export const NOT_SIGNED = 'the signer gave back a credential it did not sign';
 /** What a signer that gave back a credential that has run out, or starts later, is told. */
@@ -153,13 +153,13 @@ export function checksSoFar(): number {
 /**
  * Take in the credential `id`, or refuse it. `made` is what the signer gave
  * back, and `ours` the copy this check gives back. `handOn`: this is the
- * check in `Under.sign` (inside `Agent.sign` and `sign()`), whose copy a
+ * check in `Under.sign` (inside `AgentIdentity.sign` and `sign()`), whose copy a
  * helper above may use.
  *
  * A helper that called a signer which checked the credential itself (an
- * `Agent`, or an adapter around one) uses it once more: one taken in after
+ * `AgentIdentity`, or an adapter around one) uses it once more: one taken in after
  * `since`, the count when that helper called its signer, and only when the
- * signer gave back the very copy the Agent's check gave back. Any other use
+ * signer gave back the very copy the AgentIdentity's check gave back. Any other use
  * is a second one: a signer that keeps what it gave and hands it to two calls
  * never gets a second use, even when the two calls overlap, and a credential
  * a helper's own check took in is never used again.
@@ -378,7 +378,7 @@ export interface CredentialCheck {
   /** When the credential must be valid; by default, now. */
   now?: Date;
   /**
-   * Only `Under.sign` sets it: the check inside `Agent.sign` and `sign()`,
+   * Only `Under.sign` sets it: the check inside `AgentIdentity.sign` and `sign()`,
    * whose credential goes back to the code that called them. A helper that
    * called one of them may then check the copy it gave back once more. A
    * credential any other check took in is never used again.
@@ -677,7 +677,7 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
 }
 
-/** The DID an `Agent`, a `Signer` or another signer signs as, when it says so. */
+/** The DID an `AgentIdentity`, a `Signer` or another signer signs as, when it says so. */
 function didOf(signer: unknown): string | undefined {
   const known = signer as { getDid?: () => unknown; did?: unknown };
   const did = typeof known?.getDid === 'function' ? known.getDid() : known?.did;

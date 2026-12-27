@@ -90,7 +90,7 @@ final class AgentIdentityParityTests: XCTestCase {
         let wrong: [(String, String, (Data) throws -> Data)] = [
             ("did:web:a.example", other, sign),
             (pair.didKey, multikey, { _ in Data(count: 64) }),
-            (pair.didKey, multikey, { _ in throw CoreError.Core(message: "down") }),
+            (pair.didKey, multikey, { _ in throw VouchError.Core(message: "down") }),
         ]
         for (did, key, signer) in wrong {
             XCTAssertThrowsError(

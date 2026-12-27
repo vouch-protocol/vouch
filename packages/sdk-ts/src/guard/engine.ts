@@ -1305,7 +1305,7 @@ export class Guard {
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
-        trustedRoots: chainRoots(p.trust),
+        trustedRoot: chainRoots(p.trust),
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
@@ -1323,9 +1323,9 @@ export class Guard {
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
-    if (!result.isValid || !result.passport) {
-      let refusal = verifyRefusal(result.error);
-      if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
+    if (!result.valid || !result.passport) {
+      let refusal = verifyRefusal(result.reason);
+      if (result.reason === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
       const entry = (listed === '' ? this.revokedList?.problem : undefined) ?? result.revokedEntry;
       let note = entry ? `revoked_list:${entry}` : result.cause;
@@ -1337,12 +1337,12 @@ export class Guard {
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
       // The log says it ended during the check only when that is why it was refused.
-      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.reason ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
         note = NOTE_ENDED;
       }
       // The help says which check failed when the verifier's answer shows it
       // (a window refusal only when the signature was checked too).
-      const helpCase = verifierHelpCase(result.error, result.cause);
+      const helpCase = verifierHelpCase(result.reason, result.cause);
       // The signed time, which the core gives only when the signature holds.
       const helpTime = result.windowTime;
       return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];

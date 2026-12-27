@@ -59,7 +59,7 @@ describe('the key file', () => {
     const signer = signerFromVouchKey({ VOUCH_KEY: file })!;
     expect(signer.getDid()).toBe(DID);
     expect(Buffer.from(signer.publicKeyMLDSA44()).equals(Buffer.from(pq.publicKey))).toBe(true);
-    const cred = await signer.attachProofHybrid({ '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential'], issuer: DID, credentialSubject: { id: DID } });
+    const cred = await signer.attachProofSet({ '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential'], issuer: DID, credentialSubject: { id: DID } });
     const { createPublicKey } = await import('crypto');
     const ed = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: PYTHON_JWK_X }, format: 'jwk' });
     expect(verifyDualProof(cred, ed, pq.publicKey)).toBe(true);

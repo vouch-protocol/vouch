@@ -10,7 +10,7 @@ import json
 import vouch
 from vouch import Signer, generate_identity
 from vouch.guard import Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 def _pq():
@@ -29,11 +29,11 @@ def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
     other = "spiffe://example.org/agent/evil"
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     g = Guard(
-        pol, replay_store=MemoryNonceTracker(), spiffe=sp.SpiffeBindings([], accept_presented=True)
+        pol, replay_store=MemoryReplayStore(), spiffe=sp.SpiffeBindings([], accept_presented=True)
     )
     presented = sp.issue_binding(s, other)
     d = g.check(
-        json.dumps(s.sign_hybrid(intent)),
+        json.dumps(s.sign_post_quantum(intent)),
         Call("read", "r/1", peer_spiffe_id=other, spiffe_binding=presented),
     )
     assert d.allowed is False
@@ -41,11 +41,11 @@ def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
     mine = "spiffe://example.org/agent/a"
     g2 = Guard(
         pol,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         spiffe=sp.SpiffeBindings([sp.issue_binding(s, mine)]),
     )
     assert g2.check(
-        json.dumps(s.sign_hybrid(intent)), Call("read", "r/1", peer_spiffe_id=mine)
+        json.dumps(s.sign_post_quantum(intent)), Call("read", "r/1", peer_spiffe_id=mine)
     ).allowed
 
 
@@ -94,14 +94,14 @@ def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quan
     peer = "spiffe://example.org/agent/evil"
     g = Guard(
         pol,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         spiffe=sp.SpiffeBindings(
             [], accept_presented=True, key_resolver=lambda did: s.get_public_key_multikey()
         ),
     )
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     d = g.check(
-        json.dumps(s.sign_hybrid(intent)),
+        json.dumps(s.sign_post_quantum(intent)),
         Call("read", "r/1", peer_spiffe_id=peer, spiffe_binding=sp.issue_binding(s, peer)),
     )
     assert (d.allowed, d.reason) == (False, "untrusted issuer")
@@ -112,7 +112,7 @@ def test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof(tmp_path)
 
     k, s = _pq()
     other = generate_identity()
-    grant = s.sign_hybrid(
+    grant = s.sign_post_quantum(
         {"action": "read", "target": "t", "resource": "r/1", "delegatee": other.did},
         valid_seconds=3600,
     )

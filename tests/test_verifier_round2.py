@@ -25,7 +25,7 @@ from vouch.crypto import data_integrity, multikey
 from vouch.did import web as did_web
 from vouch.crypto.ed25519_check import raw_public_key
 from _guard_kit import check_own_call  # noqa: E402
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import Verifier, verify_delegation_chain
 
 INTENT = {"action": "read", "target": "files", "resource": "https://files.example/x"}
@@ -118,14 +118,14 @@ def test_trusted_keys_and_resolvers_cannot_swap_a_did_key():
     victim, mallory = _did_key_signer(), _did_key_signer()
     forged = _forged_as(victim, mallory)
     wrong = {victim.did: mallory.get_public_key_jwk()}
-    assert Verifier(trusted_roots=wrong).check_vouch_credential(forged)[0] is False
+    assert Verifier(trusted_root=wrong).check_vouch_credential(forged)[0] is False
     assert (
         Verifier.verify(forged, key_resolver=lambda d: mallory.get_public_key_multikey())[0]
         is False
     )
     # And the genuine credential is not accepted under a wrong pinned key either.
     good = victim.sign(intent=INTENT)
-    assert Verifier(trusted_roots=wrong).check_vouch_credential(good)[0] is False
+    assert Verifier(trusted_root=wrong).check_vouch_credential(good)[0] is False
 
 
 def test_a_did_key_that_does_not_decode_refuses():
@@ -176,11 +176,11 @@ def test_an_untrusted_or_broken_chain_is_refused_before_any_fetch(fetches):
     leaf, raw = _did_web_chain("did:web:grantor.example", agent)
     docs["did:web:grantor.example"] = _web_doc("did:web:grantor.example", raw)
 
-    outcome = Verifier.verify(leaf, trusted_roots=["did:web:someone-else.example"])
+    outcome = Verifier.verify(leaf, trusted_root=["did:web:someone-else.example"])
     assert outcome[0] is False and not seen
     assert (
         verify_delegation_chain(
-            leaf, trusted_roots=["did:web:someone-else.example"], allow_did_resolution=True
+            leaf, trusted_root=["did:web:someone-else.example"], allow_did_resolution=True
         )
         == "untrusted_principal"
     )
@@ -189,11 +189,11 @@ def test_an_untrusted_or_broken_chain_is_refused_before_any_fetch(fetches):
     broken = json.loads(json.dumps(leaf))
     broken["credentialSubject"]["delegationChain"][0]["subject"] = "did:key:z6MkOther"
     broken = _resign(agent, broken)
-    assert Verifier.verify(broken, trusted_roots=["did:web:grantor.example"])[0] is False
+    assert Verifier.verify(broken, trusted_root=["did:web:grantor.example"])[0] is False
     assert not seen
 
     # A trusted, continuous chain is then checked in full, fetching once.
-    assert Verifier.verify(leaf, trusted_roots=["did:web:grantor.example"])[0] is True
+    assert Verifier.verify(leaf, trusted_root=["did:web:grantor.example"])[0] is True
     assert [d for d, _ in seen] == ["did:web:grantor.example"]
 
 
@@ -235,13 +235,13 @@ def test_offline_verification_never_fetches_a_status_list(monkeypatch):
     monkeypatch.setattr(status_list, "_default_fetch", lambda u: called.append(u) or published)
 
     outcome = Verifier.verify(
-        cred, trusted_roots=[signer.did], allow_did_resolution=False, replay_store=False
+        cred, trusted_root=[signer.did], allow_did_resolution=False, replay_store=False
     )
     assert outcome[0] is False and outcome.reason == "status_unavailable"
     assert not called
     assert Verifier.verify(
         cred,
-        trusted_roots=[signer.did],
+        trusted_root=[signer.did],
         allow_did_resolution=False,
         check_status=False,
         replay_store=False,
@@ -249,7 +249,7 @@ def test_offline_verification_never_fetches_a_status_list(monkeypatch):
     # A fetcher the caller hands over is the caller's choice and is used.
     assert Verifier.verify(
         cred,
-        trusted_roots=[signer.did],
+        trusted_root=[signer.did],
         allow_did_resolution=False,
         status_fetch=lambda u: published,
         replay_store=False,
@@ -267,7 +267,7 @@ def test_fleet_exposes_status_and_roots_and_a_guard_checks_status():
 
     from vouch.identity import fleet
 
-    assert {"check_status", "trusted_roots", "replay_store"} <= set(
+    assert {"check_status", "trusted_root", "replay_store"} <= set(
         inspect.signature(fleet.verify_delegated_chain).parameters
     )
     signer = _did_key_signer()
@@ -357,7 +357,7 @@ def test_async_replay_marks_at_the_verifiers_now():
 
     async def run():
         v = Verifier(
-            allow_did_resolution=False, trusted_roots={signer.did: signer.get_public_key_jwk()}
+            allow_did_resolution=False, trusted_root={signer.did: signer.get_public_key_jwk()}
         )
         at = then + timedelta(minutes=1)
         return (
@@ -414,15 +414,15 @@ def test_a_missing_mldsa_key_is_a_refusal_in_every_helper(tmp_path):
 
     signer = _did_key_signer()
     key = signer.get_public_key_multikey()
-    dual = signer.sign_hybrid(INTENT)
+    dual = signer.sign_post_quantum(INTENT)
     assert check_own_call({"keys": {signer.did: key}}, dual).allowed is False
-    assert fleet.verify_delegated_chain([dual], trusted_roots={signer.did: key}).ok is False
-    card = sign_agent_card(signer, {"name": "a", "url": "https://a.example"}, hybrid=True)
+    assert fleet.verify_delegated_chain([dual], trusted_root={signer.did: key}).ok is False
+    card = sign_agent_card(signer, {"name": "a", "url": "https://a.example"}, post_quantum=True)
     refused = check_agent_card(_card_guard(signer.did), card)
     assert refused.allowed is False and refused.passport is None
     path = tmp_path / "model.bin"
     path.write_bytes(b"weights")
-    cred = model_signing.sign_model(signer, str(path), hybrid=True)
+    cred = model_signing.sign_model(signer, str(path), post_quantum=True)
     assert model_signing.verify_model(str(path), cred, public_key=key) == (False, None)
 
 
@@ -457,9 +457,9 @@ def test_a_present_delegation_chain_that_is_not_a_list_is_malformed(value):
     body = signer.sign(intent=INTENT)
     body["credentialSubject"]["delegationChain"] = value
     body = _resign(signer, body)
-    outcome = Verifier.verify(body, trusted_roots=[signer.did])
+    outcome = Verifier.verify(body, trusted_root=[signer.did])
     assert outcome[0] is False and outcome.reason == "malformed_delegation"
-    assert verify_delegation_chain(body, trusted_roots=[signer.did]) == "malformed_delegation"
+    assert verify_delegation_chain(body, trusted_root=[signer.did]) == "malformed_delegation"
 
 
 def test_a_null_parent_proof_value_is_malformed():
@@ -468,7 +468,7 @@ def test_a_null_parent_proof_value_is_malformed():
     leaf = json.loads(json.dumps(agent.sign(intent=INTENT, parent_credential=grant)))
     leaf["credentialSubject"]["delegationChain"][0]["parentProofValue"] = None
     leaf = _resign(agent, leaf)
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "malformed_delegation"
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) == "malformed_delegation"
 
 
 # ---------------------------------------------------------------------------
@@ -511,13 +511,13 @@ def _link(grant, subject):
 def test_grant_proofs_follow_the_top_level_rules(mutate):
     root, agent = _did_key_signer(), _did_key_signer()
     leaf = _grant_with_proof(root, agent, mutate)
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_signature_invalid"
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) == "delegation_signature_invalid"
 
 
 def test_a_grant_issuer_that_is_an_array_is_refused():
     root, agent = _did_key_signer(), _did_key_signer()
     leaf = _grant_with_proof(root, agent, lambda g: g.update(issuer=[root.did]))
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) != None  # noqa: E711
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) != None  # noqa: E711
 
 
 def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
@@ -528,7 +528,7 @@ def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
     grant["credentialSubject"]["intent"]["delegatee"] = [agent.did]
     grant = _resign(root, grant)
     leaf = agent.sign(intent=INTENT, delegation_chain=[_link(grant, agent.did)])
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "malformed_delegation"
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) == "malformed_delegation"
 
 
 def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
@@ -549,11 +549,11 @@ def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
     )
     leaf = agent.sign(intent=INTENT, delegation_chain=[_link(body, agent.did)])
     with_key = verify_delegation_chain(
-        leaf, trusted_roots=[root.did], mldsa44_key_resolver=lambda d: ml_pub
+        leaf, trusted_root=[root.did], mldsa44_key_resolver=lambda d: ml_pub
     )
     # The post-quantum profile is the proof set only.
     assert with_key == "delegation_signature_invalid"
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_signature_invalid"
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) == "delegation_signature_invalid"
 
 
 # ---------------------------------------------------------------------------
@@ -565,38 +565,38 @@ def test_replay_protection_is_on_by_default_for_every_verifier():
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
     pinned = {signer.did: signer.get_public_key_jwk()}
-    assert vouch.verify(cred, trusted_roots=[signer.did])[0] is True
+    assert vouch.verify(cred, trusted_root=[signer.did])[0] is True
     assert (
-        vouch.verify(cred, trusted_roots=[signer.did]).reason == "this credential was already used"
+        vouch.verify(cred, trusted_root=[signer.did]).reason == "this credential was already used"
     )
     assert (
-        Verifier.verify(cred, trusted_roots=[signer.did]).reason
+        Verifier.verify(cred, trusted_root=[signer.did]).reason
         == "this credential was already used"
     )  # one process store
-    verifier = Verifier(trusted_roots=pinned)
+    verifier = Verifier(trusted_root=pinned)
     other = signer.sign(intent=INTENT)
     assert verifier.check_vouch_credential(other)[0] is True
     assert verifier.check_vouch_credential(other).reason == "this credential was already used"
     # Each Verifier object keeps its own store.
-    assert Verifier(trusted_roots=pinned).check_vouch_credential(other)[0] is True
+    assert Verifier(trusted_root=pinned).check_vouch_credential(other)[0] is True
     # Turned off explicitly, nothing is remembered.
     third = signer.sign(intent=INTENT)
-    assert Verifier.verify(third, trusted_roots=[signer.did], replay_store=False)[0] is True
-    assert Verifier.verify(third, trusted_roots=[signer.did], replay_store=False)[0] is True
+    assert Verifier.verify(third, trusted_root=[signer.did], replay_store=False)[0] is True
+    assert Verifier.verify(third, trusted_root=[signer.did], replay_store=False)[0] is True
 
 
 def test_long_lived_credentials_are_shown_many_times():
     signer = _did_key_signer()
     badge = signer.sign(intent=INTENT, valid_seconds=24 * 3600)
     for _ in range(3):
-        assert vouch.verify(badge, trusted_roots=[signer.did])[0] is True
+        assert vouch.verify(badge, trusted_root=[signer.did])[0] is True
     short = signer.sign(intent=INTENT, valid_seconds=600)
-    assert Verifier.verify(short, trusted_roots=[signer.did], max_replay_window=300)[0] is True
-    assert Verifier.verify(short, trusted_roots=[signer.did], max_replay_window=300)[0] is True
+    assert Verifier.verify(short, trusted_root=[signer.did], max_replay_window=300)[0] is True
+    assert Verifier.verify(short, trusted_root=[signer.did], max_replay_window=300)[0] is True
     # By default (12 hours) a 10-minute credential is single use.
-    assert Verifier.verify(short, trusted_roots=[signer.did])[0] is True
+    assert Verifier.verify(short, trusted_root=[signer.did])[0] is True
     assert (
-        Verifier.verify(short, trusted_roots=[signer.did]).reason
+        Verifier.verify(short, trusted_root=[signer.did]).reason
         == "this credential was already used"
     )
 
@@ -608,7 +608,7 @@ def test_a_replay_store_without_a_synchronous_check_refuses():
 
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
-    outcome = Verifier.verify(cred, trusted_roots=[signer.did], replay_store=AsyncOnly())
+    outcome = Verifier.verify(cred, trusted_root=[signer.did], replay_store=AsyncOnly())
     assert outcome[0] is False and "synchronous" in outcome.reason
 
 
@@ -624,8 +624,8 @@ def test_the_one_line_verify_passes_skew_through():
         valid_from=datetime.now(timezone.utc) - timedelta(seconds=400),
         valid_seconds=300,
     )
-    assert vouch.verify(cred, trusted_roots=[signer.did])[0] is False
-    assert vouch.verify(cred, trusted_roots=[signer.did], clock_skew_seconds=120)[0] is True
+    assert vouch.verify(cred, trusted_root=[signer.did])[0] is False
+    assert vouch.verify(cred, trusted_root=[signer.did], clock_skew_seconds=120)[0] is True
 
 
 # ---------------------------------------------------------------------------
@@ -710,9 +710,7 @@ def test_the_signer_signs_a_status_list_that_verifiers_accept():
     )
     assert check_credential_status(revoked, fetch=lambda u: published).reason == "revoked"
     assert (
-        Verifier.verify(
-            revoked, trusted_roots=[signer.did], status_fetch=lambda u: published
-        ).reason
+        Verifier.verify(revoked, trusted_root=[signer.did], status_fetch=lambda u: published).reason
         == "revoked"
     )
 

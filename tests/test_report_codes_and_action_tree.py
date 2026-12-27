@@ -45,11 +45,11 @@ from vouch.heartbeat.vitals import HeartbeatVitals
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     verify_identity_chain,
 )
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status.list import StatusList, build_status_list_entry
 from vouch.verifier import replay_identity
 
@@ -356,7 +356,7 @@ def _chained(
 
 
 def _verified(root: vouch.Signer, agent: vouch.Signer, credential: Dict[str, Any], **options: Any):
-    options.setdefault("trusted_roots", [root.did])
+    options.setdefault("trusted_root", [root.did])
     options.setdefault("replay_store", False)
     return vouch.verify(credential, agent.get_public_key_jwk(), **options)
 
@@ -440,7 +440,7 @@ def test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded():
     alone = vouch.verify(grant, key, as_grant=True, replay_store=False)
     assert (alone.valid, alone.reason) == (False, "delegation_cycle")
     keys = {root.did: root.get_public_key_multikey()}
-    fleet = verify_delegated_chain([grant, agent.sign(INTENT)], trusted_roots=keys)
+    fleet = verify_delegated_chain([grant, agent.sign(INTENT)], trusted_root=keys)
     assert (fleet.ok, fleet.reason) == (False, "credential 0: delegation_cycle")
     for got in (alone, fleet):
         _check_code(got, "delegation_cycle")
@@ -552,7 +552,7 @@ def test_a_second_presentation_is_refused_with_or_without_an_id(credential_id):
     signer = _signer()
     cred = _signed(signer, credential_id)
     assert ("id" in cred) is (credential_id is not None)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
 
     def present(c):
         return vouch.verify(c, signer.get_public_key_jwk(), replay_store=store)
@@ -568,7 +568,7 @@ def test_a_second_presentation_is_refused_with_or_without_an_id(credential_id):
 
 def test_the_id_is_not_what_a_verifier_remembers():
     signer = _signer()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     same_id = "urn:uuid:550e8400-e29b-41d4-a716-446655440000"
     first = _signed(signer, same_id)
     second = _signed(signer, same_id, dict(INTENT, resource="https://api.example/y"))
@@ -581,7 +581,7 @@ def test_single_use_ends_at_the_replay_window_and_the_guard_never_goes_past_it()
 
     def twice(seconds: int) -> List[bool]:
         cred = signer.sign(INTENT, valid_seconds=seconds)
-        store = MemoryNonceTracker()
+        store = MemoryReplayStore()
         key = signer.get_public_key_jwk()
         return [vouch.verify(cred, key, replay_store=store).valid for _ in range(2)]
 
@@ -600,7 +600,7 @@ def test_single_use_ends_at_the_replay_window_and_the_guard_never_goes_past_it()
 
 
 def test_an_entry_outlasts_the_replay_window_when_the_credential_starts_a_little_later():
-    signer, store = _signer(), MemoryNonceTracker()
+    signer, store = _signer(), MemoryReplayStore()
     window, skew = 12 * 3600, 30
     now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
     # It starts 25 seconds from now, inside the clock skew, and lasts 12 hours.
@@ -637,8 +637,10 @@ def test_an_action_credential_shown_twice_with_its_identity_is_nonce_replay():
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
     )
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
-    action, store = agent.sign(INTENT), MemoryNonceTracker()
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
+    action, store = agent.sign(INTENT), MemoryReplayStore()
 
     def present():
         return verify_identity_chain(
@@ -663,14 +665,16 @@ def test_the_chain_checks_leave_a_long_last_credential_to_the_relying_party():
     grant = root.sign(dict(INTENT, delegatee=agent.did), valid_seconds=3 * 86400)
     fleet = [grant, agent.sign(INTENT, valid_seconds=two_days)]
     keys = {root.did: root.get_public_key_multikey()}
-    store = MemoryNonceTracker()
-    twice = [verify_delegated_chain(fleet, trusted_roots=keys, replay_store=store) for _ in "ab"]
+    store = MemoryReplayStore()
+    twice = [verify_delegated_chain(fleet, trusted_root=keys, replay_store=store) for _ in "ab"]
     assert [r.ok for r in twice] == [True, True]
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
     )
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
-    action, store = agent.sign(INTENT, valid_seconds=two_days), MemoryNonceTracker()
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
+    action, store = agent.sign(INTENT, valid_seconds=two_days), MemoryReplayStore()
     shown = [
         verify_identity_chain(
             identity,
@@ -694,7 +698,7 @@ def test_a_python_fleet_chain_has_no_size_budget_as_the_report_says():
     grant = dict(INTENT, delegatee=agent.did, note="x" * (1024 * 1024 + 100))
     fleet = [root.sign(grant), agent.sign(INTENT)]
     keys = {root.did: root.get_public_key_multikey()}
-    assert verify_delegated_chain(fleet, trusted_roots=keys, replay_store=False).ok
+    assert verify_delegated_chain(fleet, trusted_root=keys, replay_store=False).ok
     dos = _section("12.5 Denial of Service")
     assert "The Python and TypeScript fleet checks have no size or depth budget" in dos
 
@@ -709,7 +713,7 @@ def _guard(trust: Dict[str, Any], **sections: Any) -> Guard:
     sections.setdefault("checks", {"revocation": False})
     return Guard(
         policy(trust, [allow_all()], target="t", **sections),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         revocation_registry=registry,
     )
 
@@ -859,7 +863,7 @@ def test_a_server_can_revoke_for_itself(named, chained):
         "the grant": lambda: _listed_as(links[0]["parentCredential"]),
         "the credential": lambda: _listed_as(credential),
     }[named]()
-    options = {"replay_store": False, "trusted_roots": [root.did] if chained else None}
+    options = {"replay_store": False, "trusted_root": [root.did] if chained else None}
     key = agent.get_public_key_jwk()
     for held, valid in (([], True), ([entry], False)):
         text = json.dumps({"version": 1, "revoked": held})
@@ -873,7 +877,7 @@ def test_a_revoked_credential_of_a_fleet_chain_is_refused():
     root, agent = _signer(), _signer()
     fleet = [root.sign(dict(INTENT, delegatee=agent.did)), agent.sign(INTENT)]
     keys = {root.did: root.get_public_key_multikey()}
-    assert verify_delegated_chain(fleet, trusted_roots=keys, replay_store=False).ok
+    assert verify_delegated_chain(fleet, trusted_root=keys, replay_store=False).ok
     # A grant and its issuer are a link. The holder of the last grant is not.
     for revoked, owed in (
         (fleet[0]["id"], True),
@@ -882,7 +886,7 @@ def test_a_revoked_credential_of_a_fleet_chain_is_refused():
         (fleet[1]["id"], False),
     ):
         got = verify_delegated_chain(
-            fleet, trusted_roots=keys, revoked=[revoked], replay_store=False
+            fleet, trusted_root=keys, revoked=[revoked], replay_store=False
         )
         assert not got.ok
         _check_code(got, "delegation_revoked", *([] if owed else [None]))
@@ -962,7 +966,7 @@ class _Clock:
 
 
 def _validated(change=None, actions=(b"action-0", b"action-1", b"action-2")):
-    agent = vouch.Agent(persist=False)
+    agent = vouch.AgentIdentity(persist=False)
     clock = _Clock()
     session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
     vitals = HeartbeatVitals(vitals_did="did:web:vitals.example", interval_seconds=60, clock=clock)

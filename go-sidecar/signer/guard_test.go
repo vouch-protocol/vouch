@@ -541,7 +541,7 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dual, err := web.SignHybrid(signer.SignOptions{Intent: map[string]any{"action": "read", "target": guardTarget, "resource": "b"}})
+	dual, err := web.SignPostQuantum(signer.SignOptions{Intent: map[string]any{"action": "read", "target": guardTarget, "resource": "b"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, checkRequest, policyFromObject, requireGuard } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, checkRequest, policyFromObject, requireGuard } from '../src/index';
 
 let log: MockInstance;
 beforeEach(() => {
@@ -14,8 +14,8 @@ beforeEach(() => {
 const logged = () => log.mock.calls.map(([line]) => String(line));
 
 async function payers() {
-  const company = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const company = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await company.sign({
     intent: { action: 'pay', target: 'api', resource: 'pay', delegatee: agent.did, policy: { maxSpend: 100 } },
     validSeconds: 600,
@@ -208,8 +208,8 @@ describe('checkRequest', () => {
 });
 
 it('signing takes the amount by name, as it takes the resource', async () => {
-  const company = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const company = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await company.delegate({ action: 'pay', target: 'api', resource: 'pay', to: agent.did, maxSpend: 100 });
   expect(grant.credentialSubject.intent.policy).toEqual({ maxSpend: 100 });
   for (const maxSpend of [-1, Number.NaN, Infinity, '100' as unknown as number]) {
@@ -226,7 +226,7 @@ it('signing takes the amount by name, as it takes the resource', async () => {
 });
 
 it('the log always keeps the reason a call was refused for', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const lines: string[] = [];
   const guard = new Guard(
     policyFromObject(

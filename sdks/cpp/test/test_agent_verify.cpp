@@ -1,4 +1,4 @@
-// What Agent::load and Agent::verify answer, from the cases every SDK runs
+// What AgentIdentity::load and AgentIdentity::verify answer, from the cases every SDK runs
 // (test-vectors/agent-verify/vector.json). Build and run:
 //   g++ -std=c++17 -I../include test_agent_verify.cpp -o test_agent_verify -L../lib -lvouch_core_uniffi
 //   LD_LIBRARY_PATH=../lib ./test_agent_verify
@@ -129,11 +129,11 @@ int main() {
   for (const Json& c : vector.at("load").items) {
     bool loads = true;
     try {
-      vouch::Agent agent =
-          vouch::Agent::load(c.at("did").text, c.at("seedB64").text, c.at("publicKeyB64").text);
+      vouch::AgentIdentity agent =
+          vouch::AgentIdentity::load(c.at("did").text, c.at("seedB64").text, c.at("publicKeyB64").text);
       // Its credential verifies under its public key. (The core does not take
       // every DID as a trusted name, so verify is not asked here.)
-      check(vouch::Agent::verify_with(agent.sign("read", "t", "r"), agent.public_key_b64()),
+      check(vouch::AgentIdentity::verify_with(agent.sign("read", "t", "r"), agent.public_key_b64()),
             "load: " + c.at("name").text + ": signs with its own key");
     } catch (const vouch::VouchError& e) {
       loads = false;
@@ -146,7 +146,7 @@ int main() {
   // What verify says about a credential that names a status list.
   for (const Json& c : vector.at("status").items) {
     const std::string name = "status: " + c.at("name").text;
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const auto& issuer : vector.at("trusted").members) agent.trust(issuer.first, issuer.second.text);
     const std::string credential = c.at("credential").text;
     const std::string how = c.at("check").text;
@@ -183,7 +183,7 @@ int main() {
   // A short-lived credential that was refused over its status is not used up,
   // and one that was accepted is, whichever way verify is called next.
   {
-    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, pub);
     const std::string named = issue(
         did, seed,
         ",\"credentialStatus\":{\"id\":\"https://a.example/1#7\",\"type\":\"BitstringStatusListEntry\","
@@ -193,13 +193,13 @@ int main() {
     check(agent.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: then accepted once");
     const vouch::VerifyOutcome again = agent.verify(named, vouch::StatusCheck::by_caller());
     check(!again.valid && again.reason == "this credential was already used", "short-lived: used");
-    vouch::Agent copy = agent;
+    vouch::AgentIdentity copy = agent;
     check(!copy.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: a copy knows it was used");
   }
 
   // Many threads, one credential: one of them gets a yes.
   {
-    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, pub);
     const std::string credential = agent.sign("read", "t", "r");
     std::vector<int> yes(8, 0);
     std::vector<std::thread> threads;
@@ -216,14 +216,14 @@ int main() {
     std::string url = pub;
     for (char& ch : url) ch = ch == '+' ? '-' : ch == '/' ? '_' : ch;
     while (!url.empty() && url.back() == '=') url.pop_back();
-    vouch::Agent agent = vouch::Agent::load(did, seed, url);
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, url);
     check(agent.public_key_b64() == url, "the public key stays as it was given");
     check(agent.verify(agent.sign("read", "t", "r")), "a base64url public key verifies");
   }
 
   // trust takes a DID and a 32-byte key in base64, and nothing else.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const std::string& key : {std::string(), std::string("AAAA"), pub + "\",\"use\":\"sig",
                                    pub.substr(0, 42) + "!", pub + "==",
                                    pub.substr(0, 42) + "B="}) {
@@ -248,7 +248,7 @@ int main() {
 
   // Text that is not a credential is a refusal, never an exception.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const std::string& text : {std::string(), std::string("null"), std::string("[]"), std::string("{"),
                                     std::string("\0", 1), std::string("\"},\"checkStatus\":false,\"x\":\"")}) {
       check(!agent.verify(text), "not a credential");

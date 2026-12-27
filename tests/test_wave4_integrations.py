@@ -24,7 +24,7 @@ from vouch.autosign import SigningRefusedError, signed
 from vouch.crypto import data_integrity
 from vouch.guard import Guard
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 def _party(domain=None):
@@ -50,7 +50,7 @@ def _card_guard(trust):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -192,7 +192,8 @@ def test_card_url_reads_both_card_shapes():
 
     assert card_url(_helper_card()) == HELPER_URL
     assert card_url(_helper_card(one_x=True)) == HELPER_URL
-    assert card_url({"supported_interfaces": [{"url": HELPER_URL}]}) == HELPER_URL
+    assert card_url({"supportedInterfaces": [{"url": HELPER_URL}]}) == HELPER_URL
+    assert card_url({"supported_interfaces": [{"url": HELPER_URL}]}) is None
     assert card_url({"name": "x", "supportedInterfaces": []}) is None
     assert card_url({"name": "x", "supportedInterfaces": [{"url": 5}]}) is None
     assert card_url({"url": ""}) is None
@@ -218,7 +219,7 @@ def _call_guard(root_did, target="cal"):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -370,7 +371,7 @@ def test_signed_carries_the_amount_and_refuses_over_the_cap():
 
     @signed(
         signer=agent,
-        parent=grant,
+        parent_credential=grant,
         resource="invoices/{invoice_id}",
         amount="total",
         on_signed=seen.append,
@@ -392,7 +393,12 @@ def test_signed_refuses_a_bad_amount_under_a_grant(total):
     _, agent = _party()
     ran = []
 
-    @signed(signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="total")
+    @signed(
+        signer=agent,
+        parent_credential=_spend_grant(root, agent),
+        resource="invoices/x",
+        amount="total",
+    )
     def pay(total) -> str:
         ran.append(total)
         return "paid"
@@ -407,7 +413,7 @@ def test_a_capped_grant_needs_an_amount():
     _, agent = _party()
     ran = []
 
-    @signed(signer=agent, parent=_spend_grant(root, agent), resource="invoices/x")
+    @signed(signer=agent, parent_credential=_spend_grant(root, agent), resource="invoices/x")
     def pay(total: int) -> str:
         ran.append(total)
         return "paid"
@@ -428,7 +434,7 @@ def test_amount_function_and_sign_tools():
     [wrapped] = vouch.sign_tools(
         [pay],
         signer=agent,
-        parent=_spend_grant(root, agent, cap=10),
+        parent_credential=_spend_grant(root, agent, cap=10),
         resource="invoices/batch",
         amount=lambda args: sum(args["lines"]),
         on_signed=seen.append,
@@ -446,13 +452,21 @@ def test_amount_naming_a_missing_argument_is_refused():
     with pytest.raises(ValueError, match=r"amount='cost'.*not one of the arguments \(total\)"):
 
         @signed(
-            signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost"
+            signer=agent,
+            parent_credential=_spend_grant(root, agent),
+            resource="invoices/x",
+            amount="cost",
         )
         def pay(total: int) -> str:
             return "paid"
 
     # A function that takes any name is only known to lack it when it is called.
-    @signed(signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost")
+    @signed(
+        signer=agent,
+        parent_credential=_spend_grant(root, agent),
+        resource="invoices/x",
+        amount="cost",
+    )
     def pay_any(**fields: int) -> str:
         return "paid"
 
@@ -480,7 +494,7 @@ def test_openai_signed_tool_fills_target_and_resource_under_a_grant():
 
     @signed_tool(
         signer=agent,
-        parent=_calendar_grant(root, agent),
+        parent_credential=_calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
         on_signed=seen.append,
     )
@@ -501,7 +515,7 @@ def test_openai_signed_tool_without_a_template_names_the_fix():
     _, root = _party()
     _, agent = _party()
 
-    @signed_tool(signer=agent, parent=_calendar_grant(root, agent))
+    @signed_tool(signer=agent, parent_credential=_calendar_grant(root, agent))
     def read_day(user: str, day: str) -> str:
         return "free"
 
@@ -516,7 +530,9 @@ def test_openai_template_naming_a_missing_argument_is_refused_under_a_grant():
     _, agent = _party()
     ran = []
 
-    @signed_tool(signer=agent, parent=_calendar_grant(root, agent), resource="calendar:{who}")
+    @signed_tool(
+        signer=agent, parent_credential=_calendar_grant(root, agent), resource="calendar:{who}"
+    )
     def read_day(user: str) -> str:
         ran.append(user)
         return "free"
@@ -550,7 +566,7 @@ def test_openai_amount_under_a_spend_cap():
 
     @signed_tool(
         signer=agent,
-        parent=_spend_grant(root, agent),
+        parent_credential=_spend_grant(root, agent),
         resource="invoices/{invoice}",
         amount="total",
     )
@@ -597,7 +613,7 @@ class TestOpenAIAgentsRefusal:
         [tool] = sign_tools(
             [read_day],
             signer=agent,
-            parent=_calendar_grant(root, agent),
+            parent_credential=_calendar_grant(root, agent),
             resource="calendar:{user}/{day}",
         )
         assert asyncio.run(self._invoke(tool, {"user": "alice", "day": "mon"})) == "free"
@@ -624,7 +640,7 @@ class TestOpenAIAgentsRefusal:
             ran.append(user)
             return "free"
 
-        [tool] = sign_tools([read_day], parent=grant, resource="calendar:{user}")
+        [tool] = sign_tools([read_day], parent_credential=grant, resource="calendar:{user}")
         answer = asyncio.run(self._invoke(tool, {"user": "alice"}))
         assert answer.startswith("Refused by Vouch Protocol") and ran == []
 
@@ -663,7 +679,9 @@ def test_adk_signs_under_a_grant_and_refuses_outside_it():
         return "free"
 
     [tool] = VouchIntegrator(
-        signer=agent, parent=_calendar_grant(root, agent), resource="calendar:{user}/{day}"
+        signer=agent,
+        parent_credential=_calendar_grant(root, agent),
+        resource="calendar:{user}/{day}",
     ).sign_tools([read_day])
     assert tool("alice", "mon") == "free"
     intent = got["_vouch_signature"]["credentialSubject"]["intent"]
@@ -725,7 +743,7 @@ def test_adk_amount_under_a_spend_cap():
 
     [tool] = VouchIntegrator(
         signer=agent,
-        parent=_spend_grant(root, agent),
+        parent_credential=_spend_grant(root, agent),
         resource="invoices/{invoice}",
         amount="total",
     ).sign_tools([pay])
@@ -827,7 +845,9 @@ class TestLangChainMcpAmount:
         )
 
         async def body(session):
-            [pay] = await self._tools(session, signer=agent, parent=grant, amount="total")
+            [pay] = await self._tools(
+                session, signer=agent, parent_credential=grant, amount="total"
+            )
             ok = await pay.ainvoke({"invoice": "1", "total": 60})
             over = await pay.ainvoke({"invoice": "2", "total": 500})
             return ok, over
@@ -852,7 +872,7 @@ class TestLangChainMcpAmount:
         )
 
         async def body(session):
-            [pay] = await self._tools(session, signer=agent, parent=grant)
+            [pay] = await self._tools(session, signer=agent, parent_credential=grant)
             return await pay.ainvoke({"invoice": "1", "total": 1})
 
         out, received = self._run(body)

@@ -121,10 +121,10 @@ func TestAnAgentIdentityDelegates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcome, err := boss.Verify(made, signer.WithTrustedRoots(boss.DID())); err != nil || !outcome.Valid {
+	if outcome, err := boss.Verify(made, signer.WithTrustedRoot(boss.DID())); err != nil || !outcome.Valid {
 		t.Fatalf("under a grant: %+v, %v", outcome, err)
 	}
-	if outcome, _ := boss.Verify(signed(t, helper, ask("customers/7")), signer.WithTrustedRoots(boss.DID())); outcome.Valid {
+	if outcome, _ := boss.Verify(signed(t, helper, ask("customers/7")), signer.WithTrustedRoot(boss.DID())); outcome.Valid {
 		t.Error("verified with no grant")
 	}
 	smaller, err := helper.Delegate(signer.DelegateOptions{
@@ -136,7 +136,7 @@ func TestAnAgentIdentityDelegates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcome, err := boss.Verify(made, signer.WithTrustedRoots(boss.DID())); err != nil || !outcome.Valid {
+	if outcome, err := boss.Verify(made, signer.WithTrustedRoot(boss.DID())); err != nil || !outcome.Valid {
 		t.Fatalf("under a smaller grant: %+v, %v", outcome, err)
 	}
 	for name, try := range map[string]func() error{
@@ -186,7 +186,7 @@ func TestAnAgentIdentitySignsUnderTheOperatorsGrant(t *testing.T) {
 	for name, file := range map[string]string{"a grant": keep(chain[0]), "a chain": keep(chain)} {
 		t.Setenv("VOUCH_GRANT", file)
 		made := signed(t, helper, ask("customers/7"))
-		if outcome, err := boss.Verify(made, signer.WithTrustedRoots(boss.DID())); err != nil || !outcome.Valid {
+		if outcome, err := boss.Verify(made, signer.WithTrustedRoot(boss.DID())); err != nil || !outcome.Valid {
 			t.Errorf("%s: %+v, %v", name, outcome, err)
 		}
 		if _, err := helper.Sign(ask("staff/7")); err == nil || strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "VOUCH_GRANT") {

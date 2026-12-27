@@ -158,9 +158,9 @@ def test_a_new_identity_signs_post_quantum_with_the_key_it_was_born_with(tmp_pat
         signed, public_key=agent.public_key_jwk, mldsa44_public_key=held.public_key
     )[0]
     assert agent.signer.public_key_mldsa44_multikey() == held.public_key
-    # signer.sign_hybrid takes the same key: one path.
+    # signer.sign_post_quantum takes the same key: one path.
     assert vouch.verify(
-        agent.signer.sign_hybrid(INTENT),
+        agent.signer.sign_post_quantum(INTENT),
         public_key=agent.public_key_jwk,
         mldsa44_public_key=held.public_key,
     )[0]
@@ -231,7 +231,7 @@ def test_a_proof_made_with_another_post_quantum_key_is_not_valid():
     mine = keys(ML)
     agent = AgentIdentity.from_keypair(mine)
     stranger = Signer(mine.private_key_jwk, mine.did)  # makes a key of its own
-    assert not agent.verify(stranger.sign_hybrid(intent("x")))[0]
+    assert not agent.verify(stranger.sign_post_quantum(intent("x")))[0]
     # And a verifier pinned to another key refuses the real one.
     other = new_post_quantum_key()
     signed = agent.sign_post_quantum(intent("y"))
@@ -289,12 +289,12 @@ def test_another_identitys_post_quantum_credential_is_an_answer_and_no_error():
 
 
 def _lying(agent, monkeypatch, make):
-    real = functools.partial(Signer.sign_hybrid, agent.signer)
+    real = functools.partial(Signer.sign_post_quantum, agent.signer)
 
-    def sign_hybrid(request, **options):
+    def sign_post_quantum(request, **options):
         return make(real, request, options)
 
-    monkeypatch.setattr(agent.signer, "sign_hybrid", sign_hybrid)
+    monkeypatch.setattr(agent.signer, "sign_post_quantum", sign_post_quantum)
 
 
 def test_a_signer_that_lies_is_caught(monkeypatch):
@@ -303,7 +303,7 @@ def test_a_signer_that_lies_is_caught(monkeypatch):
     stranger = Signer(mine.private_key_jwk, mine.did)
 
     def another_key(real, request, options):
-        return stranger.sign_hybrid(request, **options)
+        return stranger.sign_post_quantum(request, **options)
 
     def another_call(real, request, options):
         return real(dict(request, resource="reports/elsewhere"), **options)
@@ -312,7 +312,7 @@ def test_a_signer_that_lies_is_caught(monkeypatch):
         return agent.signer.sign(request)
 
     def one_proof_only(real, request, options):
-        made = real(request, **dict(options, suites=[ML]))
+        made = real(request, **dict(options, post_quantum_suites=[ML]))
         return dict(made, proof=[made["proof"][0], made["proof"][0]])
 
     def nothing(real, request, options):
@@ -335,7 +335,7 @@ def test_with_two_keys_a_set_without_the_second_is_refused(monkeypatch):
     agent = AgentIdentity.from_keypair(keys(ML, SLH))
 
     def drops_slh(real, request, options):
-        return real(request, **dict(options, suites=[ML]))
+        return real(request, **dict(options, post_quantum_suites=[ML]))
 
     _lying(agent, monkeypatch, drops_slh)
     with pytest.raises(ValueError):
@@ -349,7 +349,7 @@ def test_under_a_grant():
     signed = agent.sign_post_quantum(intent("q1"), parent_credential=grant)
     assert suites_of(signed) == [ED, ML]
     assert signed["credentialSubject"]["delegationChain"]
-    assert agent.verify(signed, trusted_roots=[owner.did])[0]
+    assert agent.verify(signed, trusted_root=[owner.did])[0]
     # A chain needs its root.
     assert not agent.verify(agent.sign_post_quantum(intent("q2"), parent_credential=grant))[0]
     # Outside the grant: refused, nothing signed.
@@ -368,25 +368,25 @@ def test_under_a_grant():
 def test_a_root_checks_work_under_its_own_post_quantum_grant():
     owner = AgentIdentity.from_keypair(keys(ML, domain=None))
     agent = AgentIdentity.from_keypair(keys(domain=None))
-    grant = owner.signer.sign_hybrid(
+    grant = owner.signer.sign_post_quantum(
         dict(action="read", target="files", resource="reports/", delegatee=agent.did),
         valid_seconds=3600,
-        suites=[ML],
+        post_quantum_suites=[ML],
     )
     assert suites_of(grant) == [ED, ML]
     done = agent.sign(intent("g1"), parent_credential=grant)
     # The owner uses the ML-DSA-44 key it holds for the grant it made.
-    assert owner.verify(done, trusted_roots=[owner.did]).valid
+    assert owner.verify(done, trusted_root=[owner.did]).valid
     # A changed ML-DSA-44 proof on the grant is refused.
     changed = copy.deepcopy(grant)
     value = changed["proof"][1]["proofValue"]
     changed["proof"][1]["proofValue"] = value[:-2] + ("AA" if value[-2:] != "AA" else "BB")
     under_changed = agent.sign(intent("g2"), parent_credential=changed)
-    assert not owner.verify(under_changed, trusted_roots=[owner.did]).valid
+    assert not owner.verify(under_changed, trusted_root=[owner.did]).valid
     # An identity that holds no ML-DSA-44 key of its own has none to give.
     stranger = AgentIdentity.from_keypair(keys(domain=None))
     assert not stranger.verify(
-        agent.sign(intent("g3"), parent_credential=grant), trusted_roots=[owner.did]
+        agent.sign(intent("g3"), parent_credential=grant), trusted_root=[owner.did]
     ).valid
 
 
@@ -400,7 +400,7 @@ def test_under_the_grant_vouch_grant_names(monkeypatch, tmp_path):
     monkeypatch.setenv("VOUCH_GRANT", str(path))
     signed = agent.sign_post_quantum(intent("v1"))
     assert signed["credentialSubject"]["delegationChain"]
-    assert agent.verify(signed, trusted_roots=[owner.did])[0]
+    assert agent.verify(signed, trusted_root=[owner.did])[0]
     with pytest.raises(ValueError, match="VOUCH_GRANT"):
         agent.sign_post_quantum(dict(INTENT, resource="payroll/1"))
     # A grant is made with delegate(), which gives back the whole chain.
@@ -689,7 +689,7 @@ def test_a_new_identity_in_memory_and_its_lazy_signer_agree():
     """The signer of a new identity in memory makes its key on first use; an
     add after that is refused, and sign_post_quantum uses that one key."""
     agent = AgentIdentity(persist=False)
-    agent.signer.sign_hybrid(intent("l1"))
+    agent.signer.sign_post_quantum(intent("l1"))
     with pytest.raises(ValueError, match="never replaced"):
         agent.add_post_quantum_key()
     signed = agent.sign_post_quantum(intent("l2"))
@@ -739,7 +739,7 @@ def test_a_did_key_held_elsewhere():
     raw, sign, _ = _backend()
     did = "did:key:" + multikey.encode_ed25519_public(raw)
     agent = AgentIdentity.from_backend(did, raw, sign)
-    assert vouch.verify(agent.sign(intent("dk")), trusted_roots=[did])[0]
+    assert vouch.verify(agent.sign(intent("dk")), trusted_root=[did])[0]
     with pytest.raises(ValueError):
         AgentIdentity.from_backend(
             "did:key:" + multikey.encode_ed25519_public(_backend()[0]), raw, sign

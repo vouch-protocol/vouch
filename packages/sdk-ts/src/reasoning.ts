@@ -94,7 +94,7 @@ export async function verifyJustification(
 
 /**
  * Whether a chain of limited permissions allows an action: {chain, context,
- * now?, clockSkewSeconds?, rootIssuer? or trustedRoots?, maxCaveats?}. `keyOf`
+ * now?, clockSkewSeconds?, rootIssuer? or trustedRoot?, maxCaveats?}. `keyOf`
  * gives an issuer's key (a Multikey, or null: a did:key then uses the key it
  * holds). `revoked` says whether a link id or a DID is revoked. A lookup that
  * fails refuses.

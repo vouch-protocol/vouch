@@ -33,7 +33,7 @@ func TestAFreshDidKeyNeedsAPinOrAListing(t *testing.T) {
 		"its key":        {WithPublicKey(s.PublicKeyEd25519())},
 		"a resolver":     {WithKeyResolver(func(did string) (ed25519.PublicKey, error) { return s.PublicKeyEd25519(), nil })},
 		"root keys":      {WithTrustedRootKeys(map[string]ed25519.PublicKey{s.DID(): s.PublicKeyEd25519()})},
-		"a trusted root": {WithTrustedRoots(s.DID())},
+		"a trusted root": {WithTrustedRoot(s.DID())},
 		"the old Verify": nil,
 	}
 	for name, opts := range pins {
@@ -52,7 +52,7 @@ func TestAFreshDidKeyNeedsAPinOrAListing(t *testing.T) {
 	if ok, _, _, _ := VerifyWithReason(fresh(), nobody, WithoutReplayStore()); ok {
 		t.Fatal("a resolver that named no one pinned the issuer")
 	}
-	if ok, _, _, _ := VerifyWithReason(fresh(), WithTrustedRoots(other.DID()), WithoutReplayStore()); ok {
+	if ok, _, _, _ := VerifyWithReason(fresh(), WithTrustedRoot(other.DID()), WithoutReplayStore()); ok {
 		t.Fatal("another root listed the issuer")
 	}
 	// A tampered credential still gets its own reason first.

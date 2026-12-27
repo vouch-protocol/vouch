@@ -771,7 +771,7 @@ def main():
     originator = Party(16, "did:web:origin.example.com")
 
     def transfer(party, prev, epoch, custodian_name=None):
-        cred = bundle.build_custody_transfer(
+        cred = bundle.build_bundle_custody_transfer(
             party.signer, bundle_id="bundle-1", previous_custodian=prev, epoch=epoch
         )
         if custodian_name:
@@ -781,7 +781,7 @@ def main():
 
     def bundle_case(name, transfers, keys, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        expect = bundle.custody_chain_ok(
+        expect = bundle.bundle_custody_chain_ok(
             transfers,
             bundle_id="bundle-1",
             originator=originator.did,
@@ -978,7 +978,7 @@ def main():
 
     def dk_transfer(p, prev, epoch):
         return resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 p.signer, bundle_id="bundle-1", previous_custodian=prev, epoch=epoch
             ),
             p,
@@ -1227,7 +1227,7 @@ def main():
     def ownership_case(name, transfers, keys, origin, head=None, history_only=True):
         parties = (a, b, c, sybil, owner_b, robot_owner_party)
         py_keys = {d: next(p.jwk for p in parties if p.x == x) for d, x in keys.items()}
-        ok, owner = lifecycle.verify_custody_chain(
+        ok, owner = lifecycle.verify_ownership_chain(
             transfers,
             py_keys,
             robot_did=robot,
@@ -1269,7 +1269,7 @@ def main():
     keys_or = keymap(a, owner_b, c, robot_owner_party)
 
     def custody_head(owner, head_id, at, party=None):
-        return lifecycle.build_custody_head(
+        return lifecycle.build_ownership_head(
             (party or robot_owner_party).signer,
             robot_did=robot,
             owner=owner,

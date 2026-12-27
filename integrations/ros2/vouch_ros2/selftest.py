@@ -391,7 +391,11 @@ def build_grant_cases(
         body['action_id'] = action_id
         return json.dumps(
             sign_action_request(
-                delegate, robot_did=robot_did, action=body, resource=resource, parent=grant
+                delegate,
+                robot_did=robot_did,
+                action=body,
+                resource=resource,
+                parent_credential=grant,
             )
         )
 

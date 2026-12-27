@@ -398,7 +398,7 @@ func TestDelegationAppendsLinkFromParent(t *testing.T) {
 func TestDelegationFromProofSetParentBindsToClassicalMember(t *testing.T) {
 	parent := hybridSigner(t)
 	child := newTestSigner(t, "did:web:assistant.example.com")
-	proofSetParent, err := parent.SignHybrid(SignOptions{
+	proofSetParent, err := parent.SignPostQuantum(SignOptions{
 		Intent: map[string]any{
 			"action":    "plan_trip",
 			"target":    "destination:Paris",

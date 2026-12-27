@@ -1917,10 +1917,10 @@ class HeartbeatRefused(HeartbeatError):
 
     Example:
       ```python
-      from vouch import Agent, HeartbeatRefused, Vitals
+      from vouch import AgentIdentity, HeartbeatRefused, Vitals
 
-      agent = Agent(persist=False)
-      vitals = Vitals(Agent(persist=False))
+      agent = AgentIdentity(persist=False)
+      vitals = Vitals(AgentIdentity(persist=False))
       first = agent.heartbeat(to=vitals.did)
       vitals.check(first)
       vitals.check(agent.heartbeat())
@@ -1943,7 +1943,7 @@ class HeartbeatRefused(HeartbeatError):
 
 
 def _identity_parts(identity: Any) -> Tuple[str, Any]:
-    """The DID and the signer of a vitals service's identity (an Agent or a Signer)."""
+    """The DID and the signer of a vitals service's identity (an AgentIdentity or a Signer)."""
     signer = getattr(identity, "signer", None)
     if signer is None or isinstance(signer, str):
         signer = identity
@@ -1951,7 +1951,7 @@ def _identity_parts(identity: Any) -> Tuple[str, Any]:
     can_sign = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
     if not isinstance(did, str) or not did or not can_sign:
         raise HeartbeatError(
-            "A vitals service needs an identity of its own that can sign: Vitals(Agent()), or a Signer"
+            "A vitals service needs an identity of its own that can sign: Vitals(AgentIdentity()), or a Signer"
         )
     return did, signer
 
@@ -1993,7 +1993,7 @@ class Vitals:
     itself.
 
     Args:
-      identity: the vitals service's own identity, an `Agent` (or a `Signer`).
+      identity: the vitals service's own identity, an `AgentIdentity` (or a `Signer`).
       every: the heartbeat interval in seconds (60 by default). The agents
         that send to this vitals service beat at the same pace.
       **settings: any other `HeartbeatVitals` setting, such as
@@ -2007,10 +2007,10 @@ class Vitals:
 
     Example:
       ```python
-      from vouch import Agent, Vitals
+      from vouch import AgentIdentity, Vitals
 
-      agent = Agent(persist=False)
-      vitals = Vitals(Agent(persist=False))
+      agent = AgentIdentity(persist=False)
+      vitals = Vitals(AgentIdentity(persist=False))
       live_pass = vitals.check(agent.heartbeat(to=vitals.did))
       print(live_pass["type"][-1])  # LivePass
       ```

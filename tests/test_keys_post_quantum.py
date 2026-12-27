@@ -107,7 +107,7 @@ def test_a_later_run_publishes_the_key_an_earlier_run_signed_with(km, password):
     run_one = vouch.Signer.from_keypair(km.load_identity(DID, password))
     run_two = vouch.Signer.from_keypair(km.load_identity(DID, password))
 
-    credential = run_one.sign_hybrid(intent=INTENT)
+    credential = run_one.sign_post_quantum(intent=INTENT)
 
     assert run_one.public_key_mldsa44_multikey() == run_two.public_key_mldsa44_multikey()
     assert hybrid_verifies(
@@ -503,7 +503,7 @@ def test_auto_signing_saves_the_key_on_first_post_quantum_use(temp_keystore, mon
     autosign.reset_default_signer()
     signer = autosign.resolve_signer()
     assert pq(KeyManager().load_identity(DID)) is None  # nothing happens until it is needed
-    credential = signer.sign_hybrid(intent=INTENT)
+    credential = signer.sign_post_quantum(intent=INTENT)
 
     stored = pq(KeyManager().load_identity(DID))
     assert stored is not None
@@ -672,7 +672,7 @@ def test_old_temporary_files_are_swept_on_the_next_save(km):
 
 def test_a_per_run_key_is_not_reported_as_saved():
     signer = vouch.Signer.from_keypair(generate_identity("agent.example.com"))
-    signer.sign_hybrid(intent=INTENT)
+    signer.sign_post_quantum(intent=INTENT)
     assert not signer.has_saved_mldsa44_key()
 
 

@@ -87,33 +87,21 @@ export interface CredentialPassport {
 }
 
 /**
- * Result of credential verification (modern path).
+ * The answer of `verify`.
  */
-export interface CredentialVerificationResult {
-  isValid: boolean;
+export interface VerifyOutcome {
+  /** Whether the credential passed every check. Accept only when `valid === true`. */
+  valid: boolean;
   passport: CredentialPassport | null;
-  error?: string;
-  /**
-   * The shared name of `isValid`, the same in every Vouch Protocol SDK. Every result the SDK returns has it, and it
-   * always reads the same as `isValid`. It is not listed when the result is printed or copied, so the JSON form of a
-   * result is unchanged.
-   *
-   * A copy (spread, JSON round trip, `structuredClone`) keeps `isValid` only, and `valid` is then `undefined`. So
-   * accept only when `valid === true`. Anything else, `undefined` included, means refused.
-   */
-  valid?: boolean;
-  /**
-   * The shared name of `error`: why the credential was refused. It always reads the same as `error`, and it is not
-   * listed when the result is printed or copied.
-   */
+  /** Why the credential was refused. */
   reason?: string;
   /** The issuer's Ed25519 key (Multikey) the credential verified under, when valid. */
   issuerKey?: string;
-  /** The verifier budget limit reached ("size" or "depth"), when `error` is `verifier_budget_exceeded`. */
+  /** The verifier budget limit reached ("size" or "depth"), when `reason` is `verifier_budget_exceeded`. */
   limit?: string;
   /**
    * For a log: which proof a grant or a status list was refused over, "a proof whose key is
-   * not known" or "a post-quantum proof is missing". `error` is the same with and without it.
+   * not known" or "a post-quantum proof is missing". `reason` is the same with and without it.
    */
   cause?: string;
   /**
@@ -127,17 +115,11 @@ export interface CredentialVerificationResult {
   /** What to do next, in one or two plain sentences, when the credential was refused and the table has help for it. */
   help?: string;
   /**
-   * One fixed word for `error`, the same in every language, when a chain of grants was refused or the credential was
+   * One fixed word for `reason`, the same in every language, when a chain of grants was refused or the credential was
    * already used (see `REFUSAL_CODES`). Left out when the credential is valid or the refusal has no code.
    */
   code?: RefusalCode;
 }
-
-/**
- * The answer of `verify`. The shared name of {@link CredentialVerificationResult}: the same type, so both names fit
- * every result.
- */
-export type VerifyOutcome = CredentialVerificationResult;
 
 /**
  * Configuration for Signer
@@ -173,11 +155,6 @@ export interface VerifierConfig {
    * key may start a chain, and its key is found from the DID. An empty list or map trusts nobody.
    */
   trustedRoot?: string | string[] | Record<string, string | JWKKey>;
-  /**
-   * The earlier name of `trustedRoot`, for a map of trusted DIDs to their public keys. It keeps working. Give one of
-   * the two names, never both.
-   */
-  trustedRoots?: Record<string, string | JWKKey>;
   /** Clock skew tolerance in seconds (default: 30) */
   clockSkewSeconds?: number;
   /**
@@ -254,7 +231,7 @@ export interface SignOptions {
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
   /**
-   * For signPostQuantum (and signHybrid, its earlier name): the post-quantum
+   * For signPostQuantum: the post-quantum
    * proofs of the proof set, by cryptosuite name (`mldsa44-jcs-2024`,
    * `slhdsa128-jcs-2024` or both). Left out, the set carries the ML-DSA-44
    * proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The

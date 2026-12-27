@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-  Agent,
+  AgentIdentity,
   Signer,
   ThresholdSigner,
   buildLiveAuthorityCosign,
@@ -191,13 +191,13 @@ describe('replica identity: the shared cases', () => {
   });
 
   test('the act cases: inside the grant, and the refusals', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const { replica: copy, grant } = await issueReplicaIdentity(boss, { action: 'read', target: 'crm', resource: 'customers' });
     const under = (intent: Obj) => copy.sign({ intent: intent as never, parentCredential: grant });
     await expect(under({ action: 'read', target: 'crm', resource: 'customers/7' })).resolves.toBeTruthy();
     await expect(under({ action: 'read', target: 'crm', resource: 'salaries/7' })).rejects.toThrow();
     await expect(under({ action: 'delete', target: 'crm', resource: 'customers/7' })).rejects.toThrow();
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     await expect(under({ action: 'read', target: 'crm', resource: 'customers', delegatee: other.did })).rejects.toThrow();
     await expect(
       signerOf(REPLICA.other).sign({ intent: { action: 'read', target: 'crm', resource: 'customers/7' }, parentCredential: grant }),

@@ -26,19 +26,17 @@ export function cardDigest(card: Obj): string {
 }
 
 /** Where an A2A 1.0 card lists its endpoints: it has no top-level `url`. */
-const INTERFACE_FIELDS = ['supportedInterfaces', 'supported_interfaces'];
+const INTERFACE_FIELD = 'supportedInterfaces';
 
 /** The url an Agent Card speaks for: its `url`, else that of its first interface. */
 export function cardUrl(card: Obj): string | undefined {
   const url = own(card, 'url');
   if (typeof url === 'string' && url) return url;
-  for (const field of INTERFACE_FIELDS) {
-    const interfaces = own(card, field);
-    if (Array.isArray(interfaces) && interfaces.length > 0) {
-      const first: unknown = interfaces[0];
-      const found = isObject(first) ? own(first, 'url') : undefined;
-      return typeof found === 'string' && found ? found : undefined;
-    }
+  const interfaces = own(card, INTERFACE_FIELD);
+  if (Array.isArray(interfaces) && interfaces.length > 0) {
+    const first: unknown = interfaces[0];
+    const found = isObject(first) ? own(first, 'url') : undefined;
+    return typeof found === 'string' && found ? found : undefined;
   }
   return undefined;
 }

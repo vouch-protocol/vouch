@@ -84,7 +84,7 @@ def mint_credential(
         # so the signer does not generate a fresh random one per run.
         signer._mldsa44_secret = mldsa_secret
         signer._mldsa44_public = mldsa_public
-        return signer.sign_hybrid(
+        return signer.sign_post_quantum(
             intent=intent,
             valid_seconds=valid_days * 86400,
             parent_credential=parent_credential,

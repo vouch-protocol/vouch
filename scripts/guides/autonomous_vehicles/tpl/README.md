@@ -49,7 +49,7 @@ The building blocks live in `vouch.profiles.robotics`. A vehicle is a robot with
 | Use case | What it proves | Module and functions | Guide |
 | --- | --- | --- | --- |
 | Hardware-rooted vehicle identity | This key lives in this vehicle's secure element | `identity.mint_robot_identity`, `verify_robot_identity` | [01](01-vehicle-identity.md) |
-| Manufacturer root of trust | A recognized manufacturer vouched for this vehicle, from one pinned anchor | `root_identity.build_robot_identity`, `verify_robot_identity_chain` | [01](01-vehicle-identity.md) |
+| Manufacturer root of trust | A recognized manufacturer vouched for this vehicle, from one pinned anchor | `root_identity.build_robot_identity_credential`, `verify_robot_identity_chain` | [01](01-vehicle-identity.md) |
 | Scannable vehicle passport | Operator, permitted uses and status, from a QR code, offline | `passport.build_passport`, `encode_passport`, `verify_passport` | [01](01-vehicle-identity.md) |
 | Software release provenance | Which build, safety policy and settings this vehicle runs | `provenance.build_provenance_attestation`, `verify_provenance_attestation`, `config_hash` | [02](02-software-updates.md) |
 | Over-the-air update history | The ordered chain of releases, each replacing the one before | `provenance.verify_provenance_chain`, `provenance_attestation_id` | [02](02-software-updates.md) |
@@ -81,10 +81,10 @@ The building blocks live in `vouch.profiles.robotics`. A vehicle is a robot with
 | Relay freshness token | A relay vouched for the current network epoch | `freshness.build_freshness_token`, `verify_freshness_token` | [09](09-offline-revocation.md) |
 | Autonomy that narrows offline | Limits tighten with time out of contact | `edge_trust.build_autonomy_schedule`, `autonomy_permits` | [09](09-offline-revocation.md) |
 | Wear and narrowed limits | The vehicle's signed condition, and limits scaled down by it | `wear.build_wear_attestation`, `verify_wear_chain`, `attenuate_for_wear` | [10](10-lifecycle-wear-resale.md) |
-| Ownership and resale | The chain of owners from the first | `lifecycle.build_ownership_transfer`, `verify_custody_chain` | [10](10-lifecycle-wear-resale.md) |
+| Ownership and resale | The chain of owners from the first | `lifecycle.build_ownership_transfer`, `verify_ownership_chain` | [10](10-lifecycle-wear-resale.md) |
 | Key rotation | Each new key was authorised by the one before | `lifecycle.build_key_rotation`, `verify_key_history` | [10](10-lifecycle-wear-resale.md) |
 | Scrappage | A recognised authority retired the vehicle | `lifecycle.build_decommission`, `verify_decommission` | [10](10-lifecycle-wear-resale.md) |
-| Post-quantum proofs | A record carries Ed25519 and ML-DSA-44 proofs, each checked | `pq.sign_pq`, `verify_pq`, `verify_robot_credential`, `migrate_to_pq` | [10](10-lifecycle-wear-resale.md) |
+| Post-quantum proofs | A record carries Ed25519 and ML-DSA-44 proofs, each checked | `pq.sign_robot_post_quantum`, `verify_robot_post_quantum`, `verify_robot_credential`, `migrate_to_post_quantum` | [10](10-lifecycle-wear-resale.md) |
 | Passenger consent | A passenger consented to this one recording | `consent.build_consent_token`, `verify_consent_token` | [11](11-passenger-consent.md) |
 | Capture basis and redaction | The basis for each capture, kept as hashes | `consent.build_consent_evidence`, `verify_consent_evidence` | [11](11-passenger-consent.md) |
 | Assistant budget | A payment is inside the owner's limits and uses | `vouch.profiles.budgets.build_budget_credential`, `BudgetVerifier` | [12](12-in-car-assistant.md) |

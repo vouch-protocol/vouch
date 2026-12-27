@@ -495,7 +495,7 @@ func hybridSigner(t *testing.T) *Signer {
 
 func TestProofValueDecodingIsStrict(t *testing.T) {
 	s := hybridSigner(t)
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 
 func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 	s := hybridSigner(t)
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ml := s.PublicKeyMLDSA44()
 	other := hybridSigner(t)
 	edits := map[string]func(proofs []any) []any{
@@ -634,14 +634,14 @@ func TestChainNeedsTrustedRoots(t *testing.T) {
 	if err := ErrChainRootsRequired.Error(); err != "the chain's starting point is not trusted: pass trusted roots" {
 		t.Fatalf("reason text changed: %q", err)
 	}
-	ok, passport, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots(root.DID()))
+	ok, passport, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoot(root.DID()))
 	if !ok || err != nil {
 		t.Fatalf("with roots: %v %v", ok, err)
 	}
 	if len(passport.DelegationChain) != 1 || passport.DelegationChain[0].Issuer != root.DID() {
 		t.Fatalf("passport chain: %+v", passport.DelegationChain)
 	}
-	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots("did:key:z6MkSomeoneElse")); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoot("did:key:z6MkSomeoneElse")); ok {
 		t.Fatal("a chain from an untrusted root verified")
 	}
 	// A credential with no chain needs no roots.
@@ -660,7 +660,7 @@ func TestPassportChainComesFromTheSignedGrant(t *testing.T) {
 		link["intent"] = map[string]any{"action": "delete", "resource": "https://x"}
 		link["validUntil"] = "2099-01-01T00:00:00Z"
 	})
-	ok, passport, err := VerifyWith(forged, WithoutPinnedDidKey(), WithTrustedRoots(root.DID()))
+	ok, passport, err := VerifyWith(forged, WithoutPinnedDidKey(), WithTrustedRoot(root.DID()))
 	if !ok || err != nil {
 		t.Fatalf("verify: %v %v", ok, err)
 	}
@@ -676,7 +676,7 @@ func TestOversizedChainIsRefusedBeforeSignatures(t *testing.T) {
 		link := c["credentialSubject"].(map[string]any)["delegationChain"].([]any)[0].(map[string]any)
 		link["note"] = strings.Repeat("a", MaxEncodedChainBytes)
 	})
-	if ok, _, _ := VerifyWith(big, WithoutPinnedDidKey(), WithTrustedRoots(root.DID())); ok {
+	if ok, _, _ := VerifyWith(big, WithoutPinnedDidKey(), WithTrustedRoot(root.DID())); ok {
 		t.Fatal("an over-1 MiB chain verified")
 	}
 	if got := VerifyDelegationChain(big, formatISO8601(time.Now()), 30, nil, nil); got != ReasonBudgetExceeded {
@@ -693,7 +693,7 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	classicalGrant, _ := root.Sign(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
-	cred, err := leaf.SignHybrid(SignOptions{Intent: map[string]any{
+	cred, err := leaf.SignPostQuantum(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
 	}, ParentCredential: classicalGrant})
 	if err != nil {
@@ -707,7 +707,7 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 		return nil, nil
 	})
 	leafKey := WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44())
-	roots := WithTrustedRoots(root.DID())
+	roots := WithTrustedRoot(root.DID())
 	// The leaf's key alone does not make a classical grant post-quantum.
 	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("classical grant under a post-quantum leaf: %v %v", ok, err)
@@ -726,10 +726,10 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 		t.Fatal("a classical credential passed with an ML-DSA-44 key supplied")
 	}
 
-	pqGrant, _ := root.SignHybrid(SignOptions{Intent: map[string]any{
+	pqGrant, _ := root.SignPostQuantum(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
-	pqCred, err := leaf.SignHybrid(SignOptions{Intent: map[string]any{
+	pqCred, err := leaf.SignPostQuantum(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
 	}, ParentCredential: pqGrant})
 	if err != nil {
@@ -745,7 +745,7 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	// A known grant ML key is checked: a broken ML member refuses.
 	broken := deepCopy(t, pqGrant)
 	broken["proof"].([]any)[1].(map[string]any)["proofValue"] = "uAAAA"
-	brokenCred, err := leaf.SignHybrid(SignOptions{Intent: map[string]any{
+	brokenCred, err := leaf.SignPostQuantum(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
 	}, ParentCredential: broken})
 	if err != nil {
@@ -937,7 +937,7 @@ func TestVerifyWithAcceptsADomainAsATrustedRoot(t *testing.T) {
 	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRootKeys(keys)); !ok || err != nil {
 		t.Fatalf("domain root: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots("not a domain")); ok || !errors.Is(err, ErrTrustedRoot) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoot("not a domain")); ok || !errors.Is(err, ErrTrustedRoot) {
 		t.Fatalf("bad root: ok=%v err=%v", ok, err)
 	}
 }

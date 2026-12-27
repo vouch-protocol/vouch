@@ -20,10 +20,9 @@ import { resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 
 import { presentedChainProblem } from './grant-chain';
 import { codeFor, grantCodeFor, type RefusalCode } from './help';
-import { trustedRootOf } from './names';
 import { TrustedRootError } from './trusted-roots';
 import { Signer } from './signer';
-import type { CredentialPassport, CredentialVerificationResult } from './types';
+import type { CredentialPassport, VerifyOutcome } from './types';
 import type { VouchCredential } from './vc';
 import {
   MISSING_MLDSA_KEY,
@@ -48,7 +47,7 @@ function rootSigner(root: RootLike): Signer {
   if (root && typeof (root as { signer?: unknown }).signer === 'object') {
     return (root as { signer: Signer }).signer;
   }
-  throw new TypeError('enrollDevice requires a Signer or an Agent as the root');
+  throw new TypeError('enrollDevice requires a Signer or an AgentIdentity as the root');
 }
 
 export interface EnrollDeviceOptions {
@@ -151,11 +150,6 @@ export interface VerifyDelegatedChainOptions {
    * The same name in every Vouch Protocol SDK.
    */
   trustedRoot?: TrustedRoot;
-  /**
-   * The earlier name of `trustedRoot`, for the `{did: key}` map. It keeps
-   * working and means the same. Give one of the two names, never both.
-   */
-  trustedRoots?: Record<string, crypto.KeyObject | string | Record<string, unknown>>;
   allowDidResolution?: boolean;
   revoked?: Iterable<string> | ((id: string) => boolean);
   requireAction?: string;
@@ -203,34 +197,30 @@ export interface VerifyDelegatedChainOptions {
  * proof always, and the ML-DSA-44 and SLH-DSA proofs too when the credential
  * carries them.
  *
- * @throws TypeError `trustedRoot` and `trustedRoots` are both given, or
- *   `trustedRoot` is not text, a list of text or a map (a number, true or
- *   false, or a list with an entry that is not text).
+ * @throws TypeError `trustedRoot` is not text, a list of text or a map (a
+ *   number, true or false, or a list with an entry that is not text).
  */
 export async function verifyDelegatedChain(
   presented: Iterable<VouchCredential | Record<string, unknown>>,
   opts: VerifyDelegatedChainOptions = {}
 ): Promise<FleetResult> {
   // Checked first, before any credential is read.
-  const named = trustedRootOf(opts);
-  // One DID or a list, under the shared name: a did:key carries its own key,
-  // which is read from it and pinned, as in a map. Any other DID named this
-  // way is refused: a fleet root is always a key the caller holds. A map is
-  // used as it is, under both names.
-  // Under the shared name a Map is a map and a Set is a list, as in Python,
-  // and a value that is neither (a number, true or false) is a TypeError.
-  // The earlier name takes the map alone, as before.
-  let trustedRoots: Record<string, PublicKeyInput>;
-  const shared: unknown = opts.trustedRoot;
-  const pairs = shared !== undefined && shared !== null ? rootMapEntries(shared) : undefined;
+  // One DID or a list: a did:key carries its own key, which is read from it
+  // and pinned, as in a map. Any other DID named this way is refused: a fleet
+  // root is always a key the caller holds. A Map is a map and a Set is a list,
+  // as in Python, and a value that is neither (a number, true or false) is a
+  // TypeError.
+  let rootKeys: Record<string, PublicKeyInput>;
+  const named: unknown = opts.trustedRoot;
+  const pairs = named !== undefined && named !== null ? rootMapEntries(named) : undefined;
   if (pairs === null) {
-    const byDid = rootsByDid(shared as string | Iterable<unknown>);
+    const byDid = rootsByDid(named as string | Iterable<unknown>);
     if (byDid === null) return refused(TRUSTED_ROOT_NEEDS_KEY);
-    trustedRoots = byDid;
-  } else if (shared instanceof Map) {
-    trustedRoots = Object.fromEntries(pairs ?? []);
+    rootKeys = byDid;
+  } else if (named instanceof Map) {
+    rootKeys = Object.fromEntries(pairs ?? []);
   } else {
-    trustedRoots = (named as Record<string, PublicKeyInput> | null | undefined) ?? {};
+    rootKeys = (named as Record<string, PublicKeyInput> | null | undefined) ?? {};
   }
   // Read once: a generator or other one-pass iterable is walked several
   // times below.
@@ -267,9 +257,9 @@ export async function verifyDelegatedChain(
     const issuer = issuerOf(cred);
     if (!issuer) return refused(`credential ${index} has no issuer`, { code: 'malformed_delegation' });
 
-    const key = rootKey(trustedRoots, issuer);
+    const key = rootKey(rootKeys, issuer);
     if (index === 0 && key === undefined) {
-      return refused(`root issuer ${issuer} is not in trustedRoots`, { code: 'untrusted_principal' });
+      return refused(`root issuer ${issuer} is not in trustedRoot`, { code: 'untrusted_principal' });
     }
     if (index > 0) {
       // The grant above, already verified, must name this issuer as its
@@ -286,11 +276,11 @@ export async function verifyDelegatedChain(
       // Grants embedded in a credential's own chain resolve from the trusted
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
-      keyResolver: (did: string) => rootKey(trustedRoots, did),
+      keyResolver: (did: string) => rootKey(rootKeys, did),
       // A presented link carries no chain of its own: the fleet walk below
       // binds it to its parent. Only an embedded chain is checked against
       // the trusted roots here.
-      trustedRoots: embedsChain(cred) ? trustedRoots : undefined,
+      trustedRoot: embedsChain(cred) ? rootKeys : undefined,
       allowDidResolution: opts.allowDidResolution,
       replayStore: false,
       // The fleet walk itself binds each issuer: the first to a trusted root,
@@ -298,12 +288,12 @@ export async function verifyDelegatedChain(
       requirePinnedDidKey: false,
       asGrant: isGrant,
     };
-    const result: CredentialVerificationResult = await verifyOnClock(cred, key, skew, options, undefined, ends);
-    if (!result.isValid || !result.passport) {
-      const code = isGrant ? grantCodeFor(result.error) : codeFor(result.error);
-      // The key was pinned from trustedRoots, so nothing can supply the
+    const result: VerifyOutcome = await verifyOnClock(cred, key, skew, options, undefined, ends);
+    if (!result.valid || !result.passport) {
+      const code = isGrant ? grantCodeFor(result.reason) : codeFor(result.reason);
+      // The key was pinned from trustedRoot, so nothing can supply the
       // post-quantum half of a proof set.
-      if (result.error === MISSING_MLDSA_KEY) {
+      if (result.reason === MISSING_MLDSA_KEY) {
         return refused(`credential ${index} needs an ML-DSA-44 key`, { code });
       }
       return refused(`credential ${index} failed verification`, { code });
@@ -462,8 +452,8 @@ function embedsChain(cred: unknown): boolean {
   return Array.isArray(chain) && chain.length > 0;
 }
 
-function rootKey<V>(trustedRoots: Record<string, V>, did: string): V | undefined {
-  return Object.prototype.hasOwnProperty.call(trustedRoots, did) ? trustedRoots[did] : undefined;
+function rootKey<V>(rootKeys: Record<string, V>, did: string): V | undefined {
+  return Object.prototype.hasOwnProperty.call(rootKeys, did) ? rootKeys[did] : undefined;
 }
 
 

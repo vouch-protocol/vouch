@@ -1,22 +1,22 @@
 import Foundation
 
-/// What ``VouchAgent/issueReplica(action:target:resource:options:)`` can also say.
+/// What ``AgentIdentity/issueReplica(action:target:resource:options:)`` can also say.
 public struct ReplicaOptions {
     /// The replica's identity. Left out, a fresh did:key identity is made.
-    public var replica: VouchAgent?
+    public var replica: AgentIdentity?
     /// How long the grant lasts, in seconds. One day when left out.
     public var validSeconds: Int64
     /// A status list entry (JSON text), so the parent can revoke the grant later.
     public var credentialStatus: String?
 
-    public init(replica: VouchAgent? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil) {
+    public init(replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil) {
         self.replica = replica
         self.validSeconds = validSeconds
         self.credentialStatus = credentialStatus
     }
 }
 
-public extension VouchAgent {
+public extension AgentIdentity {
     /// Make a replica identity of this agent, and the grant it acts under.
     ///
     /// Two running copies of one agent cannot both hold a live session under one
@@ -41,9 +41,9 @@ public extension VouchAgent {
     /// a JSON object or list, or the core refuses to sign.
     public func issueReplica(
         action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()
-    ) throws -> (replica: VouchAgent, grant: String) {
-        let replica = try options.replica ?? VouchAgent.create()
-        if replica.did == did { throw CoreError.Core(message: "a replica needs a DID of its own") }
+    ) throws -> (replica: AgentIdentity, grant: String) {
+        let replica = try options.replica ?? AgentIdentity.create()
+        if replica.did == did { throw VouchError.Core(message: "a replica needs a DID of its own") }
         var what: [String: Any] = [
             "action": action, "target": target, "resource": resource,
             "delegatee": replica.did, "replicaOf": did, "validSeconds": options.validSeconds,
@@ -51,7 +51,7 @@ public extension VouchAgent {
         if let status = options.credentialStatus {
             let read = try? JSONSerialization.jsonObject(with: Data(status.utf8))
             guard let entry = read, entry is [String: Any] || entry is [Any] else {
-                throw CoreError.Core(message: "credentialStatus must be an object, or a list of them")
+                throw VouchError.Core(message: "credentialStatus must be an object, or a list of them")
             }
             what["credentialStatus"] = entry
         }

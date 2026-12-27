@@ -179,12 +179,10 @@ func cardURL(card map[string]any) string {
 	if url, _ := card["url"].(string); url != "" {
 		return url
 	}
-	for _, field := range []string{"supportedInterfaces", "supported_interfaces"} {
-		if interfaces, _ := card[field].([]any); len(interfaces) > 0 {
-			first, _ := interfaces[0].(map[string]any)
-			url, _ := first["url"].(string)
-			return url
-		}
+	if interfaces, _ := card["supportedInterfaces"].([]any); len(interfaces) > 0 {
+		first, _ := interfaces[0].(map[string]any)
+		url, _ := first["url"].(string)
+		return url
 	}
 	return ""
 }

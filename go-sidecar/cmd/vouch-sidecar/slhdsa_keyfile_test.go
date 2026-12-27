@@ -46,7 +46,7 @@ func TestKeyFileWithAnSLHDSAKey(t *testing.T) {
 	if err != nil || source != pqSaved {
 		t.Fatalf("newSigner: %v (%s)", err, source)
 	}
-	cred, err := s.SignHybrid(signer.SignOptions{Intent: map[string]any{
+	cred, err := s.SignPostQuantum(signer.SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x.example/a",
 	}})
 	if err != nil {

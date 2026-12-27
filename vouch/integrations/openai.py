@@ -110,7 +110,7 @@ def signed_tool(
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
     on_signed: Optional[OnSigned] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     amount: Optional[AmountField] = None,
 ) -> Callable[..., Any]:
     """Wrap an OpenAI tool (a Python callable) so each execution is signed.
@@ -122,7 +122,7 @@ def signed_tool(
     (``RunContextWrapper`` / ``ToolContext``) is not part of the arguments. An
     ``async def`` tool stays async. A call that cannot be signed is not run:
     ``SigningRefusedError`` is raised, for example "run `vouch init`" when no
-    identity is saved. With ``parent`` (a delegation grant), so is a call
+    identity is saved. With ``parent_credential`` (a delegation grant), so is a call
     outside the grant.
 
     ``target`` and ``resource`` take a fixed string, a template such as
@@ -148,7 +148,7 @@ def signed_tool(
         @signed_tool(action="charge_card")
         async def bill(amount: int) -> str: ...
 
-        @signed_tool(target="calendar", resource="calendar:{user}/{day}", parent=grant)
+        @signed_tool(target="calendar", resource="calendar:{user}/{day}", parent_credential=grant)
         def read_day(user: str, day: str) -> str: ...
     """
 
@@ -158,7 +158,7 @@ def signed_tool(
         "target": target,
         "resource": resource,
         "on_signed": on_signed,
-        "parent": parent,
+        "parent_credential": parent_credential,
         "amount": amount,
     }
 
@@ -233,7 +233,7 @@ def _settings(given: Mapping[str, Any], signed_by: Any, name: str) -> Dict[str, 
 async def _ask_first(settings: Mapping[str, Any], wrapper: Any = None) -> None:
     """:func:`vouch._person.offer_identity_soon` for a call signed with ``settings``."""
     await offer_identity_soon(
-        settings["action"], settings.get("signer"), settings.get("parent"), wrapper
+        settings["action"], settings.get("signer"), settings.get("parent_credential"), wrapper
     )
 
 
@@ -256,8 +256,8 @@ def _sign(
     resource, on_signed = settings.get("resource"), settings.get("on_signed")
     # Nothing signed yet for this call: no earlier credential may stand in for it.
     _current_credential.set(None)
-    given_under = signing_grant(action, settings.get("signer"), settings.get("parent"))
-    parent, under = given_under.parent, given_under.words
+    given_under = signing_grant(action, settings.get("signer"), settings.get("parent_credential"))
+    parent_credential, under = given_under.parent, given_under.words
     # What the call is signed for comes from its own arguments first: a call
     # refused for them never runs, whatever the admin account set.
     if through:  # the arguments themselves are signed
@@ -272,7 +272,7 @@ def _sign(
     try:
         eff_target = (
             _intent_field(settings.get("target"), filled)
-            or _parent_intent(parent).get("target")
+            or _parent_intent(parent_credential).get("target")
             or settings["default_target"](named)
         )
         eff_resource = _intent_field(resource, filled) or settings["default_resource"](named)
@@ -283,13 +283,18 @@ def _sign(
         # A template the call does not fill refuses the call, as with
         # @signed; under a grant, so does a call that does not fit it. Any
         # other error of your own target=, resource= or amount= comes out.
-        if not (isinstance(e, TemplateError) or (parent is not None and isinstance(e, ValueError))):
+        if not (
+            isinstance(e, TemplateError)
+            or (parent_credential is not None and isinstance(e, ValueError))
+        ):
             raise
-        hint = "" if resource is not None else _resource_hint(parent, named)
+        hint = "" if resource is not None else _resource_hint(parent_credential, named)
         refuse_call(action, f"it cannot be signed{under} ({e}){hint}", e)
     try:  # an amount that is missing, or is no amount, refuses the call
         spend = (
-            check_amount(stated) if callable(amount_of) else call_amount(amount_of, filled, parent)
+            check_amount(stated)
+            if callable(amount_of)
+            else call_amount(amount_of, filled, parent_credential)
         )
     except ValueError as e:
         refuse_call(action, f"it cannot be signed{under} ({e})", e)
@@ -308,14 +313,14 @@ def _sign(
             target=eff_target,
             resource=eff_resource,
             signer=found,  # the one this call found: signing does not look again
-            parent=parent,
+            parent_credential=parent_credential,
             valid_seconds=settings.get("valid_seconds"),
             extra=extra,
             post_quantum=bool(settings.get("post_quantum")),
         )
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
-        hint = "" if resource is not None else _resource_hint(parent, named)
-        cannot_sign(action, f"it cannot be signed{under} ({e}){hint}", parent, e)
+        hint = "" if resource is not None else _resource_hint(parent_credential, named)
+        cannot_sign(action, f"it cannot be signed{under} ({e}){hint}", parent_credential, e)
         return None
     if on_signed is not None:
         tell_signed(on_signed, credential, action)
@@ -375,7 +380,7 @@ def _sign_function_tool(
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
     on_signed: Optional[OnSigned] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     amount: Optional[AmountField] = None,
 ) -> Any:
     invoke = to_wrap(tool.on_invoke_tool, options)
@@ -392,7 +397,7 @@ def _sign_function_tool(
         "target": target,
         "resource": resource,
         "on_signed": on_signed,
-        "parent": parent,
+        "parent_credential": parent_credential,
         "amount": amount,
     }
     signed_by = tool.on_invoke_tool if invoke is not tool.on_invoke_tool else function
@@ -476,7 +481,7 @@ def sign_tool_call(
             raise ValueError("the tool call's arguments are not a JSON object")
         resource = call_resource(arguments)
     # A VOUCH_GRANT that names no usable grant raises its own ValueError here.
-    found, (parent, under, _) = find_signer(
+    found, (parent_credential, under, _) = find_signer(
         name, signer, not_run="must not run", under=signer_grant(signer)
     )
     if found is None:  # the admin account let calls that cannot be signed run unsigned
@@ -484,10 +489,10 @@ def sign_tool_call(
     try:
         return sign_intent(
             name,
-            target=target or _parent_intent(parent).get("target") or _TARGET,
+            target=target or _parent_intent(parent_credential).get("target") or _TARGET,
             resource=resource,
             signer=found,  # the one this call found: signing does not look again
-            parent=parent,
+            parent_credential=parent_credential,
             publish=publish,
         )
     except ValueError as e:
@@ -496,7 +501,9 @@ def sign_tool_call(
         failed: Exception = e
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         failed = e
-    cannot_sign(name, f"it cannot be signed{under} ({failed})", parent, failed, "must not run")
+    cannot_sign(
+        name, f"it cannot be signed{under} ({failed})", parent_credential, failed, "must not run"
+    )
     return None
 
 

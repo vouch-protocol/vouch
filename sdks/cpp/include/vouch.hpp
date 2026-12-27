@@ -1,12 +1,11 @@
 // Vouch Protocol C++ ergonomic layer (header-only).
 //
-// Mirrors the AgentIdentity helper (also called Agent) in the Python and
+// Mirrors the AgentIdentity helper in the Python and
 // TypeScript SDKs over the C ABI in
 // vouch_core.h: one object that holds an identity and signs and verifies, so
 // callers do not build credential JSON or pass seeds and public keys by hand.
 // The credential body is built in-language, the same way the other SDKs build
 // it, and the crypto goes through the core. The wire format is unchanged.
-// vouch::AgentIdentity and vouch::Agent are the same class; Agent keeps working.
 //
 //   vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 //   std::string signed_cred = agent.sign("read", "did:web:files", "https://files/x");
@@ -420,7 +419,7 @@ inline double json_number(const std::string& text) {
   return value;
 }
 
-// The short-lived credentials an Agent has accepted (replay key to keep-until,
+// The short-lived credentials an AgentIdentity has accepted (replay key to keep-until,
 // epoch seconds), the same rule as the Python, TypeScript and Go replay stores.
 // An entry is kept two minutes after its end. When the clock is set back to
 // before the end of an entry that was dropped, it cannot say what was used
@@ -613,7 +612,7 @@ inline void disable() { enable(nullptr); }
 
 }  // namespace telemetry
 
-// What Agent::verify answers: good or not, and why not.
+// What AgentIdentity::verify answers: good or not, and why not.
 struct VerifyOutcome {
   VerifyOutcome(bool is_valid, std::string why) : valid(is_valid), reason(std::move(why)) {}
   bool valid;
@@ -622,7 +621,7 @@ struct VerifyOutcome {
 
 // Who looks up whether a credential was cancelled. An issuer cancels one in its
 // status list, a signed file on its website, and the credential names that
-// file. Agent::verify does not fetch it, so it refuses such a credential
+// file. AgentIdentity::verify does not fetch it, so it refuses such a credential
 // ("status_unavailable") unless the call says one of these.
 class StatusCheck {
  public:
@@ -641,7 +640,7 @@ class StatusCheck {
   }
 
  private:
-  friend class Agent;
+  friend class AgentIdentity;
   StatusCheck() = default;
   std::map<std::string, std::string> lists_;
   bool by_caller_ = false;
@@ -707,7 +706,7 @@ struct Amount {
   bool given = false;
 };
 
-// What Agent::sign can also say.
+// What AgentIdentity::sign can also say.
 struct SignOptions {
   Amount amount;                  // What the action spends.
   int64_t valid_seconds = 0;      // 0: the identity's own lifetime.
@@ -717,7 +716,7 @@ struct SignOptions {
   bool post_quantum = false;      // A proof for each post-quantum key held.
 };
 
-// What Agent::delegate can also say.
+// What AgentIdentity::delegate can also say.
 struct DelegateOptions {
   Amount max_spend;  // The most one action under the grant may spend.
   int64_t valid_seconds = 0;
@@ -726,7 +725,7 @@ struct DelegateOptions {
   bool post_quantum = false;
 };
 
-// How Agent::verify judges a credential when you name whom you trust.
+// How AgentIdentity::verify judges a credential when you name whom you trust.
 struct AgentVerifyOptions {
   // The DIDs that may start a chain of grants. Empty: this identity and the
   // issuers it trusts.
@@ -751,11 +750,11 @@ struct CallAccess;
 }  // namespace detail
 
 // An identity bundled with its signer.
-class Agent {
+class AgentIdentity {
   using Json = detail::Json;
 
  public:
-  static Agent create(const std::string& domain = "", int64_t default_expiry_seconds = 300) {
+  static AgentIdentity create(const std::string& domain = "", int64_t default_expiry_seconds = 300) {
     // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
     Json request = Json::object();
     request.set("fn", Json::text("create"));
@@ -765,7 +764,7 @@ class Agent {
     const Json answer = rules(request);
     const Json& keys = answer.at("keys");
     const std::string did = domain.empty() ? keys.at("did").as_text() : ("did:web:" + domain);
-    Agent agent(did, keys.at("ed25519Seed").as_text(), keys.at("ed25519PublicKey").as_text(),
+    AgentIdentity agent(did, keys.at("ed25519Seed").as_text(), keys.at("ed25519PublicKey").as_text(),
                 default_expiry_seconds);
     Json extra = Json::object();
     extra.set("mldsa44SecretKey", keys.at("mldsa44SecretKey"));
@@ -778,13 +777,13 @@ class Agent {
   // VOUCH_KEY names, else the identity `did` (or VOUCH_DID) names in the
   // keystore, else the only one saved there. A locked identity opens with
   // VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws IdentityError.
-  static Agent load(const std::string& did = "") {
+  static AgentIdentity load(const std::string& did = "") {
     Json request = Json::object();
     request.set("fn", Json::text("load"));
     if (!did.empty()) request.set("did", Json::text(did));
     const Json answer = store(request);
     const Json& keys = answer.at("keys");
-    Agent agent(keys.at("did").as_text(), keys.at("ed25519Seed").as_text(),
+    AgentIdentity agent(keys.at("did").as_text(), keys.at("ed25519Seed").as_text(),
                 keys.at("ed25519PublicKey").as_text(), 300);
     Json extra = Json::object();
     for (const char* name : {"mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey",
@@ -803,14 +802,14 @@ class Agent {
   // hardware key). public_key is a Multikey, a JWK or PEM text. Every
   // credential is checked against it before it is handed out. It signs,
   // delegates and verifies; it cannot sign post-quantum or be saved.
-  static Agent from_backend(const std::string& did, const std::string& public_key,
+  static AgentIdentity from_backend(const std::string& did, const std::string& public_key,
                             SignFunction sign) {
     Json read = Json::object();
     read.set("fn", Json::text("publicKey"));
     read.set("text", Json::text(public_key));
     const std::string raw = rules(read).at("publicKey").as_text();
     if (!sign) throw IdentityError("from_backend needs a function that signs");
-    Agent agent(did, "", raw, 300);
+    AgentIdentity agent(did, "", raw, 300);
     agent.backend_ = std::move(sign);
     // The core judges the DID and the key as it will when it signs.
     agent.prepare(agent.intent("check", "self", "self"));
@@ -960,9 +959,9 @@ class Agent {
   // Bring back a saved identity. The public key must be the seed's, and a
   // did:key must be that key's own, or this throws VouchError. Any other DID
   // is not compared with the key.
-  static Agent load(const std::string& did, const std::string& seed_b64,
+  static AgentIdentity load(const std::string& did, const std::string& seed_b64,
                     const std::string& public_b64) {
-    Agent agent(did, seed_b64, public_b64, 300);
+    AgentIdentity agent(did, seed_b64, public_b64, 300);
     bool own = false;
     try {
       // An identity can check what it signs. The core refuses a did:key that is
@@ -1116,7 +1115,7 @@ class Agent {
  private:
   friend struct detail::CallAccess;
 
-  Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
+  AgentIdentity(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),
         seed_b64_(std::move(seed_b64)),
         public_b64_(std::move(public_b64)),
@@ -1290,7 +1289,7 @@ class Agent {
   std::string seed_b64_;
   std::string public_b64_;
   int64_t default_expiry_;
-  // Shared by copies of this Agent, so a copy remembers the same replays.
+  // Shared by copies of this AgentIdentity, so a copy remembers the same replays.
   std::shared_ptr<std::map<std::string, std::string>> trusted_ =
       std::make_shared<std::map<std::string, std::string>>();
   std::shared_ptr<detail::ReplayMemory> seen_ = std::make_shared<detail::ReplayMemory>();
@@ -1300,15 +1299,10 @@ class Agent {
   SignFunction backend_;
 };
 
-// Another name for Agent, and the clearer one: it holds an identity and signs
-// with it. It is the same class (a type alias), so code that uses vouch::Agent
-// keeps working unchanged.
-using AgentIdentity = Agent;
-
-// What Agent::issue_replica can also say.
+// What AgentIdentity::issue_replica can also say.
 struct ReplicaOptions {
   // The copy's identity. Left out, a fresh did:key identity.
-  std::shared_ptr<Agent> replica;
+  std::shared_ptr<AgentIdentity> replica;
   // How long the grant lasts, in seconds (one day).
   int64_t valid_seconds = 86400;
   // A status list entry, as JSON, so this agent can revoke the grant later.
@@ -1317,18 +1311,18 @@ struct ReplicaOptions {
 
 // A replica identity and the grant it signs under (JSON).
 struct ReplicaIdentity {
-  Agent replica;
+  AgentIdentity replica;
   std::string grant;
 };
 
-inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
+inline ReplicaIdentity AgentIdentity::issue_replica(const std::string& action, const std::string& target,
                                             const std::string& resource) const {
   return issue_replica(action, target, resource, ReplicaOptions());
 }
 
-inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
+inline ReplicaIdentity AgentIdentity::issue_replica(const std::string& action, const std::string& target,
                                             const std::string& resource, const ReplicaOptions& options) const {
-  Agent replica = options.replica ? *options.replica : Agent::create();
+  AgentIdentity replica = options.replica ? *options.replica : AgentIdentity::create();
   if (replica.did() == did_) throw IdentityError("a replica needs a DID of its own");
   Json sign = intent(action, target, resource);
   sign.set("delegatee", Json::text(replica.did()));
@@ -1374,17 +1368,13 @@ inline std::string grant_digest(const std::string& grant_json) {
 // SLH-DSA-SHA2-128s (FIPS 205), the signature of the slhdsa128-jcs-2024
 // cryptosuite. Each call takes one JSON request and returns JSON text.
 //
-// slhdsa128_generate: {} to {"publicKey", "secretKey"} (standard base64: 32
-// and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url).
-inline std::string slhdsa128_generate() {
+// Make an SLH-DSA key pair (SLH-DSA-SHA2-128s): {"publicKey", "secretKey"}
+// (standard base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey:
+// "u" plus base64url). It is named like generate_mldsa44.
+inline std::string generate_slhdsa128() {
   char* err = nullptr;
   return detail::take(vouch_slhdsa128_generate("{}", &err), err);
 }
-
-// Make an SLH-DSA key pair (SLH-DSA-SHA2-128s): the same call as
-// slhdsa128_generate, under the name every Vouch Protocol SDK shares. It is
-// named like generate_mldsa44.
-inline std::string generate_slhdsa128() { return slhdsa128_generate(); }
 
 // {"secretKey"} (base64, 64 bytes) to {"publicKey", "publicKeyMultibase"}. A
 // secret key that does not hold its own public key throws VouchError.
@@ -1738,44 +1728,6 @@ inline bool verify_dual(const std::string& credential_json, const std::string& e
                       err) == "true";
 }
 
-// Verify with the trusted starting points of a delegation chain (a JSON array
-// of root DIDs): {proofValid, timeValid, chainValid, valid, chainReason}.
-inline std::string verify_with_roots(const std::string& credential_json, const std::string& public_b64,
-                                     const std::string& now_iso, int64_t clock_skew_seconds,
-                                     const std::string& trusted_roots_json) {
-  char* err = nullptr;
-  return detail::take(vouch_verify_with_roots(detail::cstr(credential_json), detail::cstr(public_b64), detail::cstr(now_iso),
-                                              clock_skew_seconds, detail::cstr(trusted_roots_json), &err),
-                      err);
-}
-
-// Verify with root keys ({root DID: base64 key}), as a fleet verifier does.
-inline std::string verify_with_root_keys(const std::string& credential_json, const std::string& public_b64,
-                                         const std::string& now_iso, int64_t clock_skew_seconds,
-                                         const std::string& root_keys_json) {
-  char* err = nullptr;
-  return detail::take(vouch_verify_with_root_keys(detail::cstr(credential_json), detail::cstr(public_b64), detail::cstr(now_iso),
-                                                  clock_skew_seconds, detail::cstr(root_keys_json), &err),
-                      err);
-}
-
-// The earlier, positional form of verify_with_keys(credential_json, options).
-// It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519
-// with ML-DSA-44, SLH-DSA, or both. An empty mldsa44_public_b64 or
-// slhdsa128_public_b64 means none; a key given makes that signature required.
-inline std::string verify_with_keys(const std::string& credential_json, const std::string& ed25519_public_b64,
-                                    const std::string& mldsa44_public_b64, const std::string& now_iso,
-                                    int64_t clock_skew_seconds, const std::string& trusted_roots_json,
-                                    bool require_post_quantum, const std::string& slhdsa128_public_b64 = "") {
-  char* err = nullptr;
-  return detail::take(
-      vouch_verify_with_keys(detail::cstr(credential_json), detail::cstr(ed25519_public_b64),
-                             mldsa44_public_b64.empty() ? nullptr : detail::cstr(mldsa44_public_b64),
-                             slhdsa128_public_b64.empty() ? nullptr : detail::cstr(slhdsa128_public_b64), detail::cstr(now_iso),
-                             clock_skew_seconds, detail::cstr(trusted_roots_json), require_post_quantum ? 1 : 0, &err),
-      err);
-}
-
 // Who you trust to start a chain of grants: one DID, a list of DIDs, or a map
 // from each DID to its Ed25519 public key (base64). A string, a vector of
 // strings or a map turns into one on its own, so
@@ -1856,9 +1808,7 @@ struct VerifyOptions {
 // a post-quantum key or require_post_quantum: for that, use
 // verify_credential_request with "grantKeys". Status is not checked here (see
 // check_credential_status) and used credentials are not remembered (see
-// replay_key). The positional verify_with_keys, verify_with_roots and
-// verify_with_root_keys are the earlier forms of this call and give the same
-// answer. Throws VouchError when the public key is missing, or a map of keys
+// replay_key). Throws VouchError when the public key is missing, or a map of keys
 // is given together with a post-quantum option.
 inline std::string verify_with_keys(const std::string& credential_json, const VerifyOptions& options) {
   if (options.public_key_b64.empty()) {
@@ -1873,12 +1823,21 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
           "slhdsa128_public_key_b64 or require_post_quantum: use verify_credential_request, with the roots in "
           "trustedRoots and their keys in grantKeys");
     }
-    return verify_with_root_keys(credential_json, options.public_key_b64, now, options.clock_skew_seconds,
-                                 options.trusted_root.keys_json());
+    char* err = nullptr;
+    return detail::take(vouch_verify_with_root_keys(detail::cstr(credential_json), detail::cstr(options.public_key_b64),
+                                                    detail::cstr(now), static_cast<int64_t>(options.clock_skew_seconds),
+                                                    detail::cstr(options.trusted_root.keys_json()), &err),
+                        err);
   }
-  return verify_with_keys(credential_json, options.public_key_b64, options.mldsa44_public_key_b64, now,
-                          options.clock_skew_seconds, options.trusted_root.dids_json(),
-                          options.require_post_quantum, options.slhdsa128_public_key_b64);
+  char* err = nullptr;
+  return detail::take(
+      vouch_verify_with_keys(
+          detail::cstr(credential_json), detail::cstr(options.public_key_b64),
+          options.mldsa44_public_key_b64.empty() ? nullptr : detail::cstr(options.mldsa44_public_key_b64),
+          options.slhdsa128_public_key_b64.empty() ? nullptr : detail::cstr(options.slhdsa128_public_key_b64),
+          detail::cstr(now), static_cast<int64_t>(options.clock_skew_seconds), detail::cstr(options.trusted_root.dids_json()),
+          options.require_post_quantum ? 1 : 0, &err),
+      err);
 }
 
 // A credential's BitstringStatusList entry against the lists fetched
@@ -2071,7 +2030,8 @@ namespace robotics {
 
 // Mint a RobotIdentityCredential from a robot seed and params JSON. Returns the
 // signed credential JSON.
-inline std::string mint_identity(const std::string& robot_seed_b64,
+// The robot signs its own identity credential.
+inline std::string mint_robot_identity(const std::string& robot_seed_b64,
                                  const std::string& params_json) {
   char* err = nullptr;
   return detail::take(
@@ -2084,7 +2044,7 @@ inline const char* opt_cstr(const std::string& s) { return s.empty() ? nullptr :
 // Verify a RobotIdentityCredential at the host clock. The public key is
 // trusted for `issuer_did` (leave empty only for a did:key robot). Returns the
 // credentialSubject JSON or "null".
-inline std::string verify_identity(const std::string& credential_json,
+inline std::string verify_robot_identity(const std::string& credential_json,
                                    const std::string& public_b64,
                                    const std::string& issuer_did = "") {
   char* err = nullptr;
@@ -2095,7 +2055,7 @@ inline std::string verify_identity(const std::string& credential_json,
 
 // Build a signed physical capability scope credential. Returns the credential
 // JSON.
-inline std::string build_scope(const std::string& signer_seed_b64,
+inline std::string build_physical_scope_credential(const std::string& signer_seed_b64,
                                const std::string& params_json) {
   char* err = nullptr;
   return detail::take(
@@ -2105,8 +2065,8 @@ inline std::string build_scope(const std::string& signer_seed_b64,
 // Check a physical action against a SIGNED physical capability scope
 // credential, which is verified first (bound to its issuer, `public_b64`
 // trusted for `issuer_did`; for `robot_did` when given). Returns JSON {ok,
-// reasons}. Its shared name is check_signed_physical_action.
-inline std::string check_action(const std::string& scope_credential_json,
+// reasons}.
+inline std::string check_signed_physical_action(const std::string& scope_credential_json,
                                 const std::string& action_json, const std::string& public_b64,
                                 const std::string& issuer_did = "",
                                 const std::string& robot_did = "") {
@@ -2166,7 +2126,7 @@ inline std::string verify_conformance_attestation(const std::string& credential_
 
 // Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot
 // credential. Returns the re-signed credential JSON.
-inline std::string sign_pq(const std::string& credential_json,
+inline std::string sign_robot_post_quantum(const std::string& credential_json,
                            const std::string& ed25519_seed_b64,
                            const std::string& mldsa_secret_b64,
                            const std::string& mldsa_public_b64,
@@ -2388,11 +2348,15 @@ inline std::string evaluate_snapshot_freshness(const std::string& params_json) {
   return detail::take(vouch_robotics_evaluate_snapshot_freshness(detail::cstr(params_json), &err), err);
 }
 
-// Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; check_robot_credential_status always checks it.
+namespace internal {
+
+// The status check as one JSON request: check_robot_credential_status builds it.
 inline std::string check_credential_status_signed(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_check_credential_status_signed(detail::cstr(params_json), &err), err);
 }
+
+}  // namespace internal
 
 // Verify a passport and return its summary with the verified issuer. params: {passport (object or URI), publicKeys, trustedIssuers?, now?}. Returns {ok, summary}.
 inline std::string verify_passport_summary(const std::string& params_json) {
@@ -2473,13 +2437,13 @@ inline std::string config_hash(const std::string& config_json) {
 }
 
 // Core `robotics_build_provenance` over the C ABI.
-inline std::string build_provenance(const std::string& signer_seed_b64, const std::string& params_json) {
+inline std::string build_provenance_attestation(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_provenance(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_provenance` over the C ABI. Empty config_json, issuer_did, now_iso means absent.
-inline std::string verify_provenance(const std::string& attestation_json, const std::string& public_key_b64, const std::string& config_json, const std::string& issuer_did, const std::string& now_iso) {
+inline std::string verify_provenance_attestation(const std::string& attestation_json, const std::string& public_key_b64, const std::string& config_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_provenance(detail::cstr(attestation_json), detail::cstr(public_key_b64), opt_cstr(config_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
@@ -2527,31 +2491,32 @@ inline std::string genesis_prev_hash() {
 }
 
 // Core `robotics_blackbox_append` over the C ABI.
-inline std::string blackbox_append(const std::string& key_b64, uint64_t seq, const std::string& event, const std::string& payload_json, const std::string& timestamp, const std::string& prev_hash) {
+inline std::string blackbox_append_entry(const std::string& key_b64, uint64_t seq, const std::string& event, const std::string& payload_json, const std::string& timestamp, const std::string& prev_hash) {
   char* err = nullptr;
   return detail::take(vouch_robotics_blackbox_append(detail::cstr(key_b64), seq, detail::cstr(event), detail::cstr(payload_json), detail::cstr(timestamp), detail::cstr(prev_hash), &err), err);
 }
 
 // Core `robotics_blackbox_open` over the C ABI.
-inline std::string blackbox_open(const std::string& entry_json, const std::string& key_b64) {
+inline std::string blackbox_open_entry(const std::string& entry_json, const std::string& key_b64) {
   char* err = nullptr;
   return detail::take(vouch_robotics_blackbox_open(detail::cstr(entry_json), detail::cstr(key_b64), &err), err);
 }
 
 // Core `robotics_verify_chain` over the C ABI. Empty genesis_prev_hash means absent.
-inline std::string verify_chain(const std::string& entries_json, const std::string& genesis_prev_hash) {
+// Checks the black-box log's hash chain.
+inline std::string verify_blackbox_chain(const std::string& entries_json, const std::string& genesis_prev_hash) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_chain(detail::cstr(entries_json), opt_cstr(genesis_prev_hash), &err), err);
 }
 
 // Core `robotics_build_killswitch` over the C ABI.
-inline std::string build_killswitch(const std::string& authority_seed_b64, const std::string& params_json) {
+inline std::string build_killswitch_credential(const std::string& authority_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_killswitch(detail::cstr(authority_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_killswitch` over the C ABI. Empty trusted_authorities_json, issuer_did, now_iso means absent.
-inline std::string verify_killswitch(const std::string& credential_json, const std::string& public_key_b64, const std::string& trusted_authorities_json, const std::string& issuer_did, const std::string& now_iso) {
+inline std::string verify_killswitch_credential(const std::string& credential_json, const std::string& public_key_b64, const std::string& trusted_authorities_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_killswitch(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(trusted_authorities_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
@@ -2574,12 +2539,6 @@ inline std::string decode_passport(const std::string& uri) {
   return detail::take(vouch_robotics_decode_passport(detail::cstr(uri), &err), err);
 }
 
-// Core `robotics_verify_passport_uri` over the C ABI. Empty issuer_did means absent.
-inline std::string verify_passport_uri(const std::string& uri, const std::string& public_key_b64, const std::string& now_iso, const std::string& issuer_did) {
-  char* err = nullptr;
-  return detail::take(vouch_robotics_verify_passport_uri(detail::cstr(uri), detail::cstr(public_key_b64), detail::cstr(now_iso), opt_cstr(issuer_did), &err), err);
-}
-
 // Core `robotics_motion_digest` over the C ABI.
 inline std::string motion_digest(const std::string& params_json) {
   char* err = nullptr;
@@ -2593,13 +2552,13 @@ inline std::string validate_motion_digest(const std::string& digest_json) {
 }
 
 // Core `robotics_build_heartbeat` over the C ABI.
-inline std::string build_heartbeat(const std::string& robot_seed_b64, const std::string& params_json) {
+inline std::string build_robot_heartbeat(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_heartbeat(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_heartbeat` over the C ABI. Empty issuer_did, now_iso means absent.
-inline std::string verify_heartbeat(const std::string& credential_json, const std::string& robot_public_key_b64, const std::string& issuer_did, const std::string& now_iso) {
+inline std::string verify_robot_heartbeat(const std::string& credential_json, const std::string& robot_public_key_b64, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_heartbeat(detail::cstr(credential_json), detail::cstr(robot_public_key_b64), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
@@ -2612,13 +2571,14 @@ inline std::string is_live(const std::string& credential_json, const std::string
 }
 
 // Core `robotics_build_status_entry` over the C ABI. Empty entry_id means absent.
-inline std::string build_status_entry(const std::string& status_list_credential, int64_t status_list_index, const std::string& status_purpose, const std::string& entry_id) {
+inline std::string build_status_list_entry(const std::string& status_list_credential, int64_t status_list_index, const std::string& status_purpose, const std::string& entry_id) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_status_entry(detail::cstr(status_list_credential), status_list_index, detail::cstr(status_purpose), opt_cstr(entry_id), &err), err);
 }
 
 // Core `robotics_attach_status` over the C ABI.
-inline std::string attach_status(const std::string& credential_json, const std::string& signer_seed_b64, const std::string& params_json) {
+// The credential comes first, then the seed.
+inline std::string attach_credential_status(const std::string& credential_json, const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_attach_status(detail::cstr(credential_json), detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
@@ -2632,7 +2592,7 @@ inline std::string check_status(const std::string& credential_json, const std::s
 }
 
 // Core `robotics_safety_append` over the C ABI.
-inline std::string safety_append(const std::string& params_json) {
+inline std::string safety_append_entry(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_safety_append(detail::cstr(params_json), &err), err);
 }
@@ -2644,7 +2604,7 @@ inline std::string verify_safety_log(const std::string& entries_json, const std:
 }
 
 // Core `robotics_summarize_safety` over the C ABI. Empty head means absent.
-inline std::string summarize_safety(const std::string& entries_json, const std::string& head) {
+inline std::string summarize_entries(const std::string& entries_json, const std::string& head) {
   char* err = nullptr;
   return detail::take(vouch_robotics_summarize_safety(detail::cstr(entries_json), opt_cstr(head), &err), err);
 }
@@ -2668,7 +2628,7 @@ inline std::string hash_frame(const std::string& frame_b64) {
 }
 
 // Core `robotics_perception_record` over the C ABI.
-inline std::string perception_record(const std::string& params_json) {
+inline std::string perception_record_entry(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_perception_record(detail::cstr(params_json), &err), err);
 }
@@ -2680,25 +2640,25 @@ inline std::string verify_perception_log(const std::string& entries_json, const 
 }
 
 // Core `robotics_build_perception` over the C ABI.
-inline std::string build_perception(const std::string& robot_seed_b64, const std::string& params_json) {
+inline std::string build_perception_attestation(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_perception(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_perception` over the C ABI. Empty frame_mb, issuer_did, now_iso means absent.
-inline std::string verify_perception(const std::string& credential_json, const std::string& public_key_b64, const std::string& frame_mb, const std::string& issuer_did, const std::string& now_iso) {
+inline std::string verify_perception_attestation(const std::string& credential_json, const std::string& public_key_b64, const std::string& frame_mb, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_perception(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(frame_mb), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_build_lease` over the C ABI.
-inline std::string build_lease(const std::string& signer_seed_b64, const std::string& params_json) {
+inline std::string build_delegation_lease(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_lease(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_lease` over the C ABI. Empty now_iso, parent_scope_json, issuer_did means absent.
-inline std::string verify_lease(const std::string& credential_json, const std::string& public_key_b64, const std::string& now_iso, const std::string& parent_scope_json, const std::string& issuer_did, const std::string& expected_robot) {
+inline std::string verify_delegation_lease(const std::string& credential_json, const std::string& public_key_b64, const std::string& now_iso, const std::string& parent_scope_json, const std::string& issuer_did, const std::string& expected_robot) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_lease(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(now_iso), opt_cstr(parent_scope_json), opt_cstr(issuer_did), detail::cstr(expected_robot), &err), err);
 }
@@ -2734,7 +2694,8 @@ inline std::string verify_ownership_transfer(const std::string& credential_json,
 }
 
 // Core `robotics_verify_custody_chain` over the C ABI.
-inline std::string verify_custody_chain(const std::string& params_json) {
+// Who owns the robot, sale by sale.
+inline std::string verify_ownership_chain(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_custody_chain(detail::cstr(params_json), &err), err);
 }
@@ -2776,19 +2737,19 @@ inline std::string report_digest(const std::string& report_json) {
 }
 
 // Core `robotics_is_pq` over the C ABI.
-inline std::string is_pq(const std::string& credential_json) {
+inline std::string is_post_quantum(const std::string& credential_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_is_pq(detail::cstr(credential_json), &err), err);
 }
 
 // Core `robotics_verify_pq` over the C ABI.
-inline std::string verify_pq(const std::string& credential_json, const std::string& ed25519_public_b64, const std::string& mldsa44_public_b64) {
+inline std::string verify_robot_post_quantum(const std::string& credential_json, const std::string& ed25519_public_b64, const std::string& mldsa44_public_b64) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_pq(detail::cstr(credential_json), detail::cstr(ed25519_public_b64), detail::cstr(mldsa44_public_b64), &err), err);
 }
 
 // Core `robotics_migrate_to_pq` over the C ABI.
-inline std::string migrate_to_pq(const std::string& credential_json, const std::string& ed25519_seed_b64, const std::string& mldsa_secret_b64, const std::string& mldsa_public_b64, const std::string& created) {
+inline std::string migrate_to_post_quantum(const std::string& credential_json, const std::string& ed25519_seed_b64, const std::string& mldsa_secret_b64, const std::string& mldsa_public_b64, const std::string& created) {
   char* err = nullptr;
   return detail::take(vouch_robotics_migrate_to_pq(detail::cstr(credential_json), detail::cstr(ed25519_seed_b64), detail::cstr(mldsa_secret_b64), detail::cstr(mldsa_public_b64), detail::cstr(created), &err), err);
 }
@@ -2967,7 +2928,8 @@ inline std::string bind_credential_to_bundle(const std::string& seed_b64, const 
 }
 
 // Core `robotics_build_custody_transfer` over the C ABI.
-inline std::string build_custody_transfer(const std::string& seed_b64, const std::string& params_json) {
+// A relay takes a data bundle in its care.
+inline std::string build_bundle_custody_transfer(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_custody_transfer(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
@@ -3063,7 +3025,8 @@ inline std::string build_continuity_approval(const std::string& seed_b64, const 
 }
 
 // Core `robotics_build_robot_identity` over the C ABI.
-inline std::string build_robot_identity(const std::string& seed_b64, const std::string& params_json) {
+// A maker signs a credential about a robot.
+inline std::string build_robot_identity_credential(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_build_robot_identity(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
@@ -3111,13 +3074,13 @@ inline std::string verify_bundle_trust(const std::string& params_json) {
 }
 
 // Core `robotics_verify_custody_transfer` over the C ABI.
-inline std::string verify_custody_transfer(const std::string& params_json) {
+inline std::string verify_bundle_custody_transfer(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_custody_transfer(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_custody_chain_ok` over the C ABI.
-inline std::string custody_chain_ok(const std::string& params_json) {
+inline std::string bundle_custody_chain_ok(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_custody_chain_ok(detail::cstr(params_json), &err), err);
 }
@@ -3410,10 +3373,7 @@ inline std::string validate_safety_summary(const std::string& params_json) {
   return detail::take(vouch_robotics_validate_safety_summary(detail::cstr(params_json), &err), err);
 }
 
-// ---- shared names ----------------------------------------------------------
-//
-// Python, TypeScript and Go use these longer names. Each one calls the
-// function named beside it, so both names give the same answer.
+// ---- requests built from several parts --------------------------------------
 
 // Helpers for the few calls below that build one request from several parts.
 // They are not part of the API.
@@ -3451,117 +3411,6 @@ struct WipeOnExit {
 
 }  // namespace internal
 
-// mint_identity: the robot signs its own identity credential.
-inline std::string mint_robot_identity(const std::string& robot_seed_b64,
-                                       const std::string& params_json) {
-  return mint_identity(robot_seed_b64, params_json);
-}
-
-// verify_identity.
-inline std::string verify_robot_identity(const std::string& credential_json,
-                                         const std::string& public_b64,
-                                         const std::string& issuer_did = "") {
-  return verify_identity(credential_json, public_b64, issuer_did);
-}
-
-// build_robot_identity: a maker signs a credential about a robot.
-inline std::string build_robot_identity_credential(const std::string& seed_b64,
-                                                   const std::string& params_json) {
-  return build_robot_identity(seed_b64, params_json);
-}
-
-// build_heartbeat.
-inline std::string build_robot_heartbeat(const std::string& robot_seed_b64,
-                                         const std::string& params_json) {
-  return build_heartbeat(robot_seed_b64, params_json);
-}
-
-// verify_heartbeat.
-inline std::string verify_robot_heartbeat(const std::string& credential_json,
-                                          const std::string& robot_public_key_b64,
-                                          const std::string& issuer_did,
-                                          const std::string& now_iso) {
-  return verify_heartbeat(credential_json, robot_public_key_b64, issuer_did, now_iso);
-}
-
-// build_killswitch.
-inline std::string build_killswitch_credential(const std::string& authority_seed_b64,
-                                               const std::string& params_json) {
-  return build_killswitch(authority_seed_b64, params_json);
-}
-
-// verify_killswitch.
-inline std::string verify_killswitch_credential(const std::string& credential_json,
-                                                const std::string& public_key_b64,
-                                                const std::string& trusted_authorities_json,
-                                                const std::string& issuer_did,
-                                                const std::string& now_iso) {
-  return verify_killswitch(credential_json, public_key_b64, trusted_authorities_json, issuer_did,
-                           now_iso);
-}
-
-// build_lease.
-inline std::string build_delegation_lease(const std::string& signer_seed_b64,
-                                          const std::string& params_json) {
-  return build_lease(signer_seed_b64, params_json);
-}
-
-// verify_lease.
-inline std::string verify_delegation_lease(const std::string& credential_json,
-                                           const std::string& public_key_b64,
-                                           const std::string& now_iso,
-                                           const std::string& parent_scope_json,
-                                           const std::string& issuer_did,
-                                           const std::string& expected_robot) {
-  return verify_lease(credential_json, public_key_b64, now_iso, parent_scope_json, issuer_did,
-                      expected_robot);
-}
-
-// build_perception.
-inline std::string build_perception_attestation(const std::string& robot_seed_b64,
-                                                const std::string& params_json) {
-  return build_perception(robot_seed_b64, params_json);
-}
-
-// verify_perception.
-inline std::string verify_perception_attestation(const std::string& credential_json,
-                                                 const std::string& public_key_b64,
-                                                 const std::string& frame_mb,
-                                                 const std::string& issuer_did,
-                                                 const std::string& now_iso) {
-  return verify_perception(credential_json, public_key_b64, frame_mb, issuer_did, now_iso);
-}
-
-// build_provenance.
-inline std::string build_provenance_attestation(const std::string& signer_seed_b64,
-                                                const std::string& params_json) {
-  return build_provenance(signer_seed_b64, params_json);
-}
-
-// verify_provenance.
-inline std::string verify_provenance_attestation(const std::string& attestation_json,
-                                                 const std::string& public_key_b64,
-                                                 const std::string& config_json,
-                                                 const std::string& issuer_did,
-                                                 const std::string& now_iso) {
-  return verify_provenance(attestation_json, public_key_b64, config_json, issuer_did, now_iso);
-}
-
-// build_scope.
-inline std::string build_physical_scope_credential(const std::string& signer_seed_b64,
-                                                   const std::string& params_json) {
-  return build_scope(signer_seed_b64, params_json);
-}
-
-// check_action: the scope credential's signature is checked first.
-inline std::string check_signed_physical_action(const std::string& scope_credential_json,
-                                                const std::string& action_json,
-                                                const std::string& public_b64,
-                                                const std::string& issuer_did = "",
-                                                const std::string& robot_did = "") {
-  return check_action(scope_credential_json, action_json, public_b64, issuer_did, robot_did);
-}
-
 // Check a physical action against a physical scope object you verified
 // yourself. This checks NO signature: at a trust boundary use
 // check_signed_physical_action, which verifies the scope credential first.
@@ -3575,21 +3424,6 @@ inline std::string check_physical_action(const std::string& scope_json,
                               ",\"action\":" + internal::object_part(action_json, "action_json") +
                               "}";
   return call("check_physical_action_scope", request);
-}
-
-// attach_status. The credential comes first, then the seed, as in attach_status.
-inline std::string attach_credential_status(const std::string& credential_json,
-                                            const std::string& signer_seed_b64,
-                                            const std::string& params_json) {
-  return attach_status(credential_json, signer_seed_b64, params_json);
-}
-
-// build_status_entry.
-inline std::string build_status_list_entry(const std::string& status_list_credential,
-                                           int64_t status_list_index,
-                                           const std::string& status_purpose,
-                                           const std::string& entry_id) {
-  return build_status_entry(status_list_credential, status_list_index, status_purpose, entry_id);
 }
 
 // Is the robot credential's status bit set in this status list (for example,
@@ -3617,50 +3451,10 @@ inline bool check_robot_credential_status(const std::string& credential_json,
       ",\"statusPurpose\":" + internal::string_part(status_purpose);
   if (!now_iso.empty()) params += ",\"now\":" + internal::string_part(now_iso);
   params += "}";
-  const std::string answer = check_credential_status_signed(params);
+  const std::string answer = internal::check_credential_status_signed(params);
   if (answer == "{\"result\":true}") return true;
   if (answer == "{\"result\":false}") return false;
   throw VouchError("the core gave an answer that is not a status result");
-}
-
-// verify_chain: the black-box log's hash chain.
-inline std::string verify_blackbox_chain(const std::string& entries_json,
-                                         const std::string& genesis_prev_hash) {
-  return verify_chain(entries_json, genesis_prev_hash);
-}
-
-// summarize_safety.
-inline std::string summarize_entries(const std::string& entries_json, const std::string& head) {
-  return summarize_safety(entries_json, head);
-}
-
-// blackbox_append.
-inline std::string blackbox_append_entry(const std::string& key_b64, uint64_t seq,
-                                         const std::string& event,
-                                         const std::string& payload_json,
-                                         const std::string& timestamp,
-                                         const std::string& prev_hash) {
-  return blackbox_append(key_b64, seq, event, payload_json, timestamp, prev_hash);
-}
-
-// blackbox_open.
-inline std::string blackbox_open_entry(const std::string& entry_json, const std::string& key_b64) {
-  return blackbox_open(entry_json, key_b64);
-}
-
-// safety_append.
-inline std::string safety_append_entry(const std::string& params_json) {
-  return safety_append(params_json);
-}
-
-// perception_record.
-inline std::string perception_record_entry(const std::string& params_json) {
-  return perception_record(params_json);
-}
-
-// verify_custody_chain: who owns the robot, sale by sale.
-inline std::string verify_ownership_chain(const std::string& params_json) {
-  return verify_custody_chain(params_json);
 }
 
 // The robot signs who owns it now and which sale it follows (a
@@ -3669,7 +3463,7 @@ inline std::string verify_ownership_chain(const std::string& params_json) {
 // replayed. params: {robotDid, owner, headTransferId?, challenge?,
 // attestedAt?}; attestedAt is the host clock when left out. Returns the signed
 // credential JSON.
-inline std::string build_custody_head(const std::string& robot_seed_b64,
+inline std::string build_ownership_head(const std::string& robot_seed_b64,
                                       const std::string& params_json) {
   const std::string& params = internal::object_part(params_json, "params_json");
   // A base64 seed needs no escaping; anything else is refused before it is
@@ -3688,61 +3482,6 @@ inline std::string build_custody_head(const std::string& robot_seed_b64,
   request += params;
   request += "}";
   return call("build_custody_head", request);
-}
-
-// build_custody_head.
-inline std::string build_ownership_head(const std::string& robot_seed_b64,
-                                        const std::string& params_json) {
-  return build_custody_head(robot_seed_b64, params_json);
-}
-
-// build_custody_transfer: a relay takes a data bundle in its care.
-inline std::string build_bundle_custody_transfer(const std::string& seed_b64,
-                                                 const std::string& params_json) {
-  return build_custody_transfer(seed_b64, params_json);
-}
-
-// verify_custody_transfer.
-inline std::string verify_bundle_custody_transfer(const std::string& params_json) {
-  return verify_custody_transfer(params_json);
-}
-
-// custody_chain_ok.
-inline std::string bundle_custody_chain_ok(const std::string& params_json) {
-  return custody_chain_ok(params_json);
-}
-
-// sign_pq: adds an Ed25519 and an ML-DSA-44 proof to a finished robot
-// credential.
-inline std::string sign_robot_post_quantum(const std::string& credential_json,
-                                           const std::string& ed25519_seed_b64,
-                                           const std::string& mldsa_secret_b64,
-                                           const std::string& mldsa_public_b64,
-                                           const std::string& created_iso) {
-  return sign_pq(credential_json, ed25519_seed_b64, mldsa_secret_b64, mldsa_public_b64,
-                 created_iso);
-}
-
-// verify_pq.
-inline std::string verify_robot_post_quantum(const std::string& credential_json,
-                                             const std::string& ed25519_public_b64,
-                                             const std::string& mldsa44_public_b64) {
-  return verify_pq(credential_json, ed25519_public_b64, mldsa44_public_b64);
-}
-
-// is_pq.
-inline std::string is_post_quantum(const std::string& credential_json) {
-  return is_pq(credential_json);
-}
-
-// migrate_to_pq.
-inline std::string migrate_to_post_quantum(const std::string& credential_json,
-                                           const std::string& ed25519_seed_b64,
-                                           const std::string& mldsa_secret_b64,
-                                           const std::string& mldsa_public_b64,
-                                           const std::string& created) {
-  return migrate_to_pq(credential_json, ed25519_seed_b64, mldsa_secret_b64, mldsa_public_b64,
-                       created);
 }
 
 }  // namespace robotics

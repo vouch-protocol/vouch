@@ -32,7 +32,7 @@ describe('proof-set vector', () => {
         // Several cases share their proofs (a reordered set), so replay is off.
         replayStore: false,
       });
-      expect(r.isValid, r.error).toBe(c.valid);
+      expect(r.valid, r.reason).toBe(c.valid);
     });
   }
 });
@@ -69,7 +69,7 @@ describe('ed25519-strict vector', () => {
         checkStatus: false,
         replayStore: false,
       });
-      expect(r.isValid).toBe(c.valid);
+      expect(r.valid).toBe(c.valid);
     });
   }
 });

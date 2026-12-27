@@ -823,10 +823,10 @@ static void test_rules() {
         "everything a rule can say");
   check(thrown<vouch::PolicyError>([&] { (void)one.allow("read", ""); }).find("non-empty") != std::string::npos,
         "a mistake fails at the line that made it");
-  const std::string twice = "name the trusted root once, as trusted_root or trusted_roots, not both";
-  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_roots({"did:web:b.example"}); }) == twice &&
+  const std::string twice = "name the trusted root once";
+  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_root({"did:web:b.example", "did:web:c.example"}); }) == twice &&
             thrown<vouch::PolicyError>([&] { (void)one.trusted_root("did:web:b.example"); }) == twice,
-        "both spellings are refused");
+        "a second trusted root is refused");
   for (const std::string& text : hostile()) {
     (void)vouch::Rules(text).trusted_root(text).allow(text, "x" + text);
     check(seen.at("entry").at("action").as_text() == text && seen.at("document").names().size() == 4,

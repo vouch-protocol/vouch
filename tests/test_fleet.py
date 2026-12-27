@@ -8,13 +8,13 @@ ties the device's action back to the trusted root. The device key never travels.
 
 import pytest
 
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 
 
 def _root_and_device():
-    root = Agent("root.example")
-    device = Agent()  # did:key minted on the device
+    root = AgentIdentity("root.example")
+    device = AgentIdentity()  # did:key minted on the device
     return root, device
 
 
@@ -52,7 +52,7 @@ def test_enroll_and_verify_chain():
     )
     result = verify_delegated_chain(
         [grant, action],
-        trusted_roots={root.did: root.public_key_jwk},
+        trusted_root={root.did: root.public_key_jwk},
     )
     assert result.ok
     assert result.root_did == root.did
@@ -76,7 +76,7 @@ def test_untrusted_root_rejected():
         parent_credential=grant,
     )
     # No trusted root configured.
-    result = verify_delegated_chain([grant, action], trusted_roots={})
+    result = verify_delegated_chain([grant, action], trusted_root={})
     assert not result.ok
     assert "trusted_roots" in (result.reason or "")
 
@@ -92,7 +92,7 @@ def test_wrong_device_issuer_rejected():
     )
     # A different device signs, not the one the grant authorized. The signer
     # refuses to chain it under a grant naming someone else ...
-    impostor = Agent()
+    impostor = AgentIdentity()
     with pytest.raises(ValueError, match="delegatee"):
         impostor.sign(
             action="charge",
@@ -106,7 +106,7 @@ def test_wrong_device_issuer_rejected():
         target="api.bank",
         resource="https://api.bank/invoices/42",
     )
-    result = verify_delegated_chain([grant, action], trusted_roots={root.did: root.public_key_jwk})
+    result = verify_delegated_chain([grant, action], trusted_root={root.did: root.public_key_jwk})
     assert not result.ok
     assert "delegatee" in (result.reason or "")
 
@@ -147,7 +147,7 @@ def test_tampered_action_rejected():
         parent_credential=grant,
     )
     action["credentialSubject"]["intent"]["resource"] = "https://api.bank/invoices/evil"
-    result = verify_delegated_chain([grant, action], trusted_roots={root.did: root.public_key_jwk})
+    result = verify_delegated_chain([grant, action], trusted_root={root.did: root.public_key_jwk})
     assert not result.ok
 
 
@@ -168,13 +168,13 @@ def test_leaf_intent_policy():
     )
     ok_result = verify_delegated_chain(
         [grant, action],
-        trusted_roots={root.did: root.public_key_jwk},
+        trusted_root={root.did: root.public_key_jwk},
         require_action="charge",
     )
     assert ok_result.ok
     bad_result = verify_delegated_chain(
         [grant, action],
-        trusted_roots={root.did: root.public_key_jwk},
+        trusted_root={root.did: root.public_key_jwk},
         require_action="refund",
     )
     assert not bad_result.ok
@@ -197,7 +197,7 @@ def test_did_key_root_resolves_without_trust_map_for_links():
         parent_credential=grant,
     )
     # Only the root key is supplied; the device link resolves from its did:key.
-    result = verify_delegated_chain([grant, action], trusted_roots={root.did: root.public_key_jwk})
+    result = verify_delegated_chain([grant, action], trusted_root={root.did: root.public_key_jwk})
     assert result.ok
 
 
@@ -213,10 +213,10 @@ def test_revoked_device_did_rejected():
 
     # Before revocation: valid. (Checked without remembering the action, so
     # the same action can be presented again below.)
-    assert verify_delegated_chain([grant, action], trusted_roots=roots, replay_store=False).ok
+    assert verify_delegated_chain([grant, action], trusted_root=roots, replay_store=False).ok
 
     # Revoke the device DID: the chain through it stops verifying.
-    result = verify_delegated_chain([grant, action], trusted_roots=roots, revoked={device.did})
+    result = verify_delegated_chain([grant, action], trusted_root=roots, revoked={device.did})
     assert not result.ok
     assert "revoked" in (result.reason or "")
 
@@ -225,7 +225,7 @@ def test_revoked_grant_credential_id_rejected():
     root, device = _root_and_device()
     grant, action = _signed_chain(root, device)
     roots = {root.did: root.public_key_jwk}
-    result = verify_delegated_chain([grant, action], trusted_roots=roots, revoked={grant["id"]})
+    result = verify_delegated_chain([grant, action], trusted_root=roots, revoked={grant["id"]})
     assert not result.ok
 
 
@@ -235,20 +235,18 @@ def test_revoked_predicate_callable():
     roots = {root.did: root.public_key_jwk}
     blocked = {device.did}
     result = verify_delegated_chain(
-        [grant, action], trusted_roots=roots, revoked=lambda i: i in blocked
+        [grant, action], trusted_root=roots, revoked=lambda i: i in blocked
     )
     assert not result.ok
 
 
 def test_other_device_unaffected_by_revocation():
     root, device_a = _root_and_device()
-    device_b = Agent()
+    device_b = AgentIdentity()
     grant_b, action_b = _signed_chain(root, device_b)
     roots = {root.did: root.public_key_jwk}
     # Revoking device A does not affect device B's chain.
-    result = verify_delegated_chain(
-        [grant_b, action_b], trusted_roots=roots, revoked={device_a.did}
-    )
+    result = verify_delegated_chain([grant_b, action_b], trusted_root=roots, revoked={device_a.did})
     assert result.ok
 
 
@@ -261,13 +259,13 @@ def test_device_registry():
     registry.enroll(device.did, grant)
     assert registry.active_devices() == [device.did]
     assert verify_delegated_chain(
-        [grant, action], trusted_roots=roots, revoked=registry.is_revoked
+        [grant, action], trusted_root=roots, revoked=registry.is_revoked
     ).ok
 
     registry.revoke(device.did)
     assert registry.active_devices() == []
     assert not verify_delegated_chain(
-        [grant, action], trusted_roots=roots, revoked=registry.is_revoked
+        [grant, action], trusted_root=roots, revoked=registry.is_revoked
     ).ok
 
 
@@ -296,7 +294,7 @@ def test_leaf_outside_granted_action_or_target_rejected(action, target):
     root, device = _root_and_device()
     grant = _k8s_grant(root, device)
     leaf = device.sign(action=action, target=target, resource="https://k8s.example/apps")
-    result = verify_delegated_chain([grant, leaf], trusted_roots={root.did: root.public_key_jwk})
+    result = verify_delegated_chain([grant, leaf], trusted_root={root.did: root.public_key_jwk})
     assert not result.ok
     assert "not within the granted" in (result.reason or "")
 
@@ -307,7 +305,7 @@ def test_leaf_within_granted_action_and_target_accepted():
     leaf = device.sign(
         action="deploy", target="k8s.staging", resource="https://k8s.example/apps/web"
     )
-    result = verify_delegated_chain([grant, leaf], trusted_roots={root.did: root.public_key_jwk})
+    result = verify_delegated_chain([grant, leaf], trusted_root={root.did: root.public_key_jwk})
     assert result.ok, result.reason
 
 
@@ -327,8 +325,8 @@ def test_the_leaf_action_is_used_once_and_grants_are_not_remembered():
     root, device = _root_and_device()
     grant, action = _signed_chain(root, device)
     roots = {root.did: root.public_key_jwk}
-    assert verify_delegated_chain([grant, action], trusted_roots=roots).ok
-    again = verify_delegated_chain([grant, action], trusted_roots=roots)
+    assert verify_delegated_chain([grant, action], trusted_root=roots).ok
+    again = verify_delegated_chain([grant, action], trusted_root=roots)
     assert not again.ok and again.reason == "this credential was already used"
     # A new action under the same grant is fine: the grant is not "used".
     second = device.sign(
@@ -337,11 +335,11 @@ def test_the_leaf_action_is_used_once_and_grants_are_not_remembered():
         resource="https://api.bank/invoices/43",
         parent_credential=grant,
     )
-    assert verify_delegated_chain([grant, second], trusted_roots=roots).ok
+    assert verify_delegated_chain([grant, second], trusted_root=roots).ok
     # An action signed under another grant is not presented under this one:
     # the chain it embeds ends at the grant it was signed under.
     _, elsewhere = _signed_chain(root, device)
-    spliced = verify_delegated_chain([grant, elsewhere], trusted_roots=roots)
+    spliced = verify_delegated_chain([grant, elsewhere], trusted_root=roots)
     assert not spliced.ok
     assert spliced.reason == "credential 1: delegation_parent_mismatch"
 
@@ -361,7 +359,7 @@ def test_a_targetless_grant_in_a_fleet_chain_is_checked_as_a_grant():
         parent_credential=grant,
     )
     result = verify_delegated_chain(
-        [grant, leaf], trusted_roots={root.did: root.get_public_key_jwk()}, replay_store=False
+        [grant, leaf], trusted_root={root.did: root.get_public_key_jwk()}, replay_store=False
     )
     assert result.ok, result.reason
 
@@ -411,7 +409,7 @@ def test_a_fleet_link_to_an_issuer_never_delegated_to_fetches_nothing(monkeypatc
     )
     result = verify_delegated_chain(
         [grant, evil],
-        trusted_roots={root.did: root.get_public_key_jwk()},
+        trusted_root={root.did: root.get_public_key_jwk()},
         allow_did_resolution=True,
         replay_store=False,
     )

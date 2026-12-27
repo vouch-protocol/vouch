@@ -45,7 +45,7 @@ public static class DidWebvh
             ["seed"] = Convert.ToBase64String(seed),
             ["domain"] = domain,
             ["path"] = segments,
-            ["now"] = VouchAgent.Iso(now ?? DateTimeOffset.UtcNow),
+            ["now"] = AgentIdentity.Iso(now ?? DateTimeOffset.UtcNow),
         };
         IntPtr result = vouch_create_did_webvh_log(request.ToJsonString(), out IntPtr err);
         if (result == IntPtr.Zero)
@@ -69,7 +69,7 @@ public static class DidWebvh
     /// the did:webvh DID is a new one for the same key.
     /// </summary>
     /// <exception cref="VouchException">The identity's key is held elsewhere, so it cannot sign here.</exception>
-    public static DidWebvhLog CreateLog(VouchAgent identity, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)
+    public static DidWebvhLog CreateLog(AgentIdentity identity, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)
     {
         if (identity is null) throw new VouchException("CreateLog needs an identity");
         if (identity.KeyHeldElsewhere)

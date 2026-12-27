@@ -71,13 +71,7 @@ CALL_RESOURCE = "tool-call"
 ARGUMENTS_KEY = "toolArguments"
 #: Where a task grant names a spending tool's amount argument.
 AMOUNTS_KEY = "toolAmounts"
-#: Where a task grant records the worker's authority epoch it was issued
-#: under: ``intent.delegateeEpoch``, the core grant epoch
-#: (:data:`vouch.guard.GRANT_EPOCH_KEY`) that a guard checks.
-EPOCH_KEY = GRANT_EPOCH_KEY
 TASK_KEYS = (ARGUMENTS_KEY, AMOUNTS_KEY)
-#: The argument name a guard adapter uses for the credential; reserved.
-RESERVED_ARGUMENT = CREDENTIAL_ARG
 ARGUMENT_SET = "argument_set"
 ARGUMENT_SHAPE = "argument_shape"
 KINDS = ("string", "number", "integer", "boolean")
@@ -89,8 +83,6 @@ DEFAULT_TASK_SECONDS = 120
 MAX_TASK_SECONDS = 3600
 #: The calls a task grant allows when the compiler names no count.
 DEFAULT_TOOL_CALLS = 1
-#: The most calls one task grant may allow.
-MAX_TOOL_CALLS = MAX_USES
 
 _RULE_KEYS = {"source", "value", "oneOf", "type", "minLength", "maxLength", "minimum", "maximum"}
 
@@ -105,8 +97,8 @@ def call_resource(arguments: Mapping[str, Any]) -> str:
         reserved argument name ``credential`` (the credential travels apart
         from the arguments).
     """
-    if RESERVED_ARGUMENT in arguments:
-        raise ValueError(f"the argument name {RESERVED_ARGUMENT!r} is reserved")
+    if CREDENTIAL_ARG in arguments:
+        raise ValueError(f"the argument name {CREDENTIAL_ARG!r} is reserved")
     try:
         # The same rule as the guard's call resource: write a whole number
         # past 64 bits as text. The core's message says so.
@@ -130,8 +122,8 @@ def argument_caveats(tool: str, rules: Mapping[str, Mapping[str, Any]]) -> List[
     """
     if not isinstance(rules, Mapping) or not all(isinstance(k, str) for k in rules):
         raise ValueError(f"{tool}: rules must map argument names to rules")
-    if RESERVED_ARGUMENT in rules:
-        raise ValueError(f"{tool}: the argument name {RESERVED_ARGUMENT!r} is reserved")
+    if CREDENTIAL_ARG in rules:
+        raise ValueError(f"{tool}: the argument name {CREDENTIAL_ARG!r} is reserved")
     out = [caveat(f"{tool}:arguments", ARGUMENT_SET, names=sorted(rules))]
     for name, rule in sorted(rules.items()):
         where = f"{tool}.{name}"
@@ -185,7 +177,7 @@ def tool_spec(tool: str, entry: Any) -> Tuple[Mapping[str, Any], int, Optional[s
 
     Raises:
       ValueError: the entry is malformed, the count is outside 1 to
-        :data:`MAX_TOOL_CALLS`, or the amount argument is missing or not a
+        :data:`MAX_USES`, or the amount argument is missing or not a
         number of zero or more.
     """
     if not isinstance(entry, Mapping):
@@ -198,8 +190,8 @@ def tool_spec(tool: str, entry: Any) -> Tuple[Mapping[str, Any], int, Optional[s
         raise ValueError(f"{tool}: unknown keys beside arguments, calls and amount")
     argument_caveats(tool, arguments)
     calls = entry.get("calls", DEFAULT_TOOL_CALLS)
-    if isinstance(calls, bool) or not isinstance(calls, int) or not 0 < calls <= MAX_TOOL_CALLS:
-        raise ValueError(f"{tool}: calls must be 1 to {MAX_TOOL_CALLS}")
+    if isinstance(calls, bool) or not isinstance(calls, int) or not 0 < calls <= MAX_USES:
+        raise ValueError(f"{tool}: calls must be 1 to {MAX_USES}")
     amount = entry.get("amount")
     if amount is not None:
         rule = arguments.get(amount) if isinstance(amount, str) else None
@@ -310,7 +302,7 @@ def issue_task_grant(
             "policy": policy,
         }
         if worker_epoch is not None:
-            intent[EPOCH_KEY] = worker_epoch
+            intent[GRANT_EPOCH_KEY] = worker_epoch
         grant = governor_signer.sign(
             intent, valid_seconds=valid_seconds, parent_credential=standing
         )

@@ -77,7 +77,7 @@ def test_init_without_domain_saves_a_did_key(temp_keystore, capsys):
     did = data["id"]
 
     assert DID_KEY.match(did)
-    # The DID is made from the key the same way vouch.Agent() makes it.
+    # The DID is made from the key the same way vouch.AgentIdentity() makes it.
     assert did == _did_key_from_pub_jwk(data["public_key"])
     assert f"DID: {did}" in captured.out
     assert "needs nothing hosted" in captured.out
@@ -426,7 +426,7 @@ def _signed_by(did, hybrid=False):
         private_key=keys.private_key_jwk, did=did, mldsa44_keypair=keys.mldsa44_keypair()
     )
     intent = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
-    return signer.sign_hybrid(intent) if hybrid else signer.sign(intent)
+    return signer.sign_post_quantum(intent) if hybrid else signer.sign(intent)
 
 
 def _method_ids(document_text):
@@ -595,7 +595,7 @@ def test_sign_and_verify_with_the_saved_did_key(temp_keystore, capsys, tmp_path)
     # A verifier with no keystore entry and no network reads the key from the
     # DID, once it names that DID.
     valid, passport = resolve_and_verify(
-        credential, trusted_roots=[did], allow_did_resolution=False, replay_store=False
+        credential, trusted_root=[did], allow_did_resolution=False, replay_store=False
     )
     assert valid and passport.iss == did
 
@@ -626,9 +626,9 @@ def test_delegate_and_sign_under_a_did_key_grant(temp_keystore, capsys, tmp_path
         {"action": "read", "target": "calendar", "resource": "calendar/alice/today"},
         parent_credential=grant,
     )
-    valid, _ = resolve_and_verify(leaf, trusted_roots=[company.did], replay_store=False)
+    valid, _ = resolve_and_verify(leaf, trusted_root=[company.did], replay_store=False)
     assert valid
-    valid, _ = resolve_and_verify(leaf, trusted_roots=[], replay_store=False)
+    valid, _ = resolve_and_verify(leaf, trusted_root=[], replay_store=False)
     assert not valid
 
 
@@ -647,13 +647,13 @@ def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     assert health["postQuantumKey"] == "saved"  # the post-quantum key vouch init saved
     assert status == 200
     valid, passport = resolve_and_verify(
-        credential, trusted_roots=[did], allow_did_resolution=False, replay_store=False
+        credential, trusted_root=[did], allow_did_resolution=False, replay_store=False
     )
     assert valid and passport.iss == did
 
 
 # ---------------------------------------------------------------------------
-# vouch.Agent() persistence
+# vouch.AgentIdentity() persistence
 # ---------------------------------------------------------------------------
 
 
@@ -675,7 +675,7 @@ def broken_keyring(monkeypatch):
 
 
 def test_agent_with_a_password_saves_a_file_when_the_keyring_cannot(temp_keystore, broken_keyring):
-    agent = vouch.Agent(password="correct horse")
+    agent = vouch.AgentIdentity(password="correct horse")
     assert DID_KEY.match(agent.did)
     km = KeyManager()
     assert [entry["did"] for entry in km.list_identities()] == [agent.did]
@@ -687,7 +687,7 @@ def test_agent_with_vouch_key_passphrase_saves_a_file_when_the_keyring_cannot(
     temp_keystore, broken_keyring, monkeypatch
 ):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
-    agent = vouch.Agent()
+    agent = vouch.AgentIdentity()
     assert KeyManager().is_locked(agent.did)
 
 
@@ -695,14 +695,14 @@ def test_agent_without_a_password_keeps_the_identity_in_memory(
     temp_keystore, broken_keyring, caplog
 ):
     with caplog.at_level(logging.WARNING, logger="vouch.agent"):
-        agent = vouch.Agent()
+        agent = vouch.AgentIdentity()
     assert KeyManager().list_identities() == []
     assert "in memory only" in caplog.text and agent.did in caplog.text
 
 
 def test_agent_keeps_an_explicit_keyring_choice(temp_keystore, broken_keyring, monkeypatch):
     monkeypatch.setenv("VOUCH_KEY", "keyring:did:web:agent.example.org")
-    vouch.Agent(password="correct horse")
+    vouch.AgentIdentity(password="correct horse")
     assert KeyManager().list_identities() == []
 
 
@@ -710,7 +710,7 @@ def test_agent_saved_to_a_file_is_found_by_whoami(
     temp_keystore, broken_keyring, capsys, monkeypatch
 ):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
-    agent = vouch.Agent()
+    agent = vouch.AgentIdentity()
     assert os.path.basename(KeyManager()._get_filename(agent.did)).startswith("did-key-")
     rc, out, _ = _whoami(capsys)
     assert rc == 0 and out == agent.did + "\n"

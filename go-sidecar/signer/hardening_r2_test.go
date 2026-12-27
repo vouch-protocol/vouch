@@ -24,7 +24,7 @@ func TestAResolverPostQuantumKeyStaysRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	hybrid, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,15 +34,15 @@ func TestAResolverPostQuantumKeyStaysRequired(t *testing.T) {
 			t.Errorf("%s: accepted (%q)", name, reason)
 		}
 	}
-	refused("resolver only, classical", classical, WithTrustedRoots(s.DID()), WithMLDSA44KeyResolver(res))
+	refused("resolver only, classical", classical, WithTrustedRoot(s.DID()), WithMLDSA44KeyResolver(res))
 	refused("explicit Ed25519 key and resolver, classical", classical, WithPublicKey(s.PublicKeyEd25519()), WithMLDSA44KeyResolver(res))
 	if ok, _, reason, err := VerifyWithReason(hybrid, WithoutReplayStore(), WithPublicKey(s.PublicKeyEd25519()), WithMLDSA44KeyResolver(res)); !ok || err != nil {
 		t.Errorf("explicit Ed25519 key and resolver, proof set: %v %q %v", ok, reason, err)
 	}
 	boom := func(string) (*mldsa44.PublicKey, error) { return nil, errors.New("kms down") }
-	refused("resolver error, classical", classical, WithTrustedRoots(s.DID()), WithMLDSA44KeyResolver(boom))
+	refused("resolver error, classical", classical, WithTrustedRoot(s.DID()), WithMLDSA44KeyResolver(boom))
 	short := func(string) ([]byte, error) { return []byte("short"), nil }
-	refused("SLH-DSA resolver answers 5 bytes, classical", classical, WithTrustedRoots(s.DID()), WithSLHDSA128KeyResolver(short))
+	refused("SLH-DSA resolver answers 5 bytes, classical", classical, WithTrustedRoot(s.DID()), WithSLHDSA128KeyResolver(short))
 }
 
 // A pinned post-quantum key that does not decode would never be required:

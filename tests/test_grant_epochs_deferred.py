@@ -26,7 +26,7 @@ from vouch import timefmt
 from vouch.credential import build_live_pass, sign_live_pass
 from vouch.guard import GRANT_EPOCH_KEY, Call, Guard
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status.authority import AuthorityEpochs, authority_state_digest, sign_authority_state
 
 TOOL = "tool-call"
@@ -141,7 +141,7 @@ class Tool:
             options["epochs"] = self.epochs
         elif mode != "plain":
             options["authority_source"] = self.epochs
-        self.guard = Guard(Policy.from_dict(doc), replay_store=MemoryNonceTracker(), **options)
+        self.guard = Guard(Policy.from_dict(doc), replay_store=MemoryReplayStore(), **options)
         self.uses = 0  # times the use hook ran
         self.accepted = 0
         self.replays = 0  # deliberate replays of accepted credentials (bounds checks)

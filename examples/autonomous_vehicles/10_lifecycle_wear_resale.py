@@ -17,18 +17,18 @@ from vouch.profiles.robotics import (
     SoftwareRootOfTrust,
     attenuate_for_wear,
     attenuates,
-    build_custody_head,
+    build_ownership_head,
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
     build_wear_attestation,
-    is_pq,
+    is_post_quantum,
     mint_robot_identity,
-    sign_pq,
-    verify_custody_chain,
+    sign_robot_post_quantum,
+    verify_ownership_chain,
     verify_decommission,
     verify_key_history,
-    verify_pq,
+    verify_robot_post_quantum,
     verify_robot_credential,
     verify_wear_chain,
 )
@@ -84,10 +84,10 @@ def main() -> None:
         lessor, robot_did=car.did, to_owner=buyer.did, prev_transfer_id=t1["id"]
     )
     owner_keys = {s.did: s.get_public_key_multikey() for s in (fleet, lessor, buyer)}
-    head = build_custody_head(
+    head = build_ownership_head(
         car, robot_did=car.did, owner=buyer.did, head_transfer_id=t2["id"], challenge="reg-77"
     )
-    ok, owner = verify_custody_chain(
+    ok, owner = verify_ownership_chain(
         [t1, t2],
         owner_keys,
         robot_did=car.did,
@@ -96,7 +96,7 @@ def main() -> None:
         challenge="reg-77",
     )
     print("2. ownership verifies:", ok, "| the car confirms the buyer owns it:", owner == buyer.did)
-    ok, _ = verify_custody_chain(
+    ok, _ = verify_ownership_chain(
         [t1],
         owner_keys,
         robot_did=car.did,
@@ -114,7 +114,7 @@ def main() -> None:
         prev_transfer_id=t1["id"],
     )
     keys_with_scammer = dict(owner_keys, **{scammer.did: scammer.get_public_key_multikey()})
-    ok, _ = verify_custody_chain(
+    ok, _ = verify_ownership_chain(
         [t1, t_fake],
         keys_with_scammer,
         robot_did=car.did,
@@ -173,13 +173,13 @@ def main() -> None:
         model="RT-1",
         serial="VIN-EXAMPLE-0001",
     )
-    pq_identity = sign_pq(copy.deepcopy(identity), car)
+    pq_identity = sign_robot_post_quantum(copy.deepcopy(identity), car)
     ml_key = car.public_key_mldsa44()
     print(
         "5. carries a post-quantum proof:",
-        is_pq(pq_identity),
+        is_post_quantum(pq_identity),
         "| both proofs verify:",
-        verify_pq(pq_identity, car.get_public_key_multikey(), ml_key),
+        verify_robot_post_quantum(pq_identity, car.get_public_key_multikey(), ml_key),
     )
     print(
         "   older classical credential still verifies:",
@@ -189,7 +189,7 @@ def main() -> None:
     tampered["credentialSubject"]["serial"] = "VIN-CLONED"
     print(
         "   post-quantum credential with an edited serial:",
-        verify_pq(tampered, car.get_public_key_multikey(), ml_key),
+        verify_robot_post_quantum(tampered, car.get_public_key_multikey(), ml_key),
     )
 
 

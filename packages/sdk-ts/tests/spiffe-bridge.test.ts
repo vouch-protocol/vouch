@@ -19,7 +19,7 @@ import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
@@ -66,7 +66,7 @@ function privateKeyFromSeed(seed: Buffer): crypto.KeyObject {
 }
 
 async function agent() {
-  const a = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const a = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
   const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
   return { a, did: a.did, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
 }
@@ -294,7 +294,7 @@ describe('the guard option', () => {
       }),
       log: false,
     });
-    const d = await g.check(await signer.signHybrid({ intent: intent() }), call);
+    const d = await g.check(await signer.signPostQuantum({ intent: intent() }), call);
     expect(d.allowed).toBe(false);
     expect(d.reason).toBe('untrusted issuer');
   });
@@ -648,7 +648,7 @@ describe('files in place of values', () => {
 
   test('an agent at a domain is bound with the key its calls are checked with', async () => {
     const site = async () => {
-      const a = await Agent.create('agent.example', { persist: false, allowKeyExport: true });
+      const a = await AgentIdentity.create('agent.example', { persist: false, allowKeyExport: true });
       const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
       const multikey = await a.signer.getPublicKeyMultikey();
       return { a, multikey, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
@@ -732,7 +732,7 @@ describe('files in place of values', () => {
         didFetch: async () => JSON.parse(JSON.stringify(document)),
         spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
         log: false,
-      }).check(await signer.signHybrid(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
+      }).check(await signer.signPostQuantum(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
     expect(await ask([], binding)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
     // One the server's owner loaded does.
     expect(await ask([binding])).toMatchObject({ allowed: true });
@@ -849,7 +849,7 @@ describe('files in place of values', () => {
       down = false;
       // Your own resolver is asked in place of the call's key.
       expect(() => new SpiffeBindings([bind(thief, PEER)], { keyResolver })).toThrow('binding_signature_invalid');
-      const issuerKey = (await Agent.create(undefined, { persist: false })).did.slice('did:key:'.length);
+      const issuerKey = (await AgentIdentity.create(undefined, { persist: false })).did.slice('did:key:'.length);
       expect(new SpiffeBindings([binding], { keyResolver }).refusal(did, PEER, { issuerKey })).toBeUndefined();
       said.length = 0;
       const waits = new SpiffeBindings([forged]);

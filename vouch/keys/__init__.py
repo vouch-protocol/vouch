@@ -37,7 +37,7 @@ KEYS_DIR = os.path.join(VOUCH_DIR, "keys")
 
 #: The environment variables that hold the passphrase of a locked identity.
 #: Both names mean the same thing; when both are set, VOUCH_KEY_PASSPHRASE is
-#: used. The CLI, vouch.Agent, autosign and the sidecars all read them.
+#: used. The CLI, vouch.AgentIdentity, autosign and the sidecars all read them.
 PASSPHRASE_ENV_VARS = ("VOUCH_KEY_PASSPHRASE",)
 
 

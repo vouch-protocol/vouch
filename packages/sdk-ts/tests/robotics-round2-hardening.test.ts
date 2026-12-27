@@ -28,7 +28,7 @@ import {
 import * as dtn from '../src/robotics/dtn';
 import { TrustPolicy, buildAccept, buildHello, verifyAccept } from '../src/robotics/handshake';
 import { buildDelegationLease, leasePermits, verifyDelegationLease } from '../src/robotics/lease';
-import { buildCustodyHead, buildDecommission, buildOwnershipTransfer, verifyCustodyChain, verifyDecommission } from '../src/robotics/lifecycle';
+import { buildOwnershipHead, buildDecommission, buildOwnershipTransfer, verifyOwnershipChain, verifyDecommission } from '../src/robotics/lifecycle';
 import { buildActionApproval, verifyActionAuthorization } from '../src/robotics/physical_quorum';
 import { collectVerified, pinned, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
 
@@ -181,27 +181,27 @@ describe('M1: chains need their origin', () => {
   it('refuses an ownership chain with no origin owner', async () => {
     const m = dk();
     const t = await buildOwnershipTransfer(m.signer, { robotDid: ROBOT, toOwner: m.did });
-    expect(verifyCustodyChain([t], null, { robotDid: ROBOT }).ok).toBe(false);
-    expect(verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: 'did:web:owner' }).ok).toBe(false);
+    expect(verifyOwnershipChain([t], null, { robotDid: ROBOT }).ok).toBe(false);
+    expect(verifyOwnershipChain([t], null, { robotDid: ROBOT, originOwner: 'did:web:owner' }).ok).toBe(false);
     // The links alone verify for a did:key owner with no key source, but name no current owner.
-    const r = verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: m.did, historyOnly: true });
+    const r = verifyOwnershipChain([t], null, { robotDid: ROBOT, originOwner: m.did, historyOnly: true });
     expect(r.ok).toBe(true);
     expect(r.currentOwner).toBeUndefined();
     expect(r.lastOwner).toBe(m.did);
     // Without the robot's head the current owner is unconfirmed.
-    expect(verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: m.did }).ok).toBe(false);
+    expect(verifyOwnershipChain([t], null, { robotDid: ROBOT, originOwner: m.did }).ok).toBe(false);
   });
 
   it('confirms the current owner with the head of a did:key robot, needing no key source', async () => {
     const owner = dk();
     const robot = dk();
     const t = await buildOwnershipTransfer(owner.signer, { robotDid: robot.did, toOwner: owner.did });
-    const head = await buildCustodyHead(robot.signer, {
+    const head = await buildOwnershipHead(robot.signer, {
       robotDid: robot.did,
       owner: owner.did,
       headTransferId: t.id as string,
     });
-    const r = verifyCustodyChain([t], null, { robotDid: robot.did, originOwner: owner.did, custodyHead: head });
+    const r = verifyOwnershipChain([t], null, { robotDid: robot.did, originOwner: owner.did, custodyHead: head });
     expect(r.ok).toBe(true);
     expect(r.currentOwner).toBe(owner.did);
   });

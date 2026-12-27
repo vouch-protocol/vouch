@@ -45,17 +45,17 @@ async function setup() {
     validSeconds: 300,
     credentialStatus: buildStatusListEntry({ statusListCredential: URL, statusListIndex: index }) as never,
   }) as unknown as Obj;
-  const grant = await root.attachProofHybrid(unsignedGrant);
+  const grant = await root.attachProofSet(unsignedGrant);
   const leaf = await agent.sign({
     intent: { action: 'read', target: 't', resource: 'https://api.example/x' },
     parentCredential: grant as never,
   });
   const unsignedList = buildStatusListCredential({ issuerDid: ROOT, statusList: list }) as unknown as Obj;
   const classical = await root.attachProof(unsignedList);
-  const pq = await root.attachProofHybrid(unsignedList);
+  const pq = await root.attachProofSet(unsignedList);
   const run = async (listed: unknown) =>
     new Verifier().checkVouchCredential(leaf, {
-      trustedRoots: { [ROOT]: await root.getPublicKeyMultikey() },
+      trustedRoot: { [ROOT]: await root.getPublicKeyMultikey() },
       fetchDidDocument: async () => document,
       fetchStatusList: async () => listed,
       replayStore: false,
@@ -67,13 +67,13 @@ describe('a pinned grant issuer that publishes a post-quantum key', () => {
   it('needs the post-quantum proof on its status lists', async () => {
     const { run, classical } = await setup();
     const r = await run(classical);
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('delegation_status_unavailable');
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('delegation_status_unavailable');
   });
 
   it('accepts its post-quantum status list', async () => {
     const { run, pq } = await setup();
-    expect((await run(pq)).isValid).toBe(true);
+    expect((await run(pq)).valid).toBe(true);
   });
 });
 
@@ -108,7 +108,7 @@ describe('a status with no list to read', () => {
     };
     const check = async (credential: unknown, more: Obj = {}) =>
       new Verifier().checkVouchCredential(credential as never, {
-        trustedRoots: [root.did],
+        trustedRoot: [root.did],
         fetchStatusList: async () => {
           throw new Error('nothing to fetch');
         },
@@ -120,10 +120,10 @@ describe('a status with no list to read', () => {
         intent: intent as never,
         parentCredential: (await signed({ delegatee: agent.did }, withStatus)) as never,
       });
-    expect((await check(await signed({}, false))).isValid).toBe(true);
-    expect((await check(await call(false))).isValid).toBe(true);
-    expect((await check(await signed({}, true))).error).toBe('status_unavailable');
-    expect((await check(await call(true))).error).toBe('delegation_status_unavailable');
-    expect((await check(await call(true), { checkStatus: false })).isValid).toBe(true);
+    expect((await check(await signed({}, false))).valid).toBe(true);
+    expect((await check(await call(false))).valid).toBe(true);
+    expect((await check(await signed({}, true))).reason).toBe('status_unavailable');
+    expect((await check(await call(true))).reason).toBe('delegation_status_unavailable');
+    expect((await check(await call(true), { checkStatus: false })).valid).toBe(true);
   });
 });

@@ -8,7 +8,7 @@ runs. It takes ``FunctionTool`` objects, any other LlamaIndex tool (a
 ``QueryEngineTool``, the tools ``McpToolSpec`` loads from an MCP server), or
 plain functions.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's output and the run goes on. Pass
@@ -120,7 +120,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -148,7 +148,7 @@ def sign_tools(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,

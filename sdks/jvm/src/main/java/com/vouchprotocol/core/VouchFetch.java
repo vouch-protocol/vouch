@@ -183,7 +183,7 @@ public final class VouchFetch {
             if (ended) left(deadline);
             if (!ended) got.write(buffer, 0, count);
             if (!ended && got.size() < needed) continue;
-            Map<String, Object> answer = VouchAgent.coreRule(GuardNative.write(VouchCalls.request("fn", "httpAnswer",
+            Map<String, Object> answer = AgentIdentity.coreRule(GuardNative.write(VouchCalls.request("fn", "httpAnswer",
                     "kind", kind, "bytesB64", Base64.getEncoder().encodeToString(got.toByteArray()), "ended", ended)));
             if (answer.get("refusal") != null) {
                 Number status = (Number) answer.get("status");
@@ -221,7 +221,7 @@ public final class VouchFetch {
     private static String fetch(Map<String, Object> request, String kind, VouchNetwork given) {
         VouchNetwork network = given == null ? new VouchNetwork() : given;
         try {
-            Map<String, Object> at = VouchAgent.coreRule(GuardNative.write(request));
+            Map<String, Object> at = AgentIdentity.coreRule(GuardNative.write(request));
             if (at.get("refusal") != null) throw new SafeFetchException((String) at.get("refusal"));
             String host = (String) at.get("host");
             int port = ((Number) at.get("port")).intValue();
@@ -231,12 +231,12 @@ public final class VouchFetch {
                     : network.addresses(host, deadline);
             List<String> ips = new ArrayList<>();
             Arrays.stream(found).forEach(ip -> ips.add(ip.getHostAddress()));
-            Map<String, Object> allowed = VouchAgent.coreRule(
+            Map<String, Object> allowed = AgentIdentity.coreRule(
                     GuardNative.write(VouchCalls.request("fn", "addresses", "ips", ips)));
             if (allowed.get("refusal") != null) throw new SafeFetchException((String) allowed.get("refusal"));
             return network.exchange(found, port, host, true,
                     Base64.getDecoder().decode((String) at.get("request")), kind, deadline);
-        } catch (IOException | VouchAgent.VouchAgentException e) {
+        } catch (IOException | AgentIdentity.AgentIdentityException e) {
             throw new SafeFetchException(e.getMessage());
         }
     }

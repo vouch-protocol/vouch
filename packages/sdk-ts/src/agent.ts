@@ -1,28 +1,25 @@
 /**
  * The `AgentIdentity` wrapper: one object that holds an identity and signs/verifies.
  *
- * `AgentIdentity` and `Agent` are two names for the same class. `Agent` is the
- * older name and keeps working everywhere, with no warning.
- *
  * ```typescript
  * const agent = await AgentIdentity.create('agent.example');
  * const signed = await agent.sign({
  *   action: 'read', target: 'did:web:files', resource: 'https://files/x',
  * });
- * const { isValid, passport } = await agent.verify(signed);
+ * const { valid, passport } = await agent.verify(signed);
  * agent.did; agent.publicKeyJwk;
  * ```
  *
- * Construction is via the async `Agent.create` factory (key generation and
+ * Construction is via the async `AgentIdentity.create` factory (key generation and
  * persistence are async). With a `domain` the identity is `did:web:<domain>`;
  * without one it is a self-certifying `did:key`.
  *
  * Storage is secure by default: a minted identity is persisted to the best
  * available store (or the caller is warned that it is memory-only). The raw
  * private key is not handed back unless `allowKeyExport: true` is set; signing
- * always works through the Agent.
+ * always works through the AgentIdentity.
  *
- * Post-quantum proofs (`agent.signer.signHybrid`) are made with the ML-DSA-44
+ * Post-quantum proofs (`agent.signer.signPostQuantum`) are made with the ML-DSA-44
  * key the identity holds, so verifiers that know the identity can check them. A
  * new identity holds one from the start, and it is saved with the identity. An
  * identity loaded without one says how to get one.
@@ -48,7 +45,7 @@ import { encodeMLDSA44Public } from './multikey';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import { grantFor, signChecked } from './operator-grant';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
-import type { CredentialVerificationResult, SignOptions } from './types';
+import type { VerifyOutcome, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
 
@@ -64,7 +61,7 @@ export interface AgentCreateOptions {
   allowKeyExport?: boolean;
 }
 
-/** Options for {@link Agent.delegate}. */
+/** Options for {@link AgentIdentity.delegate}. */
 export interface AgentDelegateOptions {
   action: string;
   target: string;
@@ -79,7 +76,7 @@ export interface AgentDelegateOptions {
   parentCredential?: VouchCredential | VouchCredential[];
 }
 
-/** Options for {@link Agent.verify}: every option of `verify()` is accepted. */
+/** Options for {@link AgentIdentity.verify}: every option of `verify()` is accepted. */
 export interface AgentVerifyOptions extends VerifyOptions {
   publicKey?: crypto.KeyObject | string | Record<string, unknown>;
   clockSkewSeconds?: number;
@@ -97,10 +94,10 @@ export interface AgentVerifyOptions extends VerifyOptions {
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
  * const result = await agent.verify(credential);
- * console.log(result.isValid); // true
+ * console.log(result.valid); // true
  * ```
  */
-export class Agent {
+export class AgentIdentity {
   private readonly identity: StoredIdentity;
   private readonly signerInstance: Signer;
   private readonly allowKeyExport: boolean;
@@ -129,14 +126,14 @@ export class Agent {
    * is loaded and kept, as `vouch init` keeps an existing identity: running
    * the same program twice signs with the same key.
    */
-  static async create(domain?: string, opts?: AgentCreateOptions): Promise<Agent> {
+  static async create(domain?: string, opts?: AgentCreateOptions): Promise<AgentIdentity> {
     const persist = opts?.persist ?? true;
     const resolved =
       opts?.store !== undefined ? opts.store : persist ? openKeystore(opts?.password) : null;
     if (domain && persist && resolved) {
       const did = `did:web:${domain}`;
       const saved = await loadSaved(resolved, did);
-      if (saved) return Agent.fromSaved(saved, resolved, opts);
+      if (saved) return AgentIdentity.fromSaved(saved, resolved, opts);
     }
 
     const gen = await generateIdentity(domain);
@@ -151,7 +148,7 @@ export class Agent {
         { id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey },
       ],
     };
-    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
+    const agent = new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {
       try {
@@ -161,33 +158,33 @@ export class Agent {
         if (!(e instanceof IdentityExistsError) || !domain) throw e;
         const winner = await loadSaved(resolved, did);
         if (!winner) throw e;
-        return Agent.fromSaved(winner, resolved, opts);
+        return AgentIdentity.fromSaved(winner, resolved, opts);
       }
       agent.store = resolved;
     } else {
       // eslint-disable-next-line no-console
       console.warn(
-        `vouch: Agent minted identity ${did} (in memory only, not persisted). ` +
+        `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). ` +
         'It is lost when this process exits; pass a store/password to keep it.'
       );
     }
     return agent;
   }
 
-  /** An Agent for an identity already saved in `store`. */
+  /** An AgentIdentity for an identity already saved in `store`. */
   private static async fromSaved(
     saved: StoredIdentity,
     store: KeyStore,
     opts?: AgentCreateOptions
-  ): Promise<Agent> {
-    const agent = new Agent(saved, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
+  ): Promise<AgentIdentity> {
+    const agent = new AgentIdentity(saved, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.storedAt = await store.save(saved);
     agent.store = store;
     return agent;
   }
 
   /**
-   * Rehydrate an Agent from stored keys (no new identity is minted).
+   * Rehydrate an AgentIdentity from stored keys (no new identity is minted).
    *
    * The keys must belong together: a `publicKeyJwk`, when given, must be the
    * public half of `privateKeyJwk`, and a did:key DID must name that same key
@@ -204,12 +201,12 @@ export class Agent {
       defaultExpirySeconds?: number;
       allowKeyExport?: boolean;
     }
-  ): Agent {
+  ): AgentIdentity {
     let derived: string;
     try {
       derived = publicJwkFromPrivate(privateKeyJwk);
     } catch {
-      throw new IdentityError('Agent.load: the private key is not an Ed25519 private JWK');
+      throw new IdentityError('AgentIdentity.load: the private key is not an Ed25519 private JWK');
     }
     const derivedX = (JSON.parse(derived) as { x: string }).x;
     if (opts?.publicKeyJwk !== undefined) {
@@ -221,11 +218,11 @@ export class Agent {
         statedX = undefined;
       }
       if (statedX !== derivedX) {
-        throw new IdentityError('Agent.load: the public key does not belong to the private key');
+        throw new IdentityError('AgentIdentity.load: the public key does not belong to the private key');
       }
     }
     if (typeof did !== 'string' || !did.startsWith('did:')) {
-      throw new IdentityError('Agent.load: the DID is not a DID');
+      throw new IdentityError('AgentIdentity.load: the DID is not a DID');
     }
     if (did.startsWith('did:key:')) {
       let named: string | undefined;
@@ -236,12 +233,12 @@ export class Agent {
         named = undefined;
       }
       if (named !== derivedX) {
-        throw new IdentityError(`Agent.load: ${did} does not name this private key`);
+        throw new IdentityError(`AgentIdentity.load: ${did} does not name this private key`);
       }
     }
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
-    return new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
+    return new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
   }
 
   /**
@@ -253,12 +250,12 @@ export class Agent {
     did: string,
     store: KeyStore,
     opts?: { defaultExpirySeconds?: number; allowKeyExport?: boolean }
-  ): Promise<Agent> {
+  ): Promise<AgentIdentity> {
     const identity = await store.load(did);
     if (identity.did !== did) {
       throw new IdentityError(`the store's entry for ${did} names a different identity`);
     }
-    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
+    const agent = new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.store = store;
     return agent;
   }
@@ -284,9 +281,9 @@ export class Agent {
   private requireExport(what: string): void {
     if (!this.allowKeyExport) {
       throw new Error(
-        `Access to ${what} is disabled for this Agent. The private key is meant ` +
-        'to stay inside the Agent and sign on your behalf. If you really need the ' +
-        'raw key, create the Agent with allowKeyExport: true.'
+        `Access to ${what} is disabled for this AgentIdentity. The private key is meant ` +
+        'to stay inside the AgentIdentity and sign on your behalf. If you really need the ' +
+        'raw key, create the AgentIdentity with allowKeyExport: true.'
       );
     }
   }
@@ -384,7 +381,7 @@ export class Agent {
   async verify(
     credential: VouchCredential | Record<string, unknown> | string,
     opts?: AgentVerifyOptions
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     const { publicKey, clockSkewSeconds, ...rest } = opts ?? {};
     const skew = clockSkewSeconds ?? 30;
     if (publicKey === undefined && issuerOf(credential) === this.did) {
@@ -417,25 +414,6 @@ export class Agent {
     return location;
   }
 }
-
-/**
- * Another name for {@link Agent}, and the clearer one: it holds an identity and
- * signs with it. It is the same class, not a copy, so `instanceof`, saved keys
- * and every method and option are the same under both names.
- *
- * @example
- * ```ts
- * import { AgentIdentity } from '@vouch-protocol-official/sdk';
- *
- * const me = await AgentIdentity.create(undefined, { persist: false });
- * const credential = await me.sign({
- *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
- * });
- * ```
- */
-export const AgentIdentity = Agent;
-/** Another name for {@link Agent}: the same class. */
-export type AgentIdentity = Agent;
 
 /**
  * The identity `store` holds for `did`, or null when it holds none. The file
@@ -500,11 +478,11 @@ function noPostQuantumKey(did: string, store: KeyStore | undefined): string {
   const add =
     store instanceof EncryptedFileKeyStore
       ? `Add one to the saved identity with ${command} (set VOUCH_DIR when the keys are in another ` +
-        'folder), then open it again with Agent.fromStore.'
+        'folder), then open it again with AgentIdentity.fromStore.'
       : `To keep this DID, save it to a key file with agent.save(), add one with ${command}, then ` +
-        'open it again with Agent.fromStore.';
+        'open it again with AgentIdentity.fromStore.';
   return `${did} holds no post-quantum key, so it cannot sign with one. ${add} ` +
-    'A new identity made with Agent.create() holds one from the start.';
+    'A new identity made with AgentIdentity.create() holds one from the start.';
 }
 
 function publicJwkFromPrivate(privateKeyJwk: string): string {

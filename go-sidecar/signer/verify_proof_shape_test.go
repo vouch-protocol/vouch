@@ -14,7 +14,7 @@ import (
 
 func TestVerifyCredentialAcceptsProofSet(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestVerifyCredentialAcceptsProofSet(t *testing.T) {
 
 func TestVerifyAcceptsProofSet(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestVerifyAcceptsProofSet(t *testing.T) {
 // A tampered proof-set credential must fail through the generic path.
 func TestVerifyCredentialRejectsTamperedProofSet(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestVerifyCredentialRejectsTamperedProofSet(t *testing.T) {
 func TestVerifyCredentialRejectsProofSetWithBadHalf(t *testing.T) {
 	s := newTestSigner(t, "")
 	other := newTestSigner(t, "did:web:other.example.com")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestVerifyCredentialRejectsProofSetWithBadHalf(t *testing.T) {
 // on the strength of its Ed25519 proof alone.
 func TestVerifyCredentialReportsMissingMLDSAKey(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}

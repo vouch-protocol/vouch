@@ -297,7 +297,7 @@ public partial class GuardVectorTests
             {
                 ["issuerDid"] = did,
                 ["seed"] = by["seed_b64"]!.GetValue<string>(),
-                ["verificationMethod"] = VouchAgent.SignerMethod(did),
+                ["verificationMethod"] = AgentIdentity.SignerMethod(did),
                 ["created"] = Time(DateTime.UtcNow),
                 ["credentialId"] = "urn:uuid:state-" + epoch,
                 ["authorityEpoch"] = epoch,

@@ -6,7 +6,7 @@
 
 #include "vouch_call.hpp"
 
-using vouch::Agent;
+using vouch::AgentIdentity;
 using vouch::detail::Json;
 
 namespace {
@@ -119,7 +119,7 @@ void vectors(const std::string& folder) {
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   const Json vector = Json::parse(text);
   const std::string did = vector.at("agent").as_text();
-  const Agent agent = Agent::load(did, vector.at("agentSeed").as_text(), public_key(did));
+  const AgentIdentity agent = AgentIdentity::load(did, vector.at("agentSeed").as_text(), public_key(did));
   int ran = 0;
   for (const Json& one : vector.at("cases").as_list()) {
     const std::string name = one.at("name").as_text();
@@ -173,8 +173,8 @@ void vectors(const std::string& folder) {
 }
 
 void rounds_and_grant() {
-  const Agent boss = Agent::create();
-  const Agent agent = Agent::create();
+  const AgentIdentity boss = AgentIdentity::create();
+  const AgentIdentity agent = AgentIdentity::create();
   const std::string grant = boss.delegate(agent.did(), "read", "crm", "customers");
   const Json listing = Json::parse(
       "[[{\"name\":\"read\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},"
@@ -207,7 +207,7 @@ void rounds_and_grant() {
 }
 
 void signed_tools() {
-  const Agent agent = Agent::create();
+  const AgentIdentity agent = AgentIdentity::create();
   std::vector<std::string> ran;
   vouch::SignToolsOptions options;
   options.target = "billing";
@@ -238,7 +238,7 @@ void sign_tools_vector(const std::string& folder) {
   std::ifstream file(folder + "/sign-tools/vector.json");
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   const Json doc = Json::parse(text);
-  const Agent agent = Agent::create();
+  const AgentIdentity agent = AgentIdentity::create();
   for (const Json& one : doc.at("cases").as_list()) {
     const std::string name = one.at("name").as_text(), tool = one.at("tool").as_text();
     vouch::SignToolsOptions options;

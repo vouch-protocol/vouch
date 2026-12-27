@@ -465,7 +465,7 @@ def test_trailing_slash_parent_round_trips():
         action="read", target="c", resource=CAL, parent_credential=grant, valid_from=_now
     )
     assert (
-        verify_delegation_chain(child, now=_now + timedelta(minutes=1), trusted_roots=[root.did])
+        verify_delegation_chain(child, now=_now + timedelta(minutes=1), trusted_root=[root.did])
         is None
     )
 
@@ -494,7 +494,7 @@ def test_long_signed_chain_has_no_depth_limit():
     assert len(cred["credentialSubject"]["delegationChain"]) == 7
     assert (
         verify_delegation_chain(
-            cred, now=_now + timedelta(minutes=1), trusted_roots=[signers[0].did]
+            cred, now=_now + timedelta(minutes=1), trusted_root=[signers[0].did]
         )
         is None
     )

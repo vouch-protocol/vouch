@@ -142,8 +142,8 @@ def test_a_valid_composite_credential_is_refused_by_every_verifier():
             cred, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
         )
     assert data_integrity_hybrid.proof_suites(cred) == []
-    assert robot_pq.is_pq(cred) is False
-    assert robot_pq.verify_pq(cred, ed_pub, ml_pub) is False
+    assert robot_pq.is_post_quantum(cred) is False
+    assert robot_pq.verify_robot_post_quantum(cred, ed_pub, ml_pub) is False
     assert robot_pq.verify_robot_credential(cred, ed_pub, mldsa44_public_key=ml_pub) is False
     assert robot_pq.verify_robot_credential(cred, ed_pub) is False
 
@@ -159,14 +159,14 @@ def test_the_sdk_has_no_composite_emitter_or_reader():
 
 
 # ---------------------------------------------------------------------------
-# Signer.sign_hybrid
+# Signer.sign_post_quantum
 # ---------------------------------------------------------------------------
 
 
 def test_sign_hybrid_shape():
-    """sign_hybrid emits a proof SET, never the pre-alignment composite."""
+    """sign_post_quantum emits a proof SET, never the pre-alignment composite."""
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
 
     proofs = cred["proof"]
     assert isinstance(proofs, list) and len(proofs) == 2
@@ -190,7 +190,7 @@ def test_sign_hybrid_shape():
 
 def test_sign_hybrid_proof_value_sizes():
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
     ed_proof, ml_proof = cred["proof"]
 
     ed_sig = multikey._b58decode(ed_proof["proofValue"][1:])
@@ -208,7 +208,7 @@ def test_attach_hybrid_proof_emits_a_proof_set():
         issuer_did=signer.did,
         intent=_intent(),
     )
-    signed = signer.attach_hybrid_proof(credential)
+    signed = signer.attach_proof_set(credential)
     assert isinstance(signed["proof"], list) and len(signed["proof"]) == 2
     assert (
         data_integrity_hybrid.verify_dual(
@@ -235,7 +235,7 @@ def test_signer_exposes_mldsa44_multikey():
 
 def test_verify_hybrid_valid_credential():
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
 
     ok = data_integrity_hybrid.verify_dual(
         cred,
@@ -247,7 +247,7 @@ def test_verify_hybrid_valid_credential():
 
 def test_verify_hybrid_rejects_tampered_intent():
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
     cred["credentialSubject"]["intent"]["resource"] = "https://evil.example.com/x"
 
     ok = data_integrity_hybrid.verify_dual(
@@ -261,7 +261,7 @@ def test_verify_hybrid_rejects_tampered_intent():
 def test_verify_hybrid_rejects_wrong_ed25519_key():
     signer = _new_signer()
     other = _new_signer("did:web:other.example.com")
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
 
     ok = data_integrity_hybrid.verify_dual(
         cred,
@@ -274,7 +274,7 @@ def test_verify_hybrid_rejects_wrong_ed25519_key():
 def test_verify_hybrid_rejects_wrong_mldsa44_key():
     signer = _new_signer()
     other = _new_signer("did:web:other.example.com")
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
 
     ok = data_integrity_hybrid.verify_dual(
         cred,
@@ -295,7 +295,7 @@ def test_hybrid_and_eddsa_jcs_paths_coexist():
     cred_ed = signer.sign(intent=_intent())
     assert data_integrity.verify_proof(cred_ed, _ed25519_public_from_signer(signer)) is True
 
-    cred_hyb = signer.sign_hybrid(intent=_intent())
+    cred_hyb = signer.sign_post_quantum(intent=_intent())
     assert (
         data_integrity_hybrid.verify_dual(
             cred_hyb,
@@ -377,7 +377,7 @@ def test_eddsa_jcs_verifier_refuses_a_proof_set():
     """A proof-set credential is not a single-proof document, so the
     eddsa-jcs-2022 verifier refuses it rather than checking one half."""
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
 
     with pytest.raises(ValueError, match="proof"):
         data_integrity.verify_proof(cred, _ed25519_public_from_signer(signer))
@@ -421,7 +421,7 @@ def test_hybrid_verification_method_pair(input_vm, expected_ed, expected_mldsa):
 
 def test_hybrid_credential_serializes_and_verifies():
     signer = _new_signer()
-    cred = signer.sign_hybrid(intent=_intent())
+    cred = signer.sign_post_quantum(intent=_intent())
     text = json.dumps(cred)
     parsed = json.loads(text)
 

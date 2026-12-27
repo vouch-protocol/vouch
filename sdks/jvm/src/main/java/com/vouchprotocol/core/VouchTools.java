@@ -102,7 +102,7 @@ public final class VouchTools {
      * runs. Each takes its arguments as a JSON object and the credential of the
      * call. A call that cannot be signed does not run.
      */
-    public static Map<String, Function<String, String>> signTools(VouchAgent agent,
+    public static Map<String, Function<String, String>> signTools(AgentIdentity agent,
             Map<String, BiFunction<String, String, String>> tools, SignToolsOptions options) {
         java.util.Objects.requireNonNull(agent, "agent");
         SignToolsOptions opts = options == null ? new SignToolsOptions() : options;
@@ -116,7 +116,7 @@ public final class VouchTools {
         return signed;
     }
 
-    private static String run(VouchAgent agent, String name, BiFunction<String, String, String> run,
+    private static String run(AgentIdentity agent, String name, BiFunction<String, String, String> run,
             SignToolsOptions options, String arguments) {
         String cannot = name + " was not run: ";
         try {
@@ -133,8 +133,8 @@ public final class VouchTools {
                     options.target, "resource", options.resource, "amount", options.amount, "parentCredential",
                     parent, "grantFromEnvironment", parent != null && !named, "validSeconds",
                     options.validSeconds == null ? null : (long) options.validSeconds);
-            answer = VouchAgent.coreRule(VouchCalls.splice(ask, "arguments", arguments));
-        } catch (VouchAgent.VouchAgentException e) {
+            answer = AgentIdentity.coreRule(VouchCalls.splice(ask, "arguments", arguments));
+        } catch (AgentIdentity.AgentIdentityException e) {
             throw new SigningRefusedException(cannot + e.getMessage());
         }
         if (answer.get("refusal") != null) throw new SigningRefusedException((String) answer.get("refusal"));
@@ -142,7 +142,7 @@ public final class VouchTools {
         String credential;
         try {
             credential = VouchCalls.sign(agent, answer.get("sign"), named ? options.parentCredential : null);
-        } catch (VouchAgent.VouchAgentException e) {
+        } catch (AgentIdentity.AgentIdentityException e) {
             throw new SigningRefusedException(cannot + "it cannot be signed" + under + " (" + e.getMessage() + ")");
         }
         if (options.onSigned != null) options.onSigned.accept(credential, name);

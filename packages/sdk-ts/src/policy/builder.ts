@@ -35,8 +35,6 @@ export interface RulesOptions {
    * list. A bare domain is short for its did:web. An empty list trusts nobody.
    */
   trustedRoot?: string | readonly string[];
-  /** Another name for `trustedRoot`. Use one of the two. */
-  trustedRoots?: string | readonly string[];
   /** Who may call on their own, with no grant (the policy's `trust.issuers`). */
   issuers?: readonly string[];
   /** Any other part of a policy, as the file writes it. */
@@ -111,8 +109,7 @@ export class Rules implements Policy {
 
   /**
    * @throws PolicyError what is given is not part of a usable policy.
-   * @throws TypeError the trusted root is given under both names, something in
-   *   `trust` is given twice, or `rules` is given here (use `allow`).
+   * @throws TypeError something in `trust` is given twice, or `rules` is given here (use `allow`).
    */
   constructor(options: RulesOptions = {}) {
     // `allow` hands over a finished document; nobody else can make one.
@@ -160,12 +157,8 @@ class Finished {
 
 /** The document for the options `new Rules` was given, with no rule in it. */
 function start(options: RulesOptions): Obj {
-  const { trustedRoot, trustedRoots, issuers, ...sections } = (options ?? {}) as Obj;
+  const { trustedRoot: root, issuers, ...sections } = (options ?? {}) as Obj;
   if (sections.rules !== undefined) throw new TypeError('add rules with .allow(...), one at a time');
-  if (trustedRoot !== undefined && trustedRoots !== undefined) {
-    throw new TypeError('name the trusted root once, as trustedRoot or trustedRoots, not both');
-  }
-  const root = trustedRoot === undefined ? trustedRoots : trustedRoot;
   const document: Obj = { version: 1, ...sections, rules: [] };
   const named: [string, unknown][] = [
     ['roots', typeof root === 'string' ? [root] : root],

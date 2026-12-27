@@ -15,7 +15,7 @@ from vouch.identity.root_of_trust import (
     RECOGNIZED_ISSUER_TYPE,
     ROOT_OF_TRUST_TYPE,
     _sign,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -39,7 +39,7 @@ def chain():
         "recognition": build_recognized_issuer(
             root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
         ),
-        "identity": build_agent_identity(
+        "identity": build_agent_identity_credential(
             issuer, subject_did=agent.did, attributes={"owner": "Acme"}
         ),
     }

@@ -520,8 +520,8 @@ def test_a_saved_post_quantum_key_is_asked_only_of_its_own_proofs(capsys, monkey
     monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda did, *a, **k: documents[did])
     to_other = grant(me, other.did)
     intent = {**CALL, "delegatee": "did:web:last.example"}
-    on = other.sign_hybrid(intent, valid_seconds=300, parent_credential=to_other)
-    call = other.sign_hybrid(CALL, valid_seconds=60, parent_credential=to_other)
+    on = other.sign_post_quantum(intent, valid_seconds=300, parent_credential=to_other)
+    call = other.sign_post_quantum(CALL, valid_seconds=60, parent_credential=to_other)
     for value in (to_other, [to_other], grant_chain(to_other, on), call):
         code, said = verify(capsys, value, "--trust", mine.did)
         assert code == 0, said

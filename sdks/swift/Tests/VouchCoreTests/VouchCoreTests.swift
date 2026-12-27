@@ -25,7 +25,7 @@ final class VouchCoreTests: XCTestCase {
     func testSignAndVerify() throws {
         let kp = try Vouch.generateEd25519()
         // The proof's verificationMethod must be a key of the issuer's DID.
-        let signed = try Vouch.sign(
+        let signed = try Vouch.attachProof(
             sampleCredential,
             seed: kp.seed,
             verificationMethod: "did:web:agent.example.com#key-1",
@@ -63,15 +63,15 @@ final class VouchCoreTests: XCTestCase {
         // is required, so the proof set passes and a single classical proof
         // does not.
         let now = "2026-04-26T10:02:00Z"
-        XCTAssertTrue(try Vouch.verifyWithKeys(signed, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).valid)
-        XCTAssertFalse(try Vouch.verifyWithKeys(signed, ed25519PublicKey: ed.publicKey, now: now).proofValid)
-        let single = try Vouch.sign(
+        XCTAssertTrue(try Vouch.verifyWithKeys(signed, publicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(signed, publicKey: ed.publicKey, now: now).proofValid)
+        let single = try Vouch.attachProof(
             sampleCredential, seed: ed.seed, verificationMethod: "did:web:agent.example.com#key-1",
             created: "2026-04-26T10:00:00Z")
-        XCTAssertTrue(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, now: now).valid)
-        XCTAssertFalse(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).proofValid)
-        XCTAssertFalse(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, now: now, requirePostQuantum: true).proofValid)
-        XCTAssertThrowsError(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ed.publicKey, now: now))
+        XCTAssertTrue(try Vouch.verifyWithKeys(single, publicKey: ed.publicKey, now: now).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(single, publicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).proofValid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(single, publicKey: ed.publicKey, now: now, requirePostQuantum: true).proofValid)
+        XCTAssertThrowsError(try Vouch.verifyWithKeys(single, publicKey: ed.publicKey, mldsa44PublicKey: ed.publicKey, now: now))
     }
 
     private func resource(_ name: String) throws -> [String: Any] {
@@ -98,11 +98,11 @@ final class VouchCoreTests: XCTestCase {
         let ed = bytes((vec["ed25519"] as! [String: Any])["public_key_b64"])
         let ml = bytes((vec["mldsa44"] as! [String: Any])["public_key_b64"])
         let now = vec["now"] as! String
-        let withKey = try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, now: now)
+        let withKey = try Vouch.verifyWithKeys(credential, publicKey: ed, mldsa44PublicKey: ml, now: now)
         XCTAssertFalse(withKey.proofValid)
         XCTAssertTrue(withKey.timeValid)
         XCTAssertFalse(withKey.valid)
-        XCTAssertFalse(try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, now: now).proofValid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(credential, publicKey: ed, now: now).proofValid)
         // The proof set calls read arrays only.
         XCTAssertThrowsError(try Vouch.verifyDual(credential, ed25519PublicKey: ed, mldsaPublicKey: ml))
         XCTAssertThrowsError(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: ml, slhdsaPublicKey: nil))
@@ -204,13 +204,13 @@ final class VouchCoreTests: XCTestCase {
         // no key is refused, and so is another key.
         let now = vec["now"] as! String
         XCTAssertTrue(try Vouch.verifyWithKeys(
-            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now).valid)
+            credential, publicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now).valid)
         XCTAssertFalse(try Vouch.verifyWithKeys(
-            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, now: now).proofValid)
+            credential, publicKey: ed, mldsa44PublicKey: ml, now: now).proofValid)
         XCTAssertFalse(try Vouch.verifyWithKeys(
-            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: other, now: now).proofValid)
+            credential, publicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: other, now: now).proofValid)
         XCTAssertThrowsError(try Vouch.verifyWithKeys(
-            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: ml, now: now))
+            credential, publicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: ml, now: now))
         // The request entry point takes the SLH-DSA key too, and gives the
         // vector's verdicts wherever the keys are handed over.
         for c in vec["cases"] as! [[String: Any]] {
@@ -271,7 +271,7 @@ final class VouchCoreTests: XCTestCase {
             "intent":{"action":"read","target":"t","resource":"https://api/x"},\
             "validFrom":"2026-04-26T09:00:00Z","validUntil":"2026-04-26T12:00:00Z"}]}}
             """
-        let signed = try Vouch.sign(
+        let signed = try Vouch.attachProof(
             chained, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",
             created: "2026-04-26T10:00:00Z")
         let now = "2026-04-26T10:02:00Z"
@@ -279,18 +279,18 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertTrue(none.proofValid)
         XCTAssertFalse(none.chainValid)
         XCTAssertTrue(none.chainReason?.contains("pass trusted roots") ?? false)
-        let other = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: ["did:web:other"])
+        let other = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoot: ["did:web:other"])
         XCTAssertEqual(other.chainReason, "untrusted_principal")
-        let empty = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: [])
+        let empty = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoot: [])
         XCTAssertEqual(empty.chainReason, "untrusted_principal")
         // A bare domain means its did:web.
-        let root = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: ["root"])
+        let root = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoot: ["root"])
         XCTAssertEqual(root.chainReason, "delegation_link_unsigned")
         // A credential without a chain needs no roots.
-        let plain = try Vouch.sign(
+        let plain = try Vouch.attachProof(
             sampleCredential, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",
             created: "2026-04-26T10:00:00Z")
-        let ok = try Vouch.verify(plain, publicKey: kp.publicKey, now: now, trustedRoots: [])
+        let ok = try Vouch.verify(plain, publicKey: kp.publicKey, now: now, trustedRoot: [])
         XCTAssertTrue(ok.valid && ok.chainValid)
         XCTAssertNil(ok.chainReason)
         XCTAssertThrowsError(try Vouch.verify(plain, publicKey: kp.publicKey, now: now, clockSkewSeconds: 121))
@@ -435,7 +435,7 @@ final class VouchCoreTests: XCTestCase {
         // The recovered seed is the original: sign with it and verify against
         // the original public key.
         let recoveredSeed = Data(base64Encoded: recoveredSeedB64)!
-        let signed = try Vouch.sign(
+        let signed = try Vouch.attachProof(
             sampleCredential, seed: recoveredSeed, verificationMethod: didKey + "#key-1", created: "2026-04-26T10:00:00Z")
         XCTAssertTrue(try Vouch.verifyProof(signed, publicKey: kp.publicKey))
     }

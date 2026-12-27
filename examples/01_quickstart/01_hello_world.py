@@ -12,10 +12,9 @@ Run: python 01_hello_world.py
 import vouch
 
 # An AgentIdentity bundles a fresh identity with its signer, so there is one
-# object to pass around. (Agent is the same class under its older name and still
-# works.) With no domain the identity is a did:key, so nothing needs to be
-# hosted, and persist=False keeps it in memory. The intent binds the action to a
-# concrete resource; every Vouch Protocol credential requires action, target,
+# object to pass around. With no domain the identity is a did:key, so nothing needs
+# to be hosted, and persist=False keeps it in memory. The intent binds the action
+# to a concrete resource; every Vouch Protocol credential requires action, target,
 # and resource.
 agent = vouch.AgentIdentity(persist=False)
 print(f"🔑 Generated identity with DID: {agent.did}")

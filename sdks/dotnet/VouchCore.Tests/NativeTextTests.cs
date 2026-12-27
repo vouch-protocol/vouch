@@ -22,13 +22,13 @@ public class NativeTextTests
     [Fact]
     public void VerifyWithRefusesAZeroCharacter()
     {
-        var agent = VouchAgent.Create("agent.example");
+        var agent = AgentIdentity.Create("agent.example");
         string signed = agent.Sign("read", "t", "https://x/y");
         string pub = agent.PublicKeyB64;
-        Refused("zero character", () => VouchAgent.VerifyWith(signed + Tail, pub));
-        Refused("zero character", () => VouchAgent.VerifyWith(signed, pub + Tail));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed + Tail, pub));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed, pub + Tail));
         Assert.False(agent.Verify(signed + Tail));
-        Assert.True(VouchAgent.VerifyWith(signed, pub));
+        Assert.True(AgentIdentity.VerifyWith(signed, pub));
     }
 
     [Fact]

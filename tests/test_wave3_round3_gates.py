@@ -26,7 +26,7 @@ from vouch.guard._engine import (
     _host_group,
 )
 from vouch.guard.hasura import HasuraWebhook
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.crypto.multikey import _b58encode, encode_ed25519_public
 from vouch.profiles.transport.http_rendezvous import (
@@ -60,7 +60,7 @@ def _guard(trust, **network):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

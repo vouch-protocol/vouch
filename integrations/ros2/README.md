@@ -215,7 +215,7 @@ request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
                               action={"task": "pick up the cup", "force_n": 20.0,
                                       "speed_mps": 0.3, "near_humans": True,
                                       "zone": "cell-3"},
-                              parent=grant)
+                              parent_credential=grant)
 ```
 
 On the robot, list the operator in `request.trusted_operators_json` (same

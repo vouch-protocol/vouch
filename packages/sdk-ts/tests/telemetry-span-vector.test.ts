@@ -70,9 +70,9 @@ const RUN: Record<string, (given: Obj) => Promise<void>> = {
     await signer.sign({ intent });
   },
   async verify({ credential, trustedRoots, now, valid }) {
-    const options = { trustedRoots, now, replayStore: false, allowDidResolution: false };
+    const options = { trustedRoot: trustedRoots, now, replayStore: false, allowDidResolution: false };
     const said = await verify(credential, undefined, options as never);
-    expect(said.isValid).toBe(valid);
+    expect(said.valid).toBe(valid);
   },
   async 'live_pass.verify'({ livePass, vitalsKey, now, valid }) {
     expect(verifyLivePass(livePass, vitalsKey, { now }).ok).toBe(valid);

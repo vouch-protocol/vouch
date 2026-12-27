@@ -14,7 +14,7 @@ import { REPLICA_OF } from './grant-chain';
 import { Signer, generateIdentity } from './signer';
 import type { Intent, VouchCredential } from './types';
 
-/** Anything that signs as a DID: a `Signer` or an `Agent`. */
+/** Anything that signs as a DID: a `Signer` or an `AgentIdentity`. */
 export interface ReplicaParent {
   readonly did?: string;
   getDid?(): string;
@@ -35,7 +35,7 @@ export interface ReplicaOptions {
 function didOf(signer: ReplicaParent | Signer): string {
   const s = signer as ReplicaParent;
   const did = typeof s.getDid === 'function' ? s.getDid() : s.did;
-  if (typeof did !== 'string' || !did) throw new Error('the parent must be a Signer or an Agent with a DID');
+  if (typeof did !== 'string' || !did) throw new Error('the parent must be a Signer or an AgentIdentity with a DID');
   return did;
 }
 
@@ -63,7 +63,7 @@ export async function issueReplicaIdentity(
   }
   const replicaDid = replica.getDid();
   if (replicaDid === parentDid) throw new Error('a replica needs a DID of its own');
-  // The parent's own word, so an Agent signs it as its Signer does.
+  // The parent's own word, so an AgentIdentity signs it as its Signer does.
   const own = ((parent as { signer?: ReplicaParent }).signer ?? parent) as ReplicaParent;
   const grant = await own.sign({
     intent: {

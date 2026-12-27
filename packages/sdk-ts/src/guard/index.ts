@@ -27,7 +27,7 @@ export { revoke, unrevoke, revoked } from './revoking';
 export type { RevokeResult, RevokedEntry, RevokeWhat } from './revoking';
 export { GRANT_EPOCH_KEY } from './epochs';
 export type { EpochSource } from './epochs';
-export { Refused, guardHandler as require, guardHandler, requireAll } from './function';
+export { Refused, guardHandler, requireAll } from './function';
 export type { RequireOptions } from './function';
 export { callSpend, checkAmount } from './amount';
 export type { Amount } from './amount';

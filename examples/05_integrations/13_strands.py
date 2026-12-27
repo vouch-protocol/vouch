@@ -80,7 +80,7 @@ def main():
     tools = sign_tools(
         [read_day],
         signer=agent_id,
-        parent=grant,
+        parent_credential=grant,
         resource="calendar:{user}/{day}",
         on_signed=signed.append,
     )

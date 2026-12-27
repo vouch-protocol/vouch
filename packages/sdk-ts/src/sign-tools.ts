@@ -45,9 +45,9 @@ const DEFAULTS: CallDefaults = {
  *
  * @example
  * ```ts
- * import { Agent, signTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signTools } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const tools = signTools({ read: ({ id }: { id: number }) => `report ${id}` }, { signer: agent });
  * console.log(await tools.read({ id: 3 }, {})); // report 3
  * ```

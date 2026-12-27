@@ -257,7 +257,7 @@ def test_verify_extracts_delegation_chain():
     valid, passport = Verifier.verify(
         child_cred,
         public_key=pub_child,
-        trusted_roots={parent.did: _ed25519_public_from_signer(parent)},
+        trusted_root={parent.did: _ed25519_public_from_signer(parent)},
     )
     assert valid is True
     assert len(passport.delegation_chain) == 1

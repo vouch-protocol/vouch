@@ -99,5 +99,5 @@ def test_every_python_verifier_refuses_the_composite_credential():
         )
     with pytest.raises(ValueError):
         data_integrity.verify_proof(cred, ed_pub)
-    assert robot_pq.is_pq(cred) is False
-    assert robot_pq.verify_pq(cred, ed_pub, ml_pub) is False
+    assert robot_pq.is_post_quantum(cred) is False
+    assert robot_pq.verify_robot_post_quantum(cred, ed_pub, ml_pub) is False

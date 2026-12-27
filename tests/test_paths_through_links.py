@@ -23,7 +23,7 @@ from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.policy import _edit, _revoked, load_policy
 from vouch.policy._revoked import RevokedList
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 pytestmark = pytest.mark.skipif(
     os.name != "posix", reason="Windows takes a .. out of a path before it follows a link"
@@ -158,24 +158,24 @@ def test_the_list_is_the_one_next_to_the_policy_that_was_loaded(deploy, monkeypa
     deploy.list(deploy.real / "shared", deploy.agent)
     policy = load_policy(THROUGH)
     assert RevokedList.of(policy).path == str(deploy.real / "shared" / LIST)
-    assert not allowed(deploy, Guard(policy, replay_store=MemoryNonceTracker()))
+    assert not allowed(deploy, Guard(policy, replay_store=MemoryReplayStore()))
     # By VOUCH_POLICY, and by a full path, too.
     monkeypatch.setenv("VOUCH_POLICY", os.path.join(str(deploy.work), THROUGH))
-    assert not allowed(deploy, Guard(load_policy(), replay_store=MemoryNonceTracker()))
+    assert not allowed(deploy, Guard(load_policy(), replay_store=MemoryReplayStore()))
 
 
 def test_a_list_in_the_folder_that_only_looks_right_does_not_count(deploy):
     deploy.policy(deploy.real / "shared")
     deploy.policy(deploy.work / "shared")
     deploy.list(deploy.work / "shared", deploy.agent)
-    assert allowed(deploy, Guard(load_policy(THROUGH), replay_store=MemoryNonceTracker()))
+    assert allowed(deploy, Guard(load_policy(THROUGH), replay_store=MemoryReplayStore()))
 
 
 def test_a_list_the_policy_names_and_that_is_not_there_refuses(deploy):
     deploy.policy(deploy.real / "shared", revokedList=LIST)
     deploy.list(deploy.work / "shared")
     with pytest.raises(PolicyError, match="the revoked list is not there"):
-        Guard(load_policy(THROUGH), replay_store=MemoryNonceTracker())
+        Guard(load_policy(THROUGH), replay_store=MemoryReplayStore())
 
 
 @pytest.mark.parametrize("named", ["current/../shared/" + LIST, "missing/../shared/" + LIST])
@@ -185,17 +185,17 @@ def test_the_name_of_the_list_is_read_the_same_way(deploy, named):
     deploy.list(deploy.work / "shared")
     if named.startswith("current"):
         deploy.list(deploy.real / "shared", deploy.agent)
-        assert not allowed(deploy, Guard(load_policy(NAME), replay_store=MemoryNonceTracker()))
+        assert not allowed(deploy, Guard(load_policy(NAME), replay_store=MemoryReplayStore()))
     else:
         with pytest.raises(PolicyError, match="the revoked list is not there"):
-            Guard(load_policy(NAME), replay_store=MemoryNonceTracker())
+            Guard(load_policy(NAME), replay_store=MemoryReplayStore())
 
 
 def test_the_list_moves_with_the_link(deploy):
     """A new release: the link now leads elsewhere, and the command writes the
     list there. The running server reads it there too."""
     deploy.policy(deploy.real / "shared")
-    guard = Guard(load_policy(THROUGH), replay_store=MemoryNonceTracker())
+    guard = Guard(load_policy(THROUGH), replay_store=MemoryReplayStore())
     assert allowed(deploy, guard)
     later = deploy.work.parent / "later"
     (later / "release").mkdir(parents=True)
@@ -243,7 +243,7 @@ def test_a_list_that_is_gone_is_missed_after_a_link_before_the_dots_moves(deploy
     deploy.policy(deploy.real / "shared")
     deploy.list(deploy.real / "shared", deploy.agent)
     policy = load_policy(THROUGH)
-    guard = Guard(policy, replay_store=MemoryNonceTracker())
+    guard = Guard(policy, replay_store=MemoryReplayStore())
     held = RevokedList.of(policy)
     assert held.read() is not None
     assert not allowed(deploy, guard)
@@ -262,7 +262,7 @@ def test_a_list_that_is_gone_is_missed_after_a_link_before_the_dots_moves(deploy
 
 def test_the_command_and_the_server_mean_one_list(deploy, capsys):
     deploy.policy(deploy.real / "shared")
-    guard = Guard(load_policy(THROUGH), replay_store=MemoryNonceTracker())
+    guard = Guard(load_policy(THROUGH), replay_store=MemoryReplayStore())
     assert cli.main(["revoke", deploy.agent, "--policy", THROUGH]) == 0
     assert str(deploy.real / "shared" / LIST) in capsys.readouterr().out
     assert not (deploy.work / "shared" / LIST).exists()
@@ -282,7 +282,7 @@ def test_a_list_named_with_a_link_is_written_in_the_policy_as_what_it_means(depl
     assert named == str(deploy.real / "shared" / LIST)
     assert not (deploy.work / "shared" / LIST).exists()
     if not new:
-        assert not allowed(deploy, Guard(load_policy(NAME), replay_store=MemoryNonceTracker()))
+        assert not allowed(deploy, Guard(load_policy(NAME), replay_store=MemoryReplayStore()))
 
 
 def test_a_new_list_by_way_of_a_folder_that_is_not_there(deploy):

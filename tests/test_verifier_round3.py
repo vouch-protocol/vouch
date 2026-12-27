@@ -10,7 +10,7 @@ import pytest
 
 import vouch
 from vouch.net import fetch as status_list_fetcher
-from vouch.agent import Agent
+from vouch.agent import AgentIdentity
 from vouch.signer import Signer
 from vouch.status.list import StatusList, build_status_list_entry
 
@@ -18,7 +18,7 @@ INTENT = {"action": "read", "target": "t", "resource": "https://r.example/x"}
 
 
 def _signer():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     return Signer(private_key=agent._keypair.private_key_jwk, did=agent.did)
 
 
@@ -53,7 +53,7 @@ def test_the_fetch_budget_also_bounds_status_list_fetches(slow_lists):
 
     started = time.monotonic()
     outcome = vouch.verify(
-        cred, trusted_roots=[signer.did], replay_store=False, fetch_budget_seconds=1.0
+        cred, trusted_root=[signer.did], replay_store=False, fetch_budget_seconds=1.0
     )
     elapsed = time.monotonic() - started
     assert outcome[0] is False and outcome.reason == "status_unavailable"
@@ -62,7 +62,7 @@ def test_the_fetch_budget_also_bounds_status_list_fetches(slow_lists):
 
     status_list_fetcher.default_fetcher().invalidate()
     assert (
-        vouch.verify(cred, trusted_roots=[signer.did], replay_store=False, fetch_budget_seconds=20)[
+        vouch.verify(cred, trusted_root=[signer.did], replay_store=False, fetch_budget_seconds=20)[
             0
         ]
         is True
@@ -122,7 +122,7 @@ def test_the_fastapi_route_guard_runs_verification_off_the_event_loop(monkeypatc
 
 def test_an_identity_chain_action_is_accepted_once():
     from vouch.identity.root_of_trust import (
-        build_agent_identity,
+        build_agent_identity_credential,
         build_recognized_issuer,
         generate_did_key_identity,
         verify_identity_chain,
@@ -133,7 +133,9 @@ def test_an_identity_chain_action_is_accepted_once():
 
     root, issuer, agent = make(), make(), make()
     recognition = build_recognized_issuer(root, issuer_did=issuer.did)
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
     action = agent.sign(intent=INTENT)
     first = verify_identity_chain(
         identity, recognition, trusted_root=root.did, action_credential=action

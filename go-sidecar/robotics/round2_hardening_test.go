@@ -105,15 +105,15 @@ func TestR2ChainsNeedOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, Now: bindNow}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{tr}, nil, VerifyOwnershipChainOptions{RobotDID: robot, Now: bindNow}); ok {
 		t.Fatal("ownership chain with no origin verified")
 	}
 	// Links alone verify for a did:key owner with no key map, but name no current owner.
-	ok, res := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, OriginOwner: m.DID(), HistoryOnly: true, Now: bindNow})
+	ok, res := VerifyOwnershipChain([]map[string]any{tr}, nil, VerifyOwnershipChainOptions{RobotDID: robot, OriginOwner: m.DID(), HistoryOnly: true, Now: bindNow})
 	if !ok || res.CurrentOwner != "" || res.LastOwner != m.DID() {
 		t.Fatal("the pinned origin owner did not verify with no key map")
 	}
-	if ok, _ := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, OriginOwner: m.DID(), Now: bindNow}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{tr}, nil, VerifyOwnershipChainOptions{RobotDID: robot, OriginOwner: m.DID(), Now: bindNow}); ok {
 		t.Fatal("a chain with no robot head confirmed a current owner")
 	}
 	h, err := BuildControlHandoff(m, BuildControlHandoffOptions{RobotDID: robot, FromController: "did:web:auto", Mode: "teleoperated", HandoffAt: bindNow})

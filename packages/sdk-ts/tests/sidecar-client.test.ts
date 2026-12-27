@@ -76,7 +76,7 @@ describe('SidecarClient requests', () => {
     try {
       const port = (server.address() as net.AddressInfo).port;
       const client = new SidecarClient({ url: `http://127.0.0.1:${port}/`, token: 'tok' });
-      await client.sign({ action: 'read' }, { parentCredential: [{ a: 1 }], validSeconds: 60, hybrid: true });
+      await client.sign({ action: 'read' }, { parentCredential: [{ a: 1 }], validSeconds: 60, postQuantum: true });
       expect(seen[0].url).toBe('/sign/hybrid');
       expect(seen[0].token).toBe('Bearer tok');
       expect(JSON.parse(seen[0].body)).toEqual({

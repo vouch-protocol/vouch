@@ -135,7 +135,7 @@ def verify_bundle_trust(
     return True, subject
 
 
-def build_custody_transfer(
+def build_bundle_custody_transfer(
     relay_signer: Any,
     *,
     bundle_id: str,
@@ -157,7 +157,7 @@ def build_custody_transfer(
     )
 
 
-def verify_custody_transfer(
+def verify_bundle_custody_transfer(
     transfer: Dict[str, Any],
     custodian_public_key: Any,
     *,
@@ -187,7 +187,7 @@ def verify_custody_transfer(
     return True, subject
 
 
-def custody_chain_ok(
+def bundle_custody_chain_ok(
     transfers: List[Dict[str, Any]],
     *,
     bundle_id: str,
@@ -229,29 +229,11 @@ def custody_chain_ok(
     )
 
 
-# The names every Vouch Protocol SDK shares for a data bundle's custody.
-# "Custody" also names who holds a task (custody.py) and who owns a robot
-# (lifecycle.py), so these say "bundle". Each is the same function under a
-# second name: both give the same answer.
-
-#: :func:`build_custody_transfer` by its shared name (``buildBundleCustodyTransfer``).
-build_bundle_custody_transfer = build_custody_transfer
-
-#: :func:`verify_custody_transfer` by its shared name (``verifyBundleCustodyTransfer``).
-verify_bundle_custody_transfer = verify_custody_transfer
-
-#: :func:`custody_chain_ok` by its shared name (``bundleCustodyChainOk``).
-bundle_custody_chain_ok = custody_chain_ok
-
-
 __all__ = [
     "BUNDLE_CREDENTIAL_TYPE",
     "CUSTODY_TRANSFER_TYPE",
     "bind_credential_to_bundle",
     "verify_bundle_trust",
-    "build_custody_transfer",
-    "verify_custody_transfer",
-    "custody_chain_ok",
     "build_bundle_custody_transfer",
     "verify_bundle_custody_transfer",
     "bundle_custody_chain_ok",

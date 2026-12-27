@@ -173,7 +173,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
       options.requirePinnedDidKey = false;
       if (r.resolvedKeys !== undefined) options.keyResolver = (did: string) => resolved[did] ?? null;
       if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
-      if (r.trustedRoots !== undefined) options.trustedRoots = r.trustedRoots as string[];
+      if (r.trustedRoots !== undefined) options.trustedRoot = r.trustedRoots as string[];
       if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
       if (r.slhdsa128PublicKey !== undefined) options.slhdsa128PublicKey = r.slhdsa128PublicKey as string;
       if (r.requireSuites !== undefined) options.requireSuites = r.requireSuites as string[];
@@ -193,12 +193,12 @@ describe('verify-decision vector, through Verifier.verify', () => {
         return;
       }
       if (c.expect.error === 'missing_mldsa44_key') {
-        expect(result.error).toBe(MISSING_MLDSA_KEY);
+        expect(result.reason).toBe(MISSING_MLDSA_KEY);
         return;
       }
-      expect(c.expect.error, `answered ${JSON.stringify(result.error)}`).toBeUndefined();
-      expect(result.isValid).toBe(c.expect.valid);
-      expect(result.error ?? null).toBe(c.expect.reason);
+      expect(c.expect.error, `answered ${JSON.stringify(result.reason)}`).toBeUndefined();
+      expect(result.valid).toBe(c.expect.valid);
+      expect(result.reason ?? null).toBe(c.expect.reason);
       expect(result.code).toBe(codeFor(c.expect.reason));
       expect(comparable(result.passport as unknown as Obj)).toEqual(c.expect.passport);
       const replay = c.expect.replay as Obj | null;
@@ -208,7 +208,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
           ...options,
           replayStore: store,
         });
-        expect([stored.isValid, stored.error]).toEqual([false, 'the credential expired']);
+        expect([stored.valid, stored.reason]).toEqual([false, 'the credential expired']);
       } else if (replay && replay.singleUse) {
         expect(marked.map(([key]) => key)).toEqual([replay.key]);
         expect(marked[0][1]).toBe(Math.floor((replay.expiresAt as number) * 1000) + 1);

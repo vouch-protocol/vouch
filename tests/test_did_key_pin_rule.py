@@ -59,10 +59,10 @@ def test_a_named_did_key_verifies(stranger, how):
         keys = {stranger.did: stranger.get_public_key_multikey()}
         outcome = vouch.verify(cred, key_resolver=keys.get, replay_store=False)
     elif how == "trusted_roots":
-        outcome = vouch.verify(cred, trusted_roots=[stranger.did], replay_store=False)
+        outcome = vouch.verify(cred, trusted_root=[stranger.did], replay_store=False)
     else:
         verifier = Verifier(
-            trusted_roots={stranger.did: stranger.get_public_key_jwk()}, replay_store=False
+            trusted_root={stranger.did: stranger.get_public_key_jwk()}, replay_store=False
         )
         outcome = verifier.check_vouch_credential(cred)
     assert outcome.valid is True, outcome.reason
@@ -77,7 +77,7 @@ def test_naming_another_did_does_not_pin_this_one(stranger):
         REASON_UNPINNED_DID_KEY
     )
     # Listing a different root refuses too (a chainless credential only from a root).
-    assert vouch.verify(cred, trusted_roots=[friend.did], replay_store=False).valid is False
+    assert vouch.verify(cred, trusted_root=[friend.did], replay_store=False).valid is False
 
 
 def test_a_resolver_that_fails_pins_nothing(stranger):
@@ -97,25 +97,25 @@ def test_a_relabelled_credential_is_still_refused_when_pinned(stranger):
     forged = forger.sign(intent=INTENT)
     forged["issuer"] = stranger.did
     forged["credentialSubject"]["id"] = stranger.did
-    ok, _ = vouch.verify(forged, trusted_roots=[stranger.did], replay_store=False)
+    ok, _ = vouch.verify(forged, trusted_root=[stranger.did], replay_store=False)
     assert ok is False
 
 
 def test_a_tampered_credential_is_refused_when_pinned(stranger):
     cred = stranger.sign(intent=INTENT)
     cred["credentialSubject"]["intent"]["resource"] = "calendar/bob"
-    assert vouch.verify(cred, trusted_roots=[stranger.did], replay_store=False).valid is False
+    assert vouch.verify(cred, trusted_root=[stranger.did], replay_store=False).valid is False
 
 
 def test_a_refused_credential_is_not_marked_used(stranger):
     """The pin check runs before replay marking, so the refusal costs nothing."""
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = stranger.sign(intent=INTENT)
     assert vouch.verify(cred, replay_store=store).reason == REASON_UNPINNED_DID_KEY
-    assert vouch.verify(cred, trusted_roots=[stranger.did], replay_store=store).valid is True
-    replayed = vouch.verify(cred, trusted_roots=[stranger.did], replay_store=store)
+    assert vouch.verify(cred, trusted_root=[stranger.did], replay_store=store).valid is True
+    replayed = vouch.verify(cred, trusted_root=[stranger.did], replay_store=store)
     assert replayed.reason == "this credential was already used"
 
 

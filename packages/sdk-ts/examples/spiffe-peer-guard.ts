@@ -24,7 +24,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
   const otherWorkload = makeSvid('other', `URI:${OTHER_WORKLOAD}`);
 
   // The agent, and the binding that ties it to its workload.
-  const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
   const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' });
   const binding = issueBinding({ did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey }, AGENT_WORKLOAD);
 

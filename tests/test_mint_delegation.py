@@ -162,10 +162,10 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
         did=issuer_did,
         parent_credential=grant,
     )
-    outcome = vouch.verify(badge, trusted_roots=["vouch-protocol.com"])
+    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.com"])
     assert outcome[0] is True, outcome.reason
     assert outcome[1].delegation_chain[0].issuer == root_did
     # A badge is shown many times: it is long-lived, so it is not single use.
-    assert vouch.verify(badge, trusted_roots=["vouch-protocol.com"])[0] is True
+    assert vouch.verify(badge, trusted_root=["vouch-protocol.com"])[0] is True
     # And it starts nowhere else.
-    assert vouch.verify(badge, trusted_roots=["other.example"])[0] is False
+    assert vouch.verify(badge, trusted_root=["other.example"])[0] is False

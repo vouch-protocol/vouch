@@ -12122,7 +12122,7 @@
       "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
       "tests": [
         "tests/test_notebook_lessons.py::test_the_first_lesson_allows_and_refuses_what_it_says",
-        "tests/test_notebook_lessons.py::test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder"
+        "tests/test_notebook_lessons.py::test_the_first_lesson_runs_in_a_throwaway_folder"
       ],
       "languages": [
         "python"
@@ -12624,9 +12624,9 @@
       "text": "`verify` now refuses a credential that names a status list, with the reason `status_unavailable`, unless you hand the list over.",
       "tests": [
         "sdks/cpp/test/test_agent_verify.cpp::short-lived: refused when nobody looked at its status",
-        "sdks/dotnet/VouchCore.Tests/VouchAgentVerifyTests.cs::WhatVerifySaysAboutAStatusList",
-        "sdks/jvm/src/test/java/com/vouchprotocol/core/VouchAgentVerifyTest.java::whatVerifySaysAboutAStatusList",
-        "sdks/swift/Tests/VouchCoreTests/VouchAgentVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
+        "sdks/dotnet/VouchCore.Tests/AgentIdentityVerifyTests.cs::WhatVerifySaysAboutAStatusList",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/AgentIdentityVerifyTest.java::whatVerifySaysAboutAStatusList",
+        "sdks/swift/Tests/VouchCoreTests/AgentIdentityVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
       ],
       "languages": [
         "cpp",
@@ -12641,9 +12641,9 @@
       "line": 411,
       "text": "Fetch the list and pass `StatusCheck.Lists(...)`: `verify` checks the list, and refuses a cancelled credential with the reason `revoked`.",
       "tests": [
-        "sdks/dotnet/VouchCore.Tests/VouchAgentVerifyTests.cs::WhatVerifySaysAboutAStatusList",
-        "sdks/jvm/src/test/java/com/vouchprotocol/core/VouchAgentVerifyTest.java::whatVerifySaysAboutAStatusList",
-        "sdks/swift/Tests/VouchCoreTests/VouchAgentVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
+        "sdks/dotnet/VouchCore.Tests/AgentIdentityVerifyTests.cs::WhatVerifySaysAboutAStatusList",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/AgentIdentityVerifyTest.java::whatVerifySaysAboutAStatusList",
+        "sdks/swift/Tests/VouchCoreTests/AgentIdentityVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
       ],
       "languages": [
         "dotnet",

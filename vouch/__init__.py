@@ -22,7 +22,6 @@ from vouch.exceptions import PolicyError, VouchError
 #: first use.
 _LAZY = {
     # identity and keys
-    "Agent": "vouch.agent",
     "AgentIdentity": "vouch.agent",
     "KeyPair": "vouch.keys",
     "generate_identity": "vouch.keys",

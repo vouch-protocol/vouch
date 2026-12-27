@@ -94,7 +94,7 @@ def _verified(case: Dict[str, Any]) -> None:
 
     outcome = vouch.verify(
         case["credential"],
-        trusted_roots=case["trustedRoots"],
+        trusted_root=case["trustedRoots"],
         now=parse_protocol_time(case["now"]),
         replay_store=False,
         allow_did_resolution=False,
@@ -483,7 +483,7 @@ def reason_of(case: Dict[str, Any]) -> Optional[str]:
         return verify_live_pass(case["livePass"], case["vitalsKey"], at_time=now)[1]
     return vouch.verify(
         case["credential"],
-        trusted_roots=case["trustedRoots"],
+        trusted_root=case["trustedRoots"],
         now=now,
         replay_store=False,
         allow_did_resolution=False,

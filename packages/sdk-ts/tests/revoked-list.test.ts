@@ -12,7 +12,7 @@ import * as path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, Verifier, buildProof, loadPolicy, policyFromObject } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, PolicyError, Verifier, buildProof, loadPolicy, policyFromObject } from '../src/index';
 import { core } from '../src/core';
 import { RevokedList } from '../src/policy/revoked';
 
@@ -26,7 +26,7 @@ describe('the shared cases', () => {
   test.each(VECTOR.cases.map((c: Obj) => [c.name, c]))('%s', async (_name, given) => {
     const c = given as Obj;
     const result = await Verifier.verify(VECTOR.credential, undefined, 30, {
-      trustedRoots: VECTOR.trustedRoots,
+      trustedRoot: VECTOR.trustedRoots,
       keyResolver: (did: string) => VECTOR.resolvedKeys[did] ?? null,
       now: new Date(VECTOR.now),
       replayStore: false,
@@ -34,7 +34,7 @@ describe('the shared cases', () => {
       allowDidResolution: false,
       revokedList: c.revokedList,
     });
-    expect({ valid: result.isValid, reason: result.error ?? null, entry: result.revokedEntry ?? null }).toEqual(c.expect);
+    expect({ valid: result.valid, reason: result.reason ?? null, entry: result.revokedEntry ?? null }).toEqual(c.expect);
   });
 });
 
@@ -42,9 +42,9 @@ const digest = (grant: unknown): string => JSON.parse(core().grantChainRules(JSO
 
 let folder: string;
 let list: string;
-let company: Agent;
-let agent: Agent;
-let helper: Agent;
+let company: AgentIdentity;
+let agent: AgentIdentity;
+let helper: AgentIdentity;
 let grant: Obj;
 let errors: string[];
 
@@ -86,7 +86,7 @@ beforeEach(async () => {
   list = path.join(folder, 'vouch-revoked.json');
   errors = [];
   vi.spyOn(console, 'error').mockImplementation((line: string) => void errors.push(String(line)));
-  [company, agent, helper] = await Promise.all([0, 1, 2].map(() => Agent.create(undefined, { persist: false })));
+  [company, agent, helper] = await Promise.all([0, 1, 2].map(() => AgentIdentity.create(undefined, { persist: false })));
   grant = await company.delegate({ to: agent.did, action: 'read', target: 'files', resource: 'reports' } as never);
 });
 
@@ -114,7 +114,7 @@ describe('a guard', () => {
   });
 
   test('takes no live pass from a vitals service that was revoked', async () => {
-    const vitalsServices = await Promise.all([0, 1].map(() => Agent.create(undefined, { persist: false, allowKeyExport: true })));
+    const vitalsServices = await Promise.all([0, 1].map(() => AgentIdentity.create(undefined, { persist: false, allowKeyExport: true })));
     const file = path.join(folder, 'vouch-policy.json');
     const policy = {
       ...document(),
@@ -123,7 +123,7 @@ describe('a guard', () => {
     };
     fs.writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
     const guard = guardOf(file);
-    const by = async (vitals: Agent) => {
+    const by = async (vitals: AgentIdentity) => {
       const from = new Date(Date.now() - 1000);
       const at = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const livePass: Obj = {

@@ -24,7 +24,7 @@ from vouch import Signer, generate_identity, timefmt
 from vouch.crypto import data_integrity, multikey
 from vouch.did import web as did_web
 from vouch.crypto.ed25519_check import raw_public_key
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryReplayStore, ReplayStoreError
 from vouch.verifier import (
     REASON_NO_KEY,
     MissingMLDSA44KeyError,
@@ -128,7 +128,9 @@ def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
     cred = signer.sign(intent=INTENT)
     pub, sec = generate_mldsa44_keypair()
     sk, raw, priv = _keypair()
-    dual = Signer(private_key=priv, did=VICTIM, mldsa44_keypair=(pub, sec)).sign_hybrid(INTENT)
+    dual = Signer(private_key=priv, did=VICTIM, mldsa44_keypair=(pub, sec)).sign_post_quantum(
+        INTENT
+    )
     serve(
         {
             VICTIM: _doc(
@@ -151,9 +153,9 @@ def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
         # One credential is checked twice here, so replay protection is off.
         v = Verifier(replay_store=False)
         return (
-            (await v.acheck_vouch_credential(cred, trusted_roots=[signer.did]))[0],
+            (await v.acheck_vouch_credential(cred, trusted_root=[signer.did]))[0],
             (await v.acheck_vouch_credential(dual))[0],
-            (await Verifier.averify(cred, trusted_roots=[signer.did], replay_store=False))[0],
+            (await Verifier.averify(cred, trusted_root=[signer.did], replay_store=False))[0],
         )
 
     assert asyncio.run(run()) == (True, True, True)
@@ -163,7 +165,7 @@ def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
 def test_the_auto_path_turns_a_missing_mldsa_key_into_a_refusal():
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     signer = _did_key_signer()
-    dual = signer.sign_hybrid(INTENT)
+    dual = signer.sign_post_quantum(INTENT)
     # A did:key has no ML-DSA-44 key: refused, not raised.
     assert Verifier.verify(dual) == (False, None)
     assert Verifier().check_vouch_credential(dual) == (False, None)
@@ -497,7 +499,7 @@ def pq_victim(serve):
 
 def test_a_published_mldsa_key_makes_the_post_quantum_proof_required(pq_victim):
     s = pq_victim
-    dual = s["signer"].sign_hybrid(INTENT)
+    dual = s["signer"].sign_post_quantum(INTENT)
     s["serve"](
         {
             VICTIM: _doc(
@@ -522,7 +524,7 @@ def test_a_published_mldsa_key_makes_the_post_quantum_proof_required(pq_victim):
 )
 def test_the_mldsa_key_is_the_one_the_proof_names(pq_victim, layout):
     s = pq_victim
-    dual = s["signer"].sign_hybrid(INTENT)
+    dual = s["signer"].sign_post_quantum(INTENT)
     if layout == "ml key at another id":
         methods = [_vm(VM1, VICTIM, s["raw"]), s["ml"](VICTIM + "#mldsa44-1", s["pub"])]
         assertion = [VM1, VICTIM + "#mldsa44-1"]
@@ -562,7 +564,7 @@ def test_the_composite_profile_is_refused_even_with_the_mldsa_key():
 def test_an_mldsa_key_of_the_wrong_size_is_refused(size):
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     signer = _did_key_signer()
-    dual = signer.sign_hybrid(INTENT)
+    dual = signer.sign_post_quantum(INTENT)
     assert (
         Verifier.verify(
             dual, public_key=signer.get_public_key_multikey(), mldsa44_public_key=os.urandom(size)
@@ -646,16 +648,16 @@ def test_shape_rules_refuse_before_any_signature(path, value):
 def test_a_relative_resource_name_is_a_valid_resource():
     signer = _did_key_signer()
     cred = signer.sign(intent=dict(INTENT, resource="reports/q3.txt"))
-    assert Verifier.verify(cred, trusted_roots=[signer.did], replay_store=False)[0] is True
+    assert Verifier.verify(cred, trusted_root=[signer.did], replay_store=False)[0] is True
     assert (
         Verifier.verify(
-            cred, trusted_roots=[signer.did], expected_resource="reports/q3.txt", replay_store=False
+            cred, trusted_root=[signer.did], expected_resource="reports/q3.txt", replay_store=False
         )[0]
         is True
     )
     assert (
         Verifier.verify(
-            cred, trusted_roots=[signer.did], expected_resource="reports/q4.txt", replay_store=False
+            cred, trusted_root=[signer.did], expected_resource="reports/q4.txt", replay_store=False
         )[0]
         is False
     )
@@ -779,25 +781,25 @@ def _with_status(signer, bits=(), index=7):
 def test_status_is_checked_by_default():
     signer = _did_key_signer()
     good, fetch = _with_status(signer, bits=())
-    assert Verifier.verify(good, trusted_roots=[signer.did], status_fetch=fetch)[0] is True
+    assert Verifier.verify(good, trusted_root=[signer.did], status_fetch=fetch)[0] is True
     revoked, fetch = _with_status(signer, bits=(7,))
-    outcome = Verifier.verify(revoked, trusted_roots=[signer.did], status_fetch=fetch)
+    outcome = Verifier.verify(revoked, trusted_root=[signer.did], status_fetch=fetch)
     assert outcome == (False, None) and outcome.reason == "revoked"
     assert (
-        Verifier.verify(
-            revoked, trusted_roots=[signer.did], status_fetch=fetch, check_status=False
-        )[0]
+        Verifier.verify(revoked, trusted_root=[signer.did], status_fetch=fetch, check_status=False)[
+            0
+        ]
         is True
     )
 
     def down(url):
         raise OSError("down")
 
-    outcome = Verifier.verify(good, trusted_roots=[signer.did], status_fetch=down)
+    outcome = Verifier.verify(good, trusted_root=[signer.did], status_fetch=down)
     assert outcome.reason == "status_unavailable"
     pinned = {signer.did: signer.get_public_key_jwk()}
     assert (
-        Verifier(trusted_roots=pinned, status_fetch=fetch).check_vouch_credential(revoked)[0]
+        Verifier(trusted_root=pinned, status_fetch=fetch).check_vouch_credential(revoked)[0]
         is False
     )
 
@@ -826,12 +828,12 @@ def test_a_revoked_grant_refuses_the_chain():
     )
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
     outcome = Verifier.verify(
-        leaf, trusted_roots=[root.did], status_fetch=lambda u: copy.deepcopy(doc)
+        leaf, trusted_root=[root.did], status_fetch=lambda u: copy.deepcopy(doc)
     )
     assert outcome[0] is False and outcome.reason == "delegation_revoked"
-    assert Verifier.verify(leaf, trusted_roots=[root.did], check_status=False)[0] is True
+    assert Verifier.verify(leaf, trusted_root=[root.did], check_status=False)[0] is True
     # An unreachable status list for the grant refuses too.
-    down = Verifier.verify(leaf, trusted_roots=[root.did], status_fetch=lambda u: {}.pop("x"))
+    down = Verifier.verify(leaf, trusted_root=[root.did], status_fetch=lambda u: {}.pop("x"))
     assert down.reason == "delegation_status_unavailable"
 
 
@@ -839,22 +841,22 @@ def test_replay_store_accepts_a_credential_once():
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
     pinned = [signer.did]
-    store = MemoryNonceTracker()
-    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=store)[0] is True
-    second = Verifier.verify(cred, trusted_roots=pinned, replay_store=store)
+    store = MemoryReplayStore()
+    assert Verifier.verify(cred, trusted_root=pinned, replay_store=store)[0] is True
+    second = Verifier.verify(cred, trusted_root=pinned, replay_store=store)
     assert second[0] is False and second.reason == "this credential was already used"
-    verifier = Verifier(replay_store=MemoryNonceTracker())
-    assert verifier.check_vouch_credential(cred, trusted_roots=pinned)[0] is True
-    assert verifier.check_vouch_credential(cred, trusted_roots=pinned)[0] is False
+    verifier = Verifier(replay_store=MemoryReplayStore())
+    assert verifier.check_vouch_credential(cred, trusted_root=pinned)[0] is True
+    assert verifier.check_vouch_credential(cred, trusted_root=pinned)[0] is False
     # Turned off explicitly, there is no replay tracking.
-    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=False)[0] is True
-    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=False)[0] is True
+    assert Verifier.verify(cred, trusted_root=pinned, replay_store=False)[0] is True
+    assert Verifier.verify(cred, trusted_root=pinned, replay_store=False)[0] is True
 
 
 def test_a_failing_replay_store_refuses():
     class Broken:
         def check_and_mark_sync(self, key, expires_at, now=None):
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     cred = _did_key_signer().sign(intent=INTENT)
     assert Verifier.verify(cred, replay_store=Broken())[0] is False
@@ -863,7 +865,7 @@ def test_a_failing_replay_store_refuses():
 def test_async_verification_uses_the_replay_store_it_is_given():
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     key = signer.get_public_key_multikey()
 
     async def run():
@@ -885,10 +887,10 @@ def test_async_verification_honours_roots_for_chains():
         v = Verifier(allow_did_resolution=False, replay_store=False)
         return (
             (await v.acheck_vouch_credential(leaf))[0],
-            (await v.acheck_vouch_credential(leaf, trusted_roots=[root.did]))[0],
+            (await v.acheck_vouch_credential(leaf, trusted_root=[root.did]))[0],
             (
                 await Verifier.averify(
-                    leaf, trusted_roots=[root.did], allow_did_resolution=False, replay_store=False
+                    leaf, trusted_root=[root.did], allow_did_resolution=False, replay_store=False
                 )
             )[0],
         )
@@ -921,9 +923,9 @@ def test_did_web_grants_are_checked_with_the_key_their_proof_names(serve):
     )
     serve({grantor: doc})
     ok_leaf = agent.sign(intent=INTENT, parent_credential=grant_by(sk2, grantor + "#key-2"))
-    assert Verifier.verify(ok_leaf, trusted_roots=[grantor])[0] is True
+    assert Verifier.verify(ok_leaf, trusted_root=[grantor])[0] is True
     bad_leaf = agent.sign(intent=INTENT, parent_credential=grant_by(sk1, grantor + "#key-9"))
-    assert Verifier.verify(bad_leaf, trusted_roots=[grantor])[0] is False
+    assert Verifier.verify(bad_leaf, trusted_root=[grantor])[0] is False
     serve(
         {
             grantor: _doc(
@@ -935,19 +937,19 @@ def test_did_web_grants_are_checked_with_the_key_their_proof_names(serve):
         }
     )
     auth_leaf = agent.sign(intent=INTENT, parent_credential=grant_by(sk1, grantor + "#key-1"))
-    assert Verifier.verify(auth_leaf, trusted_roots=[grantor])[0] is False
+    assert Verifier.verify(auth_leaf, trusted_root=[grantor])[0] is False
 
 
 def test_post_quantum_required_reaches_every_grant():
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     root, agent = _did_key_signer(), _did_key_signer()
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
-    leaf = agent.sign_hybrid(INTENT, parent_credential=grant)
+    leaf = agent.sign_post_quantum(INTENT, parent_credential=grant)
     assert (
-        verify_delegation_chain(leaf, trusted_roots=[root.did], require_post_quantum=True)
+        verify_delegation_chain(leaf, trusted_root=[root.did], require_post_quantum=True)
         == "delegation_signature_invalid"
     )
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) is None
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) is None
 
 
 # ---------------------------------------------------------------------------
@@ -988,7 +990,7 @@ def test_hasura_fails_closed_when_its_stores_fail():
 
     from vouch.guard import Guard
     from vouch.guard.hasura import HasuraWebhook
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     signer = _did_key_signer()
     intent = {
@@ -1007,7 +1009,7 @@ def test_hasura_fails_closed_when_its_stores_fail():
 
     with_registry = Guard(
         guard({"allowAnyIssuer": True}, target="api").policy,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         revocation_registry=Down(),
     )
     assert (
@@ -1067,18 +1069,21 @@ def test_an_a2a_credential_lifted_onto_another_card_is_refused():
 
 
 def test_agent_load_checks_the_did_matches_the_key():
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
-    a = Agent(persist=False, allow_key_export=True)
-    b = Agent(persist=False)
+    a = AgentIdentity(persist=False, allow_key_export=True)
+    b = AgentIdentity(persist=False)
     with pytest.raises(ValueError):
-        Agent.load(a.private_key_jwk, b.did)
+        AgentIdentity.load(a.private_key_jwk, b.did)
     with pytest.raises(ValueError):
-        Agent.load(a.private_key_jwk, a.did, public_key_jwk=b.public_key_jwk)
-    same = Agent.load(a.private_key_jwk, a.did)
+        AgentIdentity.load(a.private_key_jwk, a.did, public_key_jwk=b.public_key_jwk)
+    same = AgentIdentity.load(a.private_key_jwk, a.did)
     assert same.verify(same.sign(intent=INTENT))[0] is True
     # A did:web identity's key is checked against its DID document when verified.
-    assert Agent.load(a.private_key_jwk, "did:web:agent.example").did == "did:web:agent.example"
+    assert (
+        AgentIdentity.load(a.private_key_jwk, "did:web:agent.example").did
+        == "did:web:agent.example"
+    )
 
 
 def test_identity_generated_keys_pass_the_strict_checks():
@@ -1116,4 +1121,4 @@ def test_the_one_line_verify_passes_every_option_through():
     assert none and not any(host_listed(host, none) for host in ("a.example", "b.example"))
     signer = _did_key_signer()
     good, fetch = _with_status(signer, bits=(7,))
-    assert vouch.verify(good, trusted_roots=[signer.did], status_fetch=fetch).reason == "revoked"
+    assert vouch.verify(good, trusted_root=[signer.did], status_fetch=fetch).reason == "revoked"

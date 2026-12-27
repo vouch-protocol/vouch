@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import vouch
-from vouch import Agent, Signer, cli, generate_identity, grant_chain, grant_digest
+from vouch import AgentIdentity, Signer, cli, generate_identity, grant_chain, grant_digest
 from vouch.delegation.grants import GrantDigestError
 from vouch.crypto import multikey
 from vouch import credential as vc
@@ -89,16 +89,16 @@ def chain(parties):
 
 def _verify_all(cred, holder: Signer, roots):
     """The reason code, after checking the sync and async full verifiers agree."""
-    reason = verify_delegation_chain(cred, trusted_roots=roots)
+    reason = verify_delegation_chain(cred, trusted_root=roots)
     ok = Verifier.verify(
-        cred, public_key=holder.get_public_key_multikey(), trusted_roots=roots, replay_store=False
+        cred, public_key=holder.get_public_key_multikey(), trusted_root=roots, replay_store=False
     )
 
     async def run():
         return await Verifier.averify(
             cred,
             public_key=holder.get_public_key_multikey(),
-            trusted_roots=roots,
+            trusted_root=roots,
             allow_did_resolution=False,
             replay_store=False,
         )
@@ -165,7 +165,7 @@ def test_a_grant_without_a_jcs_form_is_malformed_in_the_binding_rule(chain):
         "credentialSubject": {"delegationChain": links},
     }
     # The full verifier never sees it as anything but malformed.
-    assert verify_delegation_chain(cred, trusted_roots=["did:key:z"]) == "malformed_delegation"
+    assert verify_delegation_chain(cred, trusted_root=["did:key:z"]) == "malformed_delegation"
 
 
 def chain_links_for(grants):
@@ -264,10 +264,10 @@ def test_200_flat_links_verify_and_stay_under_one_mib():
     assert encoded_size(links) < MAX_CHAIN_BYTES
     assert not json_nesting_exceeds(leaf)
     root = GEN._signer("gen-0").did
-    assert verify_delegation_chain(leaf, now=GEN_NOW, trusted_roots=[root]) is None
+    assert verify_delegation_chain(leaf, now=GEN_NOW, trusted_root=[root]) is None
     issuer_key = leaf["issuer"].split("did:key:", 1)[1]
     outcome = Verifier.verify(
-        leaf, public_key=issuer_key, now=GEN_NOW, trusted_roots=[root], replay_store=False
+        leaf, public_key=issuer_key, now=GEN_NOW, trusted_root=[root], replay_store=False
     )
     assert outcome.valid, outcome.reason
 
@@ -276,10 +276,10 @@ def test_the_older_nested_form_crosses_the_guard_at_ten_links():
     root = GEN._signer("gen-0").did
     nine = GEN._generated("nested", 9)
     assert encoded_size(nine["credentialSubject"]["delegationChain"]) < MAX_CHAIN_BYTES
-    assert verify_delegation_chain(nine, now=GEN_NOW, trusted_roots=[root]) is None
+    assert verify_delegation_chain(nine, now=GEN_NOW, trusted_root=[root]) is None
     ten = GEN._generated("nested", 10)
     assert encoded_size(ten["credentialSubject"]["delegationChain"]) > MAX_CHAIN_BYTES
-    assert verify_delegation_chain(ten, now=GEN_NOW, trusted_roots=[root]) == REASON_BUDGET
+    assert verify_delegation_chain(ten, now=GEN_NOW, trusted_root=[root]) == REASON_BUDGET
     # The same ten hops in the flat form are a small fraction of the guard.
     flat_ten = GEN._generated("flat", 10)
     assert encoded_size(flat_ten["credentialSubject"]["delegationChain"]) < MAX_CHAIN_BYTES // 50
@@ -419,7 +419,7 @@ def test_build_vouch_credential_never_writes_both_bindings(chain):
 
 
 def test_agent_delegate_takes_a_parent(parties):
-    root, a = Agent(persist=False), Agent(persist=False)
+    root, a = AgentIdentity(persist=False), AgentIdentity(persist=False)
     b = parties["b"]
     g1 = root.delegate(action="read", target="calendar", resource=CAL, to=a.did, valid_seconds=900)
     g2 = a.delegate(
@@ -427,10 +427,10 @@ def test_agent_delegate_takes_a_parent(parties):
     )
     assert g2["credentialSubject"]["parentGrantDigest"] == grant_digest(g1)
     leaf = b.sign(intent=_read(resource=CAL + "/events/1"), parent_credential=grant_chain(g1, g2))
-    ok, passport = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    ok, passport = vouch.verify(leaf, trusted_root=[root.did], replay_store=False)
     assert ok, passport
     assert [link.issuer for link in passport.delegation_chain] == [root.did, a.did]
-    # Agent.sign takes a grant chain as well.
+    # AgentIdentity.sign takes a grant chain as well.
     g3 = _agent_like(b).sign(
         intent=_grant_intent(parties["c"].did, resource=CAL + "/events"),
         parent_credential=grant_chain(g1, g2),
@@ -439,13 +439,13 @@ def test_agent_delegate_takes_a_parent(parties):
 
 
 def test_autosign_signs_under_a_grant_chain(parties, chain):
-    """A tool wrapped with sign_tools(parent=...) takes the grant chain it was
+    """A tool wrapped with sign_tools(parent_credential=...) takes the grant chain it was
     handed, and fills target from the last grant. The resource is the call's
     own, never the grant's by default."""
     b = parties["b"]
     calls = []
 
-    @vouch.signed(action="read", signer=b, parent=chain["b_chain"], resource=CAL)
+    @vouch.signed(action="read", signer=b, parent_credential=chain["b_chain"], resource=CAL)
     def read_calendar(vouch_credential=None):
         calls.append(vouch_credential)
 
@@ -456,14 +456,19 @@ def test_autosign_signs_under_a_grant_chain(parties, chain):
     assert len(cred["credentialSubject"]["delegationChain"]) == 2
     assert _verify_all(cred, b, [parties["root"].did]) is None
     direct = vouch.sign_intent(
-        "read", target="calendar", resource=CAL, signer=b, parent=chain["b_chain"], publish=False
+        "read",
+        target="calendar",
+        resource=CAL,
+        signer=b,
+        parent_credential=chain["b_chain"],
+        publish=False,
     )
     assert _verify_all(direct, b, [parties["root"].did]) is None
 
 
 def _agent_like(signer: Signer):
-    """An Agent around an existing Signer, for the Agent.sign path."""
-    agent = Agent.__new__(Agent)
+    """An AgentIdentity around an existing Signer, for the AgentIdentity.sign path."""
+    agent = AgentIdentity.__new__(AgentIdentity)
     agent._signer = signer
     return agent
 
@@ -614,11 +619,11 @@ def test_binding_runs_before_any_key_is_fetched(parties, chain):
         raise AssertionError("a key was looked up")
 
     forged = _forge(b, links)
-    assert verify_delegation_chain(forged, trusted_roots=[root], key_resolver=no_fetch) == (
+    assert verify_delegation_chain(forged, trusted_root=[root], key_resolver=no_fetch) == (
         REASON_PARENT_MISMATCH
     )
     outcome = Verifier(allow_did_resolution=True).check_vouch_credential(
-        forged, trusted_roots=[root], key_resolver=no_fetch
+        forged, trusted_root=[root], key_resolver=no_fetch
     )
     assert outcome.valid is False
     assert outcome.reason == REASON_PARENT_MISMATCH
@@ -659,14 +664,14 @@ def _fleet(parties):
 
 def test_fleet_accepts_a_bound_chain(parties):
     g1, _, g2, leaf, roots = _fleet(parties)
-    result = verify_delegated_chain([g1, g2, leaf], trusted_roots=roots, replay_store=False)
+    result = verify_delegated_chain([g1, g2, leaf], trusted_root=roots, replay_store=False)
     assert result.ok, result.reason
     assert presented_chain_problem([g1, g2, leaf]) is None
 
 
 def test_fleet_refuses_a_digest_mismatch(parties):
     _, g1_other, g2, leaf, roots = _fleet(parties)
-    result = verify_delegated_chain([g1_other, g2, leaf], trusted_roots=roots, replay_store=False)
+    result = verify_delegated_chain([g1_other, g2, leaf], trusted_root=roots, replay_store=False)
     assert not result.ok
     assert result.reason == "credential 1: delegation_parent_mismatch"
 
@@ -675,7 +680,7 @@ def test_fleet_refuses_a_first_credential_that_names_a_parent(parties):
     _, _, g2, leaf, _ = _fleet(parties)
     a = parties["a"]
     result = verify_delegated_chain(
-        [g2, leaf], trusted_roots={a.did: a.get_public_key_multikey()}, replay_store=False
+        [g2, leaf], trusted_root={a.did: a.get_public_key_multikey()}, replay_store=False
     )
     assert result.reason == "credential 0: delegation_parent_mismatch"
 
@@ -684,7 +689,7 @@ def test_fleet_refuses_a_digest_that_is_not_a_string(parties):
     g1, _, _, leaf, roots = _fleet(parties)
     a, b = parties["a"], parties["b"]
     g2 = _with_subject(a, _grant_intent(b.did), parentGrantDigest={"u": 1})
-    result = verify_delegated_chain([g1, g2, leaf], trusted_roots=roots, replay_store=False)
+    result = verify_delegated_chain([g1, g2, leaf], trusted_root=roots, replay_store=False)
     assert result.reason == "credential 1: malformed_delegation"
 
 
@@ -696,7 +701,7 @@ def test_fleet_reads_a_credential_without_a_digest_as_before(parties):
     grant = enroll_device(root, device_did=a.did, action="read", target="calendar", resource=CAL)
     action = a.sign(intent=_read(), parent_credential=grant)
     roots = {root.did: root.get_public_key_multikey()}
-    assert verify_delegated_chain([grant, action], trusted_roots=roots, replay_store=False).ok
+    assert verify_delegated_chain([grant, action], trusted_root=roots, replay_store=False).ok
 
 
 # ---------------------------------------------------------------------------

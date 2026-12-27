@@ -6,8 +6,6 @@ the v1.0 format, via ``Signer.sign()``: one signature (Ed25519). A
 JSON-serialized form is available through ``Signer.sign_json()``, and the
 post-quantum profile through ``Signer.sign_post_quantum()``: a proof set,
 which is an Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both.
-``Signer.sign_hybrid()`` is the earlier name of ``sign_post_quantum`` and
-keeps working.
 """
 
 from __future__ import annotations
@@ -22,7 +20,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
-from vouch._names import one_of
 from vouch._template import plain_number
 from vouch._lifetime import INVALID_VALID_SECONDS, check_valid_seconds  # noqa: F401 (re-exported)
 from vouch.delegation.grants import GrantKeyResolver, known_grant_keys, unchecked_grant_note
@@ -167,7 +164,7 @@ class Signer:
         self._public_multikey: Optional[str] = None
 
         self._mldsa44_provider = mldsa44_provider
-        # Set on an Agent's signer, which signs with the keys of its identity
+        # Set on an AgentIdentity's signer, which signs with the keys of its identity
         # alone: called in place of making an ML-DSA-44 key, it raises and
         # says how to add one.
         self._no_key_of_its_own: Optional[Callable[[], None]] = None
@@ -372,7 +369,7 @@ class Signer:
             "(construct the Signer with a private key or via Signer.from_backend)"
         )
 
-    def sign_hybrid(
+    def sign_post_quantum(
         self,
         intent: Optional[Dict[str, Any]] = None,
         *,
@@ -387,15 +384,12 @@ class Signer:
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
-        suites: Optional[Iterable[str]] = None,
         key_resolver: Optional[GrantKeyResolver] = None,
         documents: Optional[Mapping[str, Dict[str, Any]]] = None,
         post_quantum_suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
         """Sign an intent with post-quantum signatures too (Specification
-        §13.2). :meth:`sign_post_quantum` and :meth:`sign_hybrid` are one
-        function under two names: the first is the name every Vouch Protocol
-        SDK uses, the second is the earlier name and keeps working.
+        §13.2).
 
         The credential carries a proof set: a `proof` ARRAY of independent
         Data Integrity proofs over the same unsecured document. There are
@@ -426,17 +420,14 @@ class Signer:
         grant chain, and `key_resolver` and `documents` check its signatures,
         exactly as for :meth:`sign`.
 
-        `suites` is the earlier name of `post_quantum_suites`. It means the
-        same and keeps working. Give one of the two: both in one call is a
-        `TypeError`. An empty list, or a name given twice, is refused.
+        An empty list of suites, or a name given twice, is refused.
 
         A signer built on its own with no ML-DSA-44 key makes one on the first
         call, which lasts for this process: hand it to whoever verifies
-        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.Agent`
+        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.AgentIdentity`
         signs with the key its identity holds.
         Requires the `pqcrypto` package to be installed.
         """
-        suites = one_of("post_quantum_suites", post_quantum_suites, "suites", suites)
         check_valid_seconds(valid_seconds)
         if self._raw_priv is None:
             # The post-quantum profile needs an Ed25519 signature and at least
@@ -445,7 +436,7 @@ class Signer:
             # hybrid path is not available there yet.
             if self._sign_func is not None:
                 raise NotImplementedError(
-                    "sign_hybrid is not supported for a backend Signer "
+                    "sign_post_quantum is not supported for a backend Signer "
                     "(from_backend); use the eddsa-jcs-2022 path or hold the key locally"
                 )
             raise ValueError(
@@ -453,7 +444,7 @@ class Signer:
                 "could not be derived from the JWK"
             )
 
-        chosen = self._post_quantum_suites(suites)
+        chosen = self._post_quantum_suites(post_quantum_suites)
         if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
             self._ensure_mldsa44_keypair()
         return self._issue(
@@ -474,10 +465,6 @@ class Signer:
             post_quantum=True,
             post_quantum_suites=chosen,
         )
-
-    #: The name every Vouch Protocol SDK uses for :meth:`sign_hybrid`. One
-    #: function, two names.
-    sign_post_quantum = sign_hybrid
 
     def _issue(self, intent: Optional[Dict[str, Any]], **options: Any) -> Dict[str, Any]:
         """:meth:`_issue_core`, inside a ``vouch.sign`` (or, for a grant,
@@ -838,22 +825,19 @@ class Signer:
         if suites is not None and not post_quantum:
             raise ValueError("suites chooses post-quantum proofs; pass post_quantum=True with it")
         if post_quantum:
-            return self.attach_hybrid_proof(unsigned, suites=self._status_list_suites(suites))
+            return self.attach_proof_set(unsigned, suites=self._status_list_suites(suites))
         signed = dict(unsigned)
         signed["proof"] = data_integrity.build_proof(
             unsigned, self._credential_signer(), self.verification_method_id()
         )
         return signed
 
-    def attach_hybrid_proof(
+    def attach_proof_set(
         self, credential: Dict[str, Any], *, suites: Optional[Iterable[str]] = None
     ) -> Dict[str, Any]:
         """Attach a post-quantum proof set to a pre-built credential, for
         custom credential types the caller assembles directly rather than
-        from an intent. :meth:`attach_proof_set` and
-        :meth:`attach_hybrid_proof` are one function under two names: the
-        first is the name every Vouch Protocol SDK uses, the second is the
-        earlier name and keeps working.
+        from an intent.
 
         The set holds the same signatures :meth:`sign_post_quantum` makes: an
         Ed25519 proof (eddsa-jcs-2022) with an ML-DSA-44 proof
@@ -864,7 +848,7 @@ class Signer:
         this is not available for a backend Signer."""
         if self._raw_priv is None:
             raise NotImplementedError(
-                "attach_hybrid_proof needs the raw keys and is not available for a backend Signer"
+                "attach_proof_set needs the raw keys and is not available for a backend Signer"
             )
         chosen = self._post_quantum_suites(suites)
         keys: Dict[str, Any] = {}
@@ -881,10 +865,6 @@ class Signer:
             ed25519_verification_method=self.verification_method_id(),
             **keys,
         )
-
-    #: The name every Vouch Protocol SDK uses for :meth:`attach_hybrid_proof`.
-    #: One function, two names.
-    attach_proof_set = attach_hybrid_proof
 
     def _set_slhdsa128_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
         public, secret = keypair
@@ -913,8 +893,8 @@ class Signer:
 
     def _ensure_mldsa44_keypair(self) -> None:
         """Make the ML-DSA-44 key ready: the saved one when the signer has it,
-        otherwise one generated on first use that lasts for this process. An
-        Agent's signer holds the key of its identity, and makes none."""
+        otherwise one generated on first use that lasts for this process. The
+        signer of an AgentIdentity holds the key of its identity, and makes none."""
         if getattr(self, "_mldsa44_secret", None) is not None:
             return
         provider = getattr(self, "_mldsa44_provider", None)

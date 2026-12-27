@@ -32,11 +32,6 @@ public struct Rules: PolicySource {
         try self.init(target: target, roots: trustedRoot, issuers: issuers, sections: sections)
     }
 
-    /// The same as `trustedRoot`, for code that writes the name with an "s".
-    public init(target: String? = nil, trustedRoots: [String], issuers: [String]? = nil, sections: String? = nil) throws {
-        try self.init(target: target, roots: trustedRoots, issuers: issuers, sections: sections)
-    }
-
     /// Rules without a trusted root. Only the issuers named here, or in
     /// `sections`, may call.
     public init(target: String? = nil, issuers: [String]? = nil, sections: String? = nil) throws {

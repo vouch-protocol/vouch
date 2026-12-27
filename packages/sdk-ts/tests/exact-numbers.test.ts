@@ -106,7 +106,7 @@ describe('whole numbers in a signed document', () => {
     if (!c.proofOnly) {
       for (const sign of signers) expect(() => sign(exactly(c.unsigned))).toThrow(message);
     }
-    expect((await verify(c.document, undefined, { trustedRoots: [did] })).isValid).toBe(false);
+    expect((await verify(c.document, undefined, { trustedRoot: [did] })).valid).toBe(false);
     // Read with JSON.parse, the number is rounded to a double. It is still
     // refused, with the digits of that double.
     const plain = JSON.parse(c.document) as Doc;
@@ -178,15 +178,15 @@ describe('whole numbers in a signed document', () => {
 
     it('is refused by verify when an amount was edited past what a double keeps', async () => {
       const text = signedWithAnExponent();
-      const options = { trustedRoots: [did], replayStore: false as const };
-      expect((await verify(text, undefined, options)).isValid).toBe(true);
+      const options = { trustedRoot: [did], replayStore: false as const };
+      expect((await verify(text, undefined, options)).valid).toBe(true);
       const edited = text.replace('1e+21', '1000000000000000000007');
-      expect((await verify(edited, undefined, options)).isValid).toBe(false);
+      expect((await verify(edited, undefined, options)).valid).toBe(false);
       const parsed = await verify(JSON.parse(edited), undefined, options);
-      expect(parsed.isValid).toBe(false);
-      expect(parsed.error).toBe('the credential is malformed (Error)');
+      expect(parsed.valid).toBe(false);
+      expect(parsed.reason).toBe('the credential is malformed (Error)');
       // The same double, read from the text that was signed, is refused too.
-      expect((await verify(JSON.parse(text), undefined, options)).isValid).toBe(false);
+      expect((await verify(JSON.parse(text), undefined, options)).valid).toBe(false);
     });
 
     it('is refused by the reasoned action, status list and livePass checks', () => {

@@ -83,7 +83,6 @@ public static class VouchRobotics
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_passport([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string signerSeedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_encode_passport([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string passportJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_decode_passport([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string uri, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport_uri([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string uri, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicKeyB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string nowIso, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? issuerDid, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_motion_digest([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_validate_motion_digest([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string digestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_heartbeat([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string robotSeedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string paramsJson, out IntPtr err);
@@ -237,20 +236,20 @@ public static class VouchRobotics
 
     private static bool AsBool(string s) => s == "true";
 
-    /// <summary>Mint a RobotIdentityCredential (make/model/serial + hardware root). Returns the signed credential JSON.</summary>
-    public static string MintIdentity(string robotSeedB64, string paramsJson)
+    /// <summary>Mint a RobotIdentityCredential (make/model/serial + hardware root). Returns the signed credential JSON. The robot signs its own identity credential.</summary>
+    public static string MintRobotIdentity(string robotSeedB64, string paramsJson)
         => Take(vouch_robotics_mint_identity(robotSeedB64, paramsJson, out var err), err);
 
     /// <summary>Verify a RobotIdentityCredential at the host clock. The public key is trusted for issuerDid (null only for a did:key robot). Returns the credentialSubject JSON or "null".</summary>
-    public static string VerifyIdentity(string credentialJson, string publicB64, string? issuerDid = null)
+    public static string VerifyRobotIdentity(string credentialJson, string publicB64, string? issuerDid = null)
         => Take(vouch_robotics_verify_identity(credentialJson, publicB64, issuerDid, out var err), err);
 
     /// <summary>Build a signed PhysicalCapabilityScope credential. Returns the credential JSON.</summary>
-    public static string BuildScope(string signerSeedB64, string paramsJson)
+    public static string BuildPhysicalScopeCredential(string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_build_scope(signerSeedB64, paramsJson, out var err), err);
 
-    /// <summary>Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}. Its shared name is <see cref="CheckSignedPhysicalAction"/>.</summary>
-    public static string CheckAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
+    /// <summary>Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}.</summary>
+    public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
         => Take(vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, out var err), err);
 
     /// <summary>Verify a scannable robot passport URI at nowIso. The public key is trusted for issuerDid (null only for a did:key issuer). Returns the credentialSubject JSON or "null".</summary>
@@ -270,7 +269,7 @@ public static class VouchRobotics
         => Take(vouch_robotics_verify_conformance_attestation(credentialJson, publicB64, issuerDid, out var err), err);
 
     /// <summary>Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot credential. Returns the re-signed credential JSON.</summary>
-    public static string SignPq(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)
+    public static string SignRobotPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)
         => Take(vouch_robotics_sign_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso, out var err), err);
 
     /// <summary>Verify a robot credential carrying a classical or a hybrid proof, auto-detected. Pass the ML-DSA-44 public key (base64) for a hybrid credential, or null for a classical one. nowIso is the moment to check at (RFC 3339 UTC), or null for the host clock.</summary>
@@ -380,7 +379,7 @@ public static class VouchRobotics
         => Take(vouch_robotics_evaluate_snapshot_freshness(paramsJson, out var err), err);
 
     /// <summary>Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; <see cref="CheckRobotCredentialStatus"/> always checks it.</summary>
-    public static string CheckCredentialStatusSigned(string paramsJson)
+    internal static string CheckCredentialStatusSigned(string paramsJson)
         => Take(vouch_robotics_check_credential_status_signed(paramsJson, out var err), err);
 
     /// <summary>Verify a passport and return its summary with the verified issuer. params: {passport (object or URI), publicKeys, trustedIssuers?, now?}. Returns {ok, summary}.</summary>
@@ -438,11 +437,11 @@ public static class VouchRobotics
         => Take(vouch_robotics_config_hash(configJson, out var err), err);
 
     /// <summary>Core <c>robotics_build_provenance</c> over the C ABI.</summary>
-    public static string BuildProvenance(string signerSeedB64, string paramsJson)
+    public static string BuildProvenanceAttestation(string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_build_provenance(signerSeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_provenance</c> over the C ABI. Pass null for configJson, issuerDid, nowIso when absent.</summary>
-    public static string VerifyProvenance(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)
+    public static string VerifyProvenanceAttestation(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)
         => Take(vouch_robotics_verify_provenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, out var err), err);
 
     /// <summary>Core <c>robotics_attenuates</c> over the C ABI.</summary>
@@ -474,23 +473,23 @@ public static class VouchRobotics
         => Take(vouch_robotics_genesis_prev_hash(out var err), err);
 
     /// <summary>Core <c>robotics_blackbox_append</c> over the C ABI.</summary>
-    public static string BlackboxAppend(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)
+    public static string BlackboxAppendEntry(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)
         => Take(vouch_robotics_blackbox_append(keyB64, seq, eventName, payloadJson, timestamp, prevHash, out var err), err);
 
     /// <summary>Core <c>robotics_blackbox_open</c> over the C ABI.</summary>
-    public static string BlackboxOpen(string entryJson, string keyB64)
+    public static string BlackboxOpenEntry(string entryJson, string keyB64)
         => Take(vouch_robotics_blackbox_open(entryJson, keyB64, out var err), err);
 
-    /// <summary>Core <c>robotics_verify_chain</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
-    public static string VerifyChain(string entriesJson, string? genesisPrevHash)
+    /// <summary>Core <c>robotics_verify_chain</c> over the C ABI. Pass null for genesisPrevHash when absent. Checks the black-box log's hash chain.</summary>
+    public static string VerifyBlackboxChain(string entriesJson, string? genesisPrevHash)
         => Take(vouch_robotics_verify_chain(entriesJson, genesisPrevHash, out var err), err);
 
     /// <summary>Core <c>robotics_build_killswitch</c> over the C ABI.</summary>
-    public static string BuildKillswitch(string authoritySeedB64, string paramsJson)
+    public static string BuildKillswitchCredential(string authoritySeedB64, string paramsJson)
         => Take(vouch_robotics_build_killswitch(authoritySeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_killswitch</c> over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent.</summary>
-    public static string VerifyKillswitch(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
+    public static string VerifyKillswitchCredential(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
         => Take(vouch_robotics_verify_killswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, out var err), err);
 
     /// <summary>Core <c>robotics_build_passport</c> over the C ABI.</summary>
@@ -505,10 +504,6 @@ public static class VouchRobotics
     public static string DecodePassport(string uri)
         => Take(vouch_robotics_decode_passport(uri, out var err), err);
 
-    /// <summary>Core <c>robotics_verify_passport_uri</c> over the C ABI. Pass null for issuerDid when absent.</summary>
-    public static string VerifyPassportUri(string uri, string publicKeyB64, string nowIso, string? issuerDid)
-        => Take(vouch_robotics_verify_passport_uri(uri, publicKeyB64, nowIso, issuerDid, out var err), err);
-
     /// <summary>Core <c>robotics_motion_digest</c> over the C ABI.</summary>
     public static string MotionDigest(string paramsJson)
         => Take(vouch_robotics_motion_digest(paramsJson, out var err), err);
@@ -518,11 +513,11 @@ public static class VouchRobotics
         => Take(vouch_robotics_validate_motion_digest(digestJson, out var err), err);
 
     /// <summary>Core <c>robotics_build_heartbeat</c> over the C ABI.</summary>
-    public static string BuildHeartbeat(string robotSeedB64, string paramsJson)
+    public static string BuildRobotHeartbeat(string robotSeedB64, string paramsJson)
         => Take(vouch_robotics_build_heartbeat(robotSeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_heartbeat</c> over the C ABI. Pass null for issuerDid, nowIso when absent.</summary>
-    public static string VerifyHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
+    public static string VerifyRobotHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
         => Take(vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, out var err), err);
 
     /// <summary>Core <c>robotics_is_live</c> over the C ABI. A heartbeat is live only when its motion summary says scopeChecked true.</summary>
@@ -530,11 +525,11 @@ public static class VouchRobotics
         => Take(vouch_robotics_is_live(credentialJson, nowIso, intervalSeconds, hasIntervalSeconds, graceIntervals, out var err), err);
 
     /// <summary>Core <c>robotics_build_status_entry</c> over the C ABI. Pass null for entryId when absent.</summary>
-    public static string BuildStatusEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)
+    public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)
         => Take(vouch_robotics_build_status_entry(statusListCredential, statusListIndex, statusPurpose, entryId, out var err), err);
 
-    /// <summary>Core <c>robotics_attach_status</c> over the C ABI.</summary>
-    public static string AttachStatus(string credentialJson, string signerSeedB64, string paramsJson)
+    /// <summary>Core <c>robotics_attach_status</c> over the C ABI. The credential comes first, then the seed.</summary>
+    public static string AttachCredentialStatus(string credentialJson, string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_check_status</c> over the C ABI. It reads the status bit alone and checks NO signature on the list. <see cref="CheckRobotCredentialStatus"/> checks the list's signature too.</summary>
@@ -542,7 +537,7 @@ public static class VouchRobotics
         => Take(vouch_robotics_check_status(credentialJson, statusListCredentialJson, statusPurpose, out var err), err);
 
     /// <summary>Core <c>robotics_safety_append</c> over the C ABI.</summary>
-    public static string SafetyAppend(string paramsJson)
+    public static string SafetyAppendEntry(string paramsJson)
         => Take(vouch_robotics_safety_append(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_safety_log</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
@@ -550,7 +545,7 @@ public static class VouchRobotics
         => Take(vouch_robotics_verify_safety_log(entriesJson, genesisPrevHash, out var err), err);
 
     /// <summary>Core <c>robotics_summarize_safety</c> over the C ABI. Pass null for head when absent.</summary>
-    public static string SummarizeSafety(string entriesJson, string? head)
+    public static string SummarizeEntries(string entriesJson, string? head)
         => Take(vouch_robotics_summarize_safety(entriesJson, head, out var err), err);
 
     /// <summary>Core <c>robotics_build_safety_record</c> over the C ABI.</summary>
@@ -566,7 +561,7 @@ public static class VouchRobotics
         => Take(vouch_robotics_hash_frame(frameB64, out var err), err);
 
     /// <summary>Core <c>robotics_perception_record</c> over the C ABI.</summary>
-    public static string PerceptionRecord(string paramsJson)
+    public static string PerceptionRecordEntry(string paramsJson)
         => Take(vouch_robotics_perception_record(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_perception_log</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
@@ -574,19 +569,19 @@ public static class VouchRobotics
         => Take(vouch_robotics_verify_perception_log(entriesJson, genesisPrevHash, out var err), err);
 
     /// <summary>Core <c>robotics_build_perception</c> over the C ABI.</summary>
-    public static string BuildPerception(string robotSeedB64, string paramsJson)
+    public static string BuildPerceptionAttestation(string robotSeedB64, string paramsJson)
         => Take(vouch_robotics_build_perception(robotSeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_perception</c> over the C ABI. Pass null for frameMb, issuerDid, nowIso when absent.</summary>
-    public static string VerifyPerception(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)
+    public static string VerifyPerceptionAttestation(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)
         => Take(vouch_robotics_verify_perception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, out var err), err);
 
     /// <summary>Core <c>robotics_build_lease</c> over the C ABI.</summary>
-    public static string BuildLease(string signerSeedB64, string paramsJson)
+    public static string BuildDelegationLease(string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_build_lease(signerSeedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_lease</c> over the C ABI. Pass null for nowIso, parentScopeJson, issuerDid when absent.</summary>
-    public static string VerifyLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)
+    public static string VerifyDelegationLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)
         => Take(vouch_robotics_verify_lease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, out var err), err);
 
     /// <summary>Core <c>robotics_lease_permits</c> over the C ABI.</summary>
@@ -609,8 +604,8 @@ public static class VouchRobotics
     public static string VerifyOwnershipTransfer(string credentialJson, string publicKeyB64, string? issuerDid, string? robotDid, string? nowIso)
         => Take(vouch_robotics_verify_ownership_transfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, out var err), err);
 
-    /// <summary>Core <c>robotics_verify_custody_chain</c> over the C ABI.</summary>
-    public static string VerifyCustodyChain(string paramsJson)
+    /// <summary>Core <c>robotics_verify_custody_chain</c> over the C ABI. Who owns the robot, sale by sale.</summary>
+    public static string VerifyOwnershipChain(string paramsJson)
         => Take(vouch_robotics_verify_custody_chain(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_build_key_rotation</c> over the C ABI.</summary>
@@ -638,15 +633,15 @@ public static class VouchRobotics
         => Take(vouch_robotics_report_digest(reportJson, out var err), err);
 
     /// <summary>Core <c>robotics_is_pq</c> over the C ABI.</summary>
-    public static string IsPq(string credentialJson)
+    public static string IsPostQuantum(string credentialJson)
         => Take(vouch_robotics_is_pq(credentialJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_pq</c> over the C ABI.</summary>
-    public static string VerifyPq(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)
+    public static string VerifyRobotPostQuantum(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)
         => Take(vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsa44PublicB64, out var err), err);
 
     /// <summary>Core <c>robotics_migrate_to_pq</c> over the C ABI.</summary>
-    public static string MigrateToPq(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)
+    public static string MigrateToPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)
         => Take(vouch_robotics_migrate_to_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created, out var err), err);
 
     /// <summary>Core <c>robotics_build_embodiment</c> over the C ABI.</summary>
@@ -765,8 +760,8 @@ public static class VouchRobotics
     public static string BindCredentialToBundle(string seedB64, string paramsJson)
         => Take(vouch_robotics_bind_credential_to_bundle(seedB64, paramsJson, out var err), err);
 
-    /// <summary>Core <c>robotics_build_custody_transfer</c> over the C ABI.</summary>
-    public static string BuildCustodyTransfer(string seedB64, string paramsJson)
+    /// <summary>Core <c>robotics_build_custody_transfer</c> over the C ABI. A relay takes a data bundle in its care.</summary>
+    public static string BuildBundleCustodyTransfer(string seedB64, string paramsJson)
         => Take(vouch_robotics_build_custody_transfer(seedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_build_time_quality_attestation</c> over the C ABI.</summary>
@@ -829,8 +824,8 @@ public static class VouchRobotics
     public static string BuildContinuityApproval(string seedB64, string paramsJson)
         => Take(vouch_robotics_build_continuity_approval(seedB64, paramsJson, out var err), err);
 
-    /// <summary>Core <c>robotics_build_robot_identity</c> over the C ABI.</summary>
-    public static string BuildRobotIdentity(string seedB64, string paramsJson)
+    /// <summary>Core <c>robotics_build_robot_identity</c> over the C ABI. A maker signs a credential about a robot.</summary>
+    public static string BuildRobotIdentityCredential(string seedB64, string paramsJson)
         => Take(vouch_robotics_build_robot_identity(seedB64, paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_sparse_merkle_root</c> over the C ABI.</summary>
@@ -862,11 +857,11 @@ public static class VouchRobotics
         => Take(vouch_robotics_verify_bundle_trust(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_custody_transfer</c> over the C ABI.</summary>
-    public static string VerifyCustodyTransfer(string paramsJson)
+    public static string VerifyBundleCustodyTransfer(string paramsJson)
         => Take(vouch_robotics_verify_custody_transfer(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_custody_chain_ok</c> over the C ABI.</summary>
-    public static string CustodyChainOk(string paramsJson)
+    public static string BundleCustodyChainOk(string paramsJson)
         => Take(vouch_robotics_custody_chain_ok(paramsJson, out var err), err);
 
     /// <summary>Core <c>robotics_verify_time_quality_attestation</c> over the C ABI.</summary>
@@ -1061,9 +1056,6 @@ public static class VouchRobotics
     public static string ValidateSafetySummary(string paramsJson)
         => Take(vouch_robotics_validate_safety_summary(paramsJson, out var err), err);
 
-    // Shared names. Python, TypeScript and Go use these longer names. Each one
-    // calls the method named in its summary, so both names give the same answer.
-
     // A JSON object from the caller, read by the core's own JSON reader before it
     // goes into a request: exactly one object, no key named twice, no zero byte.
     // So one part can never close the request early and add members of its own.
@@ -1087,78 +1079,10 @@ public static class VouchRobotics
     // A JSON string holding value.
     private static string StringPart(string value) => JsonSerializer.Serialize(value);
 
-    /// <summary><see cref="MintIdentity"/>: the robot signs its own identity credential.</summary>
-    public static string MintRobotIdentity(string robotSeedB64, string paramsJson)
-        => MintIdentity(robotSeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyIdentity"/>.</summary>
-    public static string VerifyRobotIdentity(string credentialJson, string publicB64, string? issuerDid = null)
-        => VerifyIdentity(credentialJson, publicB64, issuerDid);
-
-    /// <summary><see cref="BuildRobotIdentity"/>: a maker signs a credential about a robot.</summary>
-    public static string BuildRobotIdentityCredential(string seedB64, string paramsJson)
-        => BuildRobotIdentity(seedB64, paramsJson);
-
-    /// <summary><see cref="BuildHeartbeat"/>.</summary>
-    public static string BuildRobotHeartbeat(string robotSeedB64, string paramsJson)
-        => BuildHeartbeat(robotSeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyHeartbeat"/>.</summary>
-    public static string VerifyRobotHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
-        => VerifyHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso);
-
-    /// <summary><see cref="BuildKillswitch"/>.</summary>
-    public static string BuildKillswitchCredential(string authoritySeedB64, string paramsJson)
-        => BuildKillswitch(authoritySeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyKillswitch"/>.</summary>
-    public static string VerifyKillswitchCredential(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
-        => VerifyKillswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso);
-
-    /// <summary><see cref="BuildLease"/>.</summary>
-    public static string BuildDelegationLease(string signerSeedB64, string paramsJson)
-        => BuildLease(signerSeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyLease"/>.</summary>
-    public static string VerifyDelegationLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)
-        => VerifyLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot);
-
-    /// <summary><see cref="BuildPerception"/>.</summary>
-    public static string BuildPerceptionAttestation(string robotSeedB64, string paramsJson)
-        => BuildPerception(robotSeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyPerception"/>.</summary>
-    public static string VerifyPerceptionAttestation(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)
-        => VerifyPerception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso);
-
-    /// <summary><see cref="BuildProvenance"/>.</summary>
-    public static string BuildProvenanceAttestation(string signerSeedB64, string paramsJson)
-        => BuildProvenance(signerSeedB64, paramsJson);
-
-    /// <summary><see cref="VerifyProvenance"/>.</summary>
-    public static string VerifyProvenanceAttestation(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)
-        => VerifyProvenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso);
-
-    /// <summary><see cref="BuildScope"/>.</summary>
-    public static string BuildPhysicalScopeCredential(string signerSeedB64, string paramsJson)
-        => BuildScope(signerSeedB64, paramsJson);
-
-    /// <summary><see cref="CheckAction"/>: the scope credential's signature is checked first.</summary>
-    public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
-        => CheckAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
-
     /// <summary>Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use <see cref="CheckSignedPhysicalAction"/>, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say no one is near. Returns JSON {ok, reasons}.</summary>
     public static string CheckPhysicalAction(string scopeJson, string actionJson)
         => Call("check_physical_action_scope",
             "{\"scope\":" + ObjectPart(scopeJson, "scopeJson") + ",\"action\":" + ObjectPart(actionJson, "actionJson") + "}");
-
-    /// <summary><see cref="AttachStatus"/>. The credential comes first, then the seed.</summary>
-    public static string AttachCredentialStatus(string credentialJson, string signerSeedB64, string paramsJson)
-        => AttachStatus(credentialJson, signerSeedB64, paramsJson);
-
-    /// <summary><see cref="BuildStatusEntry"/>.</summary>
-    public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)
-        => BuildStatusEntry(statusListCredential, statusListIndex, statusPurpose, entryId);
 
     /// <summary>
     /// Is the robot credential's status bit set in this status list (for example, revoked)?
@@ -1185,36 +1109,8 @@ public static class VouchRobotics
         throw new VouchException("the core gave an answer that is not a status result");
     }
 
-    /// <summary><see cref="VerifyChain"/>: the black-box log's hash chain.</summary>
-    public static string VerifyBlackboxChain(string entriesJson, string? genesisPrevHash)
-        => VerifyChain(entriesJson, genesisPrevHash);
-
-    /// <summary><see cref="SummarizeSafety"/>.</summary>
-    public static string SummarizeEntries(string entriesJson, string? head)
-        => SummarizeSafety(entriesJson, head);
-
-    /// <summary><see cref="BlackboxAppend"/>.</summary>
-    public static string BlackboxAppendEntry(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)
-        => BlackboxAppend(keyB64, seq, eventName, payloadJson, timestamp, prevHash);
-
-    /// <summary><see cref="BlackboxOpen"/>.</summary>
-    public static string BlackboxOpenEntry(string entryJson, string keyB64)
-        => BlackboxOpen(entryJson, keyB64);
-
-    /// <summary><see cref="SafetyAppend"/>.</summary>
-    public static string SafetyAppendEntry(string paramsJson)
-        => SafetyAppend(paramsJson);
-
-    /// <summary><see cref="PerceptionRecord"/>.</summary>
-    public static string PerceptionRecordEntry(string paramsJson)
-        => PerceptionRecord(paramsJson);
-
-    /// <summary><see cref="VerifyCustodyChain"/>: who owns the robot, sale by sale.</summary>
-    public static string VerifyOwnershipChain(string paramsJson)
-        => VerifyCustodyChain(paramsJson);
-
     /// <summary>The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON.</summary>
-    public static string BuildCustodyHead(string robotSeedB64, string paramsJson)
+    public static string BuildOwnershipHead(string robotSeedB64, string paramsJson)
     {
         string paramsPart = ObjectPart(paramsJson, "paramsJson");
         // A base64 seed needs no escaping; anything else is refused before it is
@@ -1234,35 +1130,4 @@ public static class VouchRobotics
         return true;
     }
 
-    /// <summary><see cref="BuildCustodyHead"/>.</summary>
-    public static string BuildOwnershipHead(string robotSeedB64, string paramsJson)
-        => BuildCustodyHead(robotSeedB64, paramsJson);
-
-    /// <summary><see cref="BuildCustodyTransfer"/>: a relay takes a data bundle in its care.</summary>
-    public static string BuildBundleCustodyTransfer(string seedB64, string paramsJson)
-        => BuildCustodyTransfer(seedB64, paramsJson);
-
-    /// <summary><see cref="VerifyCustodyTransfer"/>.</summary>
-    public static string VerifyBundleCustodyTransfer(string paramsJson)
-        => VerifyCustodyTransfer(paramsJson);
-
-    /// <summary><see cref="CustodyChainOk"/>.</summary>
-    public static string BundleCustodyChainOk(string paramsJson)
-        => CustodyChainOk(paramsJson);
-
-    /// <summary><see cref="SignPq"/>: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.</summary>
-    public static string SignRobotPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)
-        => SignPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso);
-
-    /// <summary><see cref="VerifyPq"/>.</summary>
-    public static string VerifyRobotPostQuantum(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)
-        => VerifyPq(credentialJson, ed25519PublicB64, mldsa44PublicB64);
-
-    /// <summary><see cref="IsPq"/>.</summary>
-    public static string IsPostQuantum(string credentialJson)
-        => IsPq(credentialJson);
-
-    /// <summary><see cref="MigrateToPq"/>.</summary>
-    public static string MigrateToPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)
-        => MigrateToPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created);
 }

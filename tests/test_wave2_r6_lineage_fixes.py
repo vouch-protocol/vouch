@@ -690,7 +690,7 @@ def test_a_chain_past_a_replica_grant_fails_plain_verification():
     assert gc.chain_binding_problem(links) == "replica_chain_too_long"
     # Old: verified (only verify_agent_call looked at replica grants).
     ok, _ = Verifier.verify(
-        onward, public_key=third.get_public_key_multikey(), trusted_roots=[parent.did]
+        onward, public_key=third.get_public_key_multikey(), trusted_root=[parent.did]
     )
     assert not ok
 

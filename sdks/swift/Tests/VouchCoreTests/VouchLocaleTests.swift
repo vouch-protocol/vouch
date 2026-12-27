@@ -4,7 +4,7 @@ import XCTest
 /// The dates in a credential are the same on every computer, whatever its
 /// region: Thailand and Saudi Arabia count the years another way. This test
 /// runs in this computer's own region. It shows that a date formatter which
-/// takes a region writes another year there, and that ``VouchAgent/iso(_:)``,
+/// takes a region writes another year there, and that ``AgentIdentity/iso(_:)``,
 /// which uses a formatter with no region, writes the fixed text.
 final class VouchLocaleTests: XCTestCase {
     func testDatesAreTheSameInEveryRegion() throws {
@@ -16,11 +16,11 @@ final class VouchLocaleTests: XCTestCase {
             regional.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
             XCTAssertFalse(regional.string(from: moment).hasPrefix("2026-"), "\(region) counts years another way")
         }
-        XCTAssertEqual(VouchAgent.iso(moment), "2026-12-04T13:05:09Z")
-        XCTAssertEqual(VouchAgent.iso(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00Z")
-        XCTAssertEqual(VouchAgent.iso(Date(timeIntervalSince1970: 1_796_389_509.999)), "2026-12-04T13:05:09Z")
+        XCTAssertEqual(AgentIdentity.iso(moment), "2026-12-04T13:05:09Z")
+        XCTAssertEqual(AgentIdentity.iso(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00Z")
+        XCTAssertEqual(AgentIdentity.iso(Date(timeIntervalSince1970: 1_796_389_509.999)), "2026-12-04T13:05:09Z")
 
-        let agent = try VouchAgent.create(domain: "agent.example")
+        let agent = try AgentIdentity.create(domain: "agent.example")
         let signed = try agent.sign(action: "read", target: "files", resource: "https://files/x")
         let view = VouchCredentials.Credential(signed)
         let read = ISO8601DateFormatter().date(from: try XCTUnwrap(view.validFrom))

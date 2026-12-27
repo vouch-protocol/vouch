@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import vouch
-from vouch import Agent, Signer, cli, generate_identity, grant_chain
+from vouch import AgentIdentity, Signer, cli, generate_identity, grant_chain
 from vouch.crypto import multikey
 from vouch.delegation.grants import check_parent_grants, delegation_links
 from vouch.keys import KeyManager
@@ -84,7 +84,7 @@ def test_a_widened_grant_is_refused_everywhere_it_is_used(boss, agent, wide, cap
     with pytest.raises(ValueError, match=REFUSED):
         agent.sign(call, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
-        agent.sign_hybrid(call, parent_credential=grant)
+        agent.sign_post_quantum(call, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
         agent.sign({**call, "delegatee": "did:web:helper.example"}, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
@@ -186,7 +186,7 @@ def test_a_lookup_that_fails_or_gives_no_key_refuses(company, agent, resolver):
 
 
 def test_the_post_quantum_proof_is_checked_with_its_key(boss, agent, caplog):
-    grant = boss.sign_hybrid({**SCOPE, "delegatee": agent.did}, valid_seconds=3600)
+    grant = boss.sign_post_quantum({**SCOPE, "delegatee": agent.did}, valid_seconds=3600)
     pinned = PinnedKey(ed25519=_key(boss), mldsa44=boss.public_key_mldsa44_multikey())
     known = {boss.did: pinned}.get
     with caplog.at_level(logging.WARNING, logger="vouch.signer"):
@@ -225,7 +225,7 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
     grant = _changed(_grant(boss, agent), resource="everything")
     with pytest.raises(ValueError, match=REFUSED):
         vouch.sign_intent(
-            "read", target="files", resource="everything/x", signer=agent, parent=grant
+            "read", target="files", resource="everything/x", signer=agent, parent_credential=grant
         )
     with pytest.raises(ValueError, match=REFUSED):
         vouch.delegate(
@@ -234,11 +234,11 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
             resource="everything/x",
             to="did:web:helper.example",
             signer=agent,
-            parent=grant,
+            parent_credential=grant,
         )
     ran = []
 
-    @vouch.signed(signer=agent, parent=grant)
+    @vouch.signed(signer=agent, parent_credential=grant)
     def read(path: str) -> str:
         ran.append(path)
         return path
@@ -246,7 +246,7 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
     with pytest.raises(Exception, match=REFUSED):
         read("everything/x")
     assert ran == []
-    own = Agent("own.example")
+    own = AgentIdentity("own.example")
     with pytest.raises(ValueError, match=REFUSED):
         own.sign(CALL, parent_credential=_changed(_grant(boss, own), action=["read", "delete"]))
 
@@ -392,7 +392,7 @@ def test_our_own_document_class_and_raw_keys_are_taken(company):
 
 def test_a_post_quantum_key_counts_in_every_form(company):
     helper = _identity()
-    grant = company.sign_hybrid(
+    grant = company.sign_post_quantum(
         {"action": "read", "target": "files", "resource": "reports", "delegatee": helper.did}
     )
     raw = company.public_key_mldsa44()

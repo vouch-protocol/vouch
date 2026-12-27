@@ -159,8 +159,9 @@ func BuildRecognizedIssuer(rootSigner *Signer, opts RecognizedIssuerOptions) (ma
 	return BuildTrustCredential(rootSigner, request, opts.ValidSeconds, issuerValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
-// AgentIdentityOptions configures BuildAgentIdentity.
-type AgentIdentityOptions struct {
+// BuildAgentIdentityCredentialOptions configures
+// BuildAgentIdentityCredential.
+type BuildAgentIdentityCredentialOptions struct {
 	// SubjectDID is the agent's DID (the subject of this credential). Required.
 	SubjectDID string
 	// Attributes are the identity attributes to bind (owner, model,
@@ -178,14 +179,18 @@ type AgentIdentityOptions struct {
 	CredentialID string
 }
 
-// BuildAgentIdentity issues an authority-issued identity credential for an
-// agent.
-//
-// Here the issuer differs from the subject: a recognized issuer binds the
+// BuildAgentIdentityCredential issues a credential that says who an agent
+// is. A recognized issuer signs it about someone else's agent: it ties the
 // agent's DID to real attributes (owner, model, capability class, creation
-// time). This is the piece that turns a self-asserted agent DID into an
-// identity a third party stands behind.
-func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[string]any, error) {
+// time). This is what turns a self-asserted agent DID into an identity a
+// third party stands behind. Every Vouch Protocol SDK uses this name
+// (buildAgentIdentityCredential, build_agent_identity_credential).
+//
+// The credential has the type AgentIdentityCredential and lasts one year
+// unless opts.ValidSeconds says otherwise. It carries one signature
+// (Ed25519), made with issuerSigner's key. It makes no ML-DSA-44 or SLH-DSA
+// signature, whatever keys the signer holds.
+func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityCredentialOptions) (map[string]any, error) {
 	if opts.SubjectDID == "" {
 		return nil, fmt.Errorf("vouch: subject DID is required")
 	}
@@ -197,28 +202,6 @@ func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[st
 		request["credentialStatus"] = opts.CredentialStatus
 	}
 	return BuildTrustCredential(issuerSigner, request, opts.ValidSeconds, identityValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
-}
-
-// BuildAgentIdentityCredentialOptions configures
-// BuildAgentIdentityCredential. It is AgentIdentityOptions under the name
-// every Vouch Protocol SDK uses: one type, two names.
-type BuildAgentIdentityCredentialOptions = AgentIdentityOptions
-
-// BuildAgentIdentityCredential issues a credential that says who an agent
-// is. A recognized issuer signs it about someone else's agent: it ties the
-// agent's DID to real attributes (owner, model, capability class). This is
-// the name every Vouch Protocol SDK uses (buildAgentIdentityCredential,
-// build_agent_identity_credential).
-//
-// The credential has the type AgentIdentityCredential and lasts one year
-// unless opts.ValidSeconds says otherwise. It carries one signature
-// (Ed25519), made with issuerSigner's key. It makes no ML-DSA-44 or SLH-DSA
-// signature, whatever keys the signer holds.
-//
-// BuildAgentIdentity is the same call under its first name and keeps
-// working. Both take the same options and give the same credential.
-func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityCredentialOptions) (map[string]any, error) {
-	return BuildAgentIdentity(issuerSigner, opts)
 }
 
 // BuildTrustCredential builds a trust-layer credential with the core
@@ -295,12 +278,6 @@ type VerifyIdentityChainOptions struct {
 	// example ActionIssueAgentIdentity. It is required: an empty action is
 	// refused (issuer_not_recognized_for_action), as in Python.
 	RequiredAction string
-	// TrustedRoots is PinnedKeys (the last field) under its first name. It
-	// does the same thing and keeps working: an optional map of DID ->
-	// Ed25519 public key for offline pinning of non-did:key issuers. It is
-	// a different thing from TrustedRoot above, and the two go together. Set
-	// TrustedRoots or PinnedKeys, never both.
-	TrustedRoots map[string]ed25519.PublicKey
 	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
 	// 120. nil means the default of 30 seconds; a pointer to 0 means exactly
 	// zero (use ClockSkew(0)).
@@ -314,24 +291,15 @@ type VerifyIdentityChainOptions struct {
 	WithoutReplay bool
 	// PinnedKeys gives keys you already hold: a map from a DID to its
 	// Ed25519 public key, so nothing has to be fetched for that DID. It is
-	// optional. Use it for an issuer whose DID is not a did:key. This is the
-	// name every Vouch Protocol SDK uses (pinnedKeys, pinned_keys).
+	// optional. Use it for an issuer whose DID is not a did:key. Every Vouch
+	// Protocol SDK uses this name (pinnedKeys, pinned_keys).
 	//
 	// A pinned key only says which key checks a DID's Ed25519 signature. It
 	// does not make that DID trusted: TrustedRoot is still the one root
 	// everything must lead to, and a pinned DID does not become a starting
 	// point for the action credential's own chain of grants.
-	//
-	// TrustedRoots is the same field under its first name. Set one of the
-	// two. When both are set (not nil), the check is refused before anything
-	// is read: Ok is false and Reason says to give the keys once. TrustedRoot
-	// (one DID) goes together with either.
 	PinnedKeys map[string]ed25519.PublicKey
 }
-
-// reasonPinnedKeysTwice refuses an identity chain check that gives the keys
-// it holds under both spellings.
-const reasonPinnedKeysTwice = "give this once, as PinnedKeys or TrustedRoots, not both"
 
 // VerifyIdentityChain verifies an agent identity against a pinned Vouch
 // Protocol root.
@@ -352,15 +320,6 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 }
 
 func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
-	// One name for the keys in a call, checked before a credential is read.
-	// TrustedRoot (the one root) is a different thing and goes with either.
-	pinnedKeys := opts.TrustedRoots
-	if opts.PinnedKeys != nil {
-		if opts.TrustedRoots != nil {
-			return IdentityChainResult{Ok: false, Reason: reasonPinnedKeysTwice}
-		}
-		pinnedKeys = opts.PinnedKeys
-	}
 	if opts.TrustedRoot == "" {
 		return IdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
@@ -395,7 +354,7 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		actionPassport = passport
 		return true, passport.Issuer
 	}
-	result, err := WalkRootOfTrust(request, pinnedKeys, action)
+	result, err := WalkRootOfTrust(request, opts.PinnedKeys, action)
 	if err != nil {
 		return IdentityChainResult{Ok: false, Reason: "malformed_request"}
 	}
@@ -461,10 +420,10 @@ func trustEnded(held []trustHeld, skew int64, now time.Time) string {
 // WalkRootOfTrust runs a root of trust chain walk of the core
 // (vouch_root_of_trust_rules "verifyChain" or "verifyRobotChain", at the host
 // clock unless request names "now") and answers the core's questions until it
-// answers: an issuer's key from trustedRoots, else from a did:key DID (none
+// answers: an issuer's key from pinnedKeys, else from a did:key DID (none
 // for any other DID), and the action credential's verdict from action (nil
 // when the request has no action). It returns the core's result object.
-func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
+func WalkRootOfTrust(request map[string]any, pinnedKeys map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
 	request = copyMap(request)
 	_, fixed := request["now"]
 	// A credential with no canonical form (an infinity, text that is not
@@ -514,7 +473,7 @@ func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.Pub
 		case "key":
 			did := asString(answer.Ask["did"])
 			var key any
-			if k := resolveTrustKey(did, trustedRoots); k != nil {
+			if k := resolveTrustKey(did, pinnedKeys); k != nil {
 				key = b64std(k)
 			}
 			keys = append(keys, map[string]any{"did": did, "vm": answer.Ask["vm"], "publicKey": key})
@@ -662,9 +621,9 @@ func signTrustCredential(s *Signer, cred map[string]any, created time.Time) (map
 
 // resolveTrustKey finds an issuer's Ed25519 key: a pinned key first, else
 // the key a did:key DID carries.
-func resolveTrustKey(did string, trustedRoots map[string]ed25519.PublicKey) ed25519.PublicKey {
-	if trustedRoots != nil {
-		if key, ok := trustedRoots[did]; ok {
+func resolveTrustKey(did string, pinnedKeys map[string]ed25519.PublicKey) ed25519.PublicKey {
+	if pinnedKeys != nil {
+		if key, ok := pinnedKeys[did]; ok {
 			return key
 		}
 	}

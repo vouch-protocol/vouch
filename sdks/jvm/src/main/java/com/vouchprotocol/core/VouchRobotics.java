@@ -86,7 +86,6 @@ public final class VouchRobotics {
         Pointer vouch_robotics_build_passport(String signerSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_encode_passport(String passportJson, PointerByReference err);
         Pointer vouch_robotics_decode_passport(String uri, PointerByReference err);
-        Pointer vouch_robotics_verify_passport_uri(String uri, String publicKeyB64, String nowIso, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_motion_digest(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_validate_motion_digest(String digestJson, PointerByReference err);
         Pointer vouch_robotics_build_heartbeat(String robotSeedB64, String paramsJson, PointerByReference err);
@@ -246,8 +245,8 @@ public final class VouchRobotics {
 
     private static boolean asBool(String s) { return "true".equals(s); }
 
-    /** Mint a RobotIdentityCredential (make/model/serial + hardware root); returns the signed credential JSON. */
-    public static String mintIdentity(String robotSeedB64, String paramsJson) {
+    /** Mint a RobotIdentityCredential (make/model/serial + hardware root); returns the signed credential JSON. The robot signs its own identity credential. */
+    public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_mint_identity(robotSeedB64, paramsJson, err), err);
     }
@@ -257,13 +256,13 @@ public final class VouchRobotics {
      * for {@code issuerDid} ({@code null} only for a did:key robot). Returns the
      * credentialSubject JSON or {@code "null"}.
      */
-    public static String verifyIdentity(String credentialJson, String publicB64, String issuerDid) {
+    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_identity(credentialJson, publicB64, issuerDid, err), err);
     }
 
     /** Build a signed PhysicalCapabilityScope credential. Returns the credential JSON. */
-    public static String buildScope(String signerSeedB64, String paramsJson) {
+    public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_scope(signerSeedB64, paramsJson, err), err);
     }
@@ -272,9 +271,8 @@ public final class VouchRobotics {
      * Check a physical action against a SIGNED physical capability scope credential,
      * verified first (bound to its issuer: {@code publicB64} trusted for {@code
      * issuerDid}; for {@code robotDid} when not {@code null}). Returns JSON {ok, reasons}.
-     * Its shared name is {@link #checkSignedPhysicalAction}.
      */
-    public static String checkAction(String scopeCredentialJson, String actionJson, String publicB64,
+    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
             String issuerDid, String robotDid) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, err), err);
@@ -308,7 +306,7 @@ public final class VouchRobotics {
     }
 
     /** Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot credential. Returns the re-signed credential JSON. */
-    public static String signPq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
+    public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
             String mldsaPublicB64, String createdIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_sign_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso, err), err);
@@ -544,7 +542,7 @@ public final class VouchRobotics {
      * Returns &#123;result&#125;; a wrong list, issuer or signature is an error. The list's signature is checked only when
      * publicKeys is given; {@link #checkRobotCredentialStatus(String, String, String)} always checks it.
      */
-    public static String checkCredentialStatusSigned(String paramsJson) {
+    static String checkCredentialStatusSigned(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_credential_status_signed(paramsJson, err), err);
     }
@@ -630,13 +628,13 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_provenance} over the C ABI. */
-    public static String buildProvenance(String signerSeedB64, String paramsJson) {
+    public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_provenance(signerSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_provenance} over the C ABI. Pass null for configJson, issuerDid, nowIso when absent. */
-    public static String verifyProvenance(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
+    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_provenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, err), err);
     }
@@ -684,31 +682,31 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_blackbox_append} over the C ABI. */
-    public static String blackboxAppend(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
+    public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_blackbox_append(keyB64, seq, event, payloadJson, timestamp, prevHash, err), err);
     }
 
     /** Core {@code robotics_blackbox_open} over the C ABI. */
-    public static String blackboxOpen(String entryJson, String keyB64) {
+    public static String blackboxOpenEntry(String entryJson, String keyB64) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_blackbox_open(entryJson, keyB64, err), err);
     }
 
-    /** Core {@code robotics_verify_chain} over the C ABI. Pass null for genesisPrevHash when absent. */
-    public static String verifyChain(String entriesJson, String genesisPrevHash) {
+    /** Core {@code robotics_verify_chain} over the C ABI. Pass null for genesisPrevHash when absent. Checks the black-box log's hash chain. */
+    public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_chain(entriesJson, genesisPrevHash, err), err);
     }
 
     /** Core {@code robotics_build_killswitch} over the C ABI. */
-    public static String buildKillswitch(String authoritySeedB64, String paramsJson) {
+    public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_killswitch(authoritySeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_killswitch} over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent. */
-    public static String verifyKillswitch(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
+    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_killswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, err), err);
     }
@@ -731,12 +729,6 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_decode_passport(uri, err), err);
     }
 
-    /** Core {@code robotics_verify_passport_uri} over the C ABI. Pass null for issuerDid when absent. */
-    public static String verifyPassportUri(String uri, String publicKeyB64, String nowIso, String issuerDid) {
-        PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_passport_uri(uri, publicKeyB64, nowIso, issuerDid, err), err);
-    }
-
     /** Core {@code robotics_motion_digest} over the C ABI. */
     public static String motionDigest(String paramsJson) {
         PointerByReference err = new PointerByReference();
@@ -750,13 +742,13 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_heartbeat} over the C ABI. */
-    public static String buildHeartbeat(String robotSeedB64, String paramsJson) {
+    public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_heartbeat(robotSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_heartbeat} over the C ABI. Pass null for issuerDid, nowIso when absent. */
-    public static String verifyHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
+    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, err), err);
     }
@@ -771,13 +763,13 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_status_entry} over the C ABI. Pass null for entryId when absent. */
-    public static String buildStatusEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
+    public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_status_entry(statusListCredential, statusListIndex, statusPurpose, entryId, err), err);
     }
 
-    /** Core {@code robotics_attach_status} over the C ABI. */
-    public static String attachStatus(String credentialJson, String signerSeedB64, String paramsJson) {
+    /** Core {@code robotics_attach_status} over the C ABI. The credential comes first, then the seed. */
+    public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, err), err);
     }
@@ -792,7 +784,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_safety_append} over the C ABI. */
-    public static String safetyAppend(String paramsJson) {
+    public static String safetyAppendEntry(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_safety_append(paramsJson, err), err);
     }
@@ -804,7 +796,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_summarize_safety} over the C ABI. Pass null for head when absent. */
-    public static String summarizeSafety(String entriesJson, String head) {
+    public static String summarizeEntries(String entriesJson, String head) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_summarize_safety(entriesJson, head, err), err);
     }
@@ -828,7 +820,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_perception_record} over the C ABI. */
-    public static String perceptionRecord(String paramsJson) {
+    public static String perceptionRecordEntry(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_perception_record(paramsJson, err), err);
     }
@@ -840,25 +832,25 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_perception} over the C ABI. */
-    public static String buildPerception(String robotSeedB64, String paramsJson) {
+    public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_perception(robotSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_perception} over the C ABI. Pass null for frameMb, issuerDid, nowIso when absent. */
-    public static String verifyPerception(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
+    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_perception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, err), err);
     }
 
     /** Core {@code robotics_build_lease} over the C ABI. */
-    public static String buildLease(String signerSeedB64, String paramsJson) {
+    public static String buildDelegationLease(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_lease(signerSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_lease} over the C ABI. Pass null for nowIso, parentScopeJson, issuerDid when absent. */
-    public static String verifyLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
+    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_lease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, err), err);
     }
@@ -893,8 +885,8 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_verify_ownership_transfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, err), err);
     }
 
-    /** Core {@code robotics_verify_custody_chain} over the C ABI. */
-    public static String verifyCustodyChain(String paramsJson) {
+    /** Core {@code robotics_verify_custody_chain} over the C ABI. Who owns the robot, sale by sale. */
+    public static String verifyOwnershipChain(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_custody_chain(paramsJson, err), err);
     }
@@ -936,19 +928,19 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_is_pq} over the C ABI. */
-    public static String isPq(String credentialJson) {
+    public static String isPostQuantum(String credentialJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_is_pq(credentialJson, err), err);
     }
 
     /** Core {@code robotics_verify_pq} over the C ABI. */
-    public static String verifyPq(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
+    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsa44PublicB64, err), err);
     }
 
     /** Core {@code robotics_migrate_to_pq} over the C ABI. */
-    public static String migrateToPq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created) {
+    public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_migrate_to_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created, err), err);
     }
@@ -1128,8 +1120,8 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_bind_credential_to_bundle(seedB64, paramsJson, err), err);
     }
 
-    /** Core {@code robotics_build_custody_transfer} over the C ABI. */
-    public static String buildCustodyTransfer(String seedB64, String paramsJson) {
+    /** Core {@code robotics_build_custody_transfer} over the C ABI. A relay takes a data bundle in its care. */
+    public static String buildBundleCustodyTransfer(String seedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_custody_transfer(seedB64, paramsJson, err), err);
     }
@@ -1224,8 +1216,8 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_build_continuity_approval(seedB64, paramsJson, err), err);
     }
 
-    /** Core {@code robotics_build_robot_identity} over the C ABI. */
-    public static String buildRobotIdentity(String seedB64, String paramsJson) {
+    /** Core {@code robotics_build_robot_identity} over the C ABI. A maker signs a credential about a robot. */
+    public static String buildRobotIdentityCredential(String seedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_robot_identity(seedB64, paramsJson, err), err);
     }
@@ -1273,13 +1265,13 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_verify_custody_transfer} over the C ABI. */
-    public static String verifyCustodyTransfer(String paramsJson) {
+    public static String verifyBundleCustodyTransfer(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_custody_transfer(paramsJson, err), err);
     }
 
     /** Core {@code robotics_custody_chain_ok} over the C ABI. */
-    public static String custodyChainOk(String paramsJson) {
+    public static String bundleCustodyChainOk(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_custody_chain_ok(paramsJson, err), err);
     }
@@ -1572,9 +1564,6 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_validate_safety_summary(paramsJson, err), err);
     }
 
-    // Shared names. Python, TypeScript and Go use these longer names. Each one
-    // calls the method named in its comment, so both names give the same answer.
-
     // A JSON object from the caller, read by the core's own JSON reader before it
     // goes into a request: exactly one object, no key named twice, no zero byte.
     // So one part can never close the request early and add members of its own.
@@ -1593,82 +1582,6 @@ public final class VouchRobotics {
         return text;
     }
 
-    /** {@link #mintIdentity}: the robot signs its own identity credential. */
-    public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
-        return mintIdentity(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyIdentity}. */
-    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid) {
-        return verifyIdentity(credentialJson, publicB64, issuerDid);
-    }
-
-    /** {@link #buildRobotIdentity}: a maker signs a credential about a robot. */
-    public static String buildRobotIdentityCredential(String seedB64, String paramsJson) {
-        return buildRobotIdentity(seedB64, paramsJson);
-    }
-
-    /** {@link #buildHeartbeat}. */
-    public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson) {
-        return buildHeartbeat(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyHeartbeat}. */
-    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
-        return verifyHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso);
-    }
-
-    /** {@link #buildKillswitch}. */
-    public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson) {
-        return buildKillswitch(authoritySeedB64, paramsJson);
-    }
-
-    /** {@link #verifyKillswitch}. */
-    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
-        return verifyKillswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso);
-    }
-
-    /** {@link #buildLease}. */
-    public static String buildDelegationLease(String signerSeedB64, String paramsJson) {
-        return buildLease(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyLease}. */
-    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
-        return verifyLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot);
-    }
-
-    /** {@link #buildPerception}. */
-    public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson) {
-        return buildPerception(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyPerception}. */
-    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
-        return verifyPerception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso);
-    }
-
-    /** {@link #buildProvenance}. */
-    public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson) {
-        return buildProvenance(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyProvenance}. */
-    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
-        return verifyProvenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso);
-    }
-
-    /** {@link #buildScope}. */
-    public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson) {
-        return buildScope(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #checkAction}: the scope credential's signature is checked first. */
-    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
-            String issuerDid, String robotDid) {
-        return checkAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
-    }
-
     /**
      * Check a physical action against a physical scope object you verified yourself. This checks NO
      * signature: at a trust boundary use {@link #checkSignedPhysicalAction}, which verifies the scope
@@ -1680,16 +1593,6 @@ public final class VouchRobotics {
     public static String checkPhysicalAction(String scopeJson, String actionJson) {
         return call("check_physical_action_scope",
             "{\"scope\":" + objectPart(scopeJson, "scopeJson") + ",\"action\":" + objectPart(actionJson, "actionJson") + "}");
-    }
-
-    /** {@link #attachStatus}. The credential comes first, then the seed. */
-    public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson) {
-        return attachStatus(credentialJson, signerSeedB64, paramsJson);
-    }
-
-    /** {@link #buildStatusEntry}. */
-    public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
-        return buildStatusEntry(statusListCredential, statusListIndex, statusPurpose, entryId);
     }
 
     /** As {@link #checkRobotCredentialStatus(String, String, String, String, String)} for revocation, at the host clock. */
@@ -1721,48 +1624,13 @@ public final class VouchRobotics {
         throw new Vouch.VouchException("the core gave an answer that is not a status result");
     }
 
-    /** {@link #verifyChain}: the black-box log's hash chain. */
-    public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash) {
-        return verifyChain(entriesJson, genesisPrevHash);
-    }
-
-    /** {@link #summarizeSafety}. */
-    public static String summarizeEntries(String entriesJson, String head) {
-        return summarizeSafety(entriesJson, head);
-    }
-
-    /** {@link #blackboxAppend}. */
-    public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
-        return blackboxAppend(keyB64, seq, event, payloadJson, timestamp, prevHash);
-    }
-
-    /** {@link #blackboxOpen}. */
-    public static String blackboxOpenEntry(String entryJson, String keyB64) {
-        return blackboxOpen(entryJson, keyB64);
-    }
-
-    /** {@link #safetyAppend}. */
-    public static String safetyAppendEntry(String paramsJson) {
-        return safetyAppend(paramsJson);
-    }
-
-    /** {@link #perceptionRecord}. */
-    public static String perceptionRecordEntry(String paramsJson) {
-        return perceptionRecord(paramsJson);
-    }
-
-    /** {@link #verifyCustodyChain}: who owns the robot, sale by sale. */
-    public static String verifyOwnershipChain(String paramsJson) {
-        return verifyCustodyChain(paramsJson);
-    }
-
     /**
      * The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs
      * one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the
      * answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?};
      * attestedAt is the host clock when left out. Returns the signed credential JSON.
      */
-    public static String buildCustodyHead(String robotSeedB64, String paramsJson) {
+    public static String buildOwnershipHead(String robotSeedB64, String paramsJson) {
         String params = objectPart(paramsJson, "paramsJson");
         // A base64 seed needs no escaping; anything else is refused before it is
         // copied into the request.
@@ -1772,45 +1640,4 @@ public final class VouchRobotics {
         return call("build_custody_head", "{\"robotSeed\":\"" + robotSeedB64 + "\",\"params\":" + params + "}");
     }
 
-    /** {@link #buildCustodyHead}. */
-    public static String buildOwnershipHead(String robotSeedB64, String paramsJson) {
-        return buildCustodyHead(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #buildCustodyTransfer}: a relay takes a data bundle in its care. */
-    public static String buildBundleCustodyTransfer(String seedB64, String paramsJson) {
-        return buildCustodyTransfer(seedB64, paramsJson);
-    }
-
-    /** {@link #verifyCustodyTransfer}. */
-    public static String verifyBundleCustodyTransfer(String paramsJson) {
-        return verifyCustodyTransfer(paramsJson);
-    }
-
-    /** {@link #custodyChainOk}. */
-    public static String bundleCustodyChainOk(String paramsJson) {
-        return custodyChainOk(paramsJson);
-    }
-
-    /** {@link #signPq}: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential. */
-    public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
-            String mldsaPublicB64, String createdIso) {
-        return signPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso);
-    }
-
-    /** {@link #verifyPq}. */
-    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
-        return verifyPq(credentialJson, ed25519PublicB64, mldsa44PublicB64);
-    }
-
-    /** {@link #isPq}. */
-    public static String isPostQuantum(String credentialJson) {
-        return isPq(credentialJson);
-    }
-
-    /** {@link #migrateToPq}. */
-    public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
-            String mldsaPublicB64, String created) {
-        return migrateToPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created);
-    }
 }

@@ -381,11 +381,11 @@ func TestSLHDSA128KeyResolver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	full, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dual, err := s.SignHybrid(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteMLDSA44Jcs2024}})
+	dual, err := s.SignPostQuantum(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteMLDSA44Jcs2024}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		}
 		return out
 	}
-	full, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	full, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		t.Fatalf("tampered: %q", reason)
 	}
 
-	only, err := s.SignHybrid(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteSLHDSA128Jcs2024}})
+	only, err := s.SignPostQuantum(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteSLHDSA128Jcs2024}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +549,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		t.Fatalf("requireSuites: %q", reason)
 	}
 	for _, bad := range [][]string{{}, {CryptosuiteEddsaJcs2022}, {CryptosuiteMLDSA44Jcs2024, CryptosuiteMLDSA44Jcs2024}, {"x"}} {
-		if _, err := s.SignHybrid(SignOptions{Intent: validIntent(), PostQuantumSuites: bad}); err == nil {
+		if _, err := s.SignPostQuantum(SignOptions{Intent: validIntent(), PostQuantumSuites: bad}); err == nil {
 			t.Fatalf("PostQuantumSuites %v was accepted", bad)
 		}
 	}
@@ -567,7 +567,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 	if plain.HasSLHDSA128Key() || plain.PublicKeySLHDSA128() != nil {
 		t.Fatal("a signer made an SLH-DSA key up")
 	}
-	if _, err := plain.SignHybrid(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteSLHDSA128Jcs2024}}); err == nil {
+	if _, err := plain.SignPostQuantum(SignOptions{Intent: validIntent(), PostQuantumSuites: []string{CryptosuiteSLHDSA128Jcs2024}}); err == nil {
 		t.Fatal("a signer without the key signed an SLH-DSA proof")
 	}
 	otherPublic, _, _ := GenerateSLHDSA128KeyPair()

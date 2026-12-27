@@ -223,10 +223,10 @@ def test_what_is_signed_verifies_under_the_identity_keys(name):
     ],
 )
 def test_agent_sign_refuses_an_amount_no_cap_could_hold(name):
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
     request = SIGNED[name]["request"]
-    agent = Agent.from_keypair(signing.files.pair_of(request["keys"]))
+    agent = AgentIdentity.from_keypair(signing.files.pair_of(request["keys"]))
     given = request["sign"]
     with pytest.raises(ValueError, match="amount must be"):
         agent.sign(

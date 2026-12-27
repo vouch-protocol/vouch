@@ -51,7 +51,7 @@ export interface RobotIdentityChainResult {
   hardwareRooted: boolean;
 }
 
-export interface BuildRobotIdentityOptions {
+export interface BuildRobotIdentityCredentialOptions {
   /** The robot's DID (the subject of this credential). */
   robotDid: string;
   /** The robot's Ed25519 hardware-rooted key as a Multikey. */
@@ -90,11 +90,6 @@ export interface VerifyRobotIdentityChainOptions {
    * root you trust. Python (`pinned_keys`), TypeScript and Go use this name.
    */
   pinnedKeys?: Record<string, string>;
-  /**
-   * The earlier name of `pinnedKeys`. It keeps working and means the same.
-   * Give the map under one of the two names, never both.
-   */
-  trustedRoots?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
   clockSkewSeconds?: number;
   /** Optional callback returning true if a credential is revoked. */
@@ -110,11 +105,12 @@ export interface VerifyRobotIdentityChainOptions {
  * manufacturer must be a recognized issuer for the `issueRobotIdentity` action.
  * The credential is an AgentIdentityCredential so the shared identity-chain
  * verification applies, with the hardware key and a robot marker carried in the
- * bound identity attributes.
+ * bound identity attributes. It is a different call from `mintRobotIdentity`,
+ * where the robot signs for itself.
  */
-export async function buildRobotIdentity(
+export async function buildRobotIdentityCredential(
   issuerSigner: Signer,
-  opts: BuildRobotIdentityOptions
+  opts: BuildRobotIdentityCredentialOptions
 ): Promise<Record<string, unknown>> {
   // The core binds the robot marker and the keys into the attributes, with
   // the reference's refusals, for any issuer DID the signer holds.
@@ -133,23 +129,6 @@ export async function buildRobotIdentity(
 }
 
 /**
- * Options for {@link buildRobotIdentityCredential}: the same type as
- * {@link BuildRobotIdentityOptions}.
- */
-export type BuildRobotIdentityCredentialOptions = BuildRobotIdentityOptions;
-
-/**
- * {@link buildRobotIdentity} by its shared name, like
- * `buildAgentIdentityCredential`. A maker signs it about a robot. It is a
- * different call from `mintRobotIdentity`, where the robot signs for itself.
- * The same function under a second name.
- */
-export const buildRobotIdentityCredential = buildRobotIdentity;
-
-/** The refusal when the keys you hold are given under both names. */
-export const PINNED_KEYS_TWICE = 'give this once, as pinnedKeys or trustedRoots, not both';
-
-/**
  * Verify a robot's identity against a single pinned Vouch root, confirming both
  * provenance and hardware-rooting.
  *
@@ -158,8 +137,7 @@ export const PINNED_KEYS_TWICE = 'give this once, as pinnedKeys or trustedRoots,
  * 1. The authority chain: the recognized manufacturer must be recognized by the
  *    pinned root for the `issueRobotIdentity` action, and the authority identity
  *    must be signed by that manufacturer (via the shared identity-chain walk;
- *    keys of issuers that are not did:key come from `pinnedKeys`, or
- *    `trustedRoots`, its earlier name).
+ *    keys of issuers that are not did:key come from `pinnedKeys`).
  * 2. The vouched key: the authority identity must carry a hardware key.
  * 3. The robot credential: the robot's own RobotIdentityCredential must verify
  *    under `robotPublicKey` and its secure-element attestation, name the same
@@ -172,7 +150,6 @@ export const PINNED_KEYS_TWICE = 'give this once, as pinnedKeys or trustedRoots,
  * returns a {@link RobotIdentityChainResult} with a reason code on any failure.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
- * @throws TypeError `pinnedKeys` and `trustedRoots` are both given.
  */
 export async function verifyRobotIdentityChain(
   authorityIdentity: Record<string, unknown>,
@@ -180,12 +157,7 @@ export async function verifyRobotIdentityChain(
   robotHardwareCredential: Record<string, unknown>,
   opts: VerifyRobotIdentityChainOptions
 ): Promise<RobotIdentityChainResult> {
-  // Checked first, before any credential is read. `trustedRoot` is another
-  // thing (the one root you trust), so it goes together with either name.
-  if (opts?.pinnedKeys !== undefined && opts?.trustedRoots !== undefined) {
-    throw new TypeError(PINNED_KEYS_TWICE);
-  }
-  const pinnedKeys = opts.pinnedKeys !== undefined ? opts.pinnedKeys : opts.trustedRoots;
+  const pinnedKeys = opts.pinnedKeys;
   const raw = opts.robotPublicKey ? ed25519RawPublicKey(opts.robotPublicKey) : null;
   const now =
     opts.now instanceof Date ? opts.now.toISOString() : typeof opts.now === 'string' ? opts.now : undefined;
@@ -202,7 +174,7 @@ export async function verifyRobotIdentityChain(
       now,
     },
     { recognized: recognizedIssuerCredential, identity: authorityIdentity },
-    { trustedRoots: pinnedKeys, isRevoked: opts.isRevoked }
+    { pinnedKeys, isRevoked: opts.isRevoked }
   );
   if (!out.ok) {
     return { ok: false, reason: out.reason ?? undefined, rootDid: opts.trustedRoot, hardwareRooted: false };

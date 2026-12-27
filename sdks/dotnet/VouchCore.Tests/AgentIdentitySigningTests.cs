@@ -4,13 +4,13 @@ using Xunit;
 
 namespace VouchCore.Tests;
 
-/// <summary>Tests for the ergonomic DX layer (VouchAgent, VouchCredentials).</summary>
-public class VouchAgentTests
+/// <summary>Tests for the ergonomic DX layer (AgentIdentity, VouchCredentials).</summary>
+public class AgentIdentitySigningTests
 {
     [Fact]
     public void DidWebMintSignVerify()
     {
-        VouchAgent agent = VouchAgent.Create("agent.example");
+        AgentIdentity agent = AgentIdentity.Create("agent.example");
         Assert.Equal("did:web:agent.example", agent.Did);
         string signed = agent.Sign("read", "did:web:files", "https://files/x");
         Assert.True(agent.Verify(signed));
@@ -25,7 +25,7 @@ public class VouchAgentTests
     [Fact]
     public void DidKeyWhenNoDomain()
     {
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         Assert.StartsWith("did:key:", agent.Did);
         string signed = agent.Sign("write", "t", "r");
         Assert.True(agent.Verify(signed));
@@ -34,8 +34,8 @@ public class VouchAgentTests
     [Fact]
     public void DidKeyResolutionAcrossIssuers()
     {
-        VouchAgent a = VouchAgent.Create();
-        VouchAgent b = VouchAgent.Create();
+        AgentIdentity a = AgentIdentity.Create();
+        AgentIdentity b = AgentIdentity.Create();
         string signedByB = b.Sign("read", "t", "https://x/y");
         // A did:key carries its key, but carrying a key is not being trusted.
         Assert.False(a.Verify(signedByB));
@@ -48,10 +48,10 @@ public class VouchAgentTests
     [Fact]
     public void ACredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept()
     {
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         string signed = agent.Sign("read", "t", "https://x/y");
         // The mark reads a clock past the end: 300 s of life and 30 s of skew.
-        var clock = typeof(VouchAgent).GetField(
+        var clock = typeof(AgentIdentity).GetField(
             "_markClock",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         object real = clock.GetValue(agent)!;
@@ -76,9 +76,9 @@ public class VouchAgentTests
     [Fact]
     public void VerifyRefusesForgedTamperedAndExpired()
     {
-        VouchAgent a = VouchAgent.Create();
-        VouchAgent b = VouchAgent.Create("b.example");
-        VouchAgent mallory = VouchAgent.Create("b.example");
+        AgentIdentity a = AgentIdentity.Create();
+        AgentIdentity b = AgentIdentity.Create("b.example");
+        AgentIdentity mallory = AgentIdentity.Create("b.example");
         a.Trust(b.Did, b.PublicKeyB64);
         Assert.False(a.Verify(mallory.Sign("read", "t", "https://x/y")));
         string good = b.Sign("read", "t", "https://x/y");
@@ -93,18 +93,18 @@ public class VouchAgentTests
     [Fact]
     public void WrongKeyFails()
     {
-        VouchAgent a = VouchAgent.Create("a.example");
-        VouchAgent b = VouchAgent.Create("b.example");
+        AgentIdentity a = AgentIdentity.Create("a.example");
+        AgentIdentity b = AgentIdentity.Create("b.example");
         string signed = a.Sign("read", "t", "https://x/y");
-        Assert.False(VouchAgent.VerifyWith(signed, b.PublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(signed, b.PublicKeyB64));
     }
 
     [Fact]
     public void VerifyWithOwnKey()
     {
-        VouchAgent agent = VouchAgent.Create("agent.example");
+        AgentIdentity agent = AgentIdentity.Create("agent.example");
         string signed = agent.Sign("read", "t", "https://x/y");
-        Assert.True(VouchAgent.VerifyWith(signed, agent.PublicKeyB64));
+        Assert.True(AgentIdentity.VerifyWith(signed, agent.PublicKeyB64));
     }
 
     [Fact]
@@ -118,6 +118,6 @@ public class VouchAgentTests
     [Fact]
     public void PublicKeyForIssuerNullForNonDidKey()
     {
-        Assert.Null(VouchAgent.PublicKeyForIssuer("did:web:agent.example"));
+        Assert.Null(AgentIdentity.PublicKeyForIssuer("did:web:agent.example"));
     }
 }

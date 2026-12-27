@@ -1493,7 +1493,7 @@ export function verifyBundleTrust(
 }
 
 /** Build and sign a custody_transfer credential (laid out and checked by the core). */
-export async function buildCustodyTransfer(
+export async function buildBundleCustodyTransfer(
   relaySigner: Signer,
   opts: { bundleId: string; previousCustodian: string | null; epoch: number }
 ): Promise<Obj> {
@@ -1506,7 +1506,7 @@ export async function buildCustodyTransfer(
 }
 
 /** Verify a bundle custody transfer signed by the custodian it names. The rules run in the core. */
-export function verifyCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: Date | string): Obj | undefined {
+export function verifyBundleCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: Date | string): Obj | undefined {
   return dverify('custody_transfer', transfer, custodianKeys, {}, now);
 }
 
@@ -1517,7 +1517,7 @@ export function verifyCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: 
  * is the originator, each later one the prior custodian, and epochs strictly
  * increase.
  */
-export function custodyChainOk(
+export function bundleCustodyChainOk(
   transfers: Obj[],
   custodianKeys: Keys,
   bundleId: string,
@@ -1539,20 +1539,6 @@ export function custodyChainOk(
     return false;
   }
 }
-
-// The names every Vouch Protocol SDK shares for a data bundle's custody.
-// "Custody" also names who holds a task (custody.ts) and who owns a robot
-// (lifecycle.ts), so these say "bundle". Each is the same function under a
-// second name: both give the same answer.
-
-/** {@link buildCustodyTransfer} by its shared name: a relay signs that it holds a bundle now. */
-export const buildBundleCustodyTransfer = buildCustodyTransfer;
-
-/** {@link verifyCustodyTransfer} by its shared name. */
-export const verifyBundleCustodyTransfer = verifyCustodyTransfer;
-
-/** {@link custodyChainOk} by its shared name: the bundle's relays form one unbroken chain. */
-export const bundleCustodyChainOk = custodyChainOk;
 
 // PAD-120: carried proof of validity (Merkle valid-set witness) -----------------
 export const VALIDITY_ROOT_TYPE = 'ValiditySetRootCredential';

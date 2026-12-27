@@ -122,7 +122,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			s, _ := x.(string)
 			roots = append(roots, s)
 		}
-		opts = append(opts, WithTrustedRoots(roots...))
+		opts = append(opts, WithTrustedRoot(roots...))
 	}
 	if v, ok := r["resolvedKeys"].(map[string]any); ok {
 		keys := map[string]ed25519.PublicKey{}

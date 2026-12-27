@@ -32,7 +32,7 @@ async function listed() {
   const index = list.allocateIndex();
   const entry = buildStatusListEntry({ statusListCredential: URL, statusListIndex: index });
   const unsigned = buildStatusListCredential({ issuerDid: did, statusList: list }) as unknown as Obj;
-  const good = await signer.attachProofHybrid(unsigned, { suites: ['slhdsa128-jcs-2024'] });
+  const good = await signer.attachProofSet(unsigned, { suites: ['slhdsa128-jcs-2024'] });
   const bad = JSON.parse(JSON.stringify(good)) as Obj;
   const slhProof = (bad.proof as Obj[]).find((p) => p.cryptosuite === 'slhdsa128-jcs-2024')!;
   const value = slhProof.proofValue as string;
@@ -102,7 +102,7 @@ describe('a status list of an issuer whose DID document lists two post-quantum k
     const entry = buildStatusListEntry({ statusListCredential: URL, statusListIndex: list.allocateIndex() });
     const unsigned = buildStatusListCredential({ issuerDid: DID, statusList: list }) as unknown as Obj;
     const signed = (suites: string[]) =>
-      suites.length ? signer.attachProofHybrid(unsigned, { suites: suites as never }) : signer.attachProof(unsigned);
+      suites.length ? signer.attachProofSet(unsigned, { suites: suites as never }) : signer.attachProof(unsigned);
     const check = async (suites: string[], ...keys: Array<'ml' | 'slh'>) => {
       const listed = await signed(suites);
       const result = await checkCredentialStatus(

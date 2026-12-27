@@ -161,7 +161,7 @@ func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotId
 	}
 	var issuer string
 	var subject map[string]any
-	if IsPq(cred) {
+	if IsPostQuantum(cred) {
 		if !VerifyRobotCredential(cred, robotKeys, VerifyRobotCredentialOptions{
 			Mldsa44PublicKey: opts.Mldsa44PublicKey, ExpectedType: RobotIdentityType, Now: now,
 		}) || WindowReason(cred, WindowFromRequired, now, 0) != "" {

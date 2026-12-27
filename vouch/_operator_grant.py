@@ -50,7 +50,7 @@ from vouch.crypto import data_integrity
 from vouch.signer import ParentCredential, Signer
 
 if TYPE_CHECKING:
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
 logger = logging.getLogger("vouch.autosign")
 
@@ -83,11 +83,11 @@ NO_CREDENTIAL = "the signer gave back no credential"
 OTHER_CALL = "the signer gave back a credential for another call"
 #: What a signer that gave back a credential it gave before is told.
 GIVEN_BEFORE = "the signer gave back a credential it gave before"
-#: What a signer that gave back a copy of the credential an Agent made for
+#: What a signer that gave back a copy of the credential an AgentIdentity made for
 #: this call is told: the helper above takes the very object back, nothing else.
 COPY_GIVEN = (
-    "the signer gave back a copy of the credential its Agent made: hand back the very "
-    "object Agent.sign returned"
+    "the signer gave back a copy of the credential its AgentIdentity made: hand back the very "
+    "object AgentIdentity.sign returned"
 )
 #: What a signer that gave back a credential its own key did not sign is told.
 NOT_SIGNED = "the signer gave back a credential it did not sign"
@@ -136,7 +136,7 @@ class _Given:
         self.floor: Optional[int] = None
         #: How many credentials were taken in, so far.
         self.checks = 0
-        #: The newest credentials an Agent's own check handed on, at most
+        #: The newest credentials an AgentIdentity's own check handed on, at most
         #: :data:`_MOST_HANDED`: only those keep their copy.
         self.handing: Deque[_Kept] = collections.deque()
         self.lock = threading.Lock()
@@ -155,21 +155,21 @@ class _Given:
         """Take in the credential ``given``, or refuse it. ``made`` is the
         object the signer gave back, and ``ours`` the copy this check gives
         back. ``hand_on``: this is the check in :meth:`Under.sign` (inside
-        ``Agent.sign``, :func:`vouch.sign` and the n8n helper), whose copy a
+        ``AgentIdentity.sign``, :func:`vouch.sign` and the n8n helper), whose copy a
         helper above may use.
 
         A helper that called a signer which checked the credential itself
-        (an ``Agent``, or an adapter around one) uses it once more: one
+        (an ``AgentIdentity``, or an adapter around one) uses it once more: one
         taken in after ``since``, the count when that helper called its
         signer, and only when the signer gave back the very copy the
-        Agent's check gave back. Any other use is a second one: a signer
+        AgentIdentity's check gave back. Any other use is a second one: a signer
         that keeps what it gave and hands it to two calls never gets a
         second use, even when the two calls overlap, and a credential a
         helper's own check took in is never used again.
 
         Raises:
           NoCredentialError: it was given before, it is a copy of the one
-            the Agent gave, or it is too old to tell.
+            the AgentIdentity gave, or it is too old to tell.
         """
         with self.lock:
             kept = self.ids.get(given)
@@ -210,7 +210,7 @@ class _Given:
             del self.ids[given]
 
 
-#: How many copies an Agent's own check keeps for the helper above it,
+#: How many copies an AgentIdentity's own check keeps for the helper above it,
 #: the newest ones: a helper uses its copy at once, so older ones are let go.
 _MOST_HANDED = 1000
 
@@ -433,7 +433,7 @@ def check_credential(
 
     ``since`` is :func:`checks_so_far` just before the signer was called.
     ``hand_on``: only :meth:`Under.sign` sets it, the check inside
-    ``Agent.sign``, :func:`vouch.sign` and the n8n helper, whose credential
+    ``AgentIdentity.sign``, :func:`vouch.sign` and the n8n helper, whose credential
     goes back to the code that called them. A helper that called one of
     them may then check the copy it gave back once more (see
     :meth:`_Given.take`); a credential any other check took in is never
@@ -510,7 +510,7 @@ class Under(NamedTuple):
     ) -> Dict[str, Any]:
         """Sign the call ``intent`` describes, and check what the signer gives
         back (:func:`check_credential`). With ``suites``, the signer makes a
-        post-quantum proof set with those proofs (``sign_hybrid``)."""
+        post-quantum proof set with those proofs (``sign_post_quantum``)."""
         self.check(intent)
         try:
             return self._signed(signer, intent, options, hand_on=True, suites=suites)
@@ -536,8 +536,8 @@ class Under(NamedTuple):
         if suites is None:
             made = signer.sign(request, parent_credential=self.parent, **options)
         else:
-            made = signer.sign_hybrid(
-                request, parent_credential=self.parent, suites=list(suites), **options
+            made = signer.sign_post_quantum(
+                request, parent_credential=self.parent, post_quantum_suites=list(suites), **options
             )
         return check_credential(
             made,
@@ -766,11 +766,11 @@ def ends_at(source: str) -> str:
 
 
 def signer_grant(
-    signer: Union[Signer, Agent, None], parent: Optional[ParentCredential] = None
+    signer: Union[Signer, AgentIdentity, None], parent: Optional[ParentCredential] = None
 ) -> Under:
     """:func:`grant_for` for a call that ``signer`` (default: the process's
     own identity) signs. Reads no identity when there is nothing to decide."""
-    # An Agent signs with the signer it holds.
+    # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
     if parent is not None or GRANT_ENV not in os.environ:
         return grant_for(None, parent)

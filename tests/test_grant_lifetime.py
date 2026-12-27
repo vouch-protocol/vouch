@@ -22,7 +22,7 @@ from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.guard._engine import DETAIL_GRANT_LIFETIME
 from vouch.policy import Policy, _duration, grant_too_long
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import REASON_POLICY_GRANT_LIFETIME
 
 VECTORS = Path(__file__).resolve().parent.parent / "test-vectors" / "grant-lifetime" / "cases.json"
@@ -70,7 +70,7 @@ def test_a_guard_refuses_a_hand_built_policy_out_of_bounds(seconds):
         base, credential=dataclasses.replace(base.credential, max_grant_lifetime=seconds)
     )
     with pytest.raises(PolicyError, match="maxGrantLifetime must be between 1m and 400d"):
-        Guard(bad, replay_store=MemoryNonceTracker())
+        Guard(bad, replay_store=MemoryReplayStore())
 
 
 # -- the guard, at call time ----------------------------------------------------
@@ -104,7 +104,7 @@ def _guard(root_did, limit=None, store=None):
             checks={"revocation": False},
             credential=credential,
         ),
-        replay_store=store if store is not None else MemoryNonceTracker(),
+        replay_store=store if store is not None else MemoryReplayStore(),
     )
 
 
@@ -114,7 +114,7 @@ def _call():
 
 def test_a_long_grant_is_refused_and_the_call_is_not_used_up():
     root, leaf = _chain(30 * DAY)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     decision = _guard(root, "7d", store).check(json.dumps(leaf), _call())
     assert (decision.allowed, decision.reason, decision.detail) == (
         False,
@@ -192,7 +192,7 @@ def test_verify_refuses_a_grant_longer_than_the_limit():
 def test_verify_checks_the_grants_a_call_carries():
     root_did, leaf = _chain(7200)
     p = _verify_policy(root_did, "1h")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     outcome = vouch.verify(leaf, policy=p, replay_store=store)
     assert (outcome[0], outcome.reason) == (False, REASON_POLICY_GRANT_LIFETIME)
     # Refused before it was marked used: it still verifies once under a

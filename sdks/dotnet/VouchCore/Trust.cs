@@ -606,7 +606,7 @@ public static class RootOfTrust
 
     /// <summary>The root's own credential. No scope is ["ai-agent", "robot"].</summary>
     public static string BuildRootOfTrust(
-        VouchAgent root, string name, IReadOnlyList<string>? scope = null, BuildOptions? options = null)
+        AgentIdentity root, string name, IReadOnlyList<string>? scope = null, BuildOptions? options = null)
     {
         var request = new JsonObject { ["kind"] = "root", ["name"] = name };
         if (scope is not null) request["scope"] = TrustNative.TextList(scope);
@@ -615,7 +615,7 @@ public static class RootOfTrust
 
     /// <summary>The root recognizes <paramref name="issuerDid"/>. No actions is ["issueAgentIdentity"].</summary>
     public static string BuildRecognizedIssuer(
-        VouchAgent root, string issuerDid, IReadOnlyList<string>? recognizedActions = null, BuildOptions? options = null)
+        AgentIdentity root, string issuerDid, IReadOnlyList<string>? recognizedActions = null, BuildOptions? options = null)
     {
         var request = new JsonObject { ["kind"] = "recognizedIssuer", ["subjectDid"] = issuerDid };
         if (recognizedActions is not null) request["recognizedActions"] = TrustNative.TextList(recognizedActions);
@@ -623,8 +623,8 @@ public static class RootOfTrust
     }
 
     /// <summary>A recognized issuer binds an agent's DID to its attributes (a JSON object).</summary>
-    public static string BuildAgentIdentity(
-        VouchAgent issuer, string subjectDid, string attributesJson, BuildOptions? options = null)
+    public static string BuildAgentIdentityCredential(
+        AgentIdentity issuer, string subjectDid, string attributesJson, BuildOptions? options = null)
         => Build(issuer, new JsonObject
         {
             ["kind"] = "agentIdentity",
@@ -632,13 +632,8 @@ public static class RootOfTrust
             ["attributes"] = TrustNative.Read(attributesJson) ?? throw new VouchException("attributes must be a non-empty dict"),
         }, options);
 
-    /// <summary>The same call under the name every Vouch Protocol SDK shares.</summary>
-    public static string BuildAgentIdentityCredential(
-        VouchAgent issuer, string subjectDid, string attributesJson, BuildOptions? options = null)
-        => BuildAgentIdentity(issuer, subjectDid, attributesJson, options);
-
     // Build the unsigned credential in the core, then sign it with one signature.
-    private static string Build(VouchAgent signer, JsonObject request, BuildOptions? options)
+    private static string Build(AgentIdentity signer, JsonObject request, BuildOptions? options)
     {
         options ??= new BuildOptions();
         request["op"] = "build";
@@ -650,8 +645,8 @@ public static class RootOfTrust
             request["credentialStatus"] = TrustNative.Read(options.CredentialStatusJson)
                 ?? throw new VouchException("credential_status must be a dict");
         JsonObject built = TrustNative.Ask(TrustNative.Root, request, m => new VouchException(m));
-        return Vouch.Sign(
-            built["credential"]!.ToJsonString(TrustNative.Writing), signer.SeedB64, VouchAgent.SignerMethod(signer.Did),
+        return Vouch.AttachProof(
+            built["credential"]!.ToJsonString(TrustNative.Writing), signer.SeedB64, AgentIdentity.SignerMethod(signer.Did),
             ProtocolTime.FormatProtocolTime(options.Created ?? DateTimeOffset.UtcNow));
     }
 
@@ -705,7 +700,7 @@ public static class RootOfTrust
                 string did = ask["did"]!.GetValue<string>();
                 string? key = null;
                 if (options.PinnedKeys is not null && options.PinnedKeys.TryGetValue(did, out string? pinned)) key = pinned;
-                key ??= VouchAgent.PublicKeyForIssuer(did);
+                key ??= AgentIdentity.PublicKeyForIssuer(did);
                 request["keys"]!.AsArray().Add((JsonNode)new JsonObject
                 {
                     ["did"] = did,

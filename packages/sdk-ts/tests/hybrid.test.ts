@@ -82,7 +82,7 @@ describe('Multikey ML-DSA-44', () => {
 describe('Signer.signHybrid', () => {
   test('produces a post-quantum proof set', async () => {
     const { signer } = await newSigner();
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
 
     expect(cred['@context']).toEqual([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]);
     expect(cred.type).toContain(VC_TYPE);
@@ -110,7 +110,7 @@ describe('Signer.signHybrid', () => {
 
   test('never emits the pre-alignment composite cryptosuite', async () => {
     const { signer } = await newSigner();
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
     const proofs = (cred as { proof?: Array<Record<string, unknown>> }).proof!;
     for (const p of proofs) {
       expect(p.cryptosuite).not.toBe(COMPOSITE_CRYPTOSUITE);
@@ -133,7 +133,7 @@ describe('Signer.signHybrid', () => {
 describe('verifyDualProof on Signer-issued credentials', () => {
   test('accepts a valid credential signed with the same signer', async () => {
     const { signer, publicKeyJwk } = await newSigner();
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
 
     const ed25519Pub = publicKeyObject(publicKeyJwk);
     const mldsa44Pub = signer.publicKeyMLDSA44();
@@ -148,7 +148,7 @@ describe('verifyDualProof on Signer-issued credentials', () => {
 
   test('rejects a tampered intent.resource', async () => {
     const { signer, publicKeyJwk } = await newSigner();
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
     cred.credentialSubject.intent.resource = 'https://evil.example.com/x';
 
     const ed25519Pub = publicKeyObject(publicKeyJwk);
@@ -165,7 +165,7 @@ describe('verifyDualProof on Signer-issued credentials', () => {
   test('rejects a wrong Ed25519 public key', async () => {
     const { signer } = await newSigner();
     const other = await newSigner('did:web:other.example.com');
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
 
     const wrongEd = publicKeyObject(other.publicKeyJwk);
     const mldsa44Pub = signer.publicKeyMLDSA44();
@@ -181,7 +181,7 @@ describe('verifyDualProof on Signer-issued credentials', () => {
   test('rejects a wrong ML-DSA-44 public key', async () => {
     const { signer, publicKeyJwk } = await newSigner();
     const other = await newSigner('did:web:other.example.com');
-    const cred = await signer.signHybrid({ intent: intent() });
+    const cred = await signer.signPostQuantum({ intent: intent() });
 
     const ed25519Pub = publicKeyObject(publicKeyJwk);
     const wrongMld = await other.signer.publicKeyMLDSA44();
@@ -208,9 +208,9 @@ describe('Hybrid and eddsa-jcs-2022 paths coexist', () => {
       credEd,
       publicKeyObject(publicKeyJwk)
     );
-    expect(ed.isValid).toBe(true);
+    expect(ed.valid).toBe(true);
 
-    const credHyb = await signer.signHybrid({ intent: intent() });
+    const credHyb = await signer.signPostQuantum({ intent: intent() });
     const ok = verifyDualProof(
       credHyb as unknown as Record<string, unknown>,
       publicKeyObject(publicKeyJwk),
@@ -221,14 +221,14 @@ describe('Hybrid and eddsa-jcs-2022 paths coexist', () => {
 
   test('single-proof eddsa-jcs-2022 verifier rejects a proof set', async () => {
     const { signer, publicKeyJwk } = await newSigner();
-    const credHyb = await signer.signHybrid({ intent: intent() });
+    const credHyb = await signer.signPostQuantum({ intent: intent() });
 
     // The single-proof verifier does not consume a proof set.
     const result = await Verifier.verify(
       credHyb,
       publicKeyObject(publicKeyJwk)
     );
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 });
 
@@ -289,14 +289,14 @@ describe('the composite proof is refused', () => {
         checkStatus: false,
         replayStore: false,
       });
-      expect(outcome.isValid).toBe(false);
-      expect(outcome.error).toBe(REFUSAL_REASON);
+      expect(outcome.valid).toBe(false);
+      expect(outcome.reason).toBe(REFUSAL_REASON);
     }
     // The proof set helpers read arrays only.
     expect(() => verifyDualProof(cred, edPub, mld.publicKey)).toThrow();
     expect(sdk.proofSuites(cred)).toEqual([]);
-    expect(sdk.isPq(cred)).toBe(false);
-    expect(sdk.verifyPq(cred, edPub, mld.publicKey)).toBe(false);
+    expect(sdk.isPostQuantum(cred)).toBe(false);
+    expect(sdk.verifyRobotPostQuantum(cred, edPub, mld.publicKey)).toBe(false);
   });
 
   test('a valid composite proof inside a proof set is refused', () => {

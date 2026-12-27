@@ -125,7 +125,7 @@ export function verifyOwnershipTransfer(
   return subject ? { ok: true, subject } : { ok: false };
 }
 
-export interface BuildCustodyHeadOptions {
+export interface BuildOwnershipHeadOptions {
   robotDid: string;
   /** The `toOwner` of the newest transfer the robot accepted, or the origin owner before any transfer. */
   owner: string;
@@ -143,31 +143,31 @@ export interface BuildCustodyHeadOptions {
  *
  * @example
  * ```ts
- * import { Signer, generateIdentity, buildOwnershipTransfer, buildCustodyHead, verifyCustodyChain } from '@vouch-protocol-official/sdk';
+ * import { Signer, generateIdentity, buildOwnershipTransfer, buildOwnershipHead, verifyOwnershipChain } from '@vouch-protocol-official/sdk';
  *
  * const car = Signer.fromKeypair(await generateIdentity('car-17.fleet.example'));
  * const fleet = Signer.fromKeypair(await generateIdentity('fleet.example'));
  * const buyer = Signer.fromKeypair(await generateIdentity('buyer.example'));
  * const sale = await buildOwnershipTransfer(fleet, { robotDid: car.getDid(), toOwner: buyer.getDid() });
- * const head = await buildCustodyHead(car, {
+ * const head = await buildOwnershipHead(car, {
  *   robotDid: car.getDid(),
  *   owner: buyer.getDid(),
  *   headTransferId: sale.id as string,
  *   challenge: 'check-381',
  * });
  * const keys = { [fleet.getDid()]: await fleet.getPublicKeyMultikey(), [car.getDid()]: await car.getPublicKeyMultikey() };
- * const res = verifyCustodyChain([sale], keys, {
+ * const res = verifyOwnershipChain([sale], keys, {
  *   robotDid: car.getDid(),
  *   originOwner: fleet.getDid(),
  *   custodyHead: head,
  *   challenge: 'check-381',
  * });
- * if (!res.ok || res.currentOwner !== buyer.getDid()) throw new Error('custody not confirmed');
+ * if (!res.ok || res.currentOwner !== buyer.getDid()) throw new Error('ownership not confirmed');
  * ```
  */
-export async function buildCustodyHead(
+export async function buildOwnershipHead(
   robotSigner: Signer,
-  opts: BuildCustodyHeadOptions
+  opts: BuildOwnershipHeadOptions
 ): Promise<Record<string, unknown>> {
   if (!nonEmpty(opts.robotDid) || !nonEmpty(opts.owner)) {
     throw new RoboticsError('robotDid and owner are required');
@@ -188,7 +188,7 @@ export async function buildCustodyHead(
   );
 }
 
-export interface VerifyCustodyChainOptions {
+export interface VerifyOwnershipChainOptions {
   /** Required: the chain must be for this robot. */
   robotDid: string;
   /** Required: the first owner. Without it the chain proves nothing. */
@@ -210,16 +210,16 @@ export interface VerifyCustodyChainOptions {
 }
 
 /**
- * Verify a robot's chain of custody from `originOwner`: each transfer verifies,
+ * Verify a robot's chain of ownership from `originOwner`: each transfer verifies,
  * is signed by the owner before it, names the previous transfer and is dated
  * no earlier. The robot's `custodyHead` must confirm the end of the chain.
  * Returns `currentOwner` (set only when the head confirmed it) and `lastOwner`
  * (the last link's `toOwner`). The rules run in the core.
  */
-export function verifyCustodyChain(
+export function verifyOwnershipChain(
   transfers: Array<Record<string, unknown>>,
   publicKeys: Keys,
-  opts: VerifyCustodyChainOptions
+  opts: VerifyOwnershipChainOptions
 ): { ok: boolean; currentOwner?: string; lastOwner?: string } {
   if (!opts || !nonEmpty(opts.robotDid) || !Array.isArray(transfers)) return { ok: false };
   if (!nonEmpty(opts.originOwner)) return { ok: false };
@@ -254,23 +254,6 @@ export function verifyCustodyChain(
     return { ok: false };
   }
 }
-
-// The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
-// also names who holds a task (custody.ts) and which relay carries a data
-// bundle (dtn.ts), so these say "ownership". Each is the same function under
-// a second name: both give the same answer.
-
-/** {@link buildCustodyHead} by its shared name: the robot signs who owns it now. */
-export const buildOwnershipHead = buildCustodyHead;
-
-/** Options for {@link buildOwnershipHead}: the same type as {@link BuildCustodyHeadOptions}. */
-export type BuildOwnershipHeadOptions = BuildCustodyHeadOptions;
-
-/** {@link verifyCustodyChain} by its shared name: who owns the robot now, and the sales before. */
-export const verifyOwnershipChain = verifyCustodyChain;
-
-/** Options for {@link verifyOwnershipChain}: the same type as {@link VerifyCustodyChainOptions}. */
-export type VerifyOwnershipChainOptions = VerifyCustodyChainOptions;
 
 // ---------------------------------------------------------------------------
 // Key rotation (key history)

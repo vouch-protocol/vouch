@@ -16,7 +16,7 @@ import pytest
 import vouch
 from vouch import Signer, generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import REASON_POLICY_GRANT
 
 INTENT = {"action": "read", "target": "crm", "resource": "customers/"}
@@ -70,7 +70,7 @@ def test_the_same_grant_checked_as_a_grant_verifies():
 def test_a_refused_grant_is_not_used_up():
     boss, worker = _signer(), _signer()
     grant = _grant(boss, worker)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     policy = _policy({"issuers": [boss.did]})
     refused = vouch.verify(grant, policy=policy, replay_store=store)
     assert not refused.valid

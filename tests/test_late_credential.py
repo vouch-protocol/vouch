@@ -24,7 +24,7 @@ from vouch.guard import Call, Guard
 from vouch.guard._freshness import AuthorityFacts
 from vouch.keys import generate_identity
 from vouch.identity.fleet import enroll_device, verify_delegated_chain
-from vouch.replay import MemoryNonceTracker, NonceTrackerInterface
+from vouch.replay import MemoryReplayStore, ReplayStore
 from vouch.status.list import StatusList, build_status_list_entry
 from vouch.verifier import REASON_REPLAYED, Verifier, remember_once
 
@@ -139,7 +139,7 @@ def the_guard(clock: Clock, trust: Dict[str, Any], **options: Any) -> Guard:
         name: options.pop(name) for name in ("checks", "freshness", "heartbeat") if name in options
     }
     sections.setdefault("checks", {"revocation": False})
-    options.setdefault("replay_store", MemoryNonceTracker())
+    options.setdefault("replay_store", MemoryReplayStore())
     return Guard(policy(trust, [allow_all()], **sections), clock=clock, **options)
 
 
@@ -304,7 +304,7 @@ def test_the_guard_when_an_adapter_or_the_store_is_slow():
     class SharedStore:
         """Drops a key by its own clock, as a shared store does."""
 
-        inner = MemoryNonceTracker()
+        inner = MemoryReplayStore()
 
         def answer(self, key: str, expires_at: float, now: Any) -> bool:
             return self.inner.check_and_mark_sync(key, expires_at, clock().timestamp())
@@ -416,11 +416,11 @@ def test_a_session_that_ends_during_the_check_is_refused():
     assert (decision.allowed, decision.reason) == (False, "no live session"), decision
 
 
-class SharedStore(NonceTrackerInterface):
+class SharedStore(ReplayStore):
     """Drops a key by its own clock, as a shared store does, and is slow."""
 
     def __init__(self, clock: Clock) -> None:
-        self.clock, self.inner = clock, MemoryNonceTracker()
+        self.clock, self.inner = clock, MemoryReplayStore()
         self.check_and_mark_sync = Slow(clock, self.answer)  # type: ignore[assignment]
 
     def answer(self, key: str, expires_at: float, now: Any = None) -> bool:
@@ -634,7 +634,7 @@ def clock(monkeypatch):
     return fake
 
 
-class Forgetful(NonceTrackerInterface):
+class Forgetful(ReplayStore):
     """A store on its own clock that drops a key the moment it has ended."""
 
     def __init__(self, clock: Clock) -> None:
@@ -704,7 +704,7 @@ def test_verify_when_a_resolver_or_the_status_list_is_slow(clock):
     credential = company.call(clock)
     fetch = Slow(clock, company.published)
     store = Forgetful(clock)
-    options = {"trusted_roots": [company.did], "replay_store": store}
+    options = {"trusted_root": [company.did], "replay_store": store}
     reason = outcomes(clock, lambda: vouch.verify(credential, status_fetch=fetch, **options), fetch)
     assert reason == "the credential expired"
 
@@ -750,7 +750,7 @@ def test_verify_when_the_store_is_slow(clock):
 def test_verify_marks_at_the_time_the_mark_is_made(clock):
     """Another call that let go of ended keys meanwhile makes no difference."""
     did, agent = identity("agent.example")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     credential = signed(agent, clock)
 
     def resolve(who: str) -> Any:
@@ -795,13 +795,13 @@ def test_a_time_the_caller_fixed_stays_fixed(monkeypatch):
         assert check(LIFE + SKEW, False).valid
     # With a store: its answer counts only up to the end.
     takes[0] = 5.0
-    assert check(LIFE, MemoryNonceTracker()).valid
-    outcome = check(BEFORE, MemoryNonceTracker())
+    assert check(LIFE, MemoryReplayStore()).valid
+    outcome = check(BEFORE, MemoryReplayStore())
     assert (outcome.valid, outcome.reason) == (False, "the credential expired")
     # Part of a second counts too.
     takes[0] = 0.25
-    assert check(LIFE + SKEW - 5, MemoryNonceTracker()).valid
-    outcome = check(LIFE + SKEW - 0.1, MemoryNonceTracker())
+    assert check(LIFE + SKEW - 5, MemoryReplayStore()).valid
+    outcome = check(LIFE + SKEW - 0.1, MemoryReplayStore())
     assert (outcome.valid, outcome.reason) == (False, "the credential expired")
 
 
@@ -815,10 +815,10 @@ def test_a_fixed_time_on_the_exact_end_with_a_store_is_refused():
     end = timefmt.parse_protocol_time(credential["validUntil"]) + timedelta(seconds=SKEW)
     key = signer.get_public_key_multikey()
     assert vouch.verify(credential, public_key=key, now=end, replay_store=False).valid
-    outcome = vouch.verify(credential, public_key=key, now=end, replay_store=MemoryNonceTracker())
+    outcome = vouch.verify(credential, public_key=key, now=end, replay_store=MemoryReplayStore())
     assert (outcome.valid, outcome.reason) == (False, "the credential expired")
     early = end - timedelta(seconds=1)
-    assert vouch.verify(credential, public_key=key, now=early, replay_store=MemoryNonceTracker())
+    assert vouch.verify(credential, public_key=key, now=early, replay_store=MemoryReplayStore())
 
 
 def test_a_shared_store_with_a_fixed_time_is_asked_at_that_time(monkeypatch):
@@ -833,7 +833,7 @@ def test_a_shared_store_with_a_fixed_time_is_asked_at_that_time(monkeypatch):
     early = start - timedelta(seconds=10)
     short = agent.sign(dict(INTENT), valid_from=early, valid_seconds=12)
     long = agent.sign(dict(INTENT), valid_from=early, valid_seconds=LIFE)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     store._cleanup_interval = 0  # the store lets go of ended keys at every mark
     takes = [0.0]
 
@@ -878,7 +878,7 @@ def test_a_device_chain_whose_last_step_ends_during_the_check(clock):
     action = signed(device, clock, parent_credential=grant)
     asked = Slow(clock, False)
     options = {
-        "trusted_roots": {root_did: root.get_public_key_multikey()},
+        "trusted_root": {root_did: root.get_public_key_multikey()},
         # The last question asked, once every signature was checked.
         "revoked": lambda who: who == action["id"] and asked(who),
         "check_status": False,
@@ -936,7 +936,7 @@ def test_a_separate_grant_whose_proof_ends_during_the_check_is_refused(clock, st
         action = device.sign(dict(INTENT), valid_from=clock.now, valid_seconds=40)
         return verify_delegated_chain(
             [grant, action],
-            trusted_roots={root_did: root.get_public_key_multikey()},
+            trusted_root={root_did: root.get_public_key_multikey()},
             revoked=lambda who: who == device_did and asked(who),
             check_status=False,
             replay_store=held if store else False,
@@ -970,7 +970,7 @@ def test_a_grant_list_whose_first_grant_ends_during_the_check_is_refused(clock):
         )
         return verify_delegated_chain(
             [first, second],
-            trusted_roots={root_did: root.get_public_key_multikey()},
+            trusted_root={root_did: root.get_public_key_multikey()},
             revoked=lambda who: who == middle_did and asked(who),
             check_status=False,
             grants_only=True,
@@ -990,7 +990,7 @@ def test_a_grant_chain_that_ends_during_the_check(clock):
     )
     asked = Slow(clock, False)
     options = {
-        "trusted_roots": {root_did: root.get_public_key_multikey()},
+        "trusted_root": {root_did: root.get_public_key_multikey()},
         "revoked": asked,
         "check_status": False,
         "grants_only": True,
@@ -1058,7 +1058,7 @@ def test_a_governed_call_that_ends_before_the_count_uses_no_call():
     chain = gv.issue_task_grant(
         governor, standing, worker_did=worker.did, tools=tools, target=TARGET, worker_epoch=0
     )["search"]
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
 
     class Counter:
         inner, asked = ReplayStoreUseCounter(store), 0
@@ -1123,7 +1123,7 @@ def test_a_governed_call_whose_proof_ends_before_the_count_is_refused_as_ended()
     chain = gv.issue_task_grant(
         governor, standing, worker_did=worker.did, tools=tools, target=TARGET, worker_epoch=0
     )["search"]
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     counter = Slow(clock, ReplayStoreUseCounter(store).check_and_increment_sync)
 
     class Counter:
@@ -1184,7 +1184,7 @@ def test_a_governed_call_that_ends_while_it_is_counted_is_refused():
     chain = gv.issue_task_grant(
         governor, standing, worker_did=worker.did, tools=tools, target=TARGET, worker_epoch=0
     )["search"]
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     counter = Slow(clock, ReplayStoreUseCounter(store).check_and_increment_sync)
 
     class Counter:
@@ -1476,7 +1476,7 @@ def test_verify_refuses_a_status_list_that_ends_while_the_store_answers(clock):
     slow = Slow(clock, store.check_and_mark_sync)
     store.check_and_mark_sync = slow  # type: ignore[method-assign]
     options = {
-        "trusted_roots": [company.did],
+        "trusted_root": [company.did],
         "replay_store": store,
         "status_fetch": lambda *a: company.published,
     }
@@ -1686,7 +1686,7 @@ def test_a_fleet_grant_list_counts_to_its_end_for_a_grant_chain(clock):
 def _identity_chain(clock: Clock, **lives: int) -> Dict[str, Any]:
     from vouch.identity.root_of_trust import (
         ACTION_ISSUE_AGENT_IDENTITY,
-        build_agent_identity,
+        build_agent_identity_credential,
         build_recognized_issuer,
         build_root_of_trust,
         generate_did_key_identity,
@@ -1707,7 +1707,7 @@ def _identity_chain(clock: Clock, **lives: int) -> Dict[str, Any]:
             valid_seconds=lives.get("recognized", year),
             valid_from=clock.start,
         ),
-        "identity": build_agent_identity(
+        "identity": build_agent_identity_credential(
             issuer,
             subject_did=agent.did,
             attributes={"owner": "Acme"},

@@ -27,5 +27,5 @@ func namedRoots(roots []string) VerifyOption {
 	if len(roots) == 0 {
 		return func(*verifyConfig) {}
 	}
-	return WithTrustedRoots(roots...)
+	return WithTrustedRoot(roots...)
 }

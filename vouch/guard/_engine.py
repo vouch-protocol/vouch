@@ -1307,7 +1307,7 @@ class Guard:
                 explicit_ml_key=ml_keys.get(claimed),
                 explicit_slh_key=slh_keys.get(claimed),
                 source=source,
-                trusted_roots=p.trust.chain_roots(),
+                trusted_root=p.trust.chain_roots(),
                 moment=self._now(),
                 clock=self._now,
                 skew=p.credential.clock_skew,
@@ -1442,7 +1442,7 @@ class Guard:
         return None
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch.verifier import replay_identity
 
         try:
@@ -1450,7 +1450,7 @@ class Guard:
                 credential, self._policy.credential.clock_skew, moment
             )
             first_use = self._store.check_and_mark_sync(key, expires_at, moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
+        except (ReplayStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)

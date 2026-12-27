@@ -250,7 +250,7 @@ describe('flat delegation-chain vectors', () => {
     for (const c of FLAT.cases) {
       test(`chain verdict: ${c.name}`, async () => {
         expect(
-          await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoots: c.trustedRoots })
+          await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoots })
         ).toBe(c.expected);
       });
 
@@ -272,34 +272,34 @@ describe('flat delegation-chain vectors', () => {
         ) {
           const withRoots = await Verifier.verify(cred, leafKey, 30, {
             now: new Date(c.now),
-            trustedRoots: roots,
+            trustedRoot: roots,
             replayStore: false as const,
           });
-          expect(withRoots.error).toBe('delegation_chain_required');
+          expect(withRoots.reason).toBe('delegation_chain_required');
           // With its issuer trusted, it verifies on its own.
           roots = [cred.issuer as string];
         }
-        const opts = { now: new Date(c.now), trustedRoots: roots, replayStore: false as const };
+        const opts = { now: new Date(c.now), trustedRoot: roots, replayStore: false as const };
         const explicit = await Verifier.verify(cred, leafKey, 30, opts);
         const resolved = await Verifier.verify(cred, undefined, 30, { ...opts, allowDidResolution: false });
         const instance = await new Verifier().checkVouchCredential(cred, { ...opts, allowDidResolution: false });
         for (const r of [explicit, resolved, instance]) {
-          expect(r.isValid, r.error).toBe(c.expected === null);
+          expect(r.valid, r.reason).toBe(c.expected === null);
           // The fixed code is the one of the shared answer, whatever words the verifier uses.
-          expect(r.code, r.error).toBe(codeFor(c.expected));
+          expect(r.code, r.reason).toBe(codeFor(c.expected));
           if (c.expected === 'delegation_parent_mismatch' || c.expected === 'malformed_delegation') {
-            expect(r.error).toBe(c.expected);
+            expect(r.reason).toBe(c.expected);
           }
           // A valid credential's passport carries its own parentGrantDigest
           // (a sub-grant verified on its own), and nothing for anything else.
-          if (r.isValid) {
+          if (r.valid) {
             const digest = (cred.credentialSubject as Obj).parentGrantDigest;
             expect(r.passport!.parentGrantDigest).toBe(typeof digest === 'string' ? digest : undefined);
           }
         }
         if (c.expected === 'malformed_delegation' && c.name.startsWith('top_level_')) {
           // The verified credential's own binding fields are part of its shape.
-          expect(Verifier.checkStructureOnly(cred, { now: new Date(c.now) }).error).toBe(c.expected);
+          expect(Verifier.checkStructureOnly(cred, { now: new Date(c.now) }).reason).toBe(c.expected);
         }
       });
     }
@@ -327,7 +327,7 @@ describe('flat delegation-chain vectors', () => {
         expect(links).toHaveLength(c.links);
         expect(encodedSize(links)).toBe(c.expectedChainBytes);
         expect(grantDigest(leaf)).toBe(c.expectedCredentialDigest);
-        expect(await verifyDelegationChain(leaf, { now: new Date(c.now), trustedRoots: c.trustedRoots })).toBe(
+        expect(await verifyDelegationChain(leaf, { now: new Date(c.now), trustedRoot: c.trustedRoots })).toBe(
           c.expected
         );
       }, 120_000);
@@ -340,7 +340,7 @@ describe('flat delegation-chain vectors', () => {
         const expected = c.expected === null ? null : [c.index, c.expected];
         expect(presentedChainProblem(c.credentials)).toEqual(expected);
         const result = await verifyDelegatedChain(c.credentials, {
-          trustedRoots: c.trustedRoots,
+          trustedRoot: c.trustedRoots,
           replayStore: false,
         });
         expect(result.ok, result.reason).toBe(expected === null);

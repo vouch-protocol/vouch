@@ -210,10 +210,10 @@ def test_damaged_post_quantum_key_is_refused_on_split():
 
 
 def test_agent_backup_keeps_the_post_quantum_key():
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     keys = _pq_identity()
-    agent = Agent.from_keypair(keys, allow_key_export=True)
+    agent = AgentIdentity.from_keypair(keys, allow_key_export=True)
     recovered = recover_identity(split_identity(agent, threshold=2, shares=3)[:2])
     assert recovered.mldsa44_keypair() == keys.mldsa44_keypair()
 

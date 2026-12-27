@@ -186,7 +186,7 @@ public class TrustTests
         var agent = RootOfTrust.GenerateDidKeyIdentity();
         Assert.Contains("proof", RootOfTrust.BuildRootOfTrust(rootKey, "Test root"));
         string rec = RootOfTrust.BuildRecognizedIssuer(rootKey, issuer.Did);
-        string id = RootOfTrust.BuildAgentIdentity(issuer, agent.Did, "{\"owner\":\"Acme\"}");
+        string id = RootOfTrust.BuildAgentIdentityCredential(issuer, agent.Did, "{\"owner\":\"Acme\"}");
         var options = new RootOfTrust.ChainOptions { ActionCredential = agent.Sign("read", "crm", "customers/1") };
         var first = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options);
         Assert.True(first.Ok, first.Reason);
@@ -201,7 +201,7 @@ public class TrustTests
         Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, agent.Did).Ok);
         Assert.Throws<VouchException>(() => RootOfTrust.BuildRecognizedIssuer(
             rootKey, issuer.Did, null, new RootOfTrust.BuildOptions { ValidSeconds = 0 }));
-        Assert.Throws<VouchException>(() => RootOfTrust.BuildAgentIdentity(issuer, issuer.Did, "{\"a\":1}"));
-        Assert.Throws<VouchException>(() => RootOfTrust.BuildAgentIdentity(issuer, agent.Did, "{}"));
+        Assert.Throws<VouchException>(() => RootOfTrust.BuildAgentIdentityCredential(issuer, issuer.Did, "{\"a\":1}"));
+        Assert.Throws<VouchException>(() => RootOfTrust.BuildAgentIdentityCredential(issuer, agent.Did, "{}"));
     }
 }

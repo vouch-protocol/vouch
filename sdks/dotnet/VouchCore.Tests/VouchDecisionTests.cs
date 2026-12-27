@@ -222,7 +222,7 @@ public class VouchDecisionTests
             var name = c.GetProperty("name").GetString()!;
             var document = c.GetProperty("document").GetString()!;
             var unsigned = c.GetProperty("unsigned").GetString()!;
-            string Sign() => Vouch.Sign(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
+            string Sign() => Vouch.AttachProof(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
             if (c.GetProperty("accepted").GetBoolean())
             {
                 Assert.True(Vouch.VerifyProof(document, Text("publicKeyB64")), name);

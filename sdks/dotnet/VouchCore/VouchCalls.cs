@@ -69,7 +69,7 @@ public sealed class McpSession
     internal readonly SemaphoreSlim Lock = new(1, 1);
 }
 
-/// <summary>What <see cref="VouchAgent.CallAsync"/> may not work out for itself.</summary>
+/// <summary>What <see cref="AgentIdentity.CallAsync"/> may not work out for itself.</summary>
 public sealed class CallOptions
 {
     /// <summary>The name the server's policy checks calls against. Left out, it is the one your grant is for. It is never read from the server.</summary>
@@ -79,7 +79,7 @@ public sealed class CallOptions
     public string? ParentCredential { get; init; }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     // One rule of the core, its refusal given back rather than thrown.
     internal static JsonObject CoreRule(string request)
@@ -201,7 +201,7 @@ public partial class VouchAgent
         {
             string text = await session.ListTools(cursor).ConfigureAwait(false);
             JsonObject page = TryObject(text) ?? throw new CallNotSentException($"{tool} was not sent: the tool list cannot be read");
-            string? next = (page["nextCursor"] ?? page["next_cursor"]) is JsonValue c && c.TryGetValue(out string? n) && n.Length > 0 ? n : null;
+            string? next = page["nextCursor"] is JsonValue c && c.TryGetValue(out string? n) && n.Length > 0 ? n : null;
             var request = new JsonObject
             {
                 ["fn"] = "readListing", ["seen"] = session.Seen, ["listing"] = listing,
@@ -278,7 +278,7 @@ public static partial class VouchTools
     /// credential of the call. A call that cannot be signed does not run.
     /// </summary>
     public static IReadOnlyDictionary<string, Func<string, Task<string>>> SignTools(
-        VouchAgent agent,
+        AgentIdentity agent,
         IReadOnlyDictionary<string, Func<string, string, Task<string>>> tools,
         SignToolsOptions? options = null)
     {
@@ -293,10 +293,10 @@ public static partial class VouchTools
         return signed;
     }
 
-    private static Task<string> Run(VouchAgent agent, string name, Func<string, string, Task<string>> run, SignToolsOptions options, string arguments)
+    private static Task<string> Run(AgentIdentity agent, string name, Func<string, string, Task<string>> run, SignToolsOptions options, string arguments)
     {
         SigningRefusedException Cannot(string why) => new($"{name} was not run: {why}");
-        VouchAgent.CheckArguments(arguments, why => Cannot(why));
+        AgentIdentity.CheckArguments(arguments, why => Cannot(why));
         JsonNode? parent;
         string under;
         bool fromEnvironment;
@@ -310,7 +310,7 @@ public static partial class VouchTools
                 ["amount"] = options.Amount, ["parentCredential"] = parent?.DeepClone(),
                 ["grantFromEnvironment"] = fromEnvironment, ["validSeconds"] = options.ValidSeconds,
             };
-            answer = VouchAgent.CoreRule(VouchAgent.Splice(request, "arguments", arguments));
+            answer = AgentIdentity.CoreRule(AgentIdentity.Splice(request, "arguments", arguments));
         }
         catch (VouchException e) { throw Cannot(e.Message); }
         if (answer["refusal"] is JsonNode why) throw new SigningRefusedException(why.GetValue<string>());

@@ -3,7 +3,7 @@ can check, for every kind of signer."""
 
 import pytest
 
-from vouch import Agent, Call, Guard, Policy, Signer, generate_identity
+from vouch import AgentIdentity, Call, Guard, Policy, Signer, generate_identity
 from vouch.keys import new_slhdsa128_key
 from vouch.status.list import StatusList, build_status_list_entry
 from vouch.tools.onboard import build_did_document
@@ -28,7 +28,7 @@ class Issuer:
         if slh:
             self.keys.additional_keys.append(new_slhdsa128_key())
         self.signer = Signer.from_keypair(self.keys)
-        self.agent = Agent(persist=False)
+        self.agent = AgentIdentity(persist=False)
         self.list = StatusList(status_list_id=URL)
         self.index = self.list.allocate_index()
 
@@ -49,7 +49,9 @@ class Issuer:
             ),
         }
         if grant_suites:
-            grant = self.signer.sign_hybrid(intent, suites=grant_suites, **options)
+            grant = self.signer.sign_post_quantum(
+                intent, post_quantum_suites=grant_suites, **options
+            )
         else:
             grant = self.signer.sign(intent, **options)
         published = self.signer.sign_status_list(self.list, **list_options)

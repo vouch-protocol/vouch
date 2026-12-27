@@ -107,7 +107,7 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
       return resolved[did] ?? null;
     };
   if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
-  if (r.trustedRoots !== undefined) options.trustedRoots = r.trustedRoots as string[];
+  if (r.trustedRoots !== undefined) options.trustedRoot = r.trustedRoots as string[];
   if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
   if (r.requirePostQuantum !== undefined) options.requirePostQuantum = r.requirePostQuantum as boolean;
   if (r.expectedResource !== undefined) options.expectedResource = r.expectedResource as string;
@@ -121,8 +121,8 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
   } catch {
     return { error: 'invalid_request', fetched };
   }
-  if (result.error === MISSING_MLDSA_KEY) return { error: 'missing_mldsa44_key', fetched };
-  return { valid: result.isValid, reason: result.error ?? null, fetched };
+  if (result.reason === MISSING_MLDSA_KEY) return { error: 'missing_mldsa44_key', fetched };
+  return { valid: result.valid, reason: result.reason ?? null, fetched };
 }
 
 // ---------------------------------------------------------------------------

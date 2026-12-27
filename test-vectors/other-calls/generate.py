@@ -459,7 +459,11 @@ def sessions() -> List[Dict[str, Any]]:
     by_org = [["did:web:company.example", "company"]]
     add("a role by DID", roles={"didRoles": by_did})
     add("a DID that only starts the same", f"{agent}:two", roles={"didRoles": by_did})
-    add("a DID in capital letters", "did:web:Agent.company.example", roles={"didRoles": by_did})
+    add(
+        "a DID in capital letters",
+        "did:web:Agent.company.example",
+        roles={"didRoles": by_did},
+    )
     add("a role by organization", "did:web:company.example", roles={"orgRoles": by_org})
     add(
         "an organization given as a domain",

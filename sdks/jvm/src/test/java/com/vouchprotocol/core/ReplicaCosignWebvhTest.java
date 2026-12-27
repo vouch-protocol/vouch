@@ -158,7 +158,7 @@ class ReplicaCosignWebvhTest {
         assertEquals(parent.did(), intent.get("replicaOf"));
         assertEquals(copy.did(), intent.get("delegatee"));
 
-        VouchAgent.SignOptions under = new VouchAgent.SignOptions().parentCredential(grant);
+        AgentIdentity.SignOptions under = new AgentIdentity.SignOptions().parentCredential(grant);
         String action = copy.sign("read", "crm", "customers/7", under);
         AgentIdentity verifier = AgentIdentity.create(null);
         verifier.trust(parent.did(), parent.publicKeyB64());
@@ -169,7 +169,7 @@ class ReplicaCosignWebvhTest {
         assertThrows(RuntimeException.class, () -> copy.sign("delete", "crm", "customers/7", under));
         AgentIdentity other = AgentIdentity.create(null);
         RuntimeException onward = assertThrows(RuntimeException.class, () -> copy.delegate(other.did(), "read", "crm",
-                "customers", new VouchAgent.DelegateOptions().parentCredential(grant)));
+                "customers", new AgentIdentity.DelegateOptions().parentCredential(grant)));
         assertTrue(onward.getMessage().contains("replica_chain_too_long"), onward.getMessage());
         assertThrows(RuntimeException.class, () -> other.sign("read", "crm", "customers/7", under));
         assertFalse(Vouch.verifyProof(grant.replace("\"customers\"", "\"salaries\""), parent.publicKeyB64()));

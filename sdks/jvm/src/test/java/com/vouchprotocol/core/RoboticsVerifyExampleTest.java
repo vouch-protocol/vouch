@@ -29,10 +29,10 @@ import org.junit.jupiter.api.Test;
  *       set leaves gaps in; {@code buildConformanceAttestation} then signs a
  *       point-in-time attestation per profile and
  *       {@code verifyConformanceAttestation} checks it offline.</li>
- *   <li>VLA accountability loop: {@code verifyIdentity} /
+ *   <li>VLA accountability loop: {@code verifyRobotIdentity} /
  *       {@code verifyRobotCredential} authenticate the robot before trusting
  *       it (the wrapper-side analogue of provenance-on-load), and
- *       {@code checkAction} reproduces the pre-actuation scope gate, denying
+ *       {@code checkSignedPhysicalAction} reproduces the pre-actuation scope gate, denying
  *       the over-speed and out-of-zone actions and allowing the safe ones.</li>
  * </ul>
  *
@@ -61,7 +61,7 @@ class RoboticsVerifyExampleTest {
     private static final String ROBOT_DID = "did:web:robot.example.com";
 
     // The gate checks a SIGNED scope credential, bound to the assessor.
-    private static final String SCOPE = VouchRobotics.buildScope(ASSESSOR_SEED_B64,
+    private static final String SCOPE = VouchRobotics.buildPhysicalScopeCredential(ASSESSOR_SEED_B64,
             "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\","
             + "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
             + "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],"
@@ -94,7 +94,7 @@ class RoboticsVerifyExampleTest {
     void verifiesTheRobotBeforeTrustingIt() {
         String credential = Json.write(VECTOR.get("robot_identity_credential"));
 
-        String subject = VouchRobotics.verifyIdentity(credential, robotPublicB64(), ROBOT_DID);
+        String subject = VouchRobotics.verifyRobotIdentity(credential, robotPublicB64(), ROBOT_DID);
         assertNotEquals("null", subject, "the Python-minted identity must verify");
         assertTrue(subject.contains("\"make\":\"Acme Robotics\""), subject);
 
@@ -173,23 +173,23 @@ class RoboticsVerifyExampleTest {
 
     @Test
     void vlaGateAllowsSafeAndDeniesUnsafeActions() {
-        String pick = VouchRobotics.checkAction(SCOPE,
+        String pick = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}",
                 ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(pick.contains("\"ok\":true"), "safe pick should pass: " + pick);
 
-        String hand = VouchRobotics.checkAction(SCOPE,
+        String hand = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
                 ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(hand.contains("\"ok\":true"), "safe handover should pass: " + hand);
 
-        String sprint = VouchRobotics.checkAction(SCOPE,
+        String sprint = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}",
                 ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(sprint.contains("\"ok\":false"), "over-speed sprint should fail: " + sprint);
         assertTrue(sprint.contains("speed_exceeded"), sprint);
 
-        String fetch = VouchRobotics.checkAction(SCOPE,
+        String fetch = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}",
                 ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(fetch.contains("\"ok\":false"), "out-of-zone fetch should fail: " + fetch);

@@ -106,14 +106,13 @@ request.
 
 from __future__ import annotations
 
+from vouch.guard import CREDENTIAL_ARG, GRANT_EPOCH_KEY
+from vouch.guard._engine import DETAIL_GRANT_EPOCH
 from vouch.profiles.governor._common import content_bytes, content_hash
 from vouch.profiles.governor.grants import (
     ARGUMENTS_KEY,
     CALL_RESOURCE,
     AMOUNTS_KEY,
-    EPOCH_KEY,
-    MAX_TOOL_CALLS,
-    RESERVED_ARGUMENT,
     PolicyCompiler,
     TaskPlan,
     TaskPolicy,
@@ -132,7 +131,6 @@ from vouch.profiles.governor.calls import (
     DETAIL_AMOUNT,
     DETAIL_ARGUMENTS,
     DETAIL_CALLS,
-    DETAIL_EPOCH,
     DETAIL_NOT_TASK_GRANT,
     DETAIL_RESERVED,
     GovernedCall,
@@ -143,7 +141,7 @@ from vouch.profiles.governor.calls import (
 from vouch.profiles.governor.authority import (
     EpochNotConfirmed,
     IssuingEpochs,
-    WorkerEpochs,
+    AuthorityEpochs,
     end_worker_authority,
     publish_to,
 )
@@ -165,6 +163,7 @@ from vouch.profiles.governor.inputs import (
     sign_peer_message,
 )
 from vouch.profiles.governor.matching import value_appears_in
+from vouch.profiles.governor.uses import MAX_USES
 from vouch.profiles.governor.records import (
     RECORD_TYPE,
     VERDICT_ALLOW,
@@ -181,11 +180,11 @@ __all__ = [
     "ARGUMENTS_KEY",
     "DETAIL_AMOUNT",
     "DETAIL_CALLS",
-    "DETAIL_EPOCH",
-    "EPOCH_KEY",
+    "DETAIL_GRANT_EPOCH",
+    "GRANT_EPOCH_KEY",
     "DETAIL_RESERVED",
-    "MAX_TOOL_CALLS",
-    "RESERVED_ARGUMENT",
+    "MAX_USES",
+    "CREDENTIAL_ARG",
     "CALL_RESOURCE",
     "DETAIL_ARGUMENTS",
     "DETAIL_NOT_TASK_GRANT",
@@ -205,7 +204,7 @@ __all__ = [
     "EpochNotConfirmed",
     "GovernedCall",
     "IssuingEpochs",
-    "WorkerEpochs",
+    "AuthorityEpochs",
     "InputLevels",
     "LevelAssignment",
     "PolicyCompiler",

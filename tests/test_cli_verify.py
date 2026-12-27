@@ -120,7 +120,7 @@ def test_post_quantum_credential_needs_both_proofs_checked(temp_keystore, no_net
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     keys = stored_identity()
     signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
-    credential = signer.sign_hybrid(intent=INTENT)
+    credential = signer.sign_post_quantum(intent=INTENT)
     assert isinstance(credential["proof"], list)
 
     assert run_verify(credential) == 1

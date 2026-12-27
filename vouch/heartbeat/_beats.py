@@ -3,7 +3,7 @@ An agent's heartbeats in one call: `agent.heartbeat()`, `agent.start_heartbeats(
 `agent.stop_heartbeats()` and `agent.live_pass`.
 
 Each agent DID has one heartbeat session in a process. It lives here, in
-memory, so every heartbeat follows the one before it, whichever `Agent`
+memory, so every heartbeat follows the one before it, whichever `AgentIdentity`
 object of that DID makes it. The session's lineage (which session follows
 which) is one chain per DID, so one agent never runs two sessions side by
 side: several vitals services are named together, `to=[a, b]`.
@@ -161,7 +161,7 @@ def _beats_for(agent: Any, to: Any) -> _Beats:
 
 
 def heartbeat(agent: Any, to: Any = None, retry: bool = False) -> Dict[str, Any]:
-    """See `Agent.heartbeat`."""
+    """See `AgentIdentity.heartbeat`."""
     beats = _beats_for(agent, to)
     with beats.lock:
         if beats.timer is not None:
@@ -175,7 +175,7 @@ def heartbeat(agent: Any, to: Any = None, retry: bool = False) -> Dict[str, Any]
 
 
 def session_of(agent: Any) -> Optional[HeartbeatSession]:
-    """See `Agent.heartbeat_session`."""
+    """See `AgentIdentity.heartbeat_session`."""
     with _lock:
         beats = _beats.get(getattr(agent, "did", None) or "")
     return beats.session if beats is not None else None
@@ -298,7 +298,7 @@ class _Timer:
 
 
 def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> None:
-    """See `Agent.start_heartbeats`."""
+    """See `AgentIdentity.start_heartbeats`."""
     if isinstance(every, bool) or not isinstance(every, (int, float)) or every <= 0:
         raise HeartbeatError("every must be a number of seconds above 0")
     if on_problem is not None and not callable(on_problem):
@@ -332,7 +332,7 @@ def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> N
 
 
 def stop(agent: Any) -> None:
-    """See `Agent.stop_heartbeats`."""
+    """See `AgentIdentity.stop_heartbeats`."""
     did = getattr(agent, "did", None) or ""
     with _lock:
         beats = _beats.pop(did, None)
@@ -353,7 +353,7 @@ def stop(agent: Any) -> None:
 
 
 def live_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
-    """See `Agent.live_pass`."""
+    """See `AgentIdentity.live_pass`."""
     with _lock:
         beats = _beats.get(getattr(agent, "did", None) or "")
     timer = beats.timer if beats is not None else None

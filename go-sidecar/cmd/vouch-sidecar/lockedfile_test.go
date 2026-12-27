@@ -274,7 +274,7 @@ func TestLockedIdentitySignsHybridWithItsSavedKey(t *testing.T) {
 	if err != nil || postQuantum != pqSaved {
 		t.Fatalf("hybrid signing should use the saved key: %v %v", postQuantum, err)
 	}
-	credential, err := s.SignHybrid(signer.SignOptions{Action: "read", Target: "t", Resource: "https://x/y"})
+	credential, err := s.SignPostQuantum(signer.SignOptions{Action: "read", Target: "t", Resource: "https://x/y"})
 	if err != nil {
 		t.Fatal(err)
 	}

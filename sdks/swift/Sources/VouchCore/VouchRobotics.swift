@@ -12,14 +12,15 @@ public enum VouchRobotics {
 
     /// Mint a RobotIdentityCredential. `paramsJson` carries make/model/serial and
     /// the hardware root; returns the signed credential JSON.
-    public static func mintIdentity(robotSeed: Data, paramsJson: String) throws -> String {
+    /// The robot signs its own identity credential.
+    public static func mintRobotIdentity(robotSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsMintIdentity(robotSeed: robotSeed, paramsJson: paramsJson)
     }
 
     /// Verify a RobotIdentityCredential. The robot key is trusted for `issuerDid`
     /// (`nil` only for a did:key robot); `now` defaults to the host clock. Returns
     /// the credentialSubject JSON, or the JSON literal `null` if invalid.
-    public static func verifyIdentity(
+    public static func verifyRobotIdentity(
         _ credentialJson: String,
         robotPublicKey: Data,
         issuerDid: String?,
@@ -38,15 +39,14 @@ public enum VouchRobotics {
     // MARK: Physical capability scope
 
     /// Build a signed PhysicalCapabilityScope credential.
-    public static func buildScope(signerSeed: Data, paramsJson: String) throws -> String {
+    public static func buildPhysicalScopeCredential(signerSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildScope(signerSeed: signerSeed, paramsJson: paramsJson)
     }
 
     /// Check a physical action against a SIGNED physical capability scope
     /// credential, verified first (bound to its issuer: `publicKey` trusted for
     /// `issuerDid`; for `robotDid` when given). Returns JSON `{ok, reasons}`.
-    /// Its shared name is `checkSignedPhysicalAction`.
-    public static func checkAction(
+    public static func checkSignedPhysicalAction(
         scopeCredentialJson: String,
         actionJson: String,
         publicKey: Data,
@@ -67,7 +67,6 @@ public enum VouchRobotics {
     // MARK: Passport
 
     /// Verify a scannable robot passport URI. Returns the passport summary JSON.
-    /// `verifyPassportUri` is the same call under the name the other languages use.
     public static func verifyPassport(uri: String, publicKey: Data, now: String, issuerDid: String?) throws -> String {
         try VouchCore.roboticsVerifyPassportUri(uri: uri, publicKey: publicKey, nowIso: now, issuerDid: issuerDid)
     }
@@ -103,7 +102,7 @@ public enum VouchRobotics {
 
     /// Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot
     /// credential. Returns the re-signed credential JSON.
-    public static func signPq(
+    public static func signRobotPostQuantum(
         _ credentialJson: String,
         ed25519Seed: Data,
         mldsaSecret: Data,
@@ -335,7 +334,7 @@ public enum VouchRobotics {
 
     /// Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error.
     /// The list's signature is checked only when publicKeys is given; `checkRobotCredentialStatus` always checks it.
-    public static func checkCredentialStatusSigned(paramsJson: String) throws -> String {
+    static func checkCredentialStatusSigned(paramsJson: String) throws -> String {
         try VouchCore.roboticsCheckCredentialStatusSigned(paramsJson: paramsJson)
     }
 
@@ -397,12 +396,12 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_provenance` through the UniFFI binding.
-    public static func buildProvenance(signerSeed: Data, paramsJson: String) throws -> String {
+    public static func buildProvenanceAttestation(signerSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildProvenance(signerSeed: signerSeed, paramsJson: paramsJson)
     }
 
     /// Core `robotics_verify_provenance` through the UniFFI binding.
-    public static func verifyProvenance(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
+    public static func verifyProvenanceAttestation(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
         try VouchCore.roboticsVerifyProvenance(attestationJson: attestationJson, publicKey: publicKey, configJson: configJson, issuerDid: issuerDid, nowIso: nowIso)
     }
 
@@ -442,27 +441,28 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_blackbox_append` through the UniFFI binding.
-    public static func blackboxAppend(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String) throws -> String {
+    public static func blackboxAppendEntry(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String) throws -> String {
         try VouchCore.roboticsBlackboxAppend(key: key, seq: seq, event: event, payloadJson: payloadJson, timestamp: timestamp, prevHash: prevHash)
     }
 
     /// Core `robotics_blackbox_open` through the UniFFI binding.
-    public static func blackboxOpen(entryJson: String, key: Data) throws -> String {
+    public static func blackboxOpenEntry(entryJson: String, key: Data) throws -> String {
         try VouchCore.roboticsBlackboxOpen(entryJson: entryJson, key: key)
     }
 
     /// Core `robotics_verify_chain` through the UniFFI binding.
-    public static func verifyChain(entriesJson: String, genesisPrevHash: String?) throws -> String {
+    /// Checks the black-box log's hash chain.
+    public static func verifyBlackboxChain(entriesJson: String, genesisPrevHash: String?) throws -> String {
         try VouchCore.roboticsVerifyChain(entriesJson: entriesJson, genesisPrevHash: genesisPrevHash)
     }
 
     /// Core `robotics_build_killswitch` through the UniFFI binding.
-    public static func buildKillswitch(authoritySeed: Data, paramsJson: String) throws -> String {
+    public static func buildKillswitchCredential(authoritySeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildKillswitch(authoritySeed: authoritySeed, paramsJson: paramsJson)
     }
 
     /// Core `robotics_verify_killswitch` through the UniFFI binding.
-    public static func verifyKillswitch(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
+    public static func verifyKillswitchCredential(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
         try VouchCore.roboticsVerifyKillswitch(credentialJson: credentialJson, publicKey: publicKey, trustedAuthoritiesJson: trustedAuthoritiesJson, issuerDid: issuerDid, nowIso: nowIso)
     }
 
@@ -492,12 +492,12 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_heartbeat` through the UniFFI binding.
-    public static func buildHeartbeat(robotSeed: Data, paramsJson: String) throws -> String {
+    public static func buildRobotHeartbeat(robotSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildHeartbeat(robotSeed: robotSeed, paramsJson: paramsJson)
     }
 
     /// Core `robotics_verify_heartbeat` through the UniFFI binding.
-    public static func verifyHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?) throws -> String {
+    public static func verifyRobotHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?) throws -> String {
         try VouchCore.roboticsVerifyHeartbeat(credentialJson: credentialJson, robotPublicKey: robotPublicKey, issuerDid: issuerDid, nowIso: nowIso)
     }
 
@@ -508,12 +508,13 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_status_entry` through the UniFFI binding.
-    public static func buildStatusEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String {
+    public static func buildStatusListEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String {
         try VouchCore.roboticsBuildStatusEntry(statusListCredential: statusListCredential, statusListIndex: statusListIndex, statusPurpose: statusPurpose, entryId: entryId)
     }
 
     /// Core `robotics_attach_status` through the UniFFI binding.
-    public static func attachStatus(credentialJson: String, signerSeed: Data, paramsJson: String) throws -> String {
+    /// The credential comes first, then the seed.
+    public static func attachCredentialStatus(credentialJson: String, signerSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsAttachStatus(credentialJson: credentialJson, signerSeed: signerSeed, paramsJson: paramsJson)
     }
 
@@ -525,7 +526,7 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_safety_append` through the UniFFI binding.
-    public static func safetyAppend(paramsJson: String) throws -> String {
+    public static func safetyAppendEntry(paramsJson: String) throws -> String {
         try VouchCore.roboticsSafetyAppend(paramsJson: paramsJson)
     }
 
@@ -535,7 +536,7 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_summarize_safety` through the UniFFI binding.
-    public static func summarizeSafety(entriesJson: String, head: String?) throws -> String {
+    public static func summarizeEntries(entriesJson: String, head: String?) throws -> String {
         try VouchCore.roboticsSummarizeSafety(entriesJson: entriesJson, head: head)
     }
 
@@ -555,7 +556,7 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_perception_record` through the UniFFI binding.
-    public static func perceptionRecord(paramsJson: String) throws -> String {
+    public static func perceptionRecordEntry(paramsJson: String) throws -> String {
         try VouchCore.roboticsPerceptionRecord(paramsJson: paramsJson)
     }
 
@@ -565,22 +566,22 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_perception` through the UniFFI binding.
-    public static func buildPerception(robotSeed: Data, paramsJson: String) throws -> String {
+    public static func buildPerceptionAttestation(robotSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildPerception(robotSeed: robotSeed, paramsJson: paramsJson)
     }
 
     /// Core `robotics_verify_perception` through the UniFFI binding.
-    public static func verifyPerception(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?) throws -> String {
+    public static func verifyPerceptionAttestation(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?) throws -> String {
         try VouchCore.roboticsVerifyPerception(credentialJson: credentialJson, publicKey: publicKey, frameMb: frameMb, issuerDid: issuerDid, nowIso: nowIso)
     }
 
     /// Core `robotics_build_lease` through the UniFFI binding.
-    public static func buildLease(signerSeed: Data, paramsJson: String) throws -> String {
+    public static func buildDelegationLease(signerSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildLease(signerSeed: signerSeed, paramsJson: paramsJson)
     }
 
     /// Core `robotics_verify_lease` through the UniFFI binding.
-    public static func verifyLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String) throws -> String {
+    public static func verifyDelegationLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String) throws -> String {
         try VouchCore.roboticsVerifyLease(credentialJson: credentialJson, publicKey: publicKey, nowIso: nowIso, parentScopeJson: parentScopeJson, issuerDid: issuerDid, expectedRobot: expectedRobot)
     }
 
@@ -620,7 +621,8 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_verify_custody_chain` through the UniFFI binding.
-    public static func verifyCustodyChain(paramsJson: String) throws -> String {
+    /// Who owns the robot, sale by sale.
+    public static func verifyOwnershipChain(paramsJson: String) throws -> String {
         try VouchCore.roboticsVerifyCustodyChain(paramsJson: paramsJson)
     }
 
@@ -655,17 +657,17 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_is_pq` through the UniFFI binding.
-    public static func isPq(credentialJson: String) throws -> Bool {
+    public static func isPostQuantum(credentialJson: String) throws -> Bool {
         try VouchCore.roboticsIsPq(credentialJson: credentialJson)
     }
 
     /// Core `robotics_verify_pq` through the UniFFI binding.
-    public static func verifyPq(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool {
+    public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool {
         try VouchCore.roboticsVerifyPq(credentialJson: credentialJson, ed25519Public: ed25519Public, mldsa44Public: mldsa44Public)
     }
 
     /// Core `robotics_migrate_to_pq` through the UniFFI binding.
-    public static func migrateToPq(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String {
+    public static func migrateToPostQuantum(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String {
         try VouchCore.roboticsMigrateToPq(credentialJson: credentialJson, ed25519Seed: ed25519Seed, mldsaSecret: mldsaSecret, mldsaPublic: mldsaPublic, created: created)
     }
 
@@ -813,7 +815,8 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_custody_transfer` through the UniFFI binding.
-    public static func buildCustodyTransfer(seed: Data, paramsJson: String) throws -> String {
+    /// A relay takes a data bundle in its care.
+    public static func buildBundleCustodyTransfer(seed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildCustodyTransfer(seed: seed, paramsJson: paramsJson)
     }
 
@@ -893,7 +896,8 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_build_robot_identity` through the UniFFI binding.
-    public static func buildRobotIdentity(seed: Data, paramsJson: String) throws -> String {
+    /// A maker signs a credential about a robot.
+    public static func buildRobotIdentityCredential(seed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildRobotIdentity(seed: seed, paramsJson: paramsJson)
     }
 
@@ -933,12 +937,12 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_verify_custody_transfer` through the UniFFI binding.
-    public static func verifyCustodyTransfer(paramsJson: String) throws -> String {
+    public static func verifyBundleCustodyTransfer(paramsJson: String) throws -> String {
         try VouchCore.roboticsVerifyCustodyTransfer(paramsJson: paramsJson)
     }
 
     /// Core `robotics_custody_chain_ok` through the UniFFI binding.
-    public static func custodyChainOk(paramsJson: String) throws -> String {
+    public static func bundleCustodyChainOk(paramsJson: String) throws -> String {
         try VouchCore.roboticsCustodyChainOk(paramsJson: paramsJson)
     }
 
@@ -1182,26 +1186,23 @@ public enum VouchRobotics {
         try VouchCore.roboticsValidateSafetySummary(paramsJson: paramsJson)
     }
 
-    // MARK: Shared names
-    //
-    // Python, TypeScript and Go use these longer names. Each one calls the
-    // function named in its comment, so both names give the same answer.
+    // MARK: Requests built from several parts
 
     /// A JSON object from the caller, read by the core's own JSON reader before it
     /// goes into a request: exactly one object, no key named twice, no zero byte.
     /// So one part can never close the request early and add members of its own.
     private static func objectPart(_ text: String, _ name: String) throws -> String {
         if text.unicodeScalars.contains("\u{0}") {
-            throw CoreError.Core(message: "\(name) must not hold a zero byte")
+            throw VouchError.Core(message: "\(name) must not hold a zero byte")
         }
         do {
             try VouchCore.checkJsonNoDuplicates(text: text)
-        } catch CoreError.Core(let message) {
-            throw CoreError.Core(message: "\(name) is not valid JSON: \(message)")
+        } catch VouchError.Core(let message) {
+            throw VouchError.Core(message: "\(name) is not valid JSON: \(message)")
         }
         let first = text.unicodeScalars.first { !" \t\r\n".unicodeScalars.contains($0) }
         if first != "{" {
-            throw CoreError.Core(message: "\(name) must be a JSON object")
+            throw VouchError.Core(message: "\(name) must be a JSON object")
         }
         return text
     }
@@ -1225,100 +1226,6 @@ public enum VouchRobotics {
         return out + "\""
     }
 
-    /// `mintIdentity`: the robot signs its own identity credential.
-    public static func mintRobotIdentity(robotSeed: Data, paramsJson: String) throws -> String {
-        try mintIdentity(robotSeed: robotSeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyIdentity`.
-    public static func verifyRobotIdentity(
-        _ credentialJson: String,
-        robotPublicKey: Data,
-        issuerDid: String?,
-        hardwareRootMb: String? = nil,
-        now: String? = nil
-    ) throws -> String {
-        try verifyIdentity(
-            credentialJson, robotPublicKey: robotPublicKey, issuerDid: issuerDid,
-            hardwareRootMb: hardwareRootMb, now: now
-        )
-    }
-
-    /// `buildRobotIdentity`: a maker signs a credential about a robot.
-    public static func buildRobotIdentityCredential(seed: Data, paramsJson: String) throws -> String {
-        try buildRobotIdentity(seed: seed, paramsJson: paramsJson)
-    }
-
-    /// `buildHeartbeat`.
-    public static func buildRobotHeartbeat(robotSeed: Data, paramsJson: String) throws -> String {
-        try buildHeartbeat(robotSeed: robotSeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyHeartbeat`.
-    public static func verifyRobotHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?) throws -> String {
-        try verifyHeartbeat(credentialJson: credentialJson, robotPublicKey: robotPublicKey, issuerDid: issuerDid, nowIso: nowIso)
-    }
-
-    /// `buildKillswitch`.
-    public static func buildKillswitchCredential(authoritySeed: Data, paramsJson: String) throws -> String {
-        try buildKillswitch(authoritySeed: authoritySeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyKillswitch`.
-    public static func verifyKillswitchCredential(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
-        try verifyKillswitch(credentialJson: credentialJson, publicKey: publicKey, trustedAuthoritiesJson: trustedAuthoritiesJson, issuerDid: issuerDid, nowIso: nowIso)
-    }
-
-    /// `buildLease`.
-    public static func buildDelegationLease(signerSeed: Data, paramsJson: String) throws -> String {
-        try buildLease(signerSeed: signerSeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyLease`.
-    public static func verifyDelegationLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String) throws -> String {
-        try verifyLease(credentialJson: credentialJson, publicKey: publicKey, nowIso: nowIso, parentScopeJson: parentScopeJson, issuerDid: issuerDid, expectedRobot: expectedRobot)
-    }
-
-    /// `buildPerception`.
-    public static func buildPerceptionAttestation(robotSeed: Data, paramsJson: String) throws -> String {
-        try buildPerception(robotSeed: robotSeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyPerception`.
-    public static func verifyPerceptionAttestation(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?) throws -> String {
-        try verifyPerception(credentialJson: credentialJson, publicKey: publicKey, frameMb: frameMb, issuerDid: issuerDid, nowIso: nowIso)
-    }
-
-    /// `buildProvenance`.
-    public static func buildProvenanceAttestation(signerSeed: Data, paramsJson: String) throws -> String {
-        try buildProvenance(signerSeed: signerSeed, paramsJson: paramsJson)
-    }
-
-    /// `verifyProvenance`.
-    public static func verifyProvenanceAttestation(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?) throws -> String {
-        try verifyProvenance(attestationJson: attestationJson, publicKey: publicKey, configJson: configJson, issuerDid: issuerDid, nowIso: nowIso)
-    }
-
-    /// `buildScope`.
-    public static func buildPhysicalScopeCredential(signerSeed: Data, paramsJson: String) throws -> String {
-        try buildScope(signerSeed: signerSeed, paramsJson: paramsJson)
-    }
-
-    /// `checkAction`: the scope credential's signature is checked first.
-    public static func checkSignedPhysicalAction(
-        scopeCredentialJson: String,
-        actionJson: String,
-        publicKey: Data,
-        issuerDid: String?,
-        robotDid: String? = nil,
-        now: String? = nil
-    ) throws -> String {
-        try checkAction(
-            scopeCredentialJson: scopeCredentialJson, actionJson: actionJson, publicKey: publicKey,
-            issuerDid: issuerDid, robotDid: robotDid, now: now
-        )
-    }
-
     /// Check a physical action against a physical scope object you verified
     /// yourself. This checks NO signature: at a trust boundary use
     /// `checkSignedPhysicalAction`, which verifies the scope credential first.
@@ -1330,21 +1237,6 @@ public enum VouchRobotics {
         let scope = try objectPart(scopeJson, "scopeJson")
         let action = try objectPart(actionJson, "actionJson")
         return try call(name: "check_physical_action_scope", requestJson: "{\"scope\":\(scope),\"action\":\(action)}")
-    }
-
-    /// `verifyPassport`: a scannable robot passport URI.
-    public static func verifyPassportUri(uri: String, publicKey: Data, now: String, issuerDid: String?) throws -> String {
-        try verifyPassport(uri: uri, publicKey: publicKey, now: now, issuerDid: issuerDid)
-    }
-
-    /// `attachStatus`. The credential comes first, then the seed.
-    public static func attachCredentialStatus(credentialJson: String, signerSeed: Data, paramsJson: String) throws -> String {
-        try attachStatus(credentialJson: credentialJson, signerSeed: signerSeed, paramsJson: paramsJson)
-    }
-
-    /// `buildStatusEntry`.
-    public static func buildStatusListEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?) throws -> String {
-        try buildStatusEntry(statusListCredential: statusListCredential, statusListIndex: statusListIndex, statusPurpose: statusPurpose, entryId: entryId)
     }
 
     /// Is the robot credential's status bit set in this status list (for
@@ -1364,7 +1256,7 @@ public enum VouchRobotics {
         now: String? = nil
     ) throws -> Bool {
         if statusPurpose.isEmpty {
-            throw CoreError.Core(message: "statusPurpose must not be empty")
+            throw VouchError.Core(message: "statusPurpose must not be empty")
         }
         let credential = try objectPart(credentialJson, "credentialJson")
         let statusList = try objectPart(statusListCredentialJson, "statusListCredentialJson")
@@ -1378,42 +1270,7 @@ public enum VouchRobotics {
         let answer = try checkCredentialStatusSigned(paramsJson: params)
         if answer == "{\"result\":true}" { return true }
         if answer == "{\"result\":false}" { return false }
-        throw CoreError.Core(message: "the core gave an answer that is not a status result")
-    }
-
-    /// `verifyChain`: the black-box log's hash chain.
-    public static func verifyBlackboxChain(entriesJson: String, genesisPrevHash: String?) throws -> String {
-        try verifyChain(entriesJson: entriesJson, genesisPrevHash: genesisPrevHash)
-    }
-
-    /// `summarizeSafety`.
-    public static func summarizeEntries(entriesJson: String, head: String?) throws -> String {
-        try summarizeSafety(entriesJson: entriesJson, head: head)
-    }
-
-    /// `blackboxAppend`.
-    public static func blackboxAppendEntry(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String) throws -> String {
-        try blackboxAppend(key: key, seq: seq, event: event, payloadJson: payloadJson, timestamp: timestamp, prevHash: prevHash)
-    }
-
-    /// `blackboxOpen`.
-    public static func blackboxOpenEntry(entryJson: String, key: Data) throws -> String {
-        try blackboxOpen(entryJson: entryJson, key: key)
-    }
-
-    /// `safetyAppend`.
-    public static func safetyAppendEntry(paramsJson: String) throws -> String {
-        try safetyAppend(paramsJson: paramsJson)
-    }
-
-    /// `perceptionRecord`.
-    public static func perceptionRecordEntry(paramsJson: String) throws -> String {
-        try perceptionRecord(paramsJson: paramsJson)
-    }
-
-    /// `verifyCustodyChain`: who owns the robot, sale by sale.
-    public static func verifyOwnershipChain(paramsJson: String) throws -> String {
-        try verifyCustodyChain(paramsJson: paramsJson)
+        throw VouchError.Core(message: "the core gave an answer that is not a status result")
     }
 
     /// The robot signs who owns it now and which sale it follows (a
@@ -1422,56 +1279,11 @@ public enum VouchRobotics {
     /// replayed. params: {robotDid, owner, headTransferId?, challenge?,
     /// attestedAt?}; attestedAt is the host clock when left out. Returns the
     /// signed credential JSON.
-    public static func buildCustodyHead(robotSeed: Data, paramsJson: String) throws -> String {
+    public static func buildOwnershipHead(robotSeed: Data, paramsJson: String) throws -> String {
         let params = try objectPart(paramsJson, "paramsJson")
         // Base64 text needs no escaping inside a JSON string.
         let seed = robotSeed.base64EncodedString()
         return try call(name: "build_custody_head", requestJson: "{\"robotSeed\":\"\(seed)\",\"params\":\(params)}")
     }
 
-    /// `buildCustodyHead`.
-    public static func buildOwnershipHead(robotSeed: Data, paramsJson: String) throws -> String {
-        try buildCustodyHead(robotSeed: robotSeed, paramsJson: paramsJson)
-    }
-
-    /// `buildCustodyTransfer`: a relay takes a data bundle in its care.
-    public static func buildBundleCustodyTransfer(seed: Data, paramsJson: String) throws -> String {
-        try buildCustodyTransfer(seed: seed, paramsJson: paramsJson)
-    }
-
-    /// `verifyCustodyTransfer`.
-    public static func verifyBundleCustodyTransfer(paramsJson: String) throws -> String {
-        try verifyCustodyTransfer(paramsJson: paramsJson)
-    }
-
-    /// `custodyChainOk`.
-    public static func bundleCustodyChainOk(paramsJson: String) throws -> String {
-        try custodyChainOk(paramsJson: paramsJson)
-    }
-
-    /// `signPq`: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.
-    public static func signRobotPostQuantum(
-        _ credentialJson: String,
-        ed25519Seed: Data,
-        mldsaSecret: Data,
-        mldsaPublic: Data,
-        created: String
-    ) throws -> String {
-        try signPq(credentialJson, ed25519Seed: ed25519Seed, mldsaSecret: mldsaSecret, mldsaPublic: mldsaPublic, created: created)
-    }
-
-    /// `verifyPq`.
-    public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool {
-        try verifyPq(credentialJson: credentialJson, ed25519Public: ed25519Public, mldsa44Public: mldsa44Public)
-    }
-
-    /// `isPq`.
-    public static func isPostQuantum(credentialJson: String) throws -> Bool {
-        try isPq(credentialJson: credentialJson)
-    }
-
-    /// `migrateToPq`.
-    public static func migrateToPostQuantum(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String) throws -> String {
-        try migrateToPq(credentialJson: credentialJson, ed25519Seed: ed25519Seed, mldsaSecret: mldsaSecret, mldsaPublic: mldsaPublic, created: created)
-    }
 }

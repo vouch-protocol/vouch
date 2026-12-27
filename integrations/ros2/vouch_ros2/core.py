@@ -65,7 +65,7 @@ from vouch.profiles.robotics import (
 )
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 from vouch.profiles.robotics.capability import scope_problems
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryReplayStore, ReplayStoreError
 from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
 from vouch.verifier import verify as verify_credential
 
@@ -765,7 +765,7 @@ def sign_action_request(
     resource: str = DEFAULT_REQUEST_RESOURCE,
     valid_seconds: int = DEFAULT_REQUEST_VALID_SECONDS,
     valid_from: Optional[datetime] = None,
-    parent: Any = None,
+    parent_credential: Any = None,
 ) -> Dict[str, Any]:
     """
     Sign one proposed action as a planner, for the gate in front of ``robot_did``.
@@ -777,7 +777,7 @@ def sign_action_request(
     longer than its ``request.max_valid_seconds``.
 
     A planner the gate does not list passes the operator's grant (or grant
-    chain, root first) as ``parent``; see :func:`sign_operator_grant`.
+    chain, root first) as ``parent_credential``; see :func:`sign_operator_grant`.
     """
     if not isinstance(action, dict):
         raise ActionGateError('the action to sign must be a JSON object')
@@ -791,7 +791,7 @@ def sign_action_request(
         intent=intent,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
-        parent_credential=parent,
+        parent_credential=parent_credential,
     )
 
 
@@ -838,7 +838,7 @@ def sign_operator_grant(
     """
     Sign a grant, as an operator, that lets ``planner_did`` drive ``robot_did``.
 
-    The planner passes the grant as ``parent=`` to :func:`sign_action_request`.
+    The planner passes the grant as ``parent_credential=`` to :func:`sign_action_request`.
     ``physical_scope`` (same shape as the gate's scope) and ``allowed_tasks``
     narrow what the planner may ask for; they can only narrow the robot's own
     limits. Keep ``valid_seconds`` short: an offline robot cannot see a
@@ -960,10 +960,10 @@ class RequestVerifier:
         elif replay_store_path:
             try:
                 self.replay_store = FileReplayStore(replay_store_path)
-            except NonceStoreError as exc:
+            except ReplayStoreError as exc:
                 raise ActionGateError(str(exc)) from exc
         else:
-            self.replay_store = MemoryNonceTracker()
+            self.replay_store = MemoryReplayStore()
             started = now() if now is not None else datetime.now(timezone.utc)
             self.not_before = started.replace(microsecond=0)
         self.robot_scope = dict(robot_scope) if robot_scope else None
@@ -1160,7 +1160,7 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 allow_did_resolution=False,
-                trusted_roots=dict(self.operators),
+                trusted_root=dict(self.operators),
                 key_resolver=self._key_for,
                 mldsa44_key_resolver=self._pq_key,
                 check_status=False,

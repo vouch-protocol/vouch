@@ -19,7 +19,7 @@ from vouch.identity.root_of_trust import (
     AGENT_IDENTITY_TYPE,
     RECOGNIZED_ISSUER_TYPE,
     _sign,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -46,7 +46,7 @@ def chain():
         issuer_did=issuer.did,
         recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY],
     )
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         issuer,
         subject_did=agent.did,
         attributes={"owner": "Acme", "model": "gpt-x", "capabilityClass": "shopping"},
@@ -105,7 +105,7 @@ def test_robot_issuer_scope(chain):
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_ROBOT_IDENTITY]
     )
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         issuer, subject_did=robot.did, attributes={"owner": "Acme", "hardwareRoot": "se-050"}
     )
     result = verify_identity_chain(
@@ -170,7 +170,7 @@ def test_tampered_recognition_rejected(chain):
 def test_identity_from_unrecognized_issuer_rejected(chain):
     """An identity signed by an issuer the root never recognized is rejected."""
     other_issuer = _signer()
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         other_issuer,
         subject_did=chain["agent"].did,
         attributes={"owner": "Impostor"},
@@ -403,15 +403,17 @@ def test_register_recognized_issuer(chain):
     assert chain["issuer"].did in reg.trusted
 
 
-# An Agent Identity Credential's subject MUST NOT be its issuer: the builder
+# An AgentIdentity Identity Credential's subject MUST NOT be its issuer: the builder
 # will not make one, and the chain walk refuses one made by hand.
 def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
     from vouch.identity.root_of_trust import _sign
 
     issuer = chain["issuer"]
     with pytest.raises(ValueError, match="must not be its issuer"):
-        build_agent_identity(issuer, subject_did=issuer.did, attributes={"owner": "Acme"})
-    made = build_agent_identity(
+        build_agent_identity_credential(
+            issuer, subject_did=issuer.did, attributes={"owner": "Acme"}
+        )
+    made = build_agent_identity_credential(
         issuer, subject_did=chain["agent"].did, attributes={"owner": "Acme"}
     )
     made.pop("proof")
@@ -428,9 +430,9 @@ def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
 
 
 def test_an_action_used_twice_has_the_replay_code(chain):
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     without_id = {k: v for k, v in chain["action"].items() if k not in ("id", "proof")}
     without_id = _sign(chain["agent"], without_id)
     for action in (chain["action"], without_id):

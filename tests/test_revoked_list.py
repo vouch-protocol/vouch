@@ -33,7 +33,7 @@ from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.keys import KeyManager
 from vouch.policy import Policy, _revoked, load_policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "revoked-list"
 posix = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
@@ -56,7 +56,7 @@ def test_the_shared_cases(case):
     # The same through the verifier people call.
     outcome = vouch.Verifier.verify(
         VECTOR["credential"],
-        trusted_roots=VECTOR["trustedRoots"],
+        trusted_root=VECTOR["trustedRoots"],
         key_resolver=VECTOR["resolvedKeys"].get,
         now=datetime.fromisoformat(VECTOR["now"].replace("Z", "+00:00")),
         replay_store=False,
@@ -119,7 +119,7 @@ class World:
     call = Call("read", "reports/q3")
 
     def guard(self, policy=None, **kw):
-        kw.setdefault("replay_store", MemoryNonceTracker())
+        kw.setdefault("replay_store", MemoryReplayStore())
         return Guard(policy or load_policy(str(self.policy)), **kw)
 
 
@@ -1000,7 +1000,7 @@ def test_a_company_at_a_domain_can_take_its_grant_back(world, run, monkeypatch):
     monkeypatch.setenv("VOUCH_DID", keys.did)
     reset_default_signer()
     intent = {"action": "read", "resource": "reports", "delegatee": world.helper}
-    both = resolve_signer().sign_hybrid(intent, valid_seconds=600)
+    both = resolve_signer().sign_post_quantum(intent, valid_seconds=600)
     reset_default_signer()
     assert len(both["proof"]) == 2
     assert run("revoke", world.file("both.json", both))[0] == 0
@@ -1278,7 +1278,7 @@ def test_the_one_line_verify_takes_a_list_beside_the_policy_s(world):
     own = json.dumps({"version": 1, "revoked": [{"did": world.agent}]})
 
     def why(**options):
-        options = {"trusted_roots": [world.company], "replay_store": False, **options}
+        options = {"trusted_root": [world.company], "replay_store": False, **options}
         return vouch.verify(signed, **options).reason
 
     assert why(revoked_list=other) is None

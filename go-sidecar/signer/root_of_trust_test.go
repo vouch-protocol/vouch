@@ -136,7 +136,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		t.Fatalf("BuildRecognizedIssuer: %v", err)
 	}
 
-	identity, err := BuildAgentIdentity(issuerSigner, AgentIdentityOptions{
+	identity, err := BuildAgentIdentityCredential(issuerSigner, BuildAgentIdentityCredentialOptions{
 		SubjectDID: agentSigner.DID(),
 		Attributes: map[string]any{
 			"owner":           "Acme",
@@ -149,7 +149,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		CredentialID: "urn:uuid:33333333-3333-3333-3333-333333333333",
 	})
 	if err != nil {
-		t.Fatalf("BuildAgentIdentity: %v", err)
+		t.Fatalf("BuildAgentIdentityCredential: %v", err)
 	}
 
 	cases := []struct {
@@ -249,7 +249,7 @@ func TestIdentityChainActionAcceptedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}})
+	ident, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}})
 	if err != nil {
 		t.Fatal(err)
 	}

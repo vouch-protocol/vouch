@@ -60,7 +60,7 @@ namespace name42 { using vouch::media::sign_image_native; }
 namespace name43 { using vouch::multikey::encode_ed25519_public; }
 namespace name44 { using vouch::parse_protocol_time; }
 namespace name45 { using vouch::recovery_split_identity; }
-namespace name46 { using vouch::robotics::mint_identity; }
+namespace name46 { using vouch::robotics::mint_robot_identity; }
 namespace name47 { using vouch::root_of_trust::verify_identity_chain; }
 namespace name48 { using vouch::safe_fetch_json; }
 namespace name49 { using vouch::sign_dual; }
