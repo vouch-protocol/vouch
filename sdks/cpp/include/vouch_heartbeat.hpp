@@ -652,6 +652,9 @@ struct HeartbeatBeats {
       std::lock_guard<std::mutex> lock(beats->mutex);
       if (beats->timed) throw VouchError("This agent's heartbeats already run on a timer");
       beats->timed = true;
+      // The first beat runs here: a handler that stops the heartbeats from it
+      // must not wait for this very call.
+      beats->timer = std::this_thread::get_id();
     }
     bool resend = false;
     tell(on_problem, beats->beat(send, resend));
@@ -662,16 +665,23 @@ struct HeartbeatBeats {
       beats->changed.notify_all();
       return;
     }
-    std::thread thread([beats, send, on_problem, wait, resend]() mutable {
-      std::unique_lock<std::mutex> held(beats->mutex);
-      while (!beats->changed.wait_for(held, wait, [&] { return beats->stopped; })) {
-        held.unlock();
-        tell(on_problem, beats->beat(send, resend));
-        held.lock();
-      }
-      beats->finished = true;
-      beats->changed.notify_all();
-    });
+    std::thread thread;
+    try {
+      thread = std::thread([beats, send, on_problem, wait, resend]() mutable {
+        std::unique_lock<std::mutex> held(beats->mutex);
+        while (!beats->changed.wait_for(held, wait, [&] { return beats->stopped; })) {
+          held.unlock();
+          tell(on_problem, beats->beat(send, resend));
+          held.lock();
+        }
+        beats->finished = true;
+        beats->changed.notify_all();
+      });
+    } catch (...) {
+      // No thread: no timer runs, so the agent may start one again.
+      beats->timed = false;
+      throw VouchError("cannot start the heartbeat thread");
+    }
     beats->timer = thread.get_id();
     thread.detach();
   }

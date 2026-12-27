@@ -538,7 +538,7 @@ public partial class VouchAgent
     {
         if (!(double.IsFinite(every) && every > 0))
             throw new VouchException("every must be a number of seconds above 0");
-        int wait = (int)Math.Clamp(every * 1000, 1, int.MaxValue);
+        TimeSpan wait = TimeSpan.FromMilliseconds(Math.Clamp(every * 1000, 1, TimeSpan.MaxValue.TotalMilliseconds / 2));
         var stop = new ManualResetEventSlim();
         var first = new ManualResetEventSlim();
         lock (BeatsLock)
@@ -556,12 +556,24 @@ public partial class VouchAgent
                 {
                     first.Set();
                 }
-                while (!stop.Wait(wait)) Tell(onProblem, Beat(beats, send));
+                while (!Waited(stop, wait)) Tell(onProblem, Beat(beats, send));
             })
             { IsBackground = true, Name = "vouch-heartbeats" };
             beats.Timer.Start();
         }
         first.Wait();
+    }
+
+    // Wait the whole interval, or until stopped (then true). One wait takes at
+    // most about 24 days, so a longer interval waits in parts.
+    private static bool Waited(ManualResetEventSlim stop, TimeSpan wait)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (TimeSpan left = wait; left > TimeSpan.Zero; left = wait - clock.Elapsed)
+        {
+            if (stop.Wait(left.TotalMilliseconds >= int.MaxValue ? TimeSpan.FromMilliseconds(int.MaxValue - 1) : left)) return true;
+        }
+        return false;
     }
 
     private static void Tell(Action<string>? onProblem, string? problem)

@@ -839,6 +839,30 @@ static void sdk_and_attacks() {
     agent.stop_heartbeats();
     check(true, "an odd error from the sender ends nothing");
   }
+  {
+    // A handler that stops the heartbeats, on the first beat (the caller's
+    // thread) and on a later one (the timer's thread), ends them at once.
+    vouch::Agent agent = vouch::Agent::create();
+    std::atomic<int> sent{0};
+    agent.start_heartbeats(
+        "did:web:vitals.example.com",
+        [&](const std::string&) -> std::string {
+          sent++;
+          throw std::runtime_error("no network here");
+        },
+        60, [&](const std::string&) { agent.stop_heartbeats(); });
+    check(sent == 1 && agent.live_pass().empty(), "stopping from the first beat's handler ends the timer");
+    std::atomic<int> beats{0};
+    agent.start_heartbeats(
+        "did:web:vitals.example.com",
+        [&](const std::string&) -> std::string { throw std::runtime_error("no network here"); }, 0.02,
+        [&](const std::string&) {
+          if (++beats == 2) agent.stop_heartbeats();
+        });
+    std::this_thread::sleep_for(Ms(200));
+    check(beats == 2, "stopping from the timer's handler ends the timer");
+    agent.stop_heartbeats();
+  }
   const auto lapsed = beats_against("{\"ok\": false, \"reasons\": [\"session_lapsed\"]}", problems);
   check(lapsed.size() >= 2 && lapsed[0].first != lapsed[1].first, "a lapsed session is followed by a new one");
 }

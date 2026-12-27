@@ -969,11 +969,18 @@ public class HeartbeatSdkTests : IDisposable
     public void AVeryLongIntervalKeepsTheFirstLivePass()
     {
         var a = Agent();
+        int sent = 0;
         a.StartHeartbeats(
             Heartbeats.Elsewhere,
-            _ => new JsonObject { ["ok"] = true, ["livePass"] = new JsonObject { ["id"] = "p", ["validUntil"] = "2999-01-01T00:00:00Z" } },
+            _ =>
+            {
+                Interlocked.Increment(ref sent);
+                return new JsonObject { ["ok"] = true, ["livePass"] = new JsonObject { ["id"] = "p", ["validUntil"] = "2999-01-01T00:00:00Z" } };
+            },
             every: 1e12);
         Assert.Equal("p", a.LivePass!["id"]!.GetValue<string>());
+        Thread.Sleep(300);
+        Assert.Equal(1, Volatile.Read(ref sent));
         a.StopHeartbeats();
     }
 
