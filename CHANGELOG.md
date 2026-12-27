@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Data folder: a vitals service keeps its key and state in `~/.vouch/vitals` (it was `~/.vouch/validator`). Move the old folder there before you start `vouch vitals`, for example `mv ~/.vouch/validator ~/.vouch/vitals`. If you skip this, the service starts with a new key and forgets its sessions.
   - On the wire: the HTTP header `Vouch-Session-Voucher` is `Vouch-Live-Pass`, the MCP `_meta` key is `com.vouch-protocol/live-pass`, the credential type is `LivePass`, the server route `/vouchers/...` is `/live-passes/...`, and `/healthz` names the service under `vitals`.
   - Refusal codes: `voucher_*` codes are `live_pass_*`, for example `live_pass_expired`.
+  - Python modules and names: `vouch.heartbeat.validator` is `vouch.heartbeat.vitals`, `vouch.heartbeat.voucher` is `vouch.heartbeat.live_pass`, `vouch.servers.validator` is `vouch.servers.vitals`, `ValidatorSetupError` is `VitalsSetupError`, `verify_session_voucher_quorum` is `verify_live_pass_quorum`, and arguments such as `validator_did` and `expected_validators` are `vitals_did` and `expected_vitals`. The answer to `POST /heartbeat` gives `live_pass` (it was `session_voucher`).
   - Telemetry: the span `vouch.voucher.verify` is `vouch.live_pass.verify`, the event `vouch.voucher.issued` is `vouch.live_pass.issued`, and the attribute `vouch.heartbeat.validator` is `vouch.heartbeat.vitals`.
 
 - **Update every guard and verifier that shares a replay store.** They then all keep each entry for the same time.
