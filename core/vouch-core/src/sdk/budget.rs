@@ -3,7 +3,7 @@
 //! A budget credential caps what an agent may spend per payment, day, month
 //! and payee. The person with the money signs it, and whoever takes the
 //! payment checks it and counts what was spent in a
-//! [`LimitStore`](super::limits::LimitStore). Every amount is decimal text,
+//! [`LimitStore`]. Every amount is decimal text,
 //! such as `"49.90"`.
 //!
 //! ```

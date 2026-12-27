@@ -3,7 +3,7 @@
 //! A pace epoch says how fast permission fades. A quorum of holders signs it,
 //! and every verifier applies it. The same fading decides whether a set of
 //! model weights may be loaded, and how far. [`PaceKeeper`] keeps the pace in
-//! force in a [`LimitStore`](super::limits::LimitStore), so an older or slower
+//! force in a [`LimitStore`], so an older or slower
 //! pace never comes back after a restart.
 //!
 //! The rules are those of `vouch.profiles.pacing.pace` and `load_auth` in

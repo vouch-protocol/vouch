@@ -3,7 +3,7 @@
 //! [`ReputationLedger`] collects receipts that others signed about an agent
 //! and works out the same score everyone else would from them.
 //! [`ReputationEngine`] keeps a simple score of your own in a
-//! [`LimitStore`](super::limits::LimitStore): it goes up with success and
+//! [`LimitStore`]: it goes up with success and
 //! down with failure. A store that cannot answer is an error, never a middle
 //! score.
 //!
