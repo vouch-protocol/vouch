@@ -80,6 +80,29 @@ public final class Decision {
         return new Decision(d, null);
     }
 
+    /** The note of that refusal, the same in every language. */
+    static final String AUDIT_NOTE = "audit_not_written";
+
+    /** The refusal when the policy requires an entry in the audit trail and it could not be written. */
+    static Decision auditNotWritten(Decision was) {
+        String reason = GuardReason.AUDIT_NOT_WRITTEN;
+        String help;
+        try {
+            help = Vouch.helpFor(reason, null);
+        } catch (RuntimeException | LinkageError e) {
+            help = null; // no library, so no help either
+        }
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("allowed", false);
+        d.put("reason", reason);
+        d.put("help", help);
+        d.put("note", AUDIT_NOTE);
+        d.put("issuer", was.issuer);
+        d.put("tier", was.tier);
+        d.put("log", "DENY   -  -  -  " + reason + " [" + AUDIT_NOTE + "]");
+        return new Decision(d, null);
+    }
+
     /** Text that stays on one short line of a log, or a stand-in for it. */
     static String printable(String text) {
         if (text == null) {

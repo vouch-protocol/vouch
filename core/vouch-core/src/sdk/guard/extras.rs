@@ -39,7 +39,8 @@ impl Guard {
         amount: Option<&str>,
     ) -> Decision {
         const UNREADABLE: &str = "the tool call cannot be read";
-        self.spanned("openai", &Value::Null, || -> Answer {
+        // The call as the trail shows it: never its arguments.
+        self.spanned_seen("openai", &Value::Null, |seen| -> Answer {
             let mut asked = (self.core)(&json!({
                 "fn": "openaiCall",
                 "toolCall": tool_call,
@@ -51,6 +52,7 @@ impl Guard {
                 Err(UNREADABLE)?;
             }
             let arguments = asked["arguments"].take();
+            *seen = super::shown_call(&asked["call"]);
             let (mut decision, line) = self.decide(credential, &asked["call"])?;
             if decision.allowed {
                 decision.arguments = Some(arguments);

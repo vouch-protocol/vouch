@@ -63,6 +63,12 @@ final class FakeCore implements GuardNative.Core {
         return give(answers.size() > 1 ? answers.poll() : answers.peek());
     }
 
+    /** A guard over this core records nothing: its policy is not one the real core reads. */
+    @Override
+    public String guardAudit(String request) {
+        return "{\"policyId\":null,\"path\":null,\"required\":false,\"named\":false,\"ok\":false,\"say\":null,\"error\":null}";
+    }
+
     /** The requests of one kind that came. */
     List<Map<String, Object>> asked(String fn) {
         List<Map<String, Object>> out = new ArrayList<>();

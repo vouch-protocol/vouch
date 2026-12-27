@@ -225,6 +225,10 @@
       "help": "This server is busy checking other calls from the same issuer. Wait a moment, then send the call again.",
       "area": "guard"
     },
+    "audit not written": {
+      "help": "This server must record every call in its audit trail, and it could not record this one, so the call did not run. Try again later, and if it keeps happening, ask the owner of this server to check where its audit trail is kept.",
+      "area": "guard"
+    },
     "no live session": {
       "help": "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
       "area": "guard"

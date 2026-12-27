@@ -45,6 +45,9 @@ const (
 	GuardReasonLowTrust               = "trust below threshold"
 	GuardReasonIntentNotFresh         = "intent not fresh"
 	GuardReasonAuthorityNotFresh      = "authority not fresh"
+	// GuardReasonAuditNotWritten: the policy requires an audit entry for
+	// every call, and this call's could not be written.
+	GuardReasonAuditNotWritten = "audit not written"
 
 	GuardDetailNotJSON          = "not valid JSON"
 	GuardDetailTooDeep          = "nested too deeply"
@@ -265,6 +268,14 @@ type GuardPolicy struct {
 	// NewGuard refuses a Redis URL unless WithGuardReplayStore gives a
 	// shared store.
 	ReplayStore string
+	// PolicyText is the policy's JSON text (policy.Policy.GuardPolicy sets
+	// it). Its "audit" member says where the guard records each decision,
+	// and the trail names the policy by a hash of it. Empty for a policy
+	// built here in code: the guard then records with the defaults.
+	PolicyText string
+	// PolicyFile is the whole path of the policy's file, or "" for none. The
+	// guard records next to it, else in the current folder.
+	PolicyFile string
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -516,6 +527,11 @@ type Guard struct {
 	// How many fenceNotes holds, so rules of an embedder's own that return a
 	// new note for every call cannot grow it without end.
 	fenceNoteCount atomic.Int64
+
+	// audit is the setting WithAudit gave, nil for the policy's.
+	audit *Audit
+	// recording is where the guard records each decision, nil when off.
+	recording *recording
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -635,6 +651,9 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		// TypeScript, so two guards never both accept one credential.
 		g.store = DefaultReplayStore()
 	}
+	if err := g.startRecording(); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
@@ -657,6 +676,7 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 				decision.Code, _ = help.CodeFor(decision.Reason, decision.Detail)
 			}
 		}
+		decision = g.recorded(decision, auditCall{action: call.Action, resource: call.Resource})
 		g.log(decision, call)
 		end(decision)
 	}()
@@ -1798,6 +1818,21 @@ func loggable(text string) string {
 func printableASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// shownResource is the core's rule for whether an audit entry shows a
+// resource a template made: at most 128 printable characters, letters of any
+// language included (test-vectors/guard-audit, "shown").
+func shownResource(s string) bool {
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
 			return false
 		}
 	}

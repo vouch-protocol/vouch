@@ -37,25 +37,21 @@ INTENT = {
 }
 
 
-def _console_entry() -> Optional[str]:
-    """The installed ``vouch`` script: beside this Python first, then on PATH."""
+def _console_entry() -> List[str]:
+    """The ``vouch`` command of this Python: the script installed beside it,
+    else ``python -m vouch.cli``. Never another ``vouch`` that happens to be
+    first on PATH, which may run another Python."""
     here = Path(sys.executable).parent
     for name in ("vouch", "vouch.exe"):
         candidate = here / name
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return shutil.which("vouch")
+            return [str(candidate)]
+    return [sys.executable, "-m", "vouch.cli"]
 
 
 @pytest.fixture(scope="module")
-def vouch_command() -> str:
-    command = _console_entry()
-    if command is None:
-        message = "the vouch console script is not installed (pip install -e .)"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    return command
+def vouch_command() -> List[str]:
+    return _console_entry()
 
 
 def _env(home: Path) -> Dict[str, str]:
@@ -125,7 +121,7 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
     out.mkdir()
     env = _env(home)
 
-    argv = [vouch_command, "onboard", "--quick", "--out-dir", str(out)]
+    argv = [*vouch_command, "onboard", "--quick", "--out-dir", str(out)]
     if post_quantum:
         argv.append("--post-quantum")
     wizard = subprocess.run(
@@ -150,7 +146,7 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
     # The printed command, as printed, on a free port.
     port = _free_port()
     sidecar = subprocess.Popen(
-        [vouch_command] + command[1:] + ["--port", str(port)],
+        vouch_command + command[1:] + ["--port", str(port)],
         cwd=out,
         env=env,
         stdin=subprocess.DEVNULL,

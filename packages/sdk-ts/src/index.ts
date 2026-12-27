@@ -202,6 +202,8 @@ export type {
   Resource,
   Amount,
   EpochSource,
+  AuditOptions,
+  AuditSetting,
   RevocationCheck,
   CheckAgentCardOptions,
   CheckToolCallOptions,
@@ -209,6 +211,9 @@ export type {
   HasuraWebhookOptions,
   RoleMapping,
 } from './guard/index';
+// Every decision recorded in an audit trail by default (new in 4.5.0): the
+// refusal when the policy requires an entry and it could not be written.
+export { REASON_AUDIT_NOT_WRITTEN } from './guard/index';
 // Which DIDs are revoked: a registry of your own and the domain's published list.
 export {
   RevocationRegistry,
@@ -275,6 +280,7 @@ export type {
   SigningPolicy,
   HeartbeatPolicy,
   VitalsPolicy,
+  AuditPolicy,
 } from './policy/index';
 export {
   MemoryKeyStore,

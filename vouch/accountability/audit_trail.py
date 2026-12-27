@@ -767,6 +767,11 @@ class AuditTrail:
         self._opened_head = self.head
 
     @property
+    def path(self) -> Optional[str]:
+        """The file the trail is kept in, or None for one in memory."""
+        return self._path or None
+
+    @property
     def head(self) -> str:
         """The hash of the newest entry: what a signed export commits to."""
         return self._entries[-1].entry_hash if self._entries else GENESIS_HASH

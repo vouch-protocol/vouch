@@ -53,7 +53,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'ix.',
     title: 'Agent Security & Accountability',
-    body: 'A lethal-trifecta linter that refuses a capability set holding private data, untrusted input, and an exfiltration vector at once; signed tool descriptors with rug-pull detection; a tamper-evident audit trail; and a budget credential that checks a payment against an AP2 mandate or x402 challenge.',
+    body: 'A lethal-trifecta linter that refuses a capability set holding private data, untrusted input, and an exfiltration vector at once; signed tool descriptors with rug-pull detection; audit by default, where every guard in every SDK, the sidecar and the MCP guard records each decision in a tamper-evident trail; and a budget credential that checks a payment against an AP2 mandate or x402 challenge.',
     spec: 'Guards & Accountability',
   },
   {

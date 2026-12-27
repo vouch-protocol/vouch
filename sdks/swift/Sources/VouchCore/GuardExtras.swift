@@ -304,7 +304,7 @@ public struct HasuraWebhook: Sendable {
             let asked = try gate.core.askGuard(request)
             guard let call = asked["call"] else { return refused }
             let decision = gate.spanned("hasura", call) {
-                gate.settled { try gate.decide(asked["credential"]?.string, call) }
+                gate.settled({ Guard.shown(call) }) { try gate.decide(asked["credential"]?.string, call) }
             }
             let answer = try session(
                 .object([

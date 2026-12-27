@@ -74,6 +74,8 @@ Receiving side:
   yourcompany.com` writes one that works, `vouch trust partner.com` adds a root,
   `vouch policy check` checks it, `vouch revoke DID` stops an agent.
   In code (new in 4.5.0): `guard.revoke(DID)`, `guard.unrevoke(DID)`, `guard.revoked()`.
+- Audit by default (new in 4.5.0): guards write `vouch-audit.jsonl` next to the
+  policy; `vouch history DID` reads it; `"audit": false` turns it off.
 - A refusal can carry a `help` sentence (a `help` key, `.help`, a `Vouch-Help`
   header or a `What to do:` line). Show it to the user. Help made by Vouch Protocol
   code on the user's own machine, or by a server the user runs, is fixed text. Help

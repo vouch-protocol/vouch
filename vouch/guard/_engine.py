@@ -118,6 +118,9 @@ REASON_DID_NOT_VERIFY = "credential did not verify"
 REASON_MISMATCH = "credential does not match request"
 REASON_ALREADY_USED = "credential already used"
 REASON_REVOKED = "credential revoked"
+#: The policy requires an audit entry for each call, and this one could not
+#: be written (new in 4.5.0).
+REASON_AUDIT_NOT_WRITTEN = "audit not written"
 REASON_SUSPENDED = "credential suspended"
 REASON_STATUS_UNAVAILABLE = "revocation status unavailable"
 REASON_GRANT_REVOKED = "grant revoked"
@@ -212,6 +215,7 @@ REASONS = (
     REASON_LOW_TRUST,
     REASON_AUTHORITY,
     REASON_INTENT,
+    REASON_AUDIT_NOT_WRITTEN,
     *_RULE_REASONS,
 )
 
@@ -493,9 +497,20 @@ class Guard:
         for a DID asked with no live pass). Otherwise it runs only when
         ``epochs`` is given, so a guard that verifies offline with nothing
         live needs nothing.
+      audit: where the guard records each decision (new in 4.5.0). By
+        default it writes one entry for each decision, allowed or refused,
+        to ``vouch-audit.jsonl`` next to the policy file (or in the current
+        folder), before the answer goes back, as the policy's ``audit``
+        says. This wins over the policy: ``False`` records nothing, a path
+        (or a :class:`vouch.AuditTrail` kept in a file) records there, and
+        ``{"file": ..., "required": True}`` also refuses a call whose entry
+        could not be written (``audit not written``), and waits until each
+        entry is saved to disk. Read it with ``vouch history <DID>``. Entries
+        never hold call arguments or secrets.
 
     Raises:
-      PolicyError: the policy cannot protect anything as written.
+      PolicyError: the policy cannot protect anything as written, or a file
+        named for the audit trail cannot be written.
 
     Example:
       ```python
@@ -529,6 +544,7 @@ class Guard:
         escrow_key: Any = None,
         last_pulse: Optional[Callable[[str], Optional[str]]] = None,
         epochs: Optional[Any] = None,
+        audit: Any = None,
     ) -> None:
         self._escrow_key = escrow_key
         self._last_pulse = last_pulse
@@ -591,6 +607,9 @@ class Guard:
         # cannot be used stops the start; later it refuses every call.
         self._revoked = RevokedList.of(policy)
         self._revoked_count = self._revoked.at_start() if self._revoked is not None else 0
+        # Where each decision is recorded. A file named on purpose that
+        # cannot be written stops the start.
+        self._audit = _start_audit(policy, audit)
         net = policy.network
         self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
         self._documents = DidDocumentCache()
@@ -631,6 +650,12 @@ class Guard:
     def replay_store(self) -> Any:
         """Where used credentials are remembered (network.replayStore)."""
         return self._store
+
+    @property
+    def audit_path(self) -> Optional[str]:
+        """The file this guard records each decision in (new in 4.5.0), or
+        None when recording is off."""
+        return self._audit.path if self._audit is not None else None
 
     @property
     def checks_workspace(self) -> bool:
@@ -767,8 +792,35 @@ class Guard:
             decision = self._decide(credential, call, single_use=single_use, then=then)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
+        recorded = self._recorded(decision, call)
+        if decision.allowed and not recorded.allowed and (call.consume or single_use):
+            # Refused because its entry could not be written: the call never
+            # ran, so the credential is left unused, to be sent again.
+            self._unmark(credential)
+        decision = recorded
         self._log(decision, call)
         return decision
+
+    def _refused_early(self, decision: Decision, call: Call) -> Decision:
+        """A refusal an adapter gives before it asks this guard (a request or
+        tool call it cannot read): recorded in the audit trail and logged as
+        one line, as the guard's own refusals are."""
+        decision = self._recorded(decision, call)
+        self._log(decision, call)
+        return decision
+
+    def _recorded(self, decision: Decision, call: Call) -> Decision:
+        """Write the decision to the audit trail, before it goes back. When
+        the policy requires an entry and it could not be written, the answer
+        is a refusal."""
+        audit = self._audit
+        if audit is None or not (audit.on or audit.required):
+            return decision
+        if audit.write(decision, call, self._now()):
+            return decision
+        if not audit.required:
+            return decision
+        return _deny(REASON_AUDIT_NOT_WRITTEN, issuer=decision.issuer, note="audit_not_written")
 
     async def acheck(self, credential: Any, call: Call) -> Decision:
         """:meth:`check` on this guard's own bounded worker pool, after the
@@ -785,7 +837,7 @@ class Guard:
         if busy is not None:
             from vouch import telemetry
 
-            decision = _deny(busy)
+            decision = self._recorded(_deny(busy), call)
             self._log(decision, call)
             if telemetry.enabled():
                 with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
@@ -1413,6 +1465,24 @@ class Guard:
             close()
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(first_use).__name__)
 
+    def _unmark(self, raw: Any) -> None:
+        """Take back the mark of a credential whose call was refused after it
+        was marked. A replay store without ``_release_sync`` (one of your own)
+        keeps it marked."""
+        from vouch.verifier import replay_identity
+
+        release = getattr(self._store, "_release_sync", None)
+        credential, _problem = _parse_credential(raw, self._policy.credential.max_bytes)
+        if not callable(release) or credential is None:
+            return
+        try:
+            key, _until = replay_identity(
+                credential, self._policy.credential.clock_skew, self._now()
+            )
+            release(key)
+        except Exception as exc:  # noqa: BLE001 - the refusal stands either way
+            logger.debug("the credential stays marked used: %s", type(exc).__name__)
+
     def _log(self, decision: Decision, call: Call) -> None:
         args = call.log_args
         if decision.allowed:
@@ -1537,11 +1607,176 @@ def _first_allowed(line: Tuple[Any, ...]) -> None:
         pass
 
 
+audit_logger = logging.getLogger("vouch.audit")
+
+
+class _Recording:
+    """Where a running guard records: the trail, whether an entry is
+    required, the policy's id, and whether the default place could be
+    written at start."""
+
+    __slots__ = ("path", "required", "policy_id", "on")
+
+    def __init__(self, path: str, required: bool, policy_id: str, on: bool) -> None:
+        self.path = path
+        self.required = required
+        self.policy_id = policy_id
+        self.on = on
+
+    def write(self, decision: Decision, call: Call, now: datetime) -> bool:
+        """Write one entry through the core's trail writer, the same one
+        every SDK uses. True when it was written. It never raises."""
+        from vouch._corecall import call as core_call
+
+        shown: Dict[str, Any] = {"action": call.action}
+        if call.log_args is not None or call.log_resource is not None:
+            # An adapter that has the arguments says what may be shown of
+            # what the call acts on: never the arguments themselves.
+            shown["logResource"] = call.log_resource
+        else:
+            shown["resource"] = call.resource
+        passport = decision.passport
+        seen = None
+        if passport is not None:
+            found = {
+                "iss": getattr(passport, "iss", None),
+                "credentialId": getattr(passport, "credential_id", None),
+            }
+            seen = {k: v for k, v in found.items() if isinstance(v, str) and v}
+        try:
+            answer = core_call(
+                "guard_audit",
+                {
+                    "fn": "record",
+                    "path": self.path,
+                    "now": timefmt.format_protocol_time(now),
+                    "policyId": self.policy_id,
+                    "call": shown,
+                    "decision": {
+                        "allowed": bool(decision.allowed),
+                        "reason": decision.reason,
+                        "code": decision.code,
+                        "issuer": decision.issuer if isinstance(decision.issuer, str) else None,
+                        "ruleId": decision.rule_id if isinstance(decision.rule_id, str) else None,
+                        "passport": seen,
+                    },
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - not written; said here
+            audit_logger.warning(
+                "Vouch Protocol cannot record decisions in %s (%s).", self.path, type(exc).__name__
+            )
+            return False
+        _say(answer.get("say"))
+        return answer.get("written") is True
+
+
+def _say(say: Any) -> None:
+    """Log what the core has to say about the trail, at its level."""
+    if isinstance(say, dict) and isinstance(say.get("text"), str):
+        level = logging.WARNING if say.get("level") == "warning" else logging.INFO
+        audit_logger.log(level, "%s", say["text"])
+
+
+def _audit_given(audit: Any) -> Any:
+    """The ``audit=`` setting as the core reads it."""
+    if audit is None or isinstance(audit, bool):
+        return audit
+    if isinstance(audit, (str, os.PathLike)):
+        return os.fspath(audit)
+    if isinstance(audit, Mapping):
+        return {k: (os.fspath(v) if isinstance(v, os.PathLike) else v) for k, v in audit.items()}
+    from vouch.accountability.audit_trail import AuditTrail
+
+    if isinstance(audit, AuditTrail) and audit.path:
+        return audit.path
+    raise PolicyError(
+        "audit takes False, a file's path, an AuditTrail kept in a file, or "
+        '{"file": ..., "required": True}'
+    )
+
+
+def _policy_text(policy: Policy) -> str:
+    """The policy as JSON the core reads: every default filled in. A Redis
+    replay store's address is never shown, so any address stands for it."""
+    document = policy.to_dict()
+    network = document.get("network")
+    if isinstance(network, dict) and network.get("replayStore") == "<url>":
+        network["replayStore"] = "redis://replay-store"
+    return json.dumps(document)
+
+
+def _policy_file(policy: Policy) -> Optional[str]:
+    return policy.file or (None if policy.source.startswith("<") else policy.source)
+
+
+def audit_place(policy: Optional[Policy] = None, audit: Any = None) -> Optional[str]:
+    """The file a guard with this policy records in, worked out without
+    touching any file, or None when recording is off. With no policy, the
+    place for rules written in code: ``vouch-audit.jsonl`` in the current
+    folder."""
+    from vouch._corecall import call as core_call
+
+    if policy is None:
+        policy = Policy()
+    answer = core_call(
+        "guard_audit",
+        {
+            "fn": "place",
+            "policy": _policy_text(policy),
+            "policyFile": _policy_file(policy),
+            "folder": _here(),
+            "given": _audit_given(audit),
+        },
+    )
+    path = answer.get("path")
+    return path if isinstance(path, str) else None
+
+
+def _here() -> Optional[str]:
+    """The current folder, or None when it was removed (a policy file's
+    folder is then the one that counts)."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return None
+
+
+def _start_audit(policy: Policy, audit: Any) -> Optional[_Recording]:
+    """Where the guard records, checked once: None when it is off."""
+    from vouch._corecall import call as core_call
+
+    file = _policy_file(policy)
+    try:
+        answer = core_call(
+            "guard_audit",
+            {
+                "fn": "start",
+                "policy": _policy_text(policy),
+                "policyFile": file,
+                "folder": _here(),
+                "given": _audit_given(audit),
+            },
+        )
+    except ValueError as exc:
+        raise PolicyError(str(exc)) from None
+    if isinstance(answer.get("error"), str):
+        raise PolicyError(answer["error"])
+    _say(answer.get("say"))
+    path = answer.get("path")
+    if not isinstance(path, str):
+        return None
+    return _Recording(
+        path, answer.get("required") is True, str(answer.get("policyId")), answer.get("ok") is True
+    )
+
+
 def short_resource(value: Any) -> Optional[str]:
     """What an allowed log line shows a call acts on: ``value`` when it is
     printable text of at most 128 characters, else None. Every Python adapter
-    uses this one rule. Printable letters from any language are shown (the
-    TypeScript guard shows plain ASCII only)."""
+    uses this one rule, the same as the core and every SDK
+    (test-vectors/guard-audit, "shown"): printable letters from any language
+    are shown."""
     if isinstance(value, str) and len(value) <= 128 and value.isprintable():
         return value
     return None
