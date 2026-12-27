@@ -117,3 +117,7 @@ For mobile, vendor the generated bindings + the Rust crate into the app package
 and compile on the build server. An EAS build needs an
 `eas-build-pre-install` hook to install the Rust toolchain (rustup + the Android
 targets + cargo-ndk) so the core compiles for the device.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. With the `sdk` feature, the Rust SDK has `sdk::BudgetVerifier`, `sdk::FileLimitStore`, `sdk::PaceKeeper`, `sdk::ReputationEngine`, `sdk::compile_task`, `sdk::TaskGrantGuard` and `sdk::IssuingEpochs`. The names match Python's, and so do the refusal words. The guide is at https://vouch-protocol.org/help/#limits-every-language

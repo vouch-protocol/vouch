@@ -216,3 +216,9 @@ Console.WriteLine(trail.Verify()); // {"ok":true, ...}
 The xUnit suite includes a cross-implementation test: .NET verifies the shared
 `eddsa-jcs-2022` vector and reproduces its exact `proofValue` through the native
 core. A proof built here verifies in every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.CompileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
