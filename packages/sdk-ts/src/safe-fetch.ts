@@ -49,7 +49,16 @@ export interface SafeFetchOptions {
   lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
   /** The Accept header (default `application/did+json, application/json`). */
   accept?: string;
+  /**
+   * The answer must say where it ends, by Content-Length or chunks (Node).
+   * Set for a did:webvh log and a status list, so one cut short by a dropped
+   * connection cannot pass as whole. Default false.
+   */
+  framed?: boolean;
 }
+
+/** Why an answer that must say where it ends, and does not, is refused. */
+const UNFRAMED = 'the answer has no Content-Length and is not chunked';
 
 /** The Accept header sent when the caller names none. */
 export const DEFAULT_ACCEPT = 'application/did+json, application/json';
@@ -240,7 +249,7 @@ export async function safeFetchBytes(url: string, opts: SafeFetchOptions = {}): 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_FETCH_MAX_BYTES;
   const accept = opts.accept ?? DEFAULT_ACCEPT;
-  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll, accept);
+  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll, accept, opts.framed ?? false);
   return platformFetch(u, timeoutMs, maxBytes, accept);
 }
 
@@ -253,7 +262,8 @@ async function nodeFetch(
   timeoutMs: number,
   maxBytes: number,
   lookup: (host: string) => Promise<Array<{ address: string; family: number }>>,
-  accept: string
+  accept: string,
+  framed: boolean
 ): Promise<Uint8Array> {
   const deadline = Date.now() + timeoutMs;
   const host = hostOf(u);
@@ -284,7 +294,7 @@ async function nodeFetch(
     address = answers[0].address;
     family = answers[0].family === 6 ? 6 : 4;
   }
-  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes, {}, accept);
+  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes, {}, accept, framed);
 }
 
 /**
@@ -301,7 +311,8 @@ export function connectAndRead(
   timeoutMs: number,
   maxBytes: number,
   tls: { ca?: string | Buffer } = {},
-  accept: string = DEFAULT_ACCEPT
+  accept: string = DEFAULT_ACCEPT,
+  framed = false
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -330,6 +341,8 @@ export function connectAndRead(
       } as https.RequestOptions,
       (res) => {
         if (res.statusCode !== 200) return fail('the server did not answer 200', res.statusCode);
+        const chunked = /^chunked$/i.test(String(res.headers['transfer-encoding'] ?? '').trim());
+        if (framed && res.headers['content-length'] === undefined && !chunked) return fail(UNFRAMED);
         const declared = Number(res.headers['content-length']);
         if (Number.isFinite(declared) && declared > maxBytes) return fail('the document is larger than the limit');
         const chunks: Buffer[] = [];

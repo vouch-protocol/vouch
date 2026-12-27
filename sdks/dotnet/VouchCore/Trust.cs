@@ -535,6 +535,13 @@ public static class LivePass
 
     private static Check Ask(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)
     {
+        Check check = Judge(request, livePassJson, at, skew, subject);
+        Telemetry.LivePassChecked(check.Ok, check.Reason, livePassJson);
+        return check;
+    }
+
+    private static Check Judge(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)
+    {
         ProtocolTime.CheckClockSkew(skew);
         var malformed = new Check(false, "live_pass_malformed:not plain JSON");
         JsonNode? livePass = TrustNative.Read(livePassJson);

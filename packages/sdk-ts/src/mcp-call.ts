@@ -30,6 +30,7 @@ import { CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, callResource } fr
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
+import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -223,6 +224,11 @@ function grantedTarget(under: Under): string | undefined {
 
 // -- the arguments -----------------------------------------------------------------
 
+/** A whole number from 2**53 up whose shortest digits, which JSON writes, are not its value. */
+function inexact(whole: number): boolean {
+  return Math.abs(whole) >= 2 ** 53 && BigInt(String(whole)) !== BigInt(whole);
+}
+
 /**
  * The arguments as the JSON text that sends them. They are signed in this form,
  * and sent in it, so what is signed is what is sent. A value JSON would drop or
@@ -246,11 +252,15 @@ function asSent(args: Obj, refuse: Refuse): string {
       }
       if (typeof value === 'number') {
         if (!Number.isFinite(value)) noForm(String(value));
-        // JSON.stringify writes a whole number below 1e21 in digits.
-        if (Number.isInteger(value) && Math.abs(value) < 1e21 && (value >= 2 ** 64 || value < -(2 ** 63))) {
+        // JSON.stringify writes a whole number below 1e21 with its shortest
+        // digits, and one from 1e21 up reads back the same as its digits:
+        // either way it has no exact reading outside the 64-bit range, in any
+        // language. Inside the range, from 2**53 up, the shortest digits may
+        // not be the value: 2**63 is written 9223372036854776000. Python and
+        // the core refuse the same numbers.
+        if (Number.isInteger(value) && (value >= 2 ** 64 || value < -(2 ** 63) || inexact(value))) {
           refuse(
-            'an argument is a whole number outside the range every language reads exactly (-2**63 to 2**64 - 1), so it ' +
-              'could stand for another number',
+            'an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text',
           );
         }
       }
@@ -396,6 +406,8 @@ function readEntry(said: unknown, schema: unknown): Listed | string {
       const why = messageOf(error).replace("tool '': ", '').replace('the resource template ', 'the template ');
       return `the server's resource template is unclear: ${why}`;
     }
+    const problem = fixedTextProblem(resource);
+    if (problem) return `the server's resource template is unclear: ${problem}`;
   }
   if (own(said, 'amount') && (typeof amount !== 'string' || !names.has(amount))) {
     return `the server says what a call spends is in ${JSON.stringify(amount)}, which is not one of the tool's arguments`;
@@ -414,6 +426,38 @@ function readEntry(said: unknown, schema: unknown): Listed | string {
     required,
     defaults: Object.fromEntries(defaults),
   };
+}
+
+/**
+ * Why the template's own text, the part around its fields, cannot be signed as
+ * it is: the same checks a value put in a field gets. Mirrors vouch/_mcp_sign.py.
+ */
+function fixedTextProblem(template: string): string | undefined {
+  const pieces = template.split(/\{[A-Za-z_][A-Za-z0-9_]*\}/);
+  const shown = JSON.stringify(template.length > 57 ? `${template.slice(0, 57)}...` : template);
+  if (pieces.some((piece) => piece.includes('*'))) {
+    return `the template ${shown} has '*' in its own text, which a rule reads as a pattern for many names`;
+  }
+  for (const piece of pieces) {
+    let what: string;
+    if (![...piece].every(isPrintableChar)) {
+      what =
+        'has a character in its own text that cannot be seen (a control character, a line break or an invisible ' +
+        'mark), so it may not be read as it looks';
+    } else if (piece.normalize('NFC') !== piece) {
+      what =
+        'writes a letter and its accent as two characters in its own text. Unicode also writes them as one (NFC), ' +
+        'so the same word could be two different texts';
+    } else if (piece.normalize('NFKC') !== piece) {
+      what =
+        'has a character in its own text that Unicode reads as another one (such as a full-width / or . or a ' +
+        'ligature), so it may be read as something else';
+    } else {
+      continue;
+    }
+    return `the template ${shown} ${what}`;
+  }
+  return undefined;
 }
 
 // -- what to sign -------------------------------------------------------------------

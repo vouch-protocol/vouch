@@ -156,6 +156,11 @@ class NativeTextTest {
         if (type.isPrimitive() && type != char.class && type != void.class) {
             return true;
         }
+        // The media call takes a picture or a sound as bytes and their length:
+        // data, never text.
+        if (m.getName().equals("vouch_media_bytes") && (type == byte[].class || type == VouchRules.Size.class)) {
+            return true;
+        }
         return type == Pointer.class && m.getName().equals("vouch_string_free");
     }
 

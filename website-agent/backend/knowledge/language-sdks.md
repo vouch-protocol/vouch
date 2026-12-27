@@ -102,6 +102,17 @@ All of the local SDKs cover the same ground:
 
 Binary values cross the boundary as base64. Credentials and proofs cross as JSON.
 
+## Signed media, envelopes and tool checks
+
+Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
+
+```typescript
+const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });
+console.log(verifyImageNative(data, record).valid);
+```
+
+Your own code opens the pictures and sound and connects to the network. See `media.md` for the names and a short example in each language.
+
 ## Robotics in every language
 
 All twenty-one robotics primitives work in every language. They run from

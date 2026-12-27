@@ -176,7 +176,7 @@ func (h *vectorHost) CheckAndMarkAt(key string, expiresAt, _ time.Time) (bool, e
 	if h.given.Store == "error" {
 		return false, errors.New("the replay store did not answer")
 	}
-	return h.given.Store == "first", nil
+	return h.given.Store == "first" || h.given.Store == "", nil
 }
 
 func (h *vectorHost) Epoch(did string) (int64, bool, error) {
@@ -293,11 +293,34 @@ func vectorCall(t *testing.T, given map[string]any) signer.GuardCall {
 func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 	t.Helper()
 	host := &vectorHost{given: given, asked: map[string][]string{}, seen: map[string]string{}}
+	line := ""
+	guard := vectorGuard(t, given, host, &line)
+	var credential any
+	if given.Credential != nil {
+		credential = *given.Credential
+	}
+	d := guard.Check(credential, vectorCall(t, given.Call))
+	tableHelp(t, given.Name, d)
+	return decisionValue(t, d, line), host
+}
+
+// decisionValue is a decision and its log line as plain JSON values.
+func decisionValue(t *testing.T, d signer.GuardDecision, line string) map[string]any {
+	t.Helper()
+	return plainValue(t, map[string]any{
+		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail),
+		"issuer": orNil(d.Issuer), "ruleId": orNil(d.RuleID), "note": orNil(d.Note), "log": line,
+		"passport": passportValue(d.Passport),
+	}).(map[string]any)
+}
+
+// vectorGuard is the guard of a case over its host. extra options are added.
+func vectorGuard(t *testing.T, given *guardCase, host *vectorHost, line *string, extra ...signer.GuardOption) *signer.Guard {
+	t.Helper()
 	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := ""
 	opts := []signer.GuardOption{
 		signer.WithGuardReplayStore(host),
 		signer.WithGuardClock(func() time.Time { return given.Now }),
@@ -308,7 +331,7 @@ func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 			}
 			return list.(map[string]any), nil
 		}),
-		signer.WithGuardLog(func(text string, _ signer.GuardDecision) { line = text }),
+		signer.WithGuardLog(func(text string, _ signer.GuardDecision) { *line = text }),
 	}
 	if p.Network.DIDResolution {
 		// The Go guard looks nothing up by itself, so the host reads this
@@ -349,21 +372,11 @@ func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 	if given.RevokedList != nil {
 		settings.Revoked = &vectorList{text: *given.RevokedList}
 	}
-	guard, err := signer.NewGuard(settings, opts...)
+	guard, err := signer.NewGuard(settings, append(opts, extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var credential any
-	if given.Credential != nil {
-		credential = *given.Credential
-	}
-	d := guard.Check(credential, vectorCall(t, given.Call))
-	tableHelp(t, given.Name, d)
-	return plainValue(t, map[string]any{
-		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail),
-		"issuer": orNil(d.Issuer), "ruleId": orNil(d.RuleID), "note": orNil(d.Note), "log": line,
-		"passport": passportValue(d.Passport),
-	}).(map[string]any), host
+	return guard
 }
 
 // tableHelp checks a decision's help against the shared table, which the

@@ -454,6 +454,72 @@
    "beforeEnd": "same"
   },
   {
+   "name": "a log in chunks",
+   "kind": "log",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMw0Ke30KDQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30K"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status list in chunks",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMg0Ke30NCjANCg0K"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a log up to the end of the connection",
+   "kind": "log",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQp7fQo="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has no Content-Length and is not chunked"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status list up to the end of the connection",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has no Content-Length and is not chunked"
+   },
+   "beforeEnd": "same"
+  },
+  {
    "name": "not found",
    "kind": "document",
    "parts": [
@@ -1066,26 +1132,6 @@
    ],
    "expect": {
     "refusal": "the document is larger than 1048576 bytes"
-   },
-   "beforeEnd": "same"
-  },
-  {
-   "name": "a status list up to the end past its limit",
-   "kind": "statusList",
-   "parts": [
-    {
-     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
-    },
-    {
-     "b64": "DQo="
-    },
-    {
-     "b64": "IA==",
-     "count": 5242881
-    }
-   ],
-   "expect": {
-    "refusal": "the document is larger than 5242880 bytes"
    },
    "beforeEnd": "same"
   },

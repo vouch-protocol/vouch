@@ -21,6 +21,17 @@ means an agent is always reachable. Vouch Protocol develops the resolver in
 the open and tracks the W3C UDNA Community Group, so the two interoperate as
 UDNA's baseline lands.
 
+## In every language
+
+Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
+
+```typescript
+const { wire } = buildEnvelope({ from: did, to: peerDid, payload: JSON.stringify(credential) });
+const opened = openEnvelope(wire);
+```
+
+You give the transport manager the transports that connect. The rest of this page shows the Python resolver and rendezvous. See `media.md` for an example in each language.
+
 ## Why it exists
 
 Agents come and go, start sub-agents, and move across hosts and clouds. They

@@ -91,6 +91,12 @@ public final class LivePass {
     }
 
     private static Check ask(Map<String, Object> request, String livePassJson, Options options) {
+        Check check = judge(request, livePassJson, options);
+        Telemetry.livePassChecked(check.ok, check.reason, livePassJson);
+        return check;
+    }
+
+    private static Check judge(Map<String, Object> request, String livePassJson, Options options) {
         ProtocolTime.checkClockSkew(options.clockSkewSeconds);
         Check malformed = new Check(false, "live_pass_malformed:not plain JSON");
         Object livePass = TrustNative.read(livePassJson);

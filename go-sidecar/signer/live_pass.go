@@ -2,6 +2,7 @@ package signer
 
 import (
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
@@ -53,6 +54,12 @@ type TrustEvaluation struct {
 // The error is for a caller mistake (no vitals services, a bad key, a threshold
 // out of range), never a verdict.
 func VerifyLivePass(livePass any, vitalsServices map[string]string, opts LivePassOptions) (LivePassVerdict, error) {
+	verdict, err := verifyLivePass(livePass, vitalsServices, opts)
+	traceLivePass(livePass, verdict, err)
+	return verdict, err
+}
+
+func verifyLivePass(livePass any, vitalsServices map[string]string, opts LivePassOptions) (LivePassVerdict, error) {
 	if len(vitalsServices) == 0 {
 		return LivePassVerdict{}, errors.New("VerifyLivePass needs at least one trusted vitals service")
 	}
@@ -91,6 +98,31 @@ func VerifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 	if opts.SubjectKey != "" {
 		request["subjectKey"] = opts.SubjectKey
 	}
+	verdict, err := askLivePass(request)
+	if err != nil || verdict.OK || len(vitalsServices) != 1 || threshold != 1 || isList(livePass) {
+		return verdict, err
+	}
+	// One vitals service and one live pass is the Python SDK's verify_live_pass:
+	// a refusal gives its reason, not the count of a quorum. It stays a refusal.
+	for did, key := range vitalsServices {
+		if key == "" {
+			key = did
+		}
+		request["vitals"] = key
+	}
+	delete(request, "threshold")
+	one, err := askLivePass(request)
+	if err != nil {
+		return LivePassVerdict{}, err
+	}
+	if one.OK {
+		// The key signed it, under a DID that is not the trusted vitals service's.
+		return LivePassVerdict{Reason: "live_pass_signature_invalid"}, nil
+	}
+	return one, nil
+}
+
+func askLivePass(request map[string]any) (LivePassVerdict, error) {
 	answer, err := core.VerifyLivePass(request)
 	if err != nil {
 		return LivePassVerdict{}, coreError(err)
@@ -100,6 +132,12 @@ func VerifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 		return LivePassVerdict{}, err
 	}
 	return verdict, nil
+}
+
+// isList reports whether livePass is a list of copies.
+func isList(livePass any) bool {
+	kind := reflect.ValueOf(livePass).Kind()
+	return kind == reflect.Slice || kind == reflect.Array
 }
 
 // EvaluateTrust is a live pass's decayed trust at now: initialTrust *

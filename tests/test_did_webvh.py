@@ -1827,7 +1827,14 @@ def _through_real_fetch(monkeypatch, server):
             "fetchFailed",
         ),
         (b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n", "tooLarge"),
-        (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"x" * 5000, "tooLarge"),
+        (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1388\r\n"
+            + b"x" * 5000
+            + b"\r\n0\r\n\r\n",
+            "tooLarge",
+        ),
+        # A log must say where it ends.
+        (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"x" * 100, "fetchFailed"),
     ],
 )
 def test_the_real_fetch_errors_map_to_codes(monkeypatch, answer, code):
@@ -1841,7 +1848,8 @@ def test_the_real_fetch_errors_map_to_codes(monkeypatch, answer, code):
 
 def test_a_slow_server_is_a_timeout(monkeypatch):
     _through_real_fetch(
-        monkeypatch, _LocalServer(b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 100, drip=0.05)
+        monkeypatch,
+        _LocalServer(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n" + b"x" * 100, drip=0.05),
     )
     with pytest.raises(DIDWebVHError) as caught:
         did_webvh.resolve_did_webvh_sync(f"did:webvh:{S}:example.com", timeout=0.5)

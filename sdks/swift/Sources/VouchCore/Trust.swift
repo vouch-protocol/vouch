@@ -574,6 +574,14 @@ public enum LivePass {
     private static func ask(
         _ head: [(String, Json)], _ livePassJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
     ) throws -> Check {
+        let check = try judge(head, livePassJson, at, skew, subject)
+        Telemetry.livePassChecked(ok: check.ok, reason: check.reason, livePass: livePassJson)
+        return check
+    }
+
+    private static func judge(
+        _ head: [(String, Json)], _ livePassJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
+    ) throws -> Check {
         try ProtocolTime.checkClockSkew(skew)
         guard let livePass = readValue(livePassJson) else { return malformed }
         var pairs = head
