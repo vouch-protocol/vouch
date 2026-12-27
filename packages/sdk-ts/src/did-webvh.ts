@@ -722,7 +722,7 @@ async function fetchLog(url: string, timeoutMs: number, maxBytes: number, fetche
   try {
     const work = fetcher
       ? fetcher(url)
-      : safeFetchBytes(url, { timeoutMs, maxBytes, accept: DID_WEBVH_ACCEPT });
+      : safeFetchBytes(url, { timeoutMs, maxBytes, accept: DID_WEBVH_ACCEPT, framed: true });
     const body = await Promise.race([
       work,
       new Promise<never>((_, reject) => {

@@ -1267,7 +1267,7 @@ export class Guard {
       },
       fetchDidLog: async (url: string) => {
         listed(url);
-        return safeFetchBytes(url, { maxBytes: DID_WEBVH_MAX_LOG_BYTES, accept: DID_WEBVH_ACCEPT });
+        return safeFetchBytes(url, { maxBytes: DID_WEBVH_MAX_LOG_BYTES, accept: DID_WEBVH_ACCEPT, framed: true });
       },
     };
   }
