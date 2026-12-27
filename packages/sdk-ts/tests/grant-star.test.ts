@@ -21,15 +21,17 @@ describe('delegate with a * in the resource (test-vectors/grant-star)', () => {
     expect(VECTOR.cases.some((c) => c.expect.granted)).toBe(true);
   });
 
-  it.each(VECTOR.cases.map((c) => [c.resource, c] as const))('%s', async (_name, c) => {
+  it('delegate refuses a star in a grant and grants a plain name', async () => {
     const boss = await Agent.create(undefined, { persist: false });
     const helper = await Agent.create(undefined, { persist: false });
-    const made = boss.delegate({ action: 'read', target: 'files', resource: c.resource, to: helper.did });
-    if (c.expect.error !== undefined) {
-      await expect(made).rejects.toThrow(new Error(c.expect.error));
-    } else {
-      const grant = (await made) as { credentialSubject: { intent: { resource: string } } };
-      expect(grant.credentialSubject.intent.resource).toBe(c.resource);
+    for (const c of VECTOR.cases) {
+      const made = boss.delegate({ action: 'read', target: 'files', resource: c.resource, to: helper.did });
+      if (c.expect.error !== undefined) {
+        await expect(made, c.resource).rejects.toThrow(new Error(c.expect.error));
+      } else {
+        const grant = (await made) as { credentialSubject: { intent: { resource: string } } };
+        expect(grant.credentialSubject.intent.resource, c.resource).toBe(c.resource);
+      }
     }
   });
 });
