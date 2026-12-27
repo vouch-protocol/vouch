@@ -5,14 +5,14 @@
     "url": "https://vouch-protocol.org"
   },
   "metadata": {
-    "description": "The Vouch Protocol plugin marketplace: cryptographic identity and accountability for autonomous AI agents.",
+    "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
     "version": "0.1.0"
   },
   "plugins": [
     {
       "name": "vouch-protocol",
       "source": "./claude-skill",
-      "description": "Integrate the Vouch Protocol into your codebase: sign and verify agent actions, delegation chains, the post-quantum proof set, and revocation, across SDKs on every major platform."
+      "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
     }
   ]
 }

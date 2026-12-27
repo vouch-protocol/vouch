@@ -35,7 +35,7 @@ with ``@signed`` is left as it is: that function signs, or refuses, each call
 itself, and the SDK reports its refusal the way it reports any tool error.
 
 Neither imports the OpenAI SDK, so the core package carries no extra dependency;
-the standalone ``vouch-openai`` package declares ``openai`` for you.
+``pip install vouch-protocol[openai]`` adds ``openai`` for you.
 """
 
 from __future__ import annotations
