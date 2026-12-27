@@ -315,6 +315,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
 - **An `Agent` can give its copies their own identity.** In Python, `issue_replica_identity(agent, ...)` stopped with a `TypeError` when `agent` was an `Agent`. It worked only with a `Signer`. Now both work, for example `issue_replica_identity(Agent(), action="read", target="crm", resource="customers")`.
 - **TypeScript takes an `Agent` for its copies too.** `issueReplicaIdentity(agent, ...)` worked with an `Agent`, but TypeScript showed a type error for it. Now it is accepted, as the help pages show.
 - **With `--lapse-requires-reset`, a lapsed heartbeat session waits for your reset.** Use it with `--session-lineage enforce`. A session that stays quiet for too long now counts as lapsed even if no late heartbeat arrives. It stays that way until you clear it with `POST /reset`, also after the vitals service restarts. A session that was still beating at the restart goes on as before. Agents you list in `heartbeat.vitalsService.agents` always have room. New agents you did not list are turned away while the room for them is full of lapsed sessions. To clear all of those at once, send `POST /reset` with `{"unlisted_lapsed": true}`.
