@@ -379,6 +379,7 @@ class RecordSigner {
 
   const std::string& did() const { return did_; }
   const std::string& public_key_b64() const { return public_b64_; }
+  static std::string new_credential_id() { return "urn:uuid:" + Agent::new_uuid(); }
 
   std::string sign(const std::string& input_b64) const {
     try {
@@ -396,6 +397,14 @@ class RecordSigner {
 
 namespace limits_detail {
 
+// A time to the second, as a signed record says it.
+inline std::string whole_seconds(Time time) {
+  std::string out = guard_detail::protocol_time(std::chrono::floor<std::chrono::seconds>(time));
+  const size_t dot = out.find('.');
+  if (dot != std::string::npos) out.erase(dot, out.size() - dot - 1);
+  return out;
+}
+
 // `document` with the eddsa-jcs-2022 proof of `signer`.
 inline Json with_proof(const RecordSigner& signer, Json document, const std::optional<Time>& now) {
   return checked([&] {
@@ -408,9 +417,7 @@ inline Json with_proof(const RecordSigner& signer, Json document, const std::opt
     prepare.set("op", Json::text("prepare"));
     prepare.set("document", document);
     prepare.set("verificationMethod", Json::text(detail::signer_method(signer.did())));
-    prepare.set("created", Json::text(guard_detail::protocol_time(
-                               std::chrono::floor<std::chrono::seconds>(
-                                   now ? *now : std::chrono::system_clock::now()))));
+    prepare.set("created", Json::text(whole_seconds(now ? *now : std::chrono::system_clock::now())));
     const Json prepared = ask(std::move(prepare));
     Json attach = Json::object();
     attach.set("op", Json::text("attach"));
