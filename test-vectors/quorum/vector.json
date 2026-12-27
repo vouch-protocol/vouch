@@ -1,5 +1,5 @@
 {
-  "description": "Validator-quorum vectors (Specification 11.6). A 2-of-3 quorum over three validators with differing trust params and scopes. On approval the aggregate SessionVoucher uses min(initialTrust), max(decayLambda) and the intersection of scopes, with issuer set to the approving DIDs; its id/validFrom/validUntil come from the pinned clock and UUID. The rejection case breaks the canary chain so votes fall below the threshold.",
+  "description": "Vitals-quorum vectors (Specification 11.6). A 2-of-3 quorum over three vitals services with differing trust params and scopes. On approval the aggregate LivePass uses min(initialTrust), max(decayLambda) and the intersection of scopes, with issuer set to the approving DIDs; its id/validFrom/validUntil come from the pinned clock and UUID. The rejection case breaks the canary chain so votes fall below the threshold.",
   "module": "vouch.heartbeat.quorum",
   "spec_reference": "Specification 11.6",
   "version": "1.0",
@@ -14,9 +14,9 @@
       "function": "HeartbeatQuorum.validate",
       "input": {
         "threshold": 2,
-        "validators": [
+        "vitals": [
           {
-            "validator_did": "did:web:policy.example.com",
+            "vitals_did": "did:web:policy.example.com",
             "role": "policy",
             "weight": 1.0,
             "initial_trust": 1.0,
@@ -27,7 +27,7 @@
             ]
           },
           {
-            "validator_did": "did:web:behavioral.example.com",
+            "vitals_did": "did:web:behavioral.example.com",
             "role": "behavioral",
             "weight": 1.0,
             "initial_trust": 0.9,
@@ -38,7 +38,7 @@
             ]
           },
           {
-            "validator_did": "did:web:budget.example.com",
+            "vitals_did": "did:web:budget.example.com",
             "role": "budget",
             "weight": 1.0,
             "initial_trust": 0.8,
@@ -90,7 +90,7 @@
           "did:web:budget.example.com"
         ],
         "rejections": {},
-        "session_voucher": {
+        "live_pass": {
           "@context": [
             "https://www.w3.org/ns/credentials/v2",
             "https://vouch-protocol.com/contexts/v1"
@@ -98,7 +98,7 @@
           "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
           "type": [
             "VerifiableCredential",
-            "SessionVoucher"
+            "LivePass"
           ],
           "issuer": [
             "did:web:policy.example.com",
@@ -125,9 +125,9 @@
       "function": "HeartbeatQuorum.validate",
       "input": {
         "threshold": 2,
-        "validators": [
+        "vitals": [
           {
-            "validator_did": "did:web:policy.example.com",
+            "vitals_did": "did:web:policy.example.com",
             "role": "policy",
             "weight": 1.0,
             "initial_trust": 1.0,
@@ -138,7 +138,7 @@
             ]
           },
           {
-            "validator_did": "did:web:behavioral.example.com",
+            "vitals_did": "did:web:behavioral.example.com",
             "role": "behavioral",
             "weight": 1.0,
             "initial_trust": 0.9,
@@ -149,7 +149,7 @@
             ]
           },
           {
-            "validator_did": "did:web:budget.example.com",
+            "vitals_did": "did:web:budget.example.com",
             "role": "budget",
             "weight": 1.0,
             "initial_trust": 0.8,
@@ -185,7 +185,7 @@
             "proofValue": "z4iEWmoC2w4izZZX618WCtnWUxHFwEBDURnXGMfR2qyzyo9Nd318NVYRNWxuQ3khWQUVXHWmt5JnLb5RiyiRALQEQ"
           }
         },
-        "note": "validators already observed an intact interval-0 heartbeat"
+        "note": "vitals services already observed an intact interval-0 heartbeat"
       },
       "expected": {
         "ok": false,
@@ -203,7 +203,7 @@
             "canary_chain_broken"
           ]
         },
-        "session_voucher": null
+        "live_pass": null
       }
     }
   ]

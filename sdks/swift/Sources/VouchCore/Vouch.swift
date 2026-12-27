@@ -516,7 +516,7 @@ public enum Vouch {
     public static func authorityStateRules(_ requestJson: String) throws -> String {
         try VouchCore.authorityStateRules(requestJson: requestJson)
     }
-    /// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"}.
+    /// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"}.
     public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
         try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)
     }
@@ -524,9 +524,9 @@ public enum Vouch {
     public static func signAuthorityState(_ requestJson: String) throws -> String {
         try VouchCore.signAuthorityState(requestJson: requestJson)
     }
-    /// Why a voucher's authority fields are not well formed, or nil.
-    public static func voucherAuthorityProblem(_ subjectJson: String) throws -> String? {
-        try VouchCore.voucherAuthorityProblem(subjectJson: subjectJson)
+    /// Why a live pass's authority fields are not well formed, or nil.
+    public static func livePassAuthorityProblem(_ subjectJson: String) throws -> String? {
+        try VouchCore.livePassAuthorityProblem(subjectJson: subjectJson)
     }
     /// Reasoned actions and the event-triggered intent recheck:
     /// {"fn": "checkReasonedAction" | "recheckIntentFreshness" | ..., ...}.

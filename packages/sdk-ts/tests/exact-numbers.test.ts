@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { voucherAuthorityProblem } from '../src/authority-state';
+import { livePassAuthorityProblem } from '../src/authority-state';
 import { core, toJsonText, WholeNumberError } from '../src/core';
 import { assertionKey, publishesMlDsa44Key } from '../src/did-resolve';
 import { buildProof, hashData, verifyProof } from '../src/data-integrity';
@@ -20,7 +20,7 @@ import { callResource } from '../src/guard/engine';
 import { checkIntentFreshness } from '../src/intent-freshness';
 import { canonicalizeExact, canonicalizeToString } from '../src/jcs';
 import { decodePassport, verifyPassport } from '../src/robotics/passport';
-import { evaluateTrust, verifySessionVoucher } from '../src/session-voucher';
+import { evaluateTrust, verifyLivePass } from '../src/live-pass';
 import { Signer } from '../src/signer';
 import { verifyStatus } from '../src/status-list';
 import { resourceProblem } from '../src/template';
@@ -189,7 +189,7 @@ describe('whole numbers in a signed document', () => {
       expect((await verify(JSON.parse(text), undefined, options)).isValid).toBe(false);
     });
 
-    it('is refused by the reasoned action, status list and voucher checks', () => {
+    it('is refused by the reasoned action, status list and livePass checks', () => {
       const credential = JSON.parse(`{"credentialSubject":{"intent":${wide}}}`);
       expect(() =>
         checkIntentFreshness(credential, { lastPulse: '2026-12-24T00:00:00Z', agentPublicKey: rawPublic }),
@@ -202,9 +202,9 @@ describe('whole numbers in a signed document', () => {
       };
       expect(() => verifyStatus({ credentialStatus: { ...entry, n: 1e21 }, statusListCredential: {} })).toThrow(message);
       expect(() => verifyStatus({ credentialStatus: entry, statusListCredential: { n: 1e21 } })).toThrow(message);
-      const voucher = JSON.parse(`{"credentialSubject":{"initialTrust":1,"decayLambda":0,"n":1000000000000000000001}}`);
-      expect(verifySessionVoucher(voucher, { [did]: null }).ok).toBe(false);
-      expect(() => evaluateTrust(voucher, 0.5)).toThrow(message);
+      const livePass = JSON.parse(`{"credentialSubject":{"initialTrust":1,"decayLambda":0,"n":1000000000000000000001}}`);
+      expect(verifyLivePass(livePass, { [did]: null }).ok).toBe(false);
+      expect(() => evaluateTrust(livePass, 0.5)).toThrow(message);
     });
 
     it('keeps a grant digest over the text JavaScript writes', () => {
@@ -270,8 +270,8 @@ describe('whole numbers in a signed document', () => {
     const problem = 'the authority fields must be all present or all absent';
     // Three of the four fields.
     const subject: Doc = { authorityEpoch: 1, authorityStatus: 'active', authorityIssuer: 'did:web:x' };
-    expect(voucherAuthorityProblem(subject)).toBe(problem);
-    expect(voucherAuthorityProblem({ ...subject, other: 1e21 })).toBe(problem);
+    expect(livePassAuthorityProblem(subject)).toBe(problem);
+    expect(livePassAuthorityProblem({ ...subject, other: 1e21 })).toBe(problem);
   });
 
   it('reads a Number object as the number it holds', () => {

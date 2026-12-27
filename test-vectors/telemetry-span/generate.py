@@ -102,12 +102,12 @@ def _verified(case: Dict[str, Any]) -> None:
     assert (outcome.valid, outcome.reason) == (case["valid"], case["reason"]), outcome.reason
 
 
-def _voucher(case: Dict[str, Any]) -> None:
-    from vouch.heartbeat.voucher import verify_session_voucher
+def _live_pass(case: Dict[str, Any]) -> None:
+    from vouch.heartbeat.live_pass import verify_live_pass
     from vouch.timefmt import parse_protocol_time
 
-    ok, reason = verify_session_voucher(
-        case["voucher"], case["validatorKey"], at_time=parse_protocol_time(case["now"])
+    ok, reason = verify_live_pass(
+        case["livePass"], case["vitalsKey"], at_time=parse_protocol_time(case["now"])
     )
     assert (ok, reason) == (case["valid"], case["reason"]), reason
 
@@ -117,7 +117,7 @@ RUN = {
     "sign": _signed,
     "delegate": _signed,
     "verify": _verified,
-    "voucher.verify": _voucher,
+    "live_pass.verify": _live_pass,
 }
 
 
@@ -193,7 +193,7 @@ def reasons() -> List[Dict[str, Any]]:
     given = [
         *REASONS,
         "this credential was already used",
-        "voucher_unverified:no validator key supplied",
+        "live_pass_unverified:no vitals service key supplied",
         "schema_invalid:a message from did:web:agent.example",
         "scope_exceeds_parent:time",
         "Scope:time",
@@ -341,7 +341,9 @@ def guards() -> List[Dict[str, Any]]:
         ),
         guarded(
             "a note is never shown",
-            decision(False, _engine.REASON_NO_SESSION, note="voucher_expired by did:web:a.example"),
+            decision(
+                False, _engine.REASON_NO_SESSION, note="live_pass_expired by did:web:a.example"
+            ),
         ),
         guarded("refused, on a tier the call names", stranger, tier="critical"),
         guarded("a stranger is not named", stranger),
@@ -389,7 +391,7 @@ def signings() -> List[Dict[str, Any]]:
 
 
 def checks() -> List[Dict[str, Any]]:
-    """Credentials and session vouchers that are really checked."""
+    """Credentials and live passes that are really checked."""
     agent, boss, other = kit.Party(2), kit.Party(1), kit.Party(3)
     wants = {"action": "read", "target": "files", "resource": "reports/q3?token=a-secret"}
     good = kit.credential(agent, wants)
@@ -431,35 +433,35 @@ def checks() -> List[Dict[str, Any]]:
             "reason": reason,
         }
         out.append(case)
-    watcher = kit.Party(20)
+    vitals = kit.Party(20)
     session = {"sessionId": "urn:uuid:00000000-0000-4000-9000-000000000001"}
-    for name, voucher, key, valid in (
-        ("a session", kit.voucher(watcher, agent.did, **session), watcher, True),
-        ("a session with no id", kit.voucher(watcher, agent.did), watcher, True),
+    for name, live_pass, key, valid in (
+        ("a session", kit.live_pass(vitals, agent.did, **session), vitals, True),
+        ("a session with no id", kit.live_pass(vitals, agent.did), vitals, True),
         (
             "a session id with a new line",
-            kit.voucher(watcher, agent.did, sessionId="s\nx"),
-            watcher,
+            kit.live_pass(vitals, agent.did, sessionId="s\nx"),
+            vitals,
             True,
         ),
         (
             "a session that has ended",
-            kit.voucher(watcher, agent.did, start=-9000, **session),
-            watcher,
+            kit.live_pass(vitals, agent.did, start=-9000, **session),
+            vitals,
             False,
         ),
         (
-            "a session from another validator",
-            kit.voucher(watcher, agent.did, **session),
+            "a session from another vitals service",
+            kit.live_pass(vitals, agent.did, **session),
             other,
             False,
         ),
     ):
         case = {
             "name": name,
-            "kind": "voucher.verify",
-            "voucher": voucher,
-            "validatorKey": key.multikey,
+            "kind": "live_pass.verify",
+            "livePass": live_pass,
+            "vitalsKey": key.multikey,
             "now": kit.NOW,
             "valid": valid,
             "reason": ...,
@@ -471,14 +473,14 @@ def checks() -> List[Dict[str, Any]]:
 def reason_of(case: Dict[str, Any]) -> Optional[str]:
     """The reason Python gives, when a case does not say one."""
     import vouch
-    from vouch.heartbeat.voucher import verify_session_voucher
+    from vouch.heartbeat.live_pass import verify_live_pass
     from vouch.timefmt import parse_protocol_time
 
     if case["reason"] is not ...:
         return case["reason"]
     now = parse_protocol_time(case["now"])
-    if case["kind"] == "voucher.verify":
-        return verify_session_voucher(case["voucher"], case["validatorKey"], at_time=now)[1]
+    if case["kind"] == "live_pass.verify":
+        return verify_live_pass(case["livePass"], case["vitalsKey"], at_time=now)[1]
     return vouch.verify(
         case["credential"],
         trusted_roots=case["trustedRoots"],

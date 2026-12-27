@@ -26,10 +26,14 @@ TIERS = ("routine", "sensitive", "critical")
 CONTEXT: Dict[str, Dict[str, Any]] = {
     "/trust/acceptDelegates": {"trust": {"roots": ["acme.com"]}},
     "/checks/chain": {"trust": {"roots": ["acme.com"]}},
-    "/heartbeat/quorum": {"heartbeat": {"trustedValidators": ["did:web:validator.acme.com"]}},
+    "/heartbeat/quorum": {"heartbeat": {"vitals": ["did:web:vitals.acme.com"]}},
     "/signing/maxValidity": {"signing": {"defaultValidity": "1m"}},
-    "/heartbeat/validator/interval": {"heartbeat": {"validator": {"voucherValidity": "5m"}}},
-    "/heartbeat/validator/voucherValidity": {"heartbeat": {"validator": {"interval": "1m"}}},
+    "/heartbeat/vitalsService/interval": {
+        "heartbeat": {"vitalsService": {"livePassValidity": "5m"}}
+    },
+    "/heartbeat/vitalsService/livePassValidity": {
+        "heartbeat": {"vitalsService": {"interval": "1m"}}
+    },
 }
 
 _PLURALS = {
@@ -290,7 +294,7 @@ def _vector_errors() -> List[Tuple[str, str]]:
 def _defaults() -> Dict[str, Any]:
     from vouch.policy import Policy
 
-    doc = {"version": 1, "heartbeat": {"validator": {}}}
+    doc = {"version": 1, "heartbeat": {"vitalsService": {}}}
     return Policy.from_dict(doc, env={}).to_dict()
 
 

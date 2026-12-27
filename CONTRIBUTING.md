@@ -115,14 +115,14 @@ pre-commit install
 
 **3a. Where things live**
 
-`import vouch` loads three modules and gives 44 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
+`import vouch` loads three modules and gives 46 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
 
 | Folder | What it holds |
 |---|---|
 | `vouch/` (top level), `crypto/`, `did/`, `net/`, `keys/`, `identity/`, `delegation/`, `status/`, `heartbeat/`, `accountability/` | The core. It never imports a profile, a server, a tool or an integration |
 | `vouch/guard/`, `vouch/policy/` | The one guard engine with its adapters, and the policy file reader |
 | `vouch/profiles/` | Opt-in profiles: `robotics`, `pacing`, `budgets`, `reputation`, `media`, `transport`, `reasoning` |
-| `vouch/servers/` | `sidecar` (the launcher and client for the Go sidecar), `mcp_signer`, `validator`, `media` |
+| `vouch/servers/` | `sidecar` (the launcher and client for the Go sidecar), `mcp_signer`, `vitals`, `media` |
 | `vouch/tools/` | Operator tools: `fence`, `scan`, `onboard`, `conformance` and others |
 | `vouch/integrations/` | Framework signers (`langchain`, `crewai`, `openai` and the rest) |
 | `go-sidecar/`, `packages/sdk-ts/`, `core/` | The Go sidecar and signer, the TypeScript SDK, and the Rust core with its WASM and C bindings |

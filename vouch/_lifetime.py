@@ -1,6 +1,6 @@
 """The one lifetime rule every Vouch Protocol signer applies.
 
-A signed object (credential, grant, status list, voucher, lease) carries a
+A signed object (credential, grant, status list, live_pass, lease) carries a
 lifetime in whole seconds. A lifetime of zero or less would sign something
 that is already expired, and a fraction or a bool is a caller mistake, so
 every builder refuses them before it signs anything.

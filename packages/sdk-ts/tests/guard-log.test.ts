@@ -199,7 +199,7 @@ describe('a refused line shows its detail and note in fixed words', () => {
     for (const note of [
       'replica_chain_too_long',
       'TypeError',
-      'voucher_malformed:KeyError',
+      'live_pass_malformed:KeyError',
       'grant_epoch_stale:link=1,grant=3,current=4',
       'host not in fetchHosts',
       'rules before verification: no matching rule',
@@ -209,7 +209,7 @@ describe('a refused line shows its detail and note in fixed words', () => {
     expect(refusedNote('CALL 555-0100 NOW')).toBe(digest('CALL 555-0100 NOW'));
     expect(refusedNote('CALLME')).toBe(digest('CALLME'));
     expect(refusedNote('revoked_list:urn:chosen:CALL-ME')).toBe(`revoked_list:${digest('urn:chosen:CALL-ME')}`);
-    expect(refusedNote('voucher_unverified:CALLME')).toBe(`voucher_unverified:${digest('CALLME')}`);
+    expect(refusedNote('live_pass_unverified:CALLME')).toBe(`live_pass_unverified:${digest('CALLME')}`);
     expect(refusedNote('rules before verification: CALL ME')).toBe(digest('rules before verification: CALL ME'));
     expect(refusedNote('did:web:stranger.example')).toBe(`did:${digest('web:stranger.example')}`);
   });

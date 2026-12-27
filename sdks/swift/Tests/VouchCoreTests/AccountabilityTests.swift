@@ -54,7 +54,7 @@ final class AccountabilityTests: XCTestCase {
         let folder = try vectorsFolder().appendingPathComponent("agent-history").path + "/"
         let names = [
             "audit_trails": "auditTrails", "audit_heads": "auditHeads", "audit_head_key": "auditHeadKey",
-            "flight_recorders": "flightRecorders", "validator_dirs": "validatorDirs", "log_public_key": "logPublicKey",
+            "flight_recorders": "flightRecorders", "vitals_dirs": "vitalsDirs", "live_passes": "livePasses", "log_public_key": "logPublicKey",
         ]
         for item in vector["cases"] as! [[String: Any]] {
             var request: [String: Any] = ["did": vector["did"]!]

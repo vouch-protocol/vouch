@@ -1,4 +1,4 @@
-//! Which session of an agent follows which, and the text of the validator's
+//! Which session of an agent follows which, and the text of the vitals service's
 //! journal.
 
 use serde_json::Value;

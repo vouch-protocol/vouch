@@ -266,9 +266,9 @@ revocation still denies unconditionally (§4 step 3), the verifier's snapshot mu
 be fresh enough for the tier (§4 step 4), **and** the presenter must carry a
 recent-enough freshness token (§8).
 
-**This is not new machinery.** A `FreshnessToken` is a `SessionVoucher`
+**This is not new machinery.** A `FreshnessToken` is a `LivePass`
 (`vouch.heartbeat`, Specification §11) issued by a DTN relay instead of an
-always-on validator, and the epoch-window decay is exactly the `trust_entropy`
+always-on vitals service, and the epoch-window decay is exactly the `trust_entropy`
 model already used for heartbeat renewal. The contribution here is the *binding
 to DTN epochs* and the *tiering of the acceptable gap*, not a new credential
 type. Epochs (rather than wall-clock) matter precisely because a disconnected

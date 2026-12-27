@@ -122,7 +122,7 @@ def seeds() -> Dict[str, List[Any]]:
             "grant_chain",
             "attenuation",
             "authority_state",
-            "session_voucher",
+            "live_pass",
             "lineage",
             "trusted_roots",
             "jcs",
@@ -180,14 +180,14 @@ def seeds() -> Dict[str, List[Any]]:
         )
     trust = load("trust_entropy/vector.json")
     for c in trust.get("cases", []) if isinstance(trust, dict) else []:
-        v = c.get("input", {}).get("session_voucher")
+        v = c.get("input", {}).get("live_pass")
         if v is not None:
-            out["session_voucher"].append({"voucher": v, "threshold": 0.5, "now": NOW})
-            out["session_voucher"].append(
-                {"voucher": v, "validators": [], "now": NOW, "requireSession": True}
+            out["live_pass"].append({"livePass": v, "threshold": 0.5, "now": NOW})
+            out["live_pass"].append(
+                {"livePass": v, "vitals": [], "now": NOW, "requireSession": True}
             )
     for c in creds:
-        out["session_voucher"].append({"voucher": c, "validators": c.get("issuer"), "now": NOW})
+        out["live_pass"].append({"livePass": c, "vitals": c.get("issuer"), "now": NOW})
         out["robotics_verify"].append(c)
     for name in list(out):
         if name != "c_abi":

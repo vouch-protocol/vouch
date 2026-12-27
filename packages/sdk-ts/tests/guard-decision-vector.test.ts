@@ -13,7 +13,7 @@ import { DEFAULT_WEBVH_RECORD, WEBVH_STATES } from '../src/did-webvh';
 import {
   CREDENTIAL_META_KEY,
   Guard,
-  SESSION_VOUCHER_META_KEY,
+  LIVE_PASS_META_KEY,
   callResource,
   callSpend,
   type Call,
@@ -365,7 +365,7 @@ describe('the rounds of steps.json', () => {
 
 /** The whole policy as a document, with every default filled in. */
 function effectiveOf(p: Policy): Obj {
-  const validator = p.heartbeat.validator;
+  const vitals = p.heartbeat.vitalsService;
   const tier = (name: string): Obj => {
     const t = tierOf(p, name);
     return {
@@ -420,19 +420,19 @@ function effectiveOf(p: Policy): Obj {
       maxPendingPerHost: p.network.maxPendingPerHost ?? Math.max(1, Math.floor(p.network.workers / 2)),
     },
     heartbeat: {
-      trustedValidators: p.heartbeat.trustedValidators,
+      vitals: p.heartbeat.vitals,
       quorum: p.heartbeat.quorum,
       client: {
-        ...(p.heartbeat.client.validator ? { validator: p.heartbeat.client.validator } : {}),
+        ...(p.heartbeat.client.vitals ? { vitals: p.heartbeat.client.vitals } : {}),
         interval: humanDuration(p.heartbeat.client.interval),
       },
-      ...(validator && {
-        validator: {
-          ...validator,
-          interval: humanDuration(validator.interval),
-          voucherValidity: humanDuration(validator.voucherValidity),
-          maxTtl: humanDuration(validator.maxTtl),
-          maxRequestAge: humanDuration(validator.maxRequestAge),
+      ...(vitals && {
+        vitalsService: {
+          ...vitals,
+          interval: humanDuration(vitals.interval),
+          livePassValidity: humanDuration(vitals.livePassValidity),
+          maxTtl: humanDuration(vitals.maxTtl),
+          maxRequestAge: humanDuration(vitals.maxRequestAge),
         },
       }),
     },
@@ -534,7 +534,7 @@ function readToolCall(given: Obj): Obj {
   }
   const spends = callSpend(args, given.amount ?? undefined);
   if (spends !== undefined) call.amount = Number.isNaN(spends) ? 'not a number' : spends;
-  if (there(meta?.[SESSION_VOUCHER_META_KEY])) call.sessionVoucher = meta[SESSION_VOUCHER_META_KEY];
+  if (there(meta?.[LIVE_PASS_META_KEY])) call.livePass = meta[LIVE_PASS_META_KEY];
   return {
     credential: credential === null || typeof credential === 'string' ? credential : JSON.stringify(credential),
     call,

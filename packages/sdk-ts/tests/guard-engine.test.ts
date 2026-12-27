@@ -298,7 +298,7 @@ describe('equivocation proofs and authority', () => {
     );
     const g = new Guard(policy, {
       replayStore: new MemoryReplayStore(),
-      authoritySource: () => ({ lastSeenEpoch: 6, voucherEpoch: 5 }),
+      authoritySource: () => ({ lastSeenEpoch: 6, livePassEpoch: 5 }),
     });
     const d = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3', tier: 'sensitive' });
     expect(d.reason).toBe('authority not fresh');
@@ -332,10 +332,10 @@ describe('equivocation proofs and authority', () => {
     }
   });
 
-  test('a voucher this engine cannot check is no live session', async () => {
+  test('a live pass this engine cannot check is no live session', async () => {
     const agent = await Agent.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
-    const d = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3', sessionVoucher: {} });
+    const d = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3', livePass: {} });
     expect(d.reason).toBe('no live session');
   });
 });

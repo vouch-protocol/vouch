@@ -2,7 +2,7 @@
 OpenTelemetry spans for Vouch Protocol operations. Off by default.
 
 Call :func:`enable` once and every sign, verify, delegate, guard decision,
-heartbeat and session voucher check in this process becomes a span::
+heartbeat and live pass check in this process becomes a span::
 
     import vouch.telemetry
     vouch.telemetry.enable()  # the global tracer provider
@@ -67,10 +67,10 @@ __all__ = [
     "ATTR_TIER",
     "ATTR_SESSION_ID",
     "ATTR_INTERVAL",
-    "ATTR_VALIDATOR",
+    "ATTR_VITALS",
     "EVENT_DECISION",
     "EVENT_EQUIVOCATION",
-    "EVENT_VOUCHER_ISSUED",
+    "EVENT_LIVE_PASS_ISSUED",
 ]
 
 #: The tracer's instrumentation scope name.
@@ -93,11 +93,11 @@ ATTR_RULE_ID = "vouch.guard.rule_id"
 ATTR_TIER = "vouch.guard.tier"
 ATTR_SESSION_ID = "vouch.heartbeat.session_id"
 ATTR_INTERVAL = "vouch.heartbeat.interval_index"
-ATTR_VALIDATOR = "vouch.heartbeat.validator"
+ATTR_VITALS = "vouch.heartbeat.vitals"
 
 EVENT_DECISION = "vouch.decision"
 EVENT_EQUIVOCATION = "vouch.heartbeat.equivocation"
-EVENT_VOUCHER_ISSUED = "vouch.voucher.issued"
+EVENT_LIVE_PASS_ISSUED = "vouch.live_pass.issued"
 
 ALLOW = "allow"
 REFUSE = "refuse"
@@ -208,7 +208,7 @@ def fixed_reason(reason: Any) -> str:
     text = _DID.sub("<did>", reason)
     text = text.split(" (", 1)[0]
     head, sep, _rest = text.partition(":")
-    # A reason code with details after it ("voucher_unverified:<why>",
+    # A reason code with details after it ("live_pass_unverified:<why>",
     # "schema_invalid:<message>") keeps only the code.
     if sep and re.fullmatch(r"[a-z0-9_]+", head):
         text = head

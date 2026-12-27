@@ -52,7 +52,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch policy',
-                blurb: 'Write a starter policy file, or check one and see exactly what it will allow. Every guard, the MCP signer, the validator and the sidecar read it.',
+                blurb: 'Write a starter policy file, or check one and see exactly what it will allow. Every guard, the MCP signer, the vitals service and the sidecar read it.',
                 start: 'vouch policy check',
             },
             {
@@ -86,7 +86,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch history',
-                blurb: 'See everything your machine keeps about one agent in one timeline: its audit trail, flight recorder, grants and validator records. Each record is checked, and an edited one is marked FAILED, never hidden.',
+                blurb: 'See everything your machine keeps about one agent in one timeline: its audit trail, flight recorder, grants and vitals service records. Each record is checked, and an edited one is marked FAILED, never hidden.',
                 start: 'vouch history did:key:z6Mk...',
             },
             {
@@ -133,11 +133,11 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Continuous trust',
-                blurb: 'Heartbeats and session vouchers, so trust is a live signal that has to be renewed, not a badge issued once and trusted forever.',
+                blurb: 'Heartbeats and live passes, so trust is a live signal that has to be renewed, not a badge issued once and trusted forever.',
             },
             {
                 name: 'Authority freshness',
-                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a session voucher minted under the old one for a high-consequence action, even while its time-decay trust still passes. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
+                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
             },
             {
                 name: 'Outcome evidence',

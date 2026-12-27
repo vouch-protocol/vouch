@@ -77,14 +77,14 @@ def test_rules_that_allow_nothing_refuse_every_call(capsys):
 
 def test_a_rule_whose_tier_only_a_guard_checks_refuses(capsys):
     did, signer = identity()
-    validator, _ = identity()
+    vitals, _ = identity()
     rules = [
         {"did": "*", "allow": [{"action": "pay", "resource": "accounts/**", "tier": "critical"}]}
     ]
     path = policy_file(
         did,
         rules,
-        heartbeat={"trustedValidators": [validator]},
+        heartbeat={"vitals": [vitals]},
         freshness={"tiers": {"critical": {"requireSession": True}}},
     )
     signed = signer.sign({"action": "pay", "target": "crm", "resource": "accounts/1"})

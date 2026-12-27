@@ -100,8 +100,8 @@ final class VouchDecisionTests: XCTestCase {
             "{\"fn\":\"verify\",\"credential\":\(quoted),\"publicKey\":\"\(kp.publicKey.base64EncodedString())\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30}"))
         XCTAssertEqual(verdict["valid"] as? Bool, true)
         XCTAssertThrowsError(try Vouch.signAuthorityState(request.replacingOccurrences(of: "\"authorityEpoch\":3", with: "\"authorityEpoch\":-1")))
-        XCTAssertNotNil(try Vouch.voucherAuthorityProblem("{\"authorityStatus\":\"active\"}"))
-        XCTAssertNil(try Vouch.voucherAuthorityProblem("{\"id\":\"did:key:x\"}"))
+        XCTAssertNotNil(try Vouch.livePassAuthorityProblem("{\"authorityStatus\":\"active\"}"))
+        XCTAssertNil(try Vouch.livePassAuthorityProblem("{\"id\":\"did:key:x\"}"))
     }
 
     /// A justification is signed only for the action it names.

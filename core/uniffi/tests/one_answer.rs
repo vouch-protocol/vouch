@@ -157,9 +157,9 @@ fn rules_by_name() {
 }
 
 #[test]
-fn vouchers() {
-    let voucher = json!({
-        "type": ["VerifiableCredential", "SessionVoucher"],
+fn live_passes() {
+    let live_pass = json!({
+        "type": ["VerifiableCredential", "LivePass"],
         "validFrom": NOW,
         "credentialSubject": {"id": key(2).0, "initialTrust": 1.0, "decayLambda": 0.01},
     });
@@ -167,25 +167,25 @@ fn vouchers() {
         same(
             c::vouch_evaluate_trust,
             uniffi_side::evaluate_trust,
-            &json!({"voucher": voucher, "threshold": 0.5, "now": now}),
+            &json!({"livePass": live_pass, "threshold": 0.5, "now": now}),
         )
     };
     assert_eq!(trust(NOW)["passed"], json!(true));
     assert_eq!(trust("2026-12-24T11:00:00Z")["passed"], json!(false));
 
-    // The voucher has no signature, so no check takes it.
+    // The live pass has no signature, so no check takes it.
     let verdict = same(
-        c::vouch_verify_session_voucher,
-        uniffi_side::verify_session_voucher,
-        &json!({"voucher": voucher, "validators": [key(1).0], "now": NOW, "clockSkewSeconds": 30}),
+        c::vouch_verify_live_pass,
+        uniffi_side::verify_live_pass,
+        &json!({"livePass": live_pass, "vitals": [key(1).0], "now": NOW, "clockSkewSeconds": 30}),
     );
     assert_eq!(verdict["ok"], json!(false));
     let session = same(
         c::vouch_guard_session_refusal,
         uniffi_side::guard_session_refusal,
         &json!({
-            "requireSession": true, "trustThreshold": 0.5, "voucher": voucher,
-            "issuer": key(2).0, "validators": [key(1).0], "quorum": 1, "now": NOW,
+            "requireSession": true, "trustThreshold": 0.5, "livePass": live_pass,
+            "issuer": key(2).0, "vitals": [key(1).0], "quorum": 1, "now": NOW,
             "clockSkewSeconds": 30,
         }),
     );
@@ -195,7 +195,7 @@ fn vouchers() {
         uniffi_side::guard_authority_refusal,
         &json!({
             "tier": "critical", "enforceEpoch": true, "requireLiveCosign": true,
-            "voucher": null, "issuer": key(2).0, "chain": [], "facts": {}, "now": NOW,
+            "livePass": null, "issuer": key(2).0, "chain": [], "facts": {}, "now": NOW,
             "clockSkewSeconds": 30,
         }),
     );

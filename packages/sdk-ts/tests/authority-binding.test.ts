@@ -1,6 +1,6 @@
 /**
  * Authority state by reference (TypeScript side): the shared vector's
- * issuer_binding_cases and digest_cases, the voucher authority-fields rule
+ * issuer_binding_cases and digest_cases, the live pass authority-fields rule
  * and the attached-state reasons. The Python, Rust and Go suites read the
  * same vector.
  */
@@ -15,16 +15,16 @@ import {
   AUTHORITY_ISSUER_UNTRUSTED,
   AUTHORITY_STATE_DIGEST_MISMATCH,
   AUTHORITY_STATE_MISSING,
-  VOUCHER_AUTHORITY_FIELDS,
+  LIVE_PASS_AUTHORITY_FIELDS,
   authorityStateDigest,
   checkAttachedAuthorityState,
   signAuthorityState,
   trustedAuthorityKeys,
   verifyAuthorityState,
   verifyAuthorityStateBound,
-  voucherAuthority,
-  voucherAuthorityEpoch,
-  voucherAuthorityProblem,
+  livePassAuthority,
+  livePassAuthorityEpoch,
+  livePassAuthorityProblem,
   EMPTY_TRUSTED_AUTHORITIES,
 } from '../src/authority-state';
 import { encodeEd25519Public } from '../src/multikey';
@@ -152,11 +152,11 @@ describe('did:key issuers', () => {
   });
 });
 
-const voucherWith = (fields: Record<string, unknown>) => ({
+const livePassWith = (fields: Record<string, unknown>) => ({
   credentialSubject: { id: 'did:web:agent.example', decayLambda: 0.001, ...fields },
 });
 
-describe('voucher authority fields', () => {
+describe('live pass authority fields', () => {
   const full = {
     authorityStateDigest: 'uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA',
     authorityEpoch: 5,
@@ -164,27 +164,27 @@ describe('voucher authority fields', () => {
     authorityIssuer: 'did:web:treasury.example.com',
   };
   it('are all or nothing; a lone epoch counts as none', () => {
-    expect(voucherAuthority(voucherWith(full))).toEqual({
+    expect(livePassAuthority(livePassWith(full))).toEqual({
       digest: full.authorityStateDigest,
       epoch: 5,
       status: 'active',
       issuer: 'did:web:treasury.example.com',
     });
-    const lone = voucherWith({ authorityEpoch: 42 });
-    expect(voucherAuthorityProblem(lone.credentialSubject)).toBeNull();
-    expect(voucherAuthority(lone)).toBeNull();
-    expect(voucherAuthorityEpoch(lone)).toBeNull();
-    for (const drop of VOUCHER_AUTHORITY_FIELDS) {
+    const lone = livePassWith({ authorityEpoch: 42 });
+    expect(livePassAuthorityProblem(lone.credentialSubject)).toBeNull();
+    expect(livePassAuthority(lone)).toBeNull();
+    expect(livePassAuthorityEpoch(lone)).toBeNull();
+    for (const drop of LIVE_PASS_AUTHORITY_FIELDS) {
       const part: Record<string, unknown> = { ...full };
       delete part[drop];
-      expect(voucherAuthorityProblem(voucherWith(part).credentialSubject)).toBe(
+      expect(livePassAuthorityProblem(livePassWith(part).credentialSubject)).toBe(
         'the authority fields must be all present or all absent'
       );
-      expect(voucherAuthority(voucherWith(part))).toBeNull();
+      expect(livePassAuthority(livePassWith(part))).toBeNull();
     }
     for (const name of ['authorityStateDigest', 'authorityStatus', 'authorityIssuer']) {
       for (const bad of ['', 5, null]) {
-        expect(voucherAuthorityProblem(voucherWith({ ...full, [name]: bad }).credentialSubject)).toBe(
+        expect(livePassAuthorityProblem(livePassWith({ ...full, [name]: bad }).credentialSubject)).toBe(
           `${name} must be a non-empty string`
         );
       }
@@ -202,32 +202,32 @@ describe('attached authority state', () => {
     authorityStatus: 'active',
     authorityIssuer: 'did:web:treasury.example.com',
   };
-  const check = (state: unknown, voucher: unknown, who: string | null = caller) =>
-    checkAttachedAuthorityState(state as never, trusted, voucher, who, binding.now, 30);
-  it('verifies and matches the voucher', () => {
-    const v = check(good, voucherWith(recorded));
+  const check = (state: unknown, livePass: unknown, who: string | null = caller) =>
+    checkAttachedAuthorityState(state as never, trusted, livePass, who, binding.now, 30);
+  it('verifies and matches the live pass', () => {
+    const v = check(good, livePassWith(recorded));
     expect(v.ok).toBe(true);
     expect(v.passport?.authorityEpoch).toBe(5);
-    expect(check(JSON.parse(good), voucherWith(recorded)).ok).toBe(true);
+    expect(check(JSON.parse(good), livePassWith(recorded)).ok).toBe(true);
   });
   it('gives the shared reasons', () => {
-    expect(check(null, voucherWith(recorded)).reason).toBe(AUTHORITY_STATE_MISSING);
-    expect(check(caseText('untrusted_issuer'), voucherWith(recorded)).reason).toBe(AUTHORITY_ISSUER_UNTRUSTED);
-    expect(check(caseText('signed_by_another_trusted_authority'), voucherWith(recorded)).reason).toBe(
+    expect(check(null, livePassWith(recorded)).reason).toBe(AUTHORITY_STATE_MISSING);
+    expect(check(caseText('untrusted_issuer'), livePassWith(recorded)).reason).toBe(AUTHORITY_ISSUER_UNTRUSTED);
+    expect(check(caseText('signed_by_another_trusted_authority'), livePassWith(recorded)).reason).toBe(
       AUTHORITY_STATE_MISSING
     );
-    expect(check(good, voucherWith(recorded), 'did:web:someone.else').reason).toBe(AUTHORITY_STATE_MISSING);
-    expect(check(good, voucherWith(recorded), null).reason).toBe(AUTHORITY_STATE_MISSING);
+    expect(check(good, livePassWith(recorded), 'did:web:someone.else').reason).toBe(AUTHORITY_STATE_MISSING);
+    expect(check(good, livePassWith(recorded), null).reason).toBe(AUTHORITY_STATE_MISSING);
     expect(
-      check(good, voucherWith({ ...recorded, authorityStateDigest: 'uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }))
+      check(good, livePassWith({ ...recorded, authorityStateDigest: 'uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }))
         .reason
     ).toBe(AUTHORITY_STATE_DIGEST_MISMATCH);
-    expect(check(good, voucherWith({ ...recorded, authorityIssuer: 'did:web:audit.example.com' })).reason).toBe(
+    expect(check(good, livePassWith({ ...recorded, authorityIssuer: 'did:web:audit.example.com' })).reason).toBe(
       AUTHORITY_STATE_DIGEST_MISMATCH
     );
-    expect(check(good, voucherWith({ authorityEpoch: 5 })).reason).toBe(AUTHORITY_STATE_DIGEST_MISMATCH);
+    expect(check(good, livePassWith({ authorityEpoch: 5 })).reason).toBe(AUTHORITY_STATE_DIGEST_MISMATCH);
     expect(check(good, null).reason).toBe(AUTHORITY_STATE_DIGEST_MISMATCH);
-    expect(check(good.slice(0, -1) + ',"id":"urn:x"}', voucherWith(recorded)).reason).toBe(AUTHORITY_STATE_MISSING);
+    expect(check(good.slice(0, -1) + ',"id":"urn:x"}', livePassWith(recorded)).reason).toBe(AUTHORITY_STATE_MISSING);
     expect([AUTHORITY_STATE_MISSING, AUTHORITY_STATE_DIGEST_MISMATCH, AUTHORITY_ISSUER_UNTRUSTED]).toEqual([
       'authority_state_missing',
       'authority_state_digest_mismatch',

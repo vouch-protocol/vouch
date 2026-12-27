@@ -133,7 +133,7 @@ public class VouchDecisionTests
         using var verdict = JsonDocument.Parse(Vouch.AuthorityStateRules(verify));
         Assert.True(verdict.RootElement.GetProperty("valid").GetBoolean());
         Assert.Throws<VouchException>(() => Vouch.SignAuthorityState(request.Replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));
-        using var problem = JsonDocument.Parse(Vouch.VoucherAuthorityProblem("{\"authorityStatus\":\"active\"}"));
+        using var problem = JsonDocument.Parse(Vouch.LivePassAuthorityProblem("{\"authorityStatus\":\"active\"}"));
         Assert.Equal(JsonValueKind.String, problem.RootElement.GetProperty("problem").ValueKind);
     }
 

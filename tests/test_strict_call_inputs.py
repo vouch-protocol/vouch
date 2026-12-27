@@ -1394,7 +1394,7 @@ def test_the_example_server_takes_the_header_once(monkeypatch: pytest.MonkeyPatc
     assert (answer.status_code, answer.json()["agent"]) == (200, signer.did)
 
 
-def test_two_session_voucher_headers_count_as_none() -> None:
+def test_two_live_pass_headers_count_as_none() -> None:
     """As in TypeScript, where a request joins them into one text."""
     pytest.importorskip("fastapi")
     from starlette.requests import Request
@@ -1406,12 +1406,12 @@ def test_two_session_voucher_headers_count_as_none() -> None:
     seen: List[Any] = []
 
     async def acheck(credential: Any, call: Any) -> Any:
-        seen.append(call.session_voucher)
+        seen.append(call.live_pass)
         return Decision(False, "no credential")
 
     guard.acheck = acheck  # type: ignore[method-assign]
     for count in (0, 1, 2):
-        headers = [(b"host", b"testserver"), *[(b"vouch-session-voucher", b'{"n":1}')] * count]
+        headers = [(b"host", b"testserver"), *[(b"vouch-live-pass", b'{"n":1}')] * count]
         scope = {
             "type": "http",
             "method": "GET",

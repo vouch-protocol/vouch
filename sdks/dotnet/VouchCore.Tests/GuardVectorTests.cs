@@ -158,7 +158,7 @@ public partial class GuardVectorTests
         return kept ? "This guard keeps no status list, so it never says that one was kept." : null;
     }
 
-    private static readonly HashSet<string> Public = new() { "action", "resource", "target", "tier", "amount", "consume", "sessionVoucher", "peerSpiffeId", "spiffeBinding", "peerRead" };
+    private static readonly HashSet<string> Public = new() { "action", "resource", "target", "tier", "amount", "consume", "livePass", "peerSpiffeId", "spiffeBinding", "peerRead" };
 
     private static Decision Ask(Guard gate, JsonObject one, Host? host = null)
     {
@@ -176,7 +176,7 @@ public partial class GuardVectorTests
             Tier = call["tier"]?.GetValue<string>(),
             Amount = call["amount"] is JsonNode amount ? double.Parse(amount.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture) : null,
             Consume = call["consume"]?.GetValue<bool>() ?? true,
-            SessionVoucher = call["sessionVoucher"]?.ToJsonString(),
+            LivePass = call["livePass"]?.ToJsonString(),
         };
         bool byTool = host is not null && one["can"]?.AsArray().Any(k => k!.GetValue<string>() == "amount") == true;
         return byTool ? gate.CheckWithAmount(credential, asked, host!.Amount) : gate.Check(credential, asked);

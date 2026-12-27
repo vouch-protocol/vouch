@@ -30,7 +30,7 @@ from unittest import mock
 OUT = Path(__file__).resolve().parent / "tool-call.json"
 
 CREDENTIAL = "com.vouch-protocol/credential"
-VOUCHER = "com.vouch-protocol/session-voucher"
+LIVE_PASS = "com.vouch-protocol/live-pass"
 
 #: What stands for an amount that is no number. Any text does.
 NO_NUMBER = "not a number"
@@ -96,8 +96,8 @@ def read_call(case: Dict[str, Any]) -> Dict[str, Any]:
     if call.amount is not None:
         nothing = isinstance(call.amount, float) and math.isnan(call.amount)
         out["amount"] = NO_NUMBER if nothing else call.amount
-    if call.session_voucher is not None:
-        out["sessionVoucher"] = call.session_voucher
+    if call.live_pass is not None:
+        out["livePass"] = call.live_pass
     out["logResource"] = call.log_resource
     out["logArgs"] = call.log_args
     credential = given["credential"]
@@ -251,17 +251,17 @@ def questions() -> List[Any]:
             params({"cost": 12, "to": "x"}, name="pay"),
             {**pay, "resource": "accounts/{to}"},
         ),
-        # -- a session voucher
+        # -- a live pass
         (
-            "a session voucher",
-            params({}, {**shown, VOUCHER: {"type": ["SessionVoucher"], "n": 1}}),
+            "a live pass",
+            params({}, {**shown, LIVE_PASS: {"type": ["LivePass"], "n": 1}}),
             {},
         ),
-        ("a list of session vouchers", params({}, {**shown, VOUCHER: [{"n": 1}, {"n": 2}]}), {}),
-        ("a session voucher that is null is none", params({}, {**shown, VOUCHER: None}), {}),
+        ("a list of live passes", params({}, {**shown, LIVE_PASS: [{"n": 1}, {"n": 2}]}), {}),
+        ("a live pass that is null is none", params({}, {**shown, LIVE_PASS: None}), {}),
         (
-            "a session voucher that is text goes on, to be refused",
-            params({}, {**shown, VOUCHER: "live"}),
+            "a live pass that is text goes on, to be refused",
+            params({}, {**shown, LIVE_PASS: "live"}),
             {},
         ),
         # -- numbers that are not the same in every language

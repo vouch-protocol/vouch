@@ -2,7 +2,7 @@
 
 - ``import vouch`` loads only ``vouch``, ``vouch._version`` and
   ``vouch.exceptions``, and no third-party module.
-- ``vouch`` exports its 44 names, each loaded on first use.
+- ``vouch`` exports its 46 names, each loaded on first use.
 - The core never imports ``vouch.profiles``, ``vouch.servers``,
   ``vouch.tools`` or ``vouch.integrations``; nothing outside ``vouch.profiles``
   and the command line imports a profile.
@@ -34,8 +34,8 @@ TOP_LEVEL = {
     "delegate", "grant_chain", "grant_digest",
     "StatusList", "build_status_list_credential", "verify_status", "RevocationRegistry",
     "Guard", "Call", "Decision", "Policy", "load_policy",
-    "HeartbeatSession", "HeartbeatScheduler", "HeartbeatValidator",
-    "verify_session_voucher", "evaluate_trust",
+    "HeartbeatSession", "HeartbeatScheduler", "HeartbeatVitals", "Vitals", "HeartbeatRefused",
+    "verify_live_pass", "evaluate_trust",
     "AuditTrail", "commit_outcome", "verify_commitment", "attest_outcome", "verify_attestation",
     "VouchError", "VerificationError", "PolicyError",
 }  # fmt: skip
@@ -112,9 +112,9 @@ def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
     assert not any(m.startswith(LAYERS) for m in loaded)
 
 
-def test_vouch_exports_its_44_names():
+def test_vouch_exports_its_46_names():
     assert set(vouch.__all__) == TOP_LEVEL
-    assert len(vouch.__all__) == 44
+    assert len(vouch.__all__) == 46
     for name in vouch.__all__:
         assert getattr(vouch, name) is not None, name
     with pytest.raises(AttributeError):
@@ -196,7 +196,7 @@ else:
         ("vouch.guard.fastapi", {"fastapi", "starlette"}, "fastapi"),
         ("vouch.guard.mcp", {"mcp"}, "mcp"),
         ("vouch.servers.mcp_signer", {"mcp"}, "mcp-signer"),
-        ("vouch.servers.validator.server", {"fastapi", "starlette"}, "validator"),
+        ("vouch.servers.vitals.server", {"fastapi", "starlette"}, "vitals"),
         ("vouch.servers.media.server", {"fastapi", "pydantic"}, "media-server"),
     ],
 )
@@ -210,10 +210,8 @@ def test_a_missing_extra_names_its_install_line(module, blocked, extra):
     assert f'pip install "vouch-protocol[{extra}]"' in out, out
 
 
-def test_the_validator_flags_load_without_fastapi():
-    out = _run(
-        _BLOCK.format(blocked=["fastapi", "starlette"], module="vouch.servers.validator.flags")
-    )
+def test_the_vitals_flags_load_without_fastapi():
+    out = _run(_BLOCK.format(blocked=["fastapi", "starlette"], module="vouch.servers.vitals.flags"))
     assert out.strip() == "imported"
 
 
@@ -226,6 +224,7 @@ REMOVED = [
     "vouch.transparency", "vouch.flight_recorder", "vouch.robotics", "vouch.pacing",
     "vouch.budget", "vouch.reputation", "vouch.media", "vouch.audio", "vouch.attribution",
     "vouch.transport", "vouch.reasoning", "vouch.bridge", "vouch.validator_server",
+    "vouch.heartbeat.validator", "vouch.heartbeat.voucher", "vouch.servers.validator",
     "vouch.integrations.mcp", "vouch.fence", "vouch.scan", "vouch.onboard", "vouch.registry",
     "vouch.cache", "vouch.metrics", "vouch.async_verifier", "vouch.seal", "vouch.sidecar",
     "vouch.mcp", "vouch.shield", "vouch.gate", "vouch.trust_check", "vouch.mcp_guard",

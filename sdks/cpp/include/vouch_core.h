@@ -808,24 +808,24 @@ char *vouch_verify_authority_state_bound(const char *credential_json,
 /**
  * The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 ||
  * SHA-256(JCS(credential without proof))), what a heartbeat signs as
- * authorityStateDigest and a SessionVoucher records. NULL (with *err_out set)
+ * authorityStateDigest and a LivePass records. NULL (with *err_out set)
  * when the text is not a JSON object or names a key twice.
  */
 char *vouch_authority_state_digest(const char *credential_json, char **err_out);
 
 /**
- * A SessionVoucher's authority fields. Returns JSON {authority, problem}:
- * authority is {digest, epoch, status, issuer}, or null when the voucher
+ * A LivePass's authority fields. Returns JSON {authority, problem}:
+ * authority is {digest, epoch, status, issuer}, or null when the live pass
  * carries none (a lone authorityEpoch counts as none); problem is why the four
  * fields (all or nothing) are not well formed, or null. A verifier refuses a
- * voucher with a problem as voucher_malformed:<problem>.
+ * live pass with a problem as live_pass_malformed:<problem>.
  */
-char *vouch_voucher_authority(const char *voucher_json, char **err_out);
+char *vouch_live_pass_authority(const char *live_pass_json, char **err_out);
 
 /**
  * Check the AuthorityState attached to a call (JSON text, or NULL) against the
- * trusted authorities and the call's voucher. request_json is
- * {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns
+ * trusted authorities and the call's live pass. request_json is
+ * {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
  * JSON {ok, reason, passport}; reasons: authority_state_missing,
  * authority_issuer_untrusted, authority_state_digest_mismatch.
  */
@@ -2068,7 +2068,7 @@ char *vouch_verify_delegation_chain_request(const char *request_json, char **err
 char *vouch_normalize_trusted_root(const char *request_json, char **err_out);
 
 /**
- * The guard's session check (see vouch_core::session_voucher).
+ * The guard's session check (see vouch_core::live_pass).
  */
 char *vouch_guard_session_refusal(const char *request_json, char **err_out);
 
@@ -2078,17 +2078,17 @@ char *vouch_guard_session_refusal(const char *request_json, char **err_out);
 char *vouch_guard_authority_refusal(const char *request_json, char **err_out);
 
 /**
- * Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+ * Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
  */
-char *vouch_verify_session_voucher(const char *request_json, char **err_out);
+char *vouch_verify_live_pass(const char *request_json, char **err_out);
 
 /**
- * A SessionVoucher's decayed trust at a moment, against a threshold.
+ * A LivePass's decayed trust at a moment, against a threshold.
  */
 char *vouch_evaluate_trust(const char *request_json, char **err_out);
 
 /**
- * Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+ * Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch",
  * "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
  * "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
  * rules; without it the default rules apply. Null members are unknown.
@@ -2205,10 +2205,10 @@ char *vouch_sign_dual(const char *credential_json,
 char *vouch_sign_authority_state(const char *request_json, char **err_out);
 
 /**
- * Why a voucher's authority fields (all four or none) are not well formed,
+ * Why a live pass's authority fields (all four or none) are not well formed,
  * given its credentialSubject: {"problem"} (null when they are).
  */
-char *vouch_voucher_authority_problem(const char *subject_json, char **err_out);
+char *vouch_live_pass_authority_problem(const char *subject_json, char **err_out);
 
 /**
  * The reasoned-action rules as one JSON request {"fn", ...}, the same
@@ -2512,7 +2512,7 @@ char *vouch_media_bytes(const char *request_json,
  * with the rule's name in "fn":
  *
  * - the agent: "agentStart", then "agentStep" for each event;
- * - the validator: "validatorStart", then "validatorStep" until its "next"
+ * - the vitals service: "vitalsStart", then "vitalsStep" until its "next"
  * is "done", "route" and "journal";
  * - "quorum", "canary", "digest" and "receipt".
  *

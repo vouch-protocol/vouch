@@ -21,6 +21,7 @@ use vouch_core::issuance::issue_credential as _;
 use vouch_core::jcs::canonicalize as _;
 use vouch_core::keys::ed25519_to_did_key as _;
 use vouch_core::lineage::verify_equivocation_proof as _;
+use vouch_core::live_pass::verify_live_pass as _;
 use vouch_core::multikey::encode_ed25519_public as _;
 use vouch_core::reasoning::sign_reasoned_action as _;
 use vouch_core::recovery::split_identity as _;
@@ -72,7 +73,6 @@ use vouch_core::sdk::SpiffeBindings as _;
 use vouch_core::sdk::StatusList as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::TransportManager as _;
-use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::threshold::sign_share as _;
 use vouch_core::time::parse_protocol_time_ns as _;

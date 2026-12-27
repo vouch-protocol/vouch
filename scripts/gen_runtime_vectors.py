@@ -11,7 +11,7 @@ inputs, and writes a deterministic vector file.
 Covered modules (each maps to ``vouch/<module>.py``):
 
   trust_entropy           - time-decaying trust computation (Specification 11.5)
-  quorum                  - M-of-N validator coordination (Specification 11.6)
+  quorum                  - M-of-N vitals service coordination (Specification 11.6)
   merkle                  - Merkle tree + inclusion proofs (Specification 11.3)
   canary                  - commit/reveal canary chain (Specification 11.7)
   behavioral_attestation  - per-interval behavioural digest (Specification 11.3)
@@ -27,8 +27,8 @@ Every source of non-determinism is pinned by the ``pinned()`` context manager:
     the nth call returns the single byte ``(n + 1)`` repeated to the requested
     length. The counter resets every time ``pinned()`` is entered, so each
     builder is generated independently of the others' execution order.
-  * ``build_session_voucher`` (vouch/credential.py) reads ``datetime.now`` and a random
-    UUID; both are pinned so heartbeat and quorum vouchers are fully reproducible.
+  * ``build_live_pass`` (vouch/credential.py) reads ``datetime.now`` and a random
+    UUID; both are pinned so heartbeat and quorum live passes are fully reproducible.
   * ``behavioral_attestation._now_ns`` is pinned for the audit samples (it never
     feeds ``digest()``, but pinning keeps any captured sample stable).
 
@@ -50,7 +50,7 @@ from unittest import mock
 from vouch.heartbeat import behavioral as ba
 from vouch.heartbeat import canary as canary_mod
 from vouch.heartbeat import session as hb_session
-from vouch.heartbeat import validator as hb_validator
+from vouch.heartbeat import vitals as hb_vitals
 from vouch.crypto import merkle as merkle_mod
 from vouch.heartbeat import quorum as quorum_mod
 from vouch.heartbeat import trust as te
@@ -73,7 +73,7 @@ OS_URANDOM_RULE = (
 
 
 class _VectorClock:
-    """A settable clock for validators, so a vector can step through time."""
+    """A settable clock for vitals services, so a vector can step through time."""
 
     def __init__(self) -> None:
         self.now = FIXED_NOW
@@ -164,9 +164,9 @@ def _iso(dt: datetime) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _session_voucher(initial_trust: float, decay_lambda: float) -> dict:
+def _live_pass(initial_trust: float, decay_lambda: float) -> dict:
     return {
-        "type": ["VerifiableCredential", "SessionVoucher"],
+        "type": ["VerifiableCredential", "LivePass"],
         "validFrom": FIXED_NOW_ISO,
         "credentialSubject": {
             "id": "did:web:agent.example.com",
@@ -179,45 +179,45 @@ def _session_voucher(initial_trust: float, decay_lambda: float) -> dict:
 def build_trust_entropy_vector() -> dict:
     cases = []
 
-    base = _session_voucher(1.0, 0.01)
+    base = _live_pass(1.0, 0.01)
     for elapsed in (0, 60, 100, 600, 3600):
         at = FIXED_NOW + timedelta(seconds=elapsed)
         cases.append(
             {
                 "name": f"compute_trust_at_elapsed_{elapsed}s",
                 "function": "compute_trust_at",
-                "input": {"session_voucher": base, "at_time": _iso(at)},
+                "input": {"live_pass": base, "at_time": _iso(at)},
                 "expected": {"trust": te.compute_trust_at(base, at)},
             }
         )
 
-    overflow = _session_voucher(1.0, 1.0)
+    overflow = _live_pass(1.0, 1.0)
     at_overflow = FIXED_NOW + timedelta(seconds=1000)
     cases.append(
         {
             "name": "compute_trust_at_overflow_guard_returns_zero",
             "function": "compute_trust_at",
-            "input": {"session_voucher": overflow, "at_time": _iso(at_overflow)},
+            "input": {"live_pass": overflow, "at_time": _iso(at_overflow)},
             "expected": {"trust": te.compute_trust_at(overflow, at_overflow)},
         }
     )
 
-    pass_voucher = _session_voucher(1.0, 0.01)
+    pass_live_pass = _live_pass(1.0, 0.01)
     at_eval = FIXED_NOW + timedelta(seconds=100)
     cases.append(
         {
             "name": "evaluate_trust_passes_low_threshold",
             "function": "evaluate_trust",
-            "input": {"session_voucher": pass_voucher, "threshold": 0.3, "at_time": _iso(at_eval)},
-            "expected": te.evaluate_trust(pass_voucher, 0.3, at_eval).to_dict(),
+            "input": {"live_pass": pass_live_pass, "threshold": 0.3, "at_time": _iso(at_eval)},
+            "expected": te.evaluate_trust(pass_live_pass, 0.3, at_eval).to_dict(),
         }
     )
     cases.append(
         {
             "name": "evaluate_trust_fails_high_threshold",
             "function": "evaluate_trust",
-            "input": {"session_voucher": pass_voucher, "threshold": 0.5, "at_time": _iso(at_eval)},
-            "expected": te.evaluate_trust(pass_voucher, 0.5, at_eval).to_dict(),
+            "input": {"live_pass": pass_live_pass, "threshold": 0.5, "at_time": _iso(at_eval)},
+            "expected": te.evaluate_trust(pass_live_pass, 0.5, at_eval).to_dict(),
         }
     )
 
@@ -231,13 +231,13 @@ def build_trust_entropy_vector() -> dict:
             }
         )
 
-    reachable = _session_voucher(1.0, 0.01)
+    reachable = _live_pass(1.0, 0.01)
     tut = te.time_until_threshold(reachable, 0.5, FIXED_NOW)
     cases.append(
         {
             "name": "time_until_threshold_reachable",
             "function": "time_until_threshold",
-            "input": {"session_voucher": reachable, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
+            "input": {"live_pass": reachable, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": tut.total_seconds() if tut is not None else None},
         }
     )
@@ -246,17 +246,17 @@ def build_trust_entropy_vector() -> dict:
         {
             "name": "time_until_threshold_above_initial_is_zero",
             "function": "time_until_threshold",
-            "input": {"session_voucher": reachable, "threshold": 2.0, "from_time": FIXED_NOW_ISO},
+            "input": {"live_pass": reachable, "threshold": 2.0, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": above.total_seconds() if above is not None else None},
         }
     )
-    constant = _session_voucher(1.0, 0.0)
+    constant = _live_pass(1.0, 0.0)
     never = te.time_until_threshold(constant, 0.5, FIXED_NOW)
     cases.append(
         {
             "name": "time_until_threshold_zero_lambda_is_none",
             "function": "time_until_threshold",
-            "input": {"session_voucher": constant, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
+            "input": {"live_pass": constant, "threshold": 0.5, "from_time": FIXED_NOW_ISO},
             "expected": {"seconds": never.total_seconds() if never is not None else None},
         }
     )
@@ -578,13 +578,13 @@ def build_heartbeat_vector() -> dict:
     session.record_action(b"update:user:7")
     req1 = session.build_request(now=FIXED_NOW + timedelta(seconds=60)).to_dict()
 
-    validator = hb_validator.HeartbeatValidator(
-        validator_did="did:web:validator.example.com",
+    vitals = hb_vitals.HeartbeatVitals(
+        vitals_did="did:web:vitals.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
     )
     _CLOCK.now = FIXED_NOW
-    accept = validator.validate(req0)
+    accept = vitals.validate(req0)
 
     # The agent re-signs its own edited request, so the canary check is what
     # rejects it.
@@ -592,7 +592,7 @@ def build_heartbeat_vector() -> dict:
     edited.canary_reveal = _multibase(bytes([0xFF]) * 32)
     tampered = edited.to_dict(resign=_VECTOR_AGENT)
     _CLOCK.now = FIXED_NOW + timedelta(seconds=60)
-    reject = validator.validate(tampered)
+    reject = vitals.validate(tampered)
 
     cases = [
         {
@@ -608,22 +608,22 @@ def build_heartbeat_vector() -> dict:
         },
         {
             "name": "validate_accepts_first_heartbeat",
-            "function": "HeartbeatValidator.validate",
-            "input": {"validator_did": "did:web:validator.example.com", "request": req0},
+            "function": "HeartbeatVitals.validate",
+            "input": {"vitals_did": "did:web:vitals.example.com", "request": req0},
             "expected": {
                 "ok": accept.ok,
                 "reasons": accept.reasons,
-                "session_voucher": accept.session_voucher,
+                "live_pass": accept.live_pass,
             },
         },
         {
             "name": "validate_rejects_broken_canary_chain",
-            "function": "HeartbeatValidator.validate",
-            "input": {"validator_did": "did:web:validator.example.com", "request": tampered},
+            "function": "HeartbeatVitals.validate",
+            "input": {"vitals_did": "did:web:vitals.example.com", "request": tampered},
             "expected": {
                 "ok": reject.ok,
                 "reasons": reject.reasons,
-                "session_voucher": reject.session_voucher,
+                "live_pass": reject.live_pass,
             },
         },
     ]
@@ -633,8 +633,8 @@ def build_heartbeat_vector() -> dict:
             "Heartbeat protocol vectors (Specification 11.3). build_request emits the "
             "wire format across two intervals (the canary reveal appears in interval 1 "
             "and interval_index increments). validate accepts the first heartbeat and "
-            "returns a fully pinned SessionVoucher; a tampered reveal is rejected with "
-            "reason 'canary_chain_broken'. The voucher's id/validFrom/validUntil come "
+            "returns a fully pinned LivePass; a tampered reveal is rejected with "
+            "reason 'canary_chain_broken'. The live pass's id/validFrom/validUntil come "
             "from the pinned clock and UUID."
         ),
         "module": "vouch.heartbeat",
@@ -645,25 +645,25 @@ def build_heartbeat_vector() -> dict:
     }
 
 
-def _quorum_validators() -> list:
-    v1 = hb_validator.HeartbeatValidator(
-        validator_did="did:web:policy.example.com",
+def _quorum_vitals() -> list:
+    v1 = hb_vitals.HeartbeatVitals(
+        vitals_did="did:web:policy.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
         initial_trust=1.0,
         decay_lambda=0.01,
         scope=["agent_actions", "read"],
     )
-    v2 = hb_validator.HeartbeatValidator(
-        validator_did="did:web:behavioral.example.com",
+    v2 = hb_vitals.HeartbeatVitals(
+        vitals_did="did:web:behavioral.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
         initial_trust=0.9,
         decay_lambda=0.02,
         scope=["agent_actions", "write"],
     )
-    v3 = hb_validator.HeartbeatValidator(
-        validator_did="did:web:budget.example.com",
+    v3 = hb_vitals.HeartbeatVitals(
+        vitals_did="did:web:budget.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
         initial_trust=0.8,
@@ -671,21 +671,21 @@ def _quorum_validators() -> list:
         scope=["agent_actions"],
     )
     return [
-        quorum_mod.QuorumValidator(validator=v1, role=quorum_mod.ROLE_POLICY),
-        quorum_mod.QuorumValidator(validator=v2, role=quorum_mod.ROLE_BEHAVIORAL),
-        quorum_mod.QuorumValidator(validator=v3, role=quorum_mod.ROLE_BUDGET),
+        quorum_mod.QuorumVitals(vitals=v1, role=quorum_mod.ROLE_POLICY),
+        quorum_mod.QuorumVitals(vitals=v2, role=quorum_mod.ROLE_BEHAVIORAL),
+        quorum_mod.QuorumVitals(vitals=v3, role=quorum_mod.ROLE_BUDGET),
     ]
 
 
-def _quorum_validator_summary(qvs: list) -> list:
+def _quorum_vitals_summary(qvs: list) -> list:
     return [
         {
-            "validator_did": qv.validator.validator_did,
+            "vitals_did": qv.vitals.vitals_did,
             "role": qv.role,
             "weight": qv.weight,
-            "initial_trust": qv.validator.initial_trust,
-            "decay_lambda": qv.validator.decay_lambda,
-            "scope": list(qv.validator.scope),
+            "initial_trust": qv.vitals.initial_trust,
+            "decay_lambda": qv.vitals.decay_lambda,
+            "scope": list(qv.vitals.scope),
         }
         for qv in qvs
     ]
@@ -693,17 +693,17 @@ def _quorum_validator_summary(qvs: list) -> list:
 
 def build_quorum_vector() -> dict:
     # Approval: a fresh 2-of-3 quorum approves the first heartbeat.
-    approve_qvs = _quorum_validators()
-    approve_quorum = quorum_mod.HeartbeatQuorum(validators=approve_qvs, threshold=2)
+    approve_qvs = _quorum_vitals()
+    approve_quorum = quorum_mod.HeartbeatQuorum(vitals_services=approve_qvs, threshold=2)
     approve_session = _heartbeat_session("urn:uuid:00000000-0000-4000-8000-0000000000c1")
     approve_request = approve_session.build_request(now=FIXED_NOW).to_dict()
     _CLOCK.now = FIXED_NOW
     approve_result = approve_quorum.validate(approve_request)
 
-    # Rejection: validators see an intact interval-0 heartbeat, then a tampered
+    # Rejection: vitals services see an intact interval-0 heartbeat, then a tampered
     # interval-1 reveal breaks the chain for all of them, so votes fall below 2.
-    reject_qvs = _quorum_validators()
-    reject_quorum = quorum_mod.HeartbeatQuorum(validators=reject_qvs, threshold=2)
+    reject_qvs = _quorum_vitals()
+    reject_quorum = quorum_mod.HeartbeatQuorum(vitals_services=reject_qvs, threshold=2)
     reject_session = _heartbeat_session("urn:uuid:00000000-0000-4000-8000-0000000000c2")
     setup_request = reject_session.build_request(now=FIXED_NOW).to_dict()
     _CLOCK.now = FIXED_NOW
@@ -721,7 +721,7 @@ def build_quorum_vector() -> dict:
             "function": "HeartbeatQuorum.validate",
             "input": {
                 "threshold": 2,
-                "validators": _quorum_validator_summary(approve_qvs),
+                "vitals": _quorum_vitals_summary(approve_qvs),
                 "request": approve_request,
             },
             "expected": {
@@ -730,7 +730,7 @@ def build_quorum_vector() -> dict:
                 "votes_for": approve_result.votes_for,
                 "approving_dids": approve_result.approving_dids,
                 "rejections": approve_result.rejections,
-                "session_voucher": approve_result.session_voucher,
+                "live_pass": approve_result.live_pass,
             },
         },
         {
@@ -738,9 +738,9 @@ def build_quorum_vector() -> dict:
             "function": "HeartbeatQuorum.validate",
             "input": {
                 "threshold": 2,
-                "validators": _quorum_validator_summary(reject_qvs),
+                "vitals": _quorum_vitals_summary(reject_qvs),
                 "request": tampered,
-                "note": "validators already observed an intact interval-0 heartbeat",
+                "note": "vitals services already observed an intact interval-0 heartbeat",
             },
             "expected": {
                 "ok": reject_result.ok,
@@ -748,16 +748,16 @@ def build_quorum_vector() -> dict:
                 "votes_for": reject_result.votes_for,
                 "approving_dids": reject_result.approving_dids,
                 "rejections": reject_result.rejections,
-                "session_voucher": reject_result.session_voucher,
+                "live_pass": reject_result.live_pass,
             },
         },
     ]
 
     return {
         "description": (
-            "Validator-quorum vectors (Specification 11.6). A 2-of-3 quorum over three "
-            "validators with differing trust params and scopes. On approval the "
-            "aggregate SessionVoucher uses min(initialTrust), max(decayLambda) and the "
+            "Vitals-quorum vectors (Specification 11.6). A 2-of-3 quorum over three "
+            "vitals services with differing trust params and scopes. On approval the "
+            "aggregate LivePass uses min(initialTrust), max(decayLambda) and the "
             "intersection of scopes, with issuer set to the approving DIDs; its "
             "id/validFrom/validUntil come from the pinned clock and UUID. The rejection "
             "case breaks the canary chain so votes fall below the threshold."

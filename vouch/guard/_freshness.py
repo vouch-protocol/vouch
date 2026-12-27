@@ -2,10 +2,10 @@
 
 Three checks, each switched on by the tier in ``policy.freshness``:
 
-- a SessionVoucher must come with the call (``requireSession``), and one that
-  comes counts only if enough of ``heartbeat.trustedValidators`` signed it,
+- a LivePass must come with the call (``requireSession``), and one that
+  comes counts only if enough of ``heartbeat.vitals`` signed it,
   it is inside its window, and it names the verified issuer as its subject;
-- its decayed trust must reach the tier's ``trustThreshold`` (when a voucher
+- its decayed trust must reach the tier's ``trustThreshold`` (when a live pass
   is required or present);
 - the authority state check (``authority``), only where the guard was given
   an :class:`AuthoritySource`;
@@ -53,10 +53,10 @@ class AuthorityFacts:
       live_cosign_ok: whether a live co-sign came with the call and verified.
       state: the AuthorityState attached to the call (dict or JSON text).
       trusted_authorities: ``{authority DID: key}``; with it, ``state`` must
-        verify under a trusted authority and match the voucher's
+        verify under a trusted authority and match the live pass's
         ``authorityStateDigest``.
-      voucher_epoch: the epoch the voucher was minted under, when the host
-        knows it from elsewhere (otherwise it is read from a voucher that
+      live_pass_epoch: the epoch the live pass was minted under, when the host
+        knows it from elsewhere (otherwise it is read from a live pass that
         records a verified state; a lone ``authorityEpoch`` never counts).
       equivocations: equivocation proofs the host holds
         (``vouch.heartbeat.lineage``). A proof that holds for the caller, or for any DID
@@ -70,12 +70,12 @@ class AuthorityFacts:
     live_cosign_ok: Optional[bool] = None
     state: Optional[Any] = None
     trusted_authorities: Optional[Any] = None
-    voucher_epoch: Optional[Any] = None
+    live_pass_epoch: Optional[Any] = None
     equivocations: Optional[Any] = None
     equivocation_keys: Optional[Dict[str, Any]] = None
 
 
-#: ``(verified issuer, session voucher or None) -> AuthorityFacts``.
+#: ``(verified issuer, live pass or None) -> AuthorityFacts``.
 AuthoritySource = Callable[[str, Optional[Any]], AuthorityFacts]
 
 Refusal = Optional[Tuple[str, Optional[str]]]
@@ -85,11 +85,11 @@ def freshness_refusal(
     *,
     tier_name: str,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
     passport: Any = None,
-    validator_keys: Dict[str, Any],
+    vitals_keys: Dict[str, Any],
     quorum: int,
     revoked_list: Optional[str] = None,
     authority_source: Optional[AuthoritySource],
@@ -97,14 +97,14 @@ def freshness_refusal(
     clock_skew: int,
 ) -> Refusal:
     """None when the tier's checks pass, else ``(reason, note)``. ``clock``
-    gives the time: read for the session voucher, and again for what the
+    gives the time: read for the live pass, and again for what the
     authority source answers."""
     refusal = _session_refusal(
         tier=tier,
-        voucher=voucher,
+        live_pass=live_pass,
         issuer=issuer,
         issuer_key=issuer_key,
-        validator_keys=validator_keys,
+        vitals_keys=vitals_keys,
         quorum=quorum,
         revoked_list=revoked_list,
         now=clock(),
@@ -117,7 +117,7 @@ def freshness_refusal(
     return _authority_refusal(
         tier_name=tier_name,
         tier=tier,
-        voucher=voucher,
+        live_pass=live_pass,
         issuer=issuer,
         issuer_key=issuer_key,
         passport=passport,
@@ -225,18 +225,18 @@ def _refusal(answer: Dict[str, Any]) -> Refusal:
 def _session_refusal(
     *,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
-    validator_keys: Dict[str, Any],
+    vitals_keys: Dict[str, Any],
     quorum: int,
     revoked_list: Optional[str],
     now: datetime,
     clock_skew: int,
 ) -> Refusal:
-    """The session check, in the core: no voucher where the tier requires one
-    is "no live session"; a voucher counts only when enough trusted
-    validators that this server did not revoke itself signed it (one, or
+    """The session check, in the core: no live pass where the tier requires one
+    is "no live session"; a live pass counts only when enough trusted
+    vitals services that this server did not revoke itself signed it (one, or
     ``quorum`` of them), it is inside its
     window, it is not self-issued, and it names the verified issuer as its
     subject; its decayed trust must reach the tier's threshold ("trust below
@@ -247,10 +247,10 @@ def _session_refusal(
     request = {
         "requireSession": bool(tier.require_session),
         "trustThreshold": tier.trust_threshold,
-        "voucher": list(voucher) if isinstance(voucher, tuple) else voucher,
+        "livePass": list(live_pass) if isinstance(live_pass, tuple) else live_pass,
         "issuer": issuer,
         "issuerKey": _key_text(issuer_key),
-        "validators": {did: _key_text(key) for did, key in validator_keys.items()},
+        "vitals": {did: _key_text(key) for did, key in vitals_keys.items()},
         "quorum": quorum,
         "revokedList": revoked_list,
         "now": _micro(now),
@@ -258,15 +258,15 @@ def _session_refusal(
     }
     try:
         return _refusal(call("guard_session_refusal", request))
-    except Exception as exc:  # noqa: BLE001 - an unreadable voucher is no session
-        return REASON_NO_SESSION, f"voucher_malformed:{type(exc).__name__}"
+    except Exception as exc:  # noqa: BLE001 - an unreadable live_pass is no session
+        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}"
 
 
 def _authority_refusal(
     *,
     tier_name: str,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
     passport: Any,
@@ -279,13 +279,13 @@ def _authority_refusal(
     decides. In the core: an equivocation proof that holds for the caller or
     any DID in its delegation chain refuses on every tier; an attached
     AuthorityState must verify under a trusted authority that this server did
-    not revoke itself, name the caller and match the voucher's
+    not revoke itself, name the caller and match the live pass's
     ``authorityStateDigest``; then the tier's rule (epoch not behind the last
     seen one, a live co-sign where required)."""
     from vouch._corecall import call, message
     from vouch.verifier import _micro
 
-    one = voucher[0] if isinstance(voucher, (list, tuple)) and voucher else voucher
+    one = live_pass[0] if isinstance(live_pass, (list, tuple)) and live_pass else live_pass
     try:
         facts = source(issuer, one)
     except Exception as exc:  # noqa: BLE001 - an authority that cannot answer is not fresh
@@ -302,7 +302,7 @@ def _authority_refusal(
             "tier": tier_name,
             "enforceEpoch": bool(rule.enforce_epoch),
             "requireLiveCosign": bool(rule.require_live_cosign),
-            "voucher": one,
+            "livePass": one,
             "issuer": issuer,
             "issuerKey": _key_text(issuer_key),
             "chain": chain,
@@ -312,7 +312,7 @@ def _authority_refusal(
                 "liveCosignOk": facts.live_cosign_ok,
                 "state": _state_value(facts.state),
                 "trustedAuthorities": _authorities(facts.trusted_authorities),
-                "voucherEpoch": facts.voucher_epoch,
+                "livePassEpoch": facts.live_pass_epoch,
                 "equivocations": facts.equivocations,
                 "equivocationKeys": {
                     did: text

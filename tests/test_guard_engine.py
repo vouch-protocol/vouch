@@ -87,14 +87,14 @@ def test_a_tier_that_checks_authority_needs_an_authority_source():
         Guard(p)
 
 
-def test_a_tier_that_requires_a_session_needs_trusted_validators():
+def test_a_tier_that_requires_a_session_needs_trusted_vitals():
     did, _ = identity()
     p = policy(
         {"issuers": [did]},
         [allow_all()],
         freshness={"tiers": {"critical": {"requireSession": True}}},
     )
-    with pytest.raises(PolicyError, match="trustedValidators"):
+    with pytest.raises(PolicyError, match="vitals"):
         Guard(p)
 
 

@@ -13,7 +13,7 @@ verifiability and quorum."
 
 In practice every team that has gone through this path has rebuilt the same six
 artifacts by hand: an issuer DID Document, a sidecar config, a policy file, a
-tool-call wrapper, a verifier middleware, and a heartbeat validator. The
+tool-call wrapper, a verifier middleware, and a heartbeat vitals service. The
 wizard's job is to collapse that day-of-work into roughly thirty interactive
 minutes by generating every artifact for you, persisting progress, and letting
 you resume across machines.
@@ -43,7 +43,7 @@ completed in order, but `--resume` re-enters at the first incomplete step.
 | 3 | `policy`      | Pick action vocabulary from a starter set or paste own | `./vouch-policy.json`                     |
 | 4 | `toolwire`    | Emit framework-specific wrapper for the agent runtime  | `./vouch-toolwire.<py\|ts\|go>`           |
 | 5 | `verifier`    | Emit middleware snippet for the API boundary           | `./vouch-verifier.<py\|ts\|go>`           |
-| 6 | `heartbeat`   | Emit heartbeat validator deployment manifest           | `./vouch-heartbeat.yaml` (or `.json`)     |
+| 6 | `heartbeat`   | Emit heartbeat vitals service deployment manifest           | `./vouch-heartbeat.yaml` (or `.json`)     |
 
 Step 6 is conditional: skipped for short-lived agents, required (with quorum
 of three) for regulated tier.
@@ -185,14 +185,14 @@ policy's rules. One snippet per major web framework (FastAPI, Express, Gin).
 ### 5.5 Heartbeat manifest
 
 A Kubernetes Service and StatefulSet (`vouch-heartbeat.yaml`) that stands up
-one validator per pod: one for the standard tier, three for the regulated tier.
-Each validator has its own key on its own volume and its own address, and
-accepts heartbeats from the issuer DID (`heartbeat.validator.agents` in the policy). In the regulated tier each of
-the three returns its own voucher, and a verifier can require vouchers from at
+one vitals service per pod: one for the standard tier, three for the regulated tier.
+Each vitals service has its own key on its own volume and its own address, and
+accepts heartbeats from the issuer DID (`heartbeat.vitals.agents` in the policy). In the regulated tier each of
+the three returns its own live pass, and a verifier can require live passes from at
 least 2 of the 3.
 
-For a local trial, run one validator on your machine with
-`heartbeat.validator.acceptAnyDidKey` set in its policy (`vouch validator --policy vouch-policy.json --dev --did did:web:localhost`)
+For a local trial, run one vitals service on your machine with
+`heartbeat.vitals.acceptAnyDidKey` set in its policy (`vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`)
 and give the dev agent a did:key identity. A `did:web:localhost` agent never
 resolves, while a did:key agent works with no DID document.
 

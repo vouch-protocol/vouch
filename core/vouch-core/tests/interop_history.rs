@@ -11,8 +11,8 @@ const PATHS: [&str; 7] = [
     "flightRecorders",
     "transparency",
     "grants",
-    "validatorDirs",
-    "vouchers",
+    "vitalsDirs",
+    "livePasses",
 ];
 
 /// The vector's arguments, in the names the rule takes, with its paths under
@@ -26,7 +26,8 @@ fn request(folder: &str, did: &Value, args: &Value) -> Value {
             "audit_head_key" => "auditHeadKey",
             "audit_head_signers" => "auditHeadSigners",
             "flight_recorders" => "flightRecorders",
-            "validator_dirs" => "validatorDirs",
+            "vitals_dirs" => "vitalsDirs",
+            "live_passes" => "livePasses",
             "log_public_key" => "logPublicKey",
             "mldsa44_keys" => "mldsa44Keys",
             other => other,

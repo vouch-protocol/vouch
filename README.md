@@ -83,19 +83,19 @@ Vouch Protocol is not one tool, it is a set of them. Here is the whole map.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
 - **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` that works as it is: any agent holding a grant from your company may call, within its grant. **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
 - **`vouch sidecar`** runs the signing sidecar, which holds your agent's key so the model never has it. See [the sidecar](#the-signing-sidecar).
-- **`vouch validator`** runs a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
+- **`vouch vitals`** runs a heartbeat vitals service: agents send a signed heartbeat at every interval and get back a short-lived live pass.
 - **`vouch git`** signs every git commit cryptographically, set up in one command, with a verified badge for your README.
 - **`vouch run`** starts an agent inside a file-access fence on Linux: `vouch run -- python agent.py`. The kernel lets it reach its workspace and the paths you list, and keeps your keys out of its reach. See [Fenced runs](docs/fenced-run.md).
 - **`vouch scan`** finds leaked key material in your code before it ships (a private key in a file, a seed in an env var, a DID document that accidentally carries a private key).
 - **`vouch attribute`** separates who wrote which line. When an AI assistant and a human both edit a file, this records the AI's lines under the AI's own key and your lines under yours, so when a line causes an incident you can prove which of you wrote it. See [the Claude Code integration](vouch/integrations/claude_code/README.md).
 - **`vouch media`** signs images (with C2PA support) and runs the media server (`vouch media serve`).
-- **`vouch history`** shows everything your machine keeps about one agent (audit trail, flight recorder, grants, validator records) in one timeline, with every record checked. An edited record is marked FAILED, never hidden. See [docs/agent-history.md](docs/agent-history.md).
+- **`vouch history`** shows everything your machine keeps about one agent (audit trail, flight recorder, grants, vitals service records) in one timeline, with every record checked. An edited record is marked FAILED, never hidden. See [docs/agent-history.md](docs/agent-history.md).
 
 ### For your agents
 - **One guard for every receiving side.** `vouch.guard.Guard` decides whether a call may run, and the MCP, FastAPI, Hasura, A2A, OpenAI and plain-function adapters are thin layers over it. It reads one [policy file](#one-policy-file).
 - **MCP signer (`vouch-mcp-signer`)** a Model Context Protocol server so any MCP client (Claude Desktop, Cursor, any agent) can create an identity, sign and verify credentials, scan for leaked keys and decode DIDs, out of the box.
 - **Signing sidecar** keeps signing keys out of the model's context, so a prompt injection cannot read them.
-- **Continuous trust** heartbeats and session vouchers, so trust is a live signal that has to be renewed, not a badge that is issued once and trusted forever.
+- **Continuous trust** heartbeats and live passes, so trust is a live signal that has to be renewed, not a badge that is issued once and trusted forever.
 - **Authority freshness** a signed authority state with a counter that only goes up, so a state change (a fraud signal, a suspended mandate) collapses the acceptable freshness window to now for a high-consequence action, even when time-decay trust still passes. See [docs/authority-freshness.md](docs/authority-freshness.md).
 - **SPIFFE bridge** ties an agent to the SPIFFE ID of the workload it runs as, so a guard refuses a credential that arrives from any other workload. Python (`vouch-protocol[spiffe]`) and the Go sidecar. See [docs/spiffe-bridge.md](docs/spiffe-bridge.md).
 - **OpenTelemetry traces** put sign, verify and guard decisions into your own traces, with a fixed reason for each refusal and no call arguments or keys on any span. See [docs/observability/opentelemetry.md](docs/observability/opentelemetry.md).
@@ -274,7 +274,7 @@ The package carries the Rust core as a built-in extension. There is one ready-ma
 |---|---|
 | `mcp`, `fastapi`, `hasura` | The guard for MCP servers, FastAPI and Starlette routes, and the Hasura auth webhook |
 | `mcp-signer` | The MCP signer server (`vouch mcp-signer`, `vouch-mcp-signer`) |
-| `validator` | The heartbeat validator service (`vouch validator`) |
+| `vitals` | The heartbeat vitals service (`vouch vitals`) |
 | `sidecar` | The Python launcher and client for the Go sidecar (no extra packages) |
 | `media`, `media-server` | C2PA and native image signing, and the media server (`vouch media serve`) |
 | `robotics`, `pacing`, `budgets`, `reputation`, `reasoning`, `transport` | The opt-in profiles under `vouch.profiles` |
@@ -567,15 +567,15 @@ decision = check_agent_card(guard, signed_card)
 
 For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
 
-### 5. Keep trust live with a heartbeat validator
+### 5. Keep trust live with a heartbeat vitals service
 
-A validator takes a signed heartbeat from an agent at every interval and answers with a short-lived session voucher. It reads the `heartbeat.validator` section of its policy: `agents` lists the agents it accepts, and `requireAudience` (on by default) means a heartbeat must name this validator. Put your agent's DID from `vouch whoami` in `validator-policy.json`:
+A vitals service takes a signed heartbeat from an agent at every interval and answers with a short-lived live pass. It reads the `heartbeat.vitalsService` section of its policy: `agents` lists the agents it accepts, and `requireAudience` (on by default) means a heartbeat must name this vitals service. Put your agent's DID from `vouch whoami` in `vitals-policy.json`:
 
 ```json
 {
   "version": 1,
   "heartbeat": {
-    "validator": {
+    "vitalsService": {
       "agents": ["did:key:z6Mk..."],
       "requireAudience": true
     }
@@ -584,8 +584,8 @@ A validator takes a signed heartbeat from an agent at every interval and answers
 ```
 
 ```bash
-pip install "vouch-protocol[validator]"
-vouch validator --dev --did did:web:localhost --policy validator-policy.json   # a local trial on 127.0.0.1:8088
+pip install "vouch-protocol[vitals]"
+vouch vitals --dev --did did:web:localhost --policy vitals-policy.json   # a local trial on 127.0.0.1:8088
 ```
 
 The agent sends its heartbeat over HTTP:
@@ -599,11 +599,11 @@ agent = resolve_signer()                      # the identity `vouch init` saved
 session = HeartbeatSession(
   subject_did=agent.did,
   signer=agent,
-  audience="did:web:localhost",               # the validator's DID: GET /healthz names it
+  audience="did:web:localhost",               # the vitals service's DID: GET /healthz names it
 )
 beat = session.build_request()
 answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
-print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
+print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed live pass
 ```
 
 `vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval, resends when a send fails, and starts a new session by itself after a lapse.
@@ -612,7 +612,7 @@ print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed sessio
 
 ## One policy file
 
-`vouch-policy.json` is the one place a guard, the MCP signer, the validator and the sidecar read their settings. Each section is optional, and each component checks that the sections it needs are there.
+`vouch-policy.json` is the one place a guard, the MCP signer, the vitals service and the sidecar read their settings. Each section is optional, and each component checks that the sections it needs are there.
 
 | Section | What it holds |
 |---|---|
@@ -621,9 +621,9 @@ print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed sessio
 | `credential` | How long a credential may live (`maxLifetime`, 1 hour by default), its size, clock skew, post-quantum requirement, the suites a credential must carry (`requireSuites`) |
 | `checks` | Revocation, delegation chains, and whether a resource is required |
 | `rules` | What each caller (a DID, or `"*"`) may do: action, target and resource patterns, with an optional consequence tier |
-| `freshness` | How live trust must be per tier: a session voucher, a trust threshold, authority freshness |
+| `freshness` | How live trust must be per tier: a live pass, a trust threshold, authority freshness |
 | `network` | The replay store, the hosts and origins a server answers, and DID resolution |
-| `heartbeat` | The validators a guard trusts, and the validator's own settings |
+| `heartbeat` | The vitals services a guard trusts, and the vitals service's own settings |
 | `signing` | What the signers will sign: default and maximum validity, the post-quantum proof, consent |
 | `robotics` | How large a robot log one check reads (`maxInputBytes`, `maxItems`); longer logs are checked in segments |
 
@@ -639,7 +639,7 @@ The environment names only the things a file should not hold:
 | `VOUCH_REPLAY_STORE` | A shared store for used credentials, such as `redis://...` |
 | `VOUCH_SIDECAR_HOST`, `VOUCH_SIDECAR_PORT`, `VOUCH_SIDECAR_TOKEN` | The sidecar's address and the token its callers send |
 | `VOUCH_MCP_TRANSPORT`, `VOUCH_MCP_HOST`, `VOUCH_MCP_PORT` | The MCP signer server's transport and address |
-| `VOUCH_VALIDATOR_HOST`, `VOUCH_VALIDATOR_PORT`, `VOUCH_VALIDATOR_REVOKE_TOKEN`, `VOUCH_VALIDATOR_DATA_DIR` | The validator's address, its `/revoke` credential and its data folder |
+| `VOUCH_VITALS_HOST`, `VOUCH_VITALS_PORT`, `VOUCH_VITALS_REVOKE_TOKEN`, `VOUCH_VITALS_DATA_DIR` | The vitals service's address, its `/revoke` credential and its data folder |
 | `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN` | The media server's address and token |
 
 `vouch trust <did or domain>` adds a delegation starting point to the policy in use and prints its path: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your personal policy in `$VOUCH_DIR/policy.json`, which only the command-line tools and the MCP signer read. A guard or library verifier never reads anything it was not handed.
@@ -648,7 +648,7 @@ The environment names only the things a file should not hold:
 
 ## Heartbeats and session chains
 
-A credential says who an agent was when it signed. A heartbeat says it is still there. The agent sends a small signed heartbeat at every interval. A validator checks its signature, its place in the sequence and a chain of commit-and-reveal canary values, and answers with a short-lived session voucher. Trust decays with time and is renewed only by a live, in-order agent.
+A credential says who an agent was when it signed. A heartbeat says it is still there. The agent sends a small signed heartbeat at every interval. A vitals service checks its signature, its place in the sequence and a chain of commit-and-reveal canary values, and answers with a short-lived live pass. Trust decays with time and is renewed only by a live, in-order agent.
 
 ```python
 import base64
@@ -657,23 +657,23 @@ from datetime import datetime, timezone
 
 import vouch
 from vouch.autosign import resolve_signer
-from vouch.credential import sign_session_voucher
+from vouch.credential import sign_live_pass
 from vouch.crypto import multikey
 from vouch.heartbeat.lineage import AgentLineageStore
 from vouch.heartbeat.session import HeartbeatSession
 from vouch.heartbeat.trust import compute_trust_at
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 
 agent = resolve_signer()
 
-# A validator is an identity of its own. For a local trial, make a throwaway did:key.
+# A vitals service is an identity of its own. For a local trial, make a throwaway did:key.
 keys = vouch.generate_identity()
 raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
-validator_signer = vouch.Signer(
+vitals_signer = vouch.Signer(
   private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
 )
-validator = HeartbeatValidator(
-  validator_did=validator_signer.did, interval_seconds=60, max_missed_intervals=2
+vitals = HeartbeatVitals(
+  vitals_did=vitals_signer.did, interval_seconds=60, max_missed_intervals=2
 )
 
 # The agent keeps its session chain on disk, so a restart continues where it left off.
@@ -684,21 +684,21 @@ session = HeartbeatSession(
 now = datetime.now(timezone.utc)
 session.record_action(b"read:calendar")              # what the agent did since the last beat
 beat = session.build_request(now=now)
-result = validator.validate(beat.to_dict())
-voucher = sign_session_voucher(result.session_voucher, validator_signer)
-print(result.ok, round(compute_trust_at(voucher, now), 2))
+result = vitals.validate(beat.to_dict())
+live_pass = sign_live_pass(result.live_pass, vitals_signer)
+print(result.ok, round(compute_trust_at(live_pass, now), 2))
 ```
 
-In production the agent sends `beat.to_dict()` to a validator over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest voucher), and the validator is `vouch validator --policy vouch-policy.json` (`pip install "vouch-protocol[validator]"`). It reads what it accepts from `heartbeat.validator` in the policy. For a local trial, set `"heartbeat": {"validator": {"acceptAnyDidKey": true}}` and run `vouch validator --policy vouch-policy.json --dev --did did:web:localhost`. A guard that wants a live session for a consequence tier names its validators and the tier in the same file:
+In production the agent sends `beat.to_dict()` to a vitals service over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest live pass), and the vitals service is `vouch vitals --policy vouch-policy.json` (`pip install "vouch-protocol[vitals]"`). It reads what it accepts from `heartbeat.vitalsService` in the policy. For a local trial, set `"heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}` and run `vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`. A guard that wants a live session for a consequence tier names its vitals services and the tier in the same file:
 
 ```json
 {
-  "heartbeat": { "trustedValidators": ["did:web:validator.example.com"] },
+  "heartbeat": { "vitals": ["did:web:vitals.example.com"] },
   "freshness": { "tiers": { "sensitive": { "requireSession": true, "trustThreshold": 0.8 } } }
 }
 ```
 
-Each new session names the one it follows, so a validator holds a chain per agent. Two sessions that follow the same session prove that a key was copied, and the validator freezes that key and shows a proof anyone can check. `vouch init` starts the chain at `genesis` when it makes an identity, `AgentLineageStore` keeps it on disk, and `session.start_new_session()` continues it. Running copies of one agent use replica identities, so each has its own chain under one grant.
+Each new session names the one it follows, so a vitals service holds a chain per agent. Two sessions that follow the same session prove that a key was copied, and the vitals service freezes that key and shows a proof anyone can check. `vouch init` starts the chain at `genesis` when it makes an identity, `AgentLineageStore` keeps it on disk, and `session.start_new_session()` continues it. Running copies of one agent use replica identities, so each has its own chain under one grant.
 
 ---
 
@@ -829,7 +829,7 @@ Works with all major AI frameworks out-of-the-box:
 - **Key Rotation**: automatic rotating keys for production
 - **Voice AI Signing**: sign audio frames in real-time
 - **Cloud keys**: Ed25519 keys in AWS KMS and Google Cloud KMS sign credentials, and the private key never leaves the service (`VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`, for the sidecar and the Python signer). Azure Key Vault does not offer Ed25519 keys
-- **Heartbeat validator service**: `vouch validator` runs a heartbeat validator that renews agent sessions, with a container image and a Kubernetes manifest
+- **Heartbeat vitals service**: `vouch vitals` runs a heartbeat vitals service that renews agent sessions, with a container image and a Kubernetes manifest
 - **Reputation Scoring**: track agent behavior over time
 - **Revocation Registry**: revoke a single credential with a status list, or a whole DID with the registry
 - **Redis Caching**: production-scale verification, and one replay store shared by every replica (`VOUCH_REPLAY_STORE=redis://...`)
@@ -872,7 +872,7 @@ Release 4.0 is a simplification. The same protocol, with fewer ways to do each t
 - One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
 - One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
 - One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
-- One package with extras. `import vouch` gives 44 names, and everything else is at its full module path.
+- One package with extras. `import vouch` gives 46 names, and everything else is at its full module path.
 
 The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 

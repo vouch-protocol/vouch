@@ -10,7 +10,7 @@ Callers that use their own HTTP client disable redirects so a public host cannot
 302 to an internal one; `fetch_bytes` and `fetch_json` follow redirects
 themselves, validate every hop, pin the connection to the validated address, and
 bound the response size and the total time. The same fetch serves did:web
-resolution and the heartbeat validator's key lookups.
+resolution and the heartbeat vitals service's key lookups.
 """
 
 from __future__ import annotations
@@ -548,7 +548,7 @@ def _fetch(
 ) -> bytes:
     """GET `url` with the SSRF guard on every hop, and return the body of the
     200 answer. The one implementation behind `fetch_bytes`, the heartbeat
-    validator's key fetch and did:web resolution.
+    vitals service's key fetch and did:web resolution.
 
     - One deadline covers all of it, redirects included: each DNS lookup,
       connecting, the TLS handshake, and reading every answer. A watchdog

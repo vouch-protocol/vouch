@@ -8,7 +8,7 @@ frameworks in any language) both *issue* and *verify* Vouch Credentials.
 Works with both major lines of the official SDK: mcp 1.x (protocol
 revisions up to 2025-11-25, FastMCP class) and mcp 2.x (the stateless
 2026-07-28 revision, MCPServer class). All tools here are stateless
-request/response functions, and session vouchers are explicit signed
+request/response functions, and live passes are explicit signed
 handles the client passes back in, which is exactly the state model the
 2026-07-28 revision prescribes.
 
@@ -24,7 +24,7 @@ Relationship to ``vouch.autosign``:
 Tools:
     sign        Issue a credential authorizing one action (PQC optional).
     verify  Verify a credential someone else presented.
-    create_session     Issue a trust-decaying session voucher (Heartbeat).
+    create_session     Issue a trust-decaying live pass (Heartbeat).
     check_revocation   Check whether a credential or a grant chain was taken back.
     get_identity       Return this agent's DID.
     evaluate_freshness Bounded-staleness revocation gate for offline/DTN use.
@@ -34,7 +34,7 @@ Tools:
     delegate           Issue a narrowed sub-delegation grant to another agent.
     check_action       Decide if a DID may act on a resource (the policy rules).
     check_action_aat   Decide if an AAT delegation chain permits a tool call.
-    check_trust        Recompute a session voucher's decayed trust vs a threshold.
+    check_trust        Recompute a live pass's decayed trust vs a threshold.
     disclose_ai_origin Sign a disclosure that content is AI-generated.
     create_authority_state    Publish this authority's signed epoch and status.
     verify_authority_state    Verify an AuthorityState credential someone published.
@@ -50,7 +50,7 @@ only what the policy's ``rules`` allow this server's DID, and never for longer
 than ``signing.maxValidity`` (default 1h). With no rules for its DID (and
 ``signing.allowAnyAction`` off) the server will not start. delegate also hands
 a grant only to a delegatee the rules allow the same action, and the values
-the model picks inside a session voucher or an authority state are bounded.
+the model picks inside a live pass or an authority state are bounded.
 The verify tool accepts only issuers in ``trust.issuers``, ``trust.keys``,
 ``trust.roots``, or this server itself, and takes an issuer's key from the
 issuer, never from the caller.
@@ -670,7 +670,7 @@ def _tool_clock(now_iso: Optional[str]) -> "tuple[Optional[object], str]":
     A tool caller (the model) does not decide how old something is. Its
     ``now_iso`` may only make a check stricter: it is used when it falls
     between this server's clock and the usual clock skew ahead of it. A time
-    earlier than this server's clock (which would make a voucher or a
+    earlier than this server's clock (which would make a live pass or a
     snapshot look younger) or further ahead is replaced by this server's
     clock, and the note says so, unless the operator started the server with
     --allow-caller-time. None means this server's clock.
@@ -1269,7 +1269,7 @@ def _pins_of(*dids: Any) -> List[Any]:
 
 
 def _issuers_of(credential: Any) -> List[Any]:
-    """Whom a credential names as its issuer (a voucher may name several)."""
+    """Whom a credential names as its issuer (a live pass may name several)."""
     issuer = credential.get("issuer") if isinstance(credential, dict) else None
     named = issuer if isinstance(issuer, list) else [issuer]
     return [one.get("id") if isinstance(one, dict) else one for one in named]
@@ -1503,16 +1503,16 @@ def create_session(
     decay_lambda: float = 0.0005,
     initial_trust: float = 1.0,
 ) -> str:
-    """Issue a trust-decaying session voucher (Heartbeat Protocol).
+    """Issue a trust-decaying live pass (Heartbeat Protocol).
 
-    Unlike a plain long-lived credential, a session voucher carries a trust
+    Unlike a plain long-lived credential, a live pass carries a trust
     value that decays over time (Trust Entropy). A verifier recomputes the
     current trust with compute_trust_at and can refuse a high-stakes action
     once trust falls below a threshold, unless the session is refreshed.
 
     Args:
         purpose: What the session is for, e.g. 'calendar_access'.
-        valid_seconds: Voucher lifetime in seconds (default 3600, at most
+        valid_seconds: live_pass lifetime in seconds (default 3600, at most
             signing.maxValidity).
         decay_lambda: Trust decay rate per second (default 0.0005). It must
             be greater than 0 and at most 1, so trust always decays.
@@ -1523,7 +1523,7 @@ def create_session(
     resource.
 
     Returns:
-        A compact JSON session voucher with an eddsa-jcs-2022 proof.
+        A compact JSON live pass with an eddsa-jcs-2022 proof.
     """
     signer = resolve_signer()
     if signer is None:
@@ -1542,11 +1542,11 @@ def create_session(
         return refusal
     try:
         from vouch.crypto import data_integrity
-        from vouch.credential import build_session_voucher
+        from vouch.credential import build_live_pass
 
-        voucher = build_session_voucher(
+        live_pass = build_live_pass(
             subject_did=signer.did,
-            validator_dids=[signer.did],
+            vitals_dids=[signer.did],
             decay_lambda=decay_lambda,
             initial_trust=initial_trust,
             max_ttl_seconds=valid_seconds,
@@ -1554,12 +1554,12 @@ def create_session(
             valid_seconds=valid_seconds,
         )
         proof = data_integrity.build_proof(
-            voucher,
+            live_pass,
             private_key=signer._raw_priv,
             verification_method=signer.verification_method_id(),
         )
-        voucher["proof"] = proof
-        return json.dumps(voucher, separators=(",", ":"))
+        live_pass["proof"] = proof
+        return json.dumps(live_pass, separators=(",", ":"))
     except Exception as e:
         return f"Error creating session: {e}"
 
@@ -2632,46 +2632,46 @@ def check_action_aat(tool: str, args_json: JsonText = "{}") -> str:
 @mcp.tool()
 @_helped
 def check_trust(
-    voucher_json: JsonText,
+    live_pass_json: JsonText,
     threshold: float = 0.5,
     now_iso: Optional[str] = None,
-    validator_public_key: OptionalJsonText = None,
+    vitals_public_key: OptionalJsonText = None,
 ) -> str:
-    """Recompute a session voucher's live trust and compare it to a threshold.
+    """Recompute a live pass's live trust and compare it to a threshold.
 
-    A session voucher's trust decays over time (Trust Entropy). Before honoring
+    A live pass's trust decays over time (Trust Entropy). Before honoring
     a high-stakes action, recompute the *current* trust and refuse if it has
     fallen below the threshold you require -- unless the session is refreshed.
-    Pair this with create_session, which issues the voucher.
+    Pair this with create_session, which issues the live pass.
 
-    The voucher must also be authentic and current: its proof must verify and
+    The live pass must also be authentic and current: its proof must verify and
     it must be inside its validity window, otherwise the answer is DENY with a
     reason, whatever its trust value. So is the answer for an agent this server
     stopped (``vouch revoke``).
 
     Args:
-        voucher_json: The session voucher (from create_session) as a JSON string.
+        live_pass_json: The live pass (from create_session) as a JSON string.
         threshold: Minimum trust in [0, 1] the action requires (default 0.5).
         now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to
             now. A time earlier than this server's clock, or more than two
             minutes ahead of it, is ignored (and the answer says so) unless
             the operator started the server with --allow-caller-time.
-        validator_public_key: The issuing validator's Ed25519 key (Multikey or
-            JWK). Defaults to this server's own key, which verifies vouchers
-            issued by this server's create_session. A voucher checked against
+        vitals_public_key: The issuing vitals service's Ed25519 key (Multikey or
+            JWK). Defaults to this server's own key, which verifies live passes
+            issued by this server's create_session. A live pass checked against
             a key given here is refused as self-issued when that key is the
-            voucher subject's own key.
+            live pass subject's own key.
 
     Returns:
         'ALLOW' or 'DENY' with the current trust, threshold, and elapsed age.
     """
     from vouch.heartbeat.trust import evaluate_trust
-    from vouch.heartbeat.voucher import verify_session_voucher
+    from vouch.heartbeat.live_pass import verify_live_pass
 
     try:
-        voucher = _load_json(voucher_json)
+        live_pass = _load_json(live_pass_json)
     except json.JSONDecodeError as e:
-        return f"Error: voucher_json is not valid JSON ({e})"
+        return f"Error: live_pass_json is not valid JSON ({e})"
 
     try:
         at_time, clock_note = _tool_clock(now_iso)
@@ -2679,55 +2679,55 @@ def check_trust(
         return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
     clock = f"\n  note:      {clock_note}" if clock_note else ""
 
-    key = validator_public_key
-    own_vouchers = key is None
+    key = vitals_public_key
+    own_live_passes = key is None
     own = resolve_signer()
     subject_key = None
-    if own_vouchers:
+    if own_live_passes:
         key = own.get_public_key_multikey() if own is not None else None
     elif own is not None:
-        # A voucher about this server's own agent, checked against a key the
+        # A live pass about this server's own agent, checked against a key the
         # caller named, must not be signed with this agent's own key, under
         # whatever DID its proof names.
-        subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
+        subject = live_pass.get("credentialSubject") if isinstance(live_pass, dict) else None
         if isinstance(subject, dict) and subject.get("id") == own.did:
             subject_key = own.get_public_key_multikey()
     # This server's create_session vouches for its own sessions, so with no
-    # key given it checks a voucher it issued itself. A voucher checked
-    # against someone else's key must come from a separate validator: its
+    # key given it checks a live pass it issued itself. A live pass checked
+    # against someone else's key must come from a separate vitals service: its
     # issuer is not its subject, and the key it verifies under is not the
     # subject's own key (for a did:key subject, the key its DID carries).
-    unpinned = None if own_vouchers else _against_the_pin(voucher, key)
+    unpinned = None if own_live_passes else _against_the_pin(live_pass, key)
     if unpinned is not None:
         return f"DENY\n  reason:    {unpinned}{clock}"
-    voucher_ok, voucher_reason = verify_session_voucher(
-        voucher,
+    live_pass_ok, live_pass_reason = verify_live_pass(
+        live_pass,
         key,
         at_time=at_time,
-        allow_self_issued=own_vouchers,
+        allow_self_issued=own_live_passes,
         subject_public_key=subject_key,
     )
-    if not voucher_ok:
-        if voucher_reason.startswith("voucher_malformed:"):
-            # The rest repeats what an unchecked voucher says.
-            voucher_reason = "voucher_malformed"
-        return f"DENY\n  reason:    {voucher_reason}{clock}"
-    # A voucher may name several validators as its issuers.
-    signed_by = _issuers_of(voucher)
-    subject_did = voucher["credentialSubject"].get("id")
+    if not live_pass_ok:
+        if live_pass_reason.startswith("live_pass_malformed:"):
+            # The rest repeats what an unchecked live pass says.
+            live_pass_reason = "live_pass_malformed"
+        return f"DENY\n  reason:    {live_pass_reason}{clock}"
+    # A live pass may name several vitals services as its issuers.
+    signed_by = _issuers_of(live_pass)
+    subject_did = live_pass["credentialSubject"].get("id")
     if not _is_did(subject_did):
-        return f"DENY\n  reason:    voucher_malformed{clock}"
-    # A stopped validator does not count, and the others still do. This answer
+        return f"DENY\n  reason:    live_pass_malformed{clock}"
+    # A stopped vitals service does not count, and the others still do. This answer
     # rests on the one whose key was given, when it can be told who that is.
     counted = [did for did in signed_by if isinstance(did, str) and _is_key_of(did, key)]
-    # Nor does a voucher made on the word of a stopped authority.
-    authority = voucher["credentialSubject"].get("authorityIssuer")
+    # Nor does a live pass made on the word of a stopped authority.
+    authority = live_pass["credentialSubject"].get("authorityIssuer")
     stopped = _stopped_here(subject_did, authority, *(counted or signed_by))
     if stopped is not None:
         return f"DENY\n  reason:    {stopped[1]}{clock}"
 
     try:
-        result = evaluate_trust(voucher, threshold=threshold, at_time=at_time)
+        result = evaluate_trust(live_pass, threshold=threshold, at_time=at_time)
     except Exception as e:
         return f"Error evaluating trust: {e}"
 
@@ -2792,7 +2792,7 @@ def disclose_ai_origin(content_hash: str, content_ref: Optional[str] = None) -> 
 
 # Authority Freshness tools. Time-decay trust answers "how long ago was this
 # trust established". These answer "has the authority changed state since", by
-# publishing a signed monotonic epoch and refusing a voucher minted under an
+# publishing a signed monotonic epoch and refusing a live pass minted under an
 # older one when the action's consequence tier calls for it.
 
 
@@ -2836,7 +2836,7 @@ def create_authority_state(
     and a status. Bump the epoch on every authority-relevant transition (a
     mandate suspended, an incident opened, a key exposure, a revocation) and
     publish a fresh state. Verifiers that track the highest epoch they have seen
-    can then refuse a session voucher minted under an older epoch.
+    can then refuse a live pass minted under an older epoch.
 
     Args:
         authority_epoch: The monotonic epoch counter, a whole number from 0 to
@@ -3262,14 +3262,14 @@ def verify_authority_state(
 @mcp.tool()
 def check_authority_freshness(
     tier: str = "critical",
-    voucher_epoch: Optional[int] = None,
+    live_pass_epoch: Optional[int] = None,
     last_seen_epoch: Optional[int] = None,
     current_status: Optional[str] = None,
     live_cosign_ok: bool = False,
 ) -> str:
     """Decide whether an action passes the Authority Freshness gate.
 
-    Compares the epoch a session voucher was minted under against the highest
+    Compares the epoch a live pass was minted under against the highest
     epoch this verifier has learned for the authority, and weighs the result
     against the action's consequence tier:
 
@@ -3286,8 +3286,8 @@ def check_authority_freshness(
     Args:
         tier: Consequence tier: 'routine', 'sensitive', or 'critical' (default).
             An unknown tier is treated as 'critical' (fail-closed).
-        voucher_epoch: The authorityEpoch the caller's session voucher was
-            minted under. Omit if the voucher carries no epoch.
+        live_pass_epoch: The authorityEpoch the caller's live pass was
+            minted under. Omit if the live pass carries no epoch.
         last_seen_epoch: The highest epoch this verifier has learned for the
             authority. Omit if it has never seen one.
         current_status: The authority's current status if known, from a verified
@@ -3298,14 +3298,14 @@ def check_authority_freshness(
 
     Returns:
         'ALLOW' or 'DENY' with the tier and a stable reason code, for example
-        'authority_epoch_stale:seen=7,voucher=5'.
+        'authority_epoch_stale:seen=7,live_pass=5'.
     """
     from vouch.status.authority import evaluate_authority_freshness
 
     try:
         verdict = evaluate_authority_freshness(
             tier=tier,
-            voucher_epoch=voucher_epoch,
+            live_pass_epoch=live_pass_epoch,
             last_seen_epoch=last_seen_epoch,
             current_status=current_status,
             live_cosign_ok=live_cosign_ok,

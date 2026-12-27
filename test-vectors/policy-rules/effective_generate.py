@@ -92,15 +92,15 @@ def documents() -> List[Any]:
             "maxPendingPerHost": 2,
         },
         "heartbeat": {
-            "trustedValidators": ["did:web:one.example", "did:web:two.example"],
+            "vitals": ["did:web:one.example", "did:web:two.example"],
             "quorum": 2,
-            "client": {"validator": "https://one.example/beat", "interval": "30s"},
-            "validator": {
+            "client": {"vitals": "https://one.example/beat", "interval": "30s"},
+            "vitalsService": {
                 "agents": [AGENT],
                 "acceptAnyDidKey": True,
                 "interval": "20s",
                 "maxMissed": 5,
-                "voucherValidity": "40s",
+                "livePassValidity": "40s",
                 "requireAudience": False,
                 "quorumMembers": ["did:web:one.example", "did:web:two.example"],
                 "initialTrust": 0.5,
@@ -234,8 +234,8 @@ def documents() -> List[Any]:
             {"version": 1, "network": {"replayStore": "rediss://:secret@cache.example:6380/0"}},
         ),
         (
-            "an empty heartbeat.validator turns it on",
-            {"version": 1, "heartbeat": {"validator": {}}},
+            "an empty heartbeat.vitalsService turns it on",
+            {"version": 1, "heartbeat": {"vitalsService": {}}},
         ),
         ("a section that is null has its defaults", {"version": 1, "credential": None}),
     ]

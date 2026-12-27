@@ -104,7 +104,7 @@ fn files(named: &[&str]) -> Vec<String> {
 }
 
 /// `{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?,
-/// "transparency"?, "grants"?, "validatorDirs"?, "vouchers"?, "keys"?,
+/// "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?,
 /// "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}` to
 /// `{"did", "counts", "records"}`. Every source is a path. The n-th head
 /// covers the n-th audit trail; a head is a path, or the head itself as an
@@ -116,8 +116,8 @@ pub(crate) fn history_files_json(request: &Value) -> Result<Value> {
         "flightRecorders",
         "transparency",
         "grants",
-        "validatorDirs",
-        "vouchers",
+        "vitalsDirs",
+        "livePasses",
     ];
     let mut names: Vec<&str> = HISTORY_OPTIONS.to_vec();
     names.extend(SOURCES);
@@ -161,20 +161,20 @@ pub(crate) fn history_files_json(request: &Value) -> Result<Value> {
     for path in files(&paths(request, "grants")?) {
         sources.push(source("grant", &path));
     }
-    for folder in paths(request, "validatorDirs")? {
+    for folder in paths(request, "vitalsDirs")? {
         for (kind, name) in [
             ("revocations", "revocations.json"),
             ("lineage", "lineage.jsonl"),
         ] {
             let path = Path::new(folder).join(name);
-            // A validator that has written neither has no records.
+            // A vitals service that has written neither has no records.
             if let Some(path) = path.to_str().filter(|_| path.is_file()) {
                 sources.push(source(kind, path));
             }
         }
     }
-    for path in files(&paths(request, "vouchers")?) {
-        sources.push(source("voucher", &path));
+    for path in files(&paths(request, "livePasses")?) {
+        sources.push(source("livePass", &path));
     }
 
     let mut call = Map::new();

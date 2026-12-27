@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use vouch_core::decision::decide_json;
 use vouch_core::did_registry::{registry_address_json, registry_read_json, MAX_BYTES};
-use vouch_core::session_voucher::verify_session_voucher_json;
+use vouch_core::live_pass::verify_live_pass_json;
 use vouch_core::span::{fixed_reason, span_json};
 
 const AGENT: &str = "did:web:example.com:agent1";
@@ -132,7 +132,7 @@ fn the_words_of_the_span_vector() {
     }
 }
 
-/// The credentials and the vouchers are really checked here, by the core.
+/// The credentials and the live passes are really checked here, by the core.
 #[test]
 fn the_spans_of_the_span_vector() {
     let v = vector("telemetry-span");
@@ -142,7 +142,7 @@ fn the_spans_of_the_span_vector() {
             "guard" => &["decision", "call", "transport", "recordRefusedIssuers"],
             "sign" | "delegate" => &["did", "intent", "credential"],
             "verify" => &["credential"],
-            _ => &["voucher"],
+            _ => &["livePass"],
         };
         for name in members {
             request[*name] = case[*name].clone();
@@ -154,9 +154,9 @@ fn the_spans_of_the_span_vector() {
             assert_eq!(decision["valid"], case["valid"], "{case}");
             assert_eq!(decision["reason"], case["reason"]);
             request["decision"] = decision;
-        } else if case["kind"] == json!("voucher.verify") {
-            let decision = verify_session_voucher_json(&json!({
-                "voucher": case["voucher"], "validators": case["validatorKey"], "now": case["now"],
+        } else if case["kind"] == json!("live_pass.verify") {
+            let decision = verify_live_pass_json(&json!({
+                "livePass": case["livePass"], "vitals": case["vitalsKey"], "now": case["now"],
             }))
             .unwrap();
             assert_eq!(decision["ok"], case["valid"], "{case}");
@@ -590,7 +590,7 @@ fn credential() -> Value {
 fn a_guard_span_says_what_was_decided() {
     let call = json!({
         "action": "read", "resource": "SECRET", "tier": "high", "target": "SECRET",
-        "logResource": "SECRET", "sessionVoucher": {"a": "SECRET"}, "amount": 5,
+        "logResource": "SECRET", "livePass": {"a": "SECRET"}, "amount": 5,
     });
     let allowed = json!({
         "allowed": true, "reason": null, "detail": null, "issuer": AGENT, "ruleId": "read-reports",
@@ -706,34 +706,34 @@ fn a_proof_set_is_named_by_its_suites() {
 }
 
 #[test]
-fn a_voucher_span_names_the_session_of_a_good_voucher() {
-    let voucher = json!({
+fn a_live_pass_span_names_the_session_of_a_good_live_pass() {
+    let live_pass = json!({
         "issuer": STRANGER, "proof": {"proofValue": "SECRET"},
         "credentialSubject": {"id": AGENT, "sessionId": "urn:uuid:s", "trust": "SECRET"},
     });
-    let ask = |decision: Value, voucher: &Value| {
+    let ask = |decision: Value, live_pass: &Value| {
         span(
-            json!({"fn": "span", "kind": "voucher.verify", "decision": decision, "voucher": voucher}),
+            json!({"fn": "span", "kind": "live_pass.verify", "decision": decision, "livePass": live_pass}),
         )
     };
-    let good = ask(json!({"ok": true, "reason": "voucher_ok"}), &voucher);
-    assert_eq!(good["name"], json!("vouch.voucher.verify"));
+    let good = ask(json!({"ok": true, "reason": "live_pass_ok"}), &live_pass);
+    assert_eq!(good["name"], json!("vouch.live_pass.verify"));
     assert_eq!(
         good["attributes"],
         json!({
-            "vouch.operation": "voucher.verify", "vouch.decision": "allow", "vouch.did": AGENT,
+            "vouch.operation": "live_pass.verify", "vouch.decision": "allow", "vouch.did": AGENT,
             "vouch.heartbeat.session_id": "urn:uuid:s",
         })
     );
     let bad = ask(
-        json!({"ok": false, "reason": "voucher_unverified:no key for SECRET"}),
-        &voucher,
+        json!({"ok": false, "reason": "live_pass_unverified:no key for SECRET"}),
+        &live_pass,
     );
     assert_eq!(
         bad["attributes"],
         json!({
-            "vouch.operation": "voucher.verify", "vouch.decision": "refuse",
-            "vouch.refusal.reason": "voucher_unverified",
+            "vouch.operation": "live_pass.verify", "vouch.decision": "refuse",
+            "vouch.refusal.reason": "live_pass_unverified",
         })
     );
     let odd =
@@ -791,8 +791,8 @@ fn a_reason_is_shown_in_fixed_words() {
             "this credential was already used",
         ),
         (
-            "voucher_unverified:no validator key supplied",
-            "voucher_unverified",
+            "live_pass_unverified:no vitals service key supplied",
+            "live_pass_unverified",
         ),
         (
             "schema_invalid:Traceback stuff did:web:evil",
@@ -1044,7 +1044,7 @@ fn a_decision_is_true_or_false() {
     for (kind, name) in [
         ("guard", "allowed"),
         ("verify", "valid"),
-        ("voucher.verify", "ok"),
+        ("live_pass.verify", "ok"),
     ] {
         let ask =
             |decision: Value| span_json(&json!({"fn": "span", "kind": kind, "decision": decision}));
@@ -1174,7 +1174,7 @@ fn nothing_a_caller_writes_leaks_onto_a_span() {
         for name in [
             "resource",
             "target",
-            "sessionVoucher",
+            "livePass",
             "logResource",
             "resourceError",
             "amount",
@@ -1193,8 +1193,8 @@ fn nothing_a_caller_writes_leaks_onto_a_span() {
                 "transport": "http", "recordRefusedIssuers": ["did:web:partner.example"]}),
             1 => json!({"fn": "span", "kind": "verify", "decision": decision,
                 "credential": any(&mut random)}),
-            _ => json!({"fn": "span", "kind": "voucher.verify", "decision": decision,
-                "voucher": any(&mut random)}),
+            _ => json!({"fn": "span", "kind": "live_pass.verify", "decision": decision,
+                "livePass": any(&mut random)}),
         };
         let span = span(request.clone());
         let attributes = span["attributes"].as_object().unwrap();

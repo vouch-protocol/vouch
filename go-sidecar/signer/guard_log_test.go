@@ -15,7 +15,7 @@ func TestRefusedNote(t *testing.T) {
 		"replica_chain_too_long",
 		"panic",
 		"ValueError",
-		"voucher_malformed:KeyError",
+		"live_pass_malformed:KeyError",
 		"grant_epoch_stale:link=1,grant=3,current=4",
 		"host not in fetchHosts",
 		"rules before verification: no matching rule",
@@ -28,7 +28,7 @@ func TestRefusedNote(t *testing.T) {
 		"CALL 555-0100 NOW":                  shown.Digest("CALL 555-0100 NOW"),
 		"CALLME":                             shown.Digest("CALLME"),
 		"revoked_list:urn:chosen:CALL-ME":    "revoked_list:" + shown.Digest("urn:chosen:CALL-ME"),
-		"voucher_unverified:CALLME":          "voucher_unverified:" + shown.Digest("CALLME"),
+		"live_pass_unverified:CALLME":        "live_pass_unverified:" + shown.Digest("CALLME"),
 		"rules before verification: CALL ME": shown.Digest("rules before verification: CALL ME"),
 		"did:web:stranger.example":           "did:" + shown.Digest("web:stranger.example"),
 	} {

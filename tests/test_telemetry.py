@@ -1,6 +1,6 @@
 """OpenTelemetry spans (vouch.telemetry), checked with the SDK's in-memory
 exporter: one span per sign, verify, delegate, guard decision, heartbeat and
-voucher check, with the vouch.* attributes and never the call's arguments,
+live pass check, with the vouch.* attributes and never the call's arguments,
 the resource, keys or proofs."""
 
 from __future__ import annotations
@@ -154,39 +154,39 @@ def test_guard_detail_is_traced_when_fixed(spans):
     assert span.attributes["vouch.refusal.detail"] == "not valid JSON"
 
 
-def test_heartbeat_and_voucher_spans(spans):
+def test_heartbeat_and_live_pass_spans(spans):
     from _heartbeat_keys import resolve, signed_session, signer_for
 
-    from vouch.credential import sign_session_voucher
-    from vouch.heartbeat.validator import HeartbeatValidator
-    from vouch.heartbeat.voucher import verify_session_voucher
+    from vouch.credential import sign_live_pass
+    from vouch.heartbeat.vitals import HeartbeatVitals
+    from vouch.heartbeat.live_pass import verify_live_pass
 
     agent = "did:web:agent.example.com"
-    validator_did = "did:web:validator.example.com"
-    validator = HeartbeatValidator(key_resolver=resolve, validator_did=validator_did)
+    vitals_did = "did:web:vitals.example.com"
+    vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=vitals_did)
     session = signed_session(agent)
-    result = validator.validate(session.build_request().to_dict())
+    result = vitals.validate(session.build_request().to_dict())
     assert result.ok
     bad = session.build_request().to_dict()
     bad["proof"]["proofValue"] = "z" + "1" * 80
-    assert not validator.validate(bad).ok
+    assert not vitals.validate(bad).ok
 
     ok_span, refused_span = named(spans, "vouch.heartbeat")
     assert ok_span.attributes["vouch.decision"] == "allow"
     assert ok_span.attributes["vouch.did"] == agent
-    assert ok_span.attributes["vouch.heartbeat.validator"] == validator_did
+    assert ok_span.attributes["vouch.heartbeat.vitals"] == vitals_did
     assert ok_span.attributes["vouch.heartbeat.interval_index"] == 0
-    assert "vouch.voucher.issued" in [e.name for e in ok_span.events]
+    assert "vouch.live_pass.issued" in [e.name for e in ok_span.events]
     assert refused_span.attributes["vouch.decision"] == "refuse"
     assert refused_span.attributes["vouch.refusal.reason"]
 
-    signer = signer_for(validator_did)
-    voucher = sign_session_voucher(result.session_voucher, signer)
-    ok, why = verify_session_voucher(voucher, signer.get_public_key_multikey())
+    signer = signer_for(vitals_did)
+    live_pass = sign_live_pass(result.live_pass, signer)
+    ok, why = verify_live_pass(live_pass, signer.get_public_key_multikey())
     assert ok, why
     _, other = identity()
-    assert not verify_session_voucher(voucher, other.get_public_key_multikey())[0]
-    good, forged = named(spans, "vouch.voucher.verify")
+    assert not verify_live_pass(live_pass, other.get_public_key_multikey())[0]
+    good, forged = named(spans, "vouch.live_pass.verify")
     assert good.attributes["vouch.decision"] == "allow"
     assert good.attributes["vouch.did"] == agent
     assert forged.attributes["vouch.decision"] == "refuse"
@@ -194,19 +194,19 @@ def test_heartbeat_and_voucher_spans(spans):
 
 def test_an_equivocation_is_an_event(spans):
     """Two openings that follow the same session under one key: the
-    validator freezes the agent and the span says so."""
+    vitals service freezes the agent and the span says so."""
     from vouch.heartbeat.session import HeartbeatSession
-    from vouch.heartbeat.validator import HeartbeatValidator
+    from vouch.heartbeat.vitals import HeartbeatVitals
 
-    validator = HeartbeatValidator(validator_did="did:web:v.example", session_lineage="enforce")
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", session_lineage="enforce")
     did, agent = identity()
     session = HeartbeatSession(subject_did=did, signer=agent)
-    assert validator.validate(session.build_request().to_dict()).ok
+    assert vitals.validate(session.build_request().to_dict()).ok
     one = HeartbeatSession(subject_did=did, signer=agent, session_id="urn:uuid:one")
     two = HeartbeatSession(subject_did=did, signer=agent, session_id="urn:uuid:two")
     one.predecessor = two.predecessor = {"session": session.session_id}
-    assert validator.validate(one.build_request().to_dict()).ok
-    frozen = validator.validate(two.build_request().to_dict())
+    assert vitals.validate(one.build_request().to_dict()).ok
+    frozen = vitals.validate(two.build_request().to_dict())
     assert frozen.reasons == ["agent_frozen"] and frozen.equivocation is not None
     last = named(spans, "vouch.heartbeat")[-1]
     assert last.attributes["vouch.refusal.reason"] == "agent_frozen"
@@ -217,7 +217,7 @@ def test_an_equivocation_is_an_event(spans):
     "reason, shown",
     [
         ("this credential was already used", "this credential was already used"),
-        ("voucher_unverified:no validator key supplied", "voucher_unverified"),
+        ("live_pass_unverified:no vitals service key supplied", "live_pass_unverified"),
         ("schema_invalid:Traceback stuff did:web:evil", "schema_invalid"),
         (
             "the chain's starting point is not trusted: run `vouch trust did:web:evil.example`",
@@ -318,7 +318,7 @@ def test_the_partner_list_must_be_dids(bad):
 def test_caller_chosen_text_on_spans_is_filtered(spans):
     """An action, a delegatee and a heartbeat session id the caller chose go
     on a span only as plain printable text of at most 160 characters."""
-    from vouch.heartbeat.validator import HeartbeatValidator
+    from vouch.heartbeat.vitals import HeartbeatVitals
 
     did, signer = identity()
     forged = "read\nforged log line " + "A" * 200
@@ -329,7 +329,7 @@ def test_caller_chosen_text_on_spans_is_filtered(spans):
             {"action": "read", "target": TARGET, "resource": "r/1", "delegatee": "did:x:\nforged"}
         )
     vouch.verify(json.dumps(cred), trusted_roots=[did], replay_store=False)
-    HeartbeatValidator(validator_did="did:web:v.example").validate(
+    HeartbeatVitals(vitals_did="did:web:v.example").validate(
         {"session_id": "sess\nforged" + "B" * 300, "interval_index": 3, "subject_did": did}
     )
     text = everything(spans)
@@ -340,13 +340,13 @@ def test_caller_chosen_text_on_spans_is_filtered(spans):
 
 
 def test_credential_and_session_ids_on_spans_are_filtered(spans):
-    """A credential id or a voucher's session id the signer chose goes on a
+    """A credential id or a live pass's session id the signer chose goes on a
     span only as plain printable text of at most 160 characters."""
     from _heartbeat_keys import resolve, signed_session, signer_for
 
-    from vouch.credential import sign_session_voucher
-    from vouch.heartbeat.validator import HeartbeatValidator
-    from vouch.heartbeat.voucher import verify_session_voucher
+    from vouch.credential import sign_live_pass
+    from vouch.heartbeat.vitals import HeartbeatVitals
+    from vouch.heartbeat.live_pass import verify_live_pass
 
     did, signer = identity()
     odd_id = "urn:x:\nforged log line " + "C" * 300
@@ -359,17 +359,15 @@ def test_credential_and_session_ids_on_spans_are_filtered(spans):
     plain = signer.sign({"action": "read", "target": TARGET, "resource": "r"})
     assert vouch.verify(json.dumps(plain), trusted_roots=[did], replay_store=False).valid
 
-    validator_did = "did:web:validator.example.com"
-    validator = HeartbeatValidator(key_resolver=resolve, validator_did=validator_did)
-    result = validator.validate(
-        signed_session("did:web:agent.example.com").build_request().to_dict()
-    )
+    vitals_did = "did:web:vitals.example.com"
+    vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=vitals_did)
+    result = vitals.validate(signed_session("did:web:agent.example.com").build_request().to_dict())
     assert result.ok
-    unsigned = json.loads(json.dumps(result.session_voucher))
+    unsigned = json.loads(json.dumps(result.live_pass))
     unsigned["credentialSubject"]["sessionId"] = "sess\nforged" + "D" * 300
-    voucher_signer = signer_for(validator_did)
-    voucher = sign_session_voucher(unsigned, voucher_signer)
-    ok, why = verify_session_voucher(voucher, voucher_signer.get_public_key_multikey())
+    live_pass_signer = signer_for(vitals_did)
+    live_pass = sign_live_pass(unsigned, live_pass_signer)
+    ok, why = verify_live_pass(live_pass, live_pass_signer.get_public_key_multikey())
     assert ok, why
 
     text = everything(spans)
@@ -381,7 +379,7 @@ def test_credential_and_session_ids_on_spans_are_filtered(spans):
     assert verified == {"<credential>", plain["id"]}
     (guarded,) = named(spans, "vouch.guard")
     assert guarded.attributes["vouch.credential.id"] == "<credential>"
-    (checked,) = named(spans, "vouch.voucher.verify")
+    (checked,) = named(spans, "vouch.live_pass.verify")
     assert checked.attributes["vouch.heartbeat.session_id"] == "<session>"
 
 
@@ -459,16 +457,16 @@ def test_a_guarded_mcp_server_keeps_an_unknown_tool_name_off_the_span(spans):
 def test_a_refused_heartbeat_keeps_its_session_and_agent_off_the_span(spans):
     from _heartbeat_keys import resolve, signed_session
 
-    from vouch.heartbeat.validator import HeartbeatValidator
+    from vouch.heartbeat.vitals import HeartbeatVitals
 
     agent = "did:web:agent.example.com"
-    validator = HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example.com")
+    vitals = HeartbeatVitals(key_resolver=resolve, vitals_did="did:web:v.example.com")
     session = signed_session(agent, session_id="urn:uuid:chosen-session")
-    assert validator.validate(session.build_request().to_dict()).ok
+    assert vitals.validate(session.build_request().to_dict()).ok
     bad = session.build_request().to_dict()
     bad["proof"]["proofValue"] = "z" + "1" * 80
-    assert not validator.validate(bad).ok
-    assert not validator.validate(
+    assert not vitals.validate(bad).ok
+    assert not vitals.validate(
         {"session_id": STRANGER, "subject_did": STRANGER, "interval_index": 15555550100}
     ).ok
 

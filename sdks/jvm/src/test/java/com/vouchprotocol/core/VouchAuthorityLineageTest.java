@@ -47,17 +47,17 @@ class VouchAuthorityLineageTest {
         }
         String good = (String) obj(list(binding.get("cases")).get(0)).get("credential_text");
         String digest = Vouch.authorityStateDigest(good);
-        String voucher = "{\"credentialSubject\":{\"authorityStateDigest\":\"" + digest
+        String livePass = "{\"credentialSubject\":{\"authorityStateDigest\":\"" + digest
                 + "\",\"authorityEpoch\":5,\"authorityStatus\":\"active\","
                 + "\"authorityIssuer\":\"did:web:treasury.example.com\"}}";
         String attach = "{\"trustedAuthorities\":" + Json.write(binding.get("trusted_authorities"))
-                + ",\"voucher\":" + voucher + ",\"caller\":\"did:web:treasury.example.com\","
+                + ",\"livePass\":" + livePass + ",\"caller\":\"did:web:treasury.example.com\","
                 + "\"nowIso\":\"" + binding.get("now") + "\"}";
         assertEquals(Boolean.TRUE, Json.parseObject(Vouch.checkAttachedAuthorityState(good, attach)).get("ok"));
         assertEquals("authority_state_missing",
                 Json.parseObject(Vouch.checkAttachedAuthorityState(null, attach)).get("reason"));
         assertEquals("{\"authority\":null,\"problem\":null}",
-                Vouch.voucherAuthority("{\"credentialSubject\":{\"authorityEpoch\":42}}"));
+                Vouch.livePassAuthority("{\"credentialSubject\":{\"authorityEpoch\":42}}"));
     }
 
     @Test

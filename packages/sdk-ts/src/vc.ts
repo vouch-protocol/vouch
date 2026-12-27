@@ -14,7 +14,7 @@ export const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
 
 export const VC_TYPE = 'VerifiableCredential';
 export const VOUCH_CREDENTIAL_TYPE = 'VouchCredential';
-export const SESSION_VOUCHER_TYPE = 'SessionVoucher';
+export const LIVE_PASS_TYPE = 'LivePass';
 
 export const PROTOCOL_VERSION = '1.0';
 

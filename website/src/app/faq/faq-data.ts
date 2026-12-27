@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. The heartbeat runtime and the validator service are in the Python SDK. Python, TypeScript and Go can all check the session vouchers and authority state they produce.`,
+Live trust ships too. The heartbeat runtime and the vitals service are in the Python SDK. Python, TypeScript and Go can all check the live passes and authority state they produce.`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -210,11 +210,25 @@ A grant can also carry live conditions, such as "business hours only". Every age
         q: 'What is the heartbeat?',
         a: `A renewal loop for agents that run for a long time.
 
-Every interval, the agent sends a signed heartbeat to a validator. The validator answers with a short-lived session voucher. That's a credential that says "this agent was alive and in sequence a moment ago".
+Every interval, the agent sends a signed heartbeat to a vitals service. The vitals service answers with a short-lived live pass. That's a credential that says "this agent was here and in sequence a moment ago".
 
-If the agent crashes, goes offline or stops sending, the voucher runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+
+In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
 Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'The vitals service and the guard sound alike. What is the difference?',
+        a: `They ask different questions.
+
+- **The vitals service asks "are you still alive, and still you?"** It runs beside the agent's owner, or as a shared service (\`vouch vitals\`). A heartbeat comes in every minute or so, and a live pass, good for about 2 minutes, goes out.
+- **The guard asks "may you do this?"** It runs at the door of the tool, server or database. One call comes in with its signed credential, and the answer is allowed, or refused with a reason.
+
+The guard can ask for a live pass from a vitals service it trusts before it lets a call through. That is where the two meet.
+
+A vitals service has an identity of its own. It never gives a live pass to a heartbeat from its own key, and a guard refuses a live pass the agent signed itself, so an agent cannot vouch for itself.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -223,7 +237,7 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, session vouchers, authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks session vouchers, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
@@ -386,7 +400,7 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
         q: 'What is the policy file?',
         a: `\`vouch-policy.json\` is the one file that tells every Vouch Protocol service what to allow.
 
-The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an assistant can start it in any folder.
+The guards, the MCP signer, the vitals service, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an assistant can start it in any folder.
 
 \`\`\`bash
 vouch policy init --root yourcompany.com     # for a server: whose agents may call
@@ -420,7 +434,7 @@ Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)
         q: 'Which pip extras are there?',
         a: `The base \`pip install vouch-protocol\` has everything signing and checking need. Everything else is an extra named after the feature, for example \`pip install "vouch-protocol[langchain]"\` or \`"vouch-protocol[mcp]"\`.
 
-There's one extra per profile (such as \`robotics\` or \`budgets\`), per server (\`mcp-signer\`, \`validator\`, \`media-server\`), per guard adapter (\`mcp\`, \`fastapi\`, \`hasura\`) and per framework. There are also support extras such as \`redis\`, \`metrics\`, \`tracing\`, \`spiffe\`, \`aws\` and \`gcp\`. \`all\` installs everything.`,
+There's one extra per profile (such as \`robotics\` or \`budgets\`), per server (\`mcp-signer\`, \`vitals\`, \`media-server\`), per guard adapter (\`mcp\`, \`fastapi\`, \`hasura\`) and per framework. There are also support extras such as \`redis\`, \`metrics\`, \`tracing\`, \`spiffe\`, \`aws\` and \`gcp\`. \`all\` installs everything.`,
         helpLinks: [{ label: 'Installing only what you use', href: '/help/#install-extras' }],
       },
     ],
@@ -450,7 +464,7 @@ Before the tool runs, the guard checks the credential, in this order:
 
 If any check fails, the call is refused with a short, fixed reason such as \`untrusted issuer\` or \`credential already used\`. Over HTTP that becomes 401, 403, 503 or 413.
 
-One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls and A2A agent cards. The MCP signer, the validator and the Go sidecar read the same policy file for their own checks. So a rule means the same thing everywhere.`,
+One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls and A2A agent cards. The MCP signer, the vitals service and the Go sidecar read the same policy file for their own checks. So a rule means the same thing everywhere.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
@@ -662,11 +676,11 @@ It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights t
       },
       {
         q: 'What stops a copied key from running two sessions?',
-        a: `The validator notices, because each session names the one before it. This is called session lineage.
+        a: `The vitals service notices, because each session names the one before it. This is called session lineage.
 
-Each new heartbeat session names the session it follows, and the validator keeps one chain per agent. If the same key opens two sessions that both follow the same one, the key is held in two places.
+Each new heartbeat session names the session it follows, and the vitals service keeps one chain per agent. If the same key opens two sessions that both follow the same one, the key is held in two places.
 
-The validator keeps the proof: the two signed openings, which anyone can check with \`verify_equivocation_proof\`. In \`enforce\` mode it also freezes that agent until its key is rotated.
+The vitals service keeps the proof: the two signed openings, which anyone can check with \`verify_equivocation_proof\`. In \`enforce\` mode it also freezes that agent until its key is rotated.
 
 Pick the mode with \`--session-lineage\`:
 
@@ -681,16 +695,16 @@ Pick the mode with \`--session-lineage\`:
 
 Then each copy has its own session chain, and two copies never look like a stolen key.
 
-If a key really is held twice, the validator freezes it. A reset never unfreezes a copied key. The agent's operator or its authority has to.`,
+If a key really is held twice, the vitals service freezes it. A reset never unfreezes a copied key. The agent's operator or its authority has to.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
-        q: 'An agent lost its mandate a second ago. What stops its voucher from still working?',
+        q: 'An agent lost its mandate a second ago. What stops its live pass from still working?',
         a: `A counter kept by the agent's authority. This is called authority freshness.
 
 The authority behind an agent publishes a signed \`AuthorityState\`. It holds a status, such as \`active\`, \`suspended\` or \`revoked\`, and a counter that only goes up. Any change bumps the counter.
 
-Each voucher records the counter it was issued under. A guard compares the two. If the authority has moved on, the voucher is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,voucher=5\`.
+Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
 
 You choose how strict to be for each action, in the \`freshness\` part of the policy file:
 
@@ -708,7 +722,7 @@ You choose how strict to be for each action, in the \`freshness\` part of the po
 
 The authority signs its \`AuthorityState\`. The agent's heartbeat signs only a digest of that state, a short fingerprint, and the full state travels next to it.
 
-The validator checks the state under an authority it trusts, and only then records the epoch in the voucher. A verifier then checks the attached state itself.
+The vitals service checks the state under an authority it trusts, and only then records the epoch in the live pass. A verifier then checks the attached state itself.
 
 So neither the agent nor anyone on the path can invent a newer or older epoch.`,
         helpLinks: [{ label: 'Authority freshness', href: '/help/#authority-freshness' }],
@@ -741,7 +755,7 @@ Publish the new number to every guard first, and only then give new grants with 
         q: 'What if the shared stop list goes missing?',
         a: `Every call is refused until you put it back. That way a stopped agent never gets back in by accident. You make a shared list once, with \`vouch revoke --list PATH --new-list\`, and the other servers use it without \`--new-list\`.
 
-You can also stop a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.`,
+You can also stop a heartbeat vitals service, an escrow or an authority. What it says then no longer counts, and neither does what it said before.`,
         helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
       },
       {
@@ -953,7 +967,7 @@ TypeScript, Go, Rust, C++, .NET, Java and Swift have the same \`AuditTrail\`.`,
       },
       {
         q: 'How do I see everything one agent did, and can I trust it?',
-        a: `Run \`vouch history <did>\`. It lays out everything your machine keeps about that agent in one timeline: the audit trail, the flight recorder, transparency log receipts, the grants it gave and got, a heartbeat validator's records and session vouchers.
+        a: `Run \`vouch history <did>\`. It lays out everything your machine keeps about that agent in one timeline: the audit trail, the flight recorder, transparency log receipts, the grants it gave and got, a heartbeat vitals service's records and live_passes.
 
 It also checks each record:
 
@@ -1392,37 +1406,37 @@ A cloud key signs the Ed25519 proof. The post-quantum key stays with a saved ide
         helpLinks: [{ label: 'Keys in a cloud KMS', href: '/help/#kms-integration' }],
       },
       {
-        q: 'How do I run a heartbeat validator?',
-        a: `Run \`vouch validator\`. It needs \`pip install "vouch-protocol[validator]"\`.
+        q: 'How do I run a heartbeat vitals service?',
+        a: `Run \`vouch vitals\`. It needs \`pip install "vouch-protocol[vitals]"\`.
 
 \`\`\`bash
-vouch validator --create-identity --policy vouch-policy.json
+vouch vitals --create-identity --policy vouch-policy.json
 \`\`\`
 
-The agent does the calling. Every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived session voucher.
+The agent does the calling. Every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the vitals service answers with a short-lived live pass.
 
-List the agents it should accept under \`heartbeat.validator.agents\` in the policy file. Three settings tune the loop: \`interval\` (60 seconds by default), \`maxMissed\` (2) and \`voucherValidity\` (2 minutes).
+List the agents it should accept under \`heartbeat.vitalsService.agents\` in the policy file. Three settings tune the loop: \`interval\` (60 seconds by default), \`maxMissed\` (2) and \`livePassValidity\` (2 minutes).
 
-For more safety, run several validators under different operators, and have the verifier ask for vouchers from more than one. The container image is \`ghcr.io/vouch-protocol/heartbeat\`, and the Kubernetes config that \`vouch onboard\` writes runs three validators for the Regulated tier.`,
+For more safety, run several vitals services under different operators, and have the verifier ask for live passes from more than one. The container image is \`ghcr.io/vouch-protocol/heartbeat\`, and the Kubernetes config that \`vouch onboard\` writes runs three vitals services for the Regulated tier.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'What happens to heartbeats when my agent\'s computer sleeps?',
         a: `The agent recovers by itself. \`HeartbeatScheduler\` does it for you.
 
-When the computer wakes up, the validator answers that the session lapsed. The scheduler starts a new session that follows the old one, and the next heartbeat opens it and gets a voucher.
+When the computer wakes up, the vitals service answers that the session lapsed. The scheduler starts a new session that follows the old one, and the next heartbeat opens it and gets a live pass.
 
-This works the same with one validator and with a quorum.`,
+This works the same with one vitals service and with a quorum.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'My heartbeat is refused with audience_missing. What do I do?',
-        a: `Name the validator in the heartbeat. Most validators take only heartbeats that name them, so a copy meant for one validator gets nothing from another.
+        a: `Name the vitals service in the heartbeat. Most vitals services take only heartbeats that name them, so a copy meant for one vitals service gets nothing from another.
 
-\`GET /healthz\` on the validator shows its DID, and the refusal from \`vouch validator\` lists the names to use. Put them in \`audience\`:
+\`GET /healthz\` on the vitals service shows its DID, and the refusal from \`vouch vitals\` lists the names to use. Put them in \`audience\`:
 
 \`\`\`python
-session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:validator.example.com")
+session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:vitals.example.com")
 \`\`\`
 
 For a quorum, set \`audience\` to the list of its members.`,
@@ -1520,8 +1534,8 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
         helpLinks: [{ label: 'Deploying the sidecar', href: '/help/#sidecar-deployment' }],
       },
       {
-        q: 'Can several validators have to agree before a session is renewed?',
-        a: `Yes. That is a quorum, such as two of three. Each validator that agrees signs the voucher with its own key, and the verifier counts only the ones whose own proof checks out.`,
+        q: 'Can several vitals services have to agree before a session is renewed?',
+        a: `Yes. That is a quorum, such as two of three. Each vitals service that agrees signs the live pass with its own key, and the verifier counts only the ones whose own proof checks out.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -1834,7 +1848,7 @@ It grades three levels and prints each check and the highest level you pass:
 
 - **L1** covers credentials: canonical JSON, signing and checking, validity windows and replay.
 - **L2** adds revocation, delegation, the sidecar and audit trails.
-- **L3** adds the post-quantum proof set, heartbeats and a validator quorum.`,
+- **L3** adds the post-quantum proof set, heartbeats and a vitals service quorum.`,
         helpLinks: [{ label: 'Testing conformance', href: '/help/#test-your-implementation' }],
       },
       {

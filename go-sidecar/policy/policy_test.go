@@ -101,7 +101,7 @@ func TestWorkedExamplesLoad(t *testing.T) {
 	if !d.Allow || d.Tier != "critical" {
 		t.Fatalf("payer pays: %+v", d)
 	}
-	if !reflect.DeepEqual(b.Network.AllowedHosts, []string{"validator.example.org"}) {
+	if !reflect.DeepEqual(b.Network.AllowedHosts, []string{"vitals.example.org"}) {
 		t.Fatalf("allowed hosts: %v", b.Network.AllowedHosts)
 	}
 }
@@ -160,11 +160,11 @@ func TestStrictJSON(t *testing.T) {
 	if err == nil || err.Error() != "p.json: nested more than 64 levels" {
 		t.Errorf("deep: %v", err)
 	}
-	_, err = Parse([]byte(`{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"validator": {"initialTrust": 1e999}}}`), "p.json", noEnv)
+	_, err = Parse([]byte(`{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"vitalsService": {"initialTrust": 1e999}}}`), "p.json", noEnv)
 	got := lines(err)
 	want := []string{
-		"p.json: /heartbeat/validator/initialTrust: NaN and Infinity are not allowed",
-		"p.json: /heartbeat/validator/initialTrust: must be a number",
+		"p.json: /heartbeat/vitalsService/initialTrust: NaN and Infinity are not allowed",
+		"p.json: /heartbeat/vitalsService/initialTrust: must be a number",
 		`p.json: /trust: duplicate key "issuers"`,
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -1,17 +1,17 @@
-"""The command-line flags of `vouch validator`.
+"""The command-line flags of `vouch vitals`.
 
-Kept apart from vouch.servers.validator.server so that `vouch --help` and every other
-command work without the [validator] extra (FastAPI), which only the validator
+Kept apart from vouch.servers.vitals.server so that `vouch --help` and every other
+command work without the [vitals] extra (FastAPI), which only the vitals service
 itself needs.
 """
 
 from typing import Any
 
-DEFAULT_VALIDATOR_PORT = 8088
-VALIDATOR_HOST_ENV = "VOUCH_VALIDATOR_HOST"
-VALIDATOR_PORT_ENV = "VOUCH_VALIDATOR_PORT"
-VALIDATOR_REVOKE_TOKEN_ENV = "VOUCH_VALIDATOR_REVOKE_TOKEN"
-VALIDATOR_DATA_DIR_ENV = "VOUCH_VALIDATOR_DATA_DIR"
+DEFAULT_VITALS_PORT = 8088
+VITALS_HOST_ENV = "VOUCH_VITALS_HOST"
+VITALS_PORT_ENV = "VOUCH_VITALS_PORT"
+VITALS_REVOKE_TOKEN_ENV = "VOUCH_VITALS_REVOKE_TOKEN"
+VITALS_DATA_DIR_ENV = "VOUCH_VITALS_DATA_DIR"
 
 
 def _port(value: str) -> int:
@@ -25,20 +25,22 @@ def _port(value: str) -> int:
 
 
 def add_arguments(parser: Any) -> None:
-    """The flags of `vouch validator`."""
+    """The flags of `vouch vitals`."""
     import os
 
     env = os.environ
     parser.add_argument(
         "--did",
-        help="The validator's own DID, from the keystore. Optional when the keystore holds "
+        help="The vitals service's own DID, from the keystore. Optional when the keystore holds "
         "exactly one identity",
     )
-    parser.add_argument("--key", help="Path to the validator's key file, in place of the keystore")
+    parser.add_argument(
+        "--key", help="Path to the vitals service's key file, in place of the keystore"
+    )
     parser.add_argument(
         "--dev",
         action="store_true",
-        help="Use a random validator key for this run only. Needs --did, for example "
+        help="Use a random vitals service key for this run only. Needs --did, for example "
         "--dev --did did:web:localhost",
     )
     parser.add_argument(
@@ -52,33 +54,33 @@ def add_arguments(parser: Any) -> None:
         "--policy",
         metavar="FILE",
         help="The policy file (default: VOUCH_POLICY, else ./vouch-policy.json). Its "
-        "heartbeat.validator section says which agents are accepted, how often they beat, "
-        "how long vouchers last and whether heartbeats must name this validator; "
+        "heartbeat.vitalsService section says which agents are accepted, how often they beat, "
+        "how long live passes last and whether heartbeats must name this vitals service; "
         "network.allowedHosts says which Host names it answers to",
     )
     parser.add_argument(
         "--host",
-        default=env.get(VALIDATOR_HOST_ENV, "127.0.0.1"),
-        help="Address to listen on (or set VOUCH_VALIDATOR_HOST). Agents on other machines "
-        "need 0.0.0.0. The validator speaks plain HTTP: put a TLS proxy in front of it for "
+        default=env.get(VITALS_HOST_ENV, "127.0.0.1"),
+        help="Address to listen on (or set VOUCH_VITALS_HOST). Agents on other machines "
+        "need 0.0.0.0. The vitals service speaks plain HTTP: put a TLS proxy in front of it for "
         "any network use. On this machine only (the default), it answers only requests "
         "whose Host names this machine",
     )
     parser.add_argument(
         "--port",
         type=_port,
-        default=_port(env.get(VALIDATOR_PORT_ENV) or str(DEFAULT_VALIDATOR_PORT)),
-        help="HTTP port (or set VOUCH_VALIDATOR_PORT)",
+        default=_port(env.get(VITALS_PORT_ENV) or str(DEFAULT_VITALS_PORT)),
+        help="HTTP port (or set VOUCH_VITALS_PORT)",
     )
     parser.add_argument(
         "--trusted-authority",
         dest="trusted_authorities",
         action="append",
         default=[],
-        help="An authority whose AuthorityState this validator takes, as DID=KEY (a "
+        help="An authority whose AuthorityState this vitals service takes, as DID=KEY (a "
         "Multikey), or a did:key DID alone (repeat for several). A state counts only when "
         "it verifies under the key of the DID it names as its issuer; its digest, epoch, "
-        "status and issuer then go into the voucher. Give every quorum member the same "
+        "status and issuer then go into the live pass. Give every quorum member the same "
         "list",
     )
     parser.add_argument(
@@ -87,7 +89,7 @@ def add_arguments(parser: Any) -> None:
         type=int,
         default=3600,
         help="The longest lifetime (validUntil minus validFrom) of an AuthorityState this "
-        "validator takes",
+        "vitals service takes",
     )
     parser.add_argument(
         "--session-lineage",
@@ -110,26 +112,26 @@ def add_arguments(parser: Any) -> None:
         "after a restart. When the room for agents you did not list is full of lapsed "
         "sessions, new agents you did not list are turned away (listed agents never are): "
         'clear them all with POST /reset {"unlisted_lapsed": true}, or list the agents you '
-        "trust in heartbeat.validator.agents",
+        "trust in heartbeat.vitalsService.agents",
     )
     parser.add_argument(
         "--data-dir",
         dest="data_dir",
-        default=env.get(VALIDATOR_DATA_DIR_ENV) or None,
+        default=env.get(VITALS_DATA_DIR_ENV) or None,
         help="Folder where revocations made with POST /revoke, session lineage (chain "
         "heads and freezes) and authority records are kept, so a restart keeps "
-        "them (default: ~/.vouch/validator). Each validator needs its own, and replicas do "
-        "not share revocations: a folder another running validator holds, one other users "
+        "them (default: ~/.vouch/vitals). Each vitals service needs its own, and replicas do "
+        "not share revocations: a folder another running vitals service holds, one other users "
         "can change, or one this user cannot write to is refused. Keep it on a local disk "
-        f"(or set {VALIDATOR_DATA_DIR_ENV})",
+        f"(or set {VITALS_DATA_DIR_ENV})",
     )
 
 
 __all__ = [
-    "DEFAULT_VALIDATOR_PORT",
-    "VALIDATOR_DATA_DIR_ENV",
-    "VALIDATOR_HOST_ENV",
-    "VALIDATOR_PORT_ENV",
-    "VALIDATOR_REVOKE_TOKEN_ENV",
+    "DEFAULT_VITALS_PORT",
+    "VITALS_DATA_DIR_ENV",
+    "VITALS_HOST_ENV",
+    "VITALS_PORT_ENV",
+    "VITALS_REVOKE_TOKEN_ENV",
     "add_arguments",
 ]

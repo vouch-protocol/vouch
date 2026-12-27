@@ -204,11 +204,11 @@ public class GuardTests
     {
         const string credential = "{\"a\":\"é\\u0000 \u0000 😀\"}\n";
         var core = new FakeCore(FakeCore.Mark());
-        Gate(core).Check(credential, new Call("read \"x\"", "r/é") { Target = "t", Tier = "critical", Amount = 12.5, SessionVoucher = "{\"v\":[1]}" });
+        Gate(core).Check(credential, new Call("read \"x\"", "r/é") { Target = "t", Tier = "critical", Amount = 12.5, LivePass = "{\"v\":[1]}" });
         JsonObject step = core.Asked[1];
         Assert.Equal(credential, step["credential"]!.GetValue<string>());
         Assert.Equal("{\"a\":\"é\"}", step["policy"]!.GetValue<string>());
-        Assert.Equal("{\"action\":\"read \\\"x\\\"\",\"resource\":\"r/é\",\"target\":\"t\",\"tier\":\"critical\",\"amount\":12.5,\"consume\":true,\"sessionVoucher\":{\"v\":[1]}}",
+        Assert.Equal("{\"action\":\"read \\\"x\\\"\",\"resource\":\"r/é\",\"target\":\"t\",\"tier\":\"critical\",\"amount\":12.5,\"consume\":true,\"livePass\":{\"v\":[1]}}",
             step["call"]!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         Assert.Equal(new[] { "answers", "call", "can", "credential", "fn", "now", "policy", "revokedList" }, step.Select(m => m.Key).Order());
         Assert.Null(step["revokedList"]);
@@ -237,8 +237,8 @@ public class GuardTests
     {
         var core = new FakeCore(_ => FakeCore.Mark());
         Guard gate = Gate(core);
-        Unfinished(gate.Check("c", Read with { SessionVoucher = "{}},\"revokedList\":null" }));
-        Unfinished(gate.Check("c", Read with { SessionVoucher = "" }));
+        Unfinished(gate.Check("c", Read with { LivePass = "{}},\"revokedList\":null" }));
+        Unfinished(gate.Check("c", Read with { LivePass = "" }));
         Unfinished(gate.CheckToolCall("{},\"resource\":\"*\""));
         Unfinished(gate.CheckToolCall("{}", inputSchema: "{},\"resource\":null"));
         Assert.Single(core.Asked);
@@ -272,11 +272,11 @@ public class GuardTests
             FetchDocument = did => did switch { "did:web:a" => "{\"id\":\"é\"}", "did:web:b" => null, _ => throw new TimeoutException() },
             FetchDidLog = did => did == "did:webvh:x" ? "line \u0000\nline" : null,
             FetchStatusList = _ => "\ud800",
-            AuthoritySource = (did, voucher) => did == "did:a" ? "{\"voucherEpoch\":" + voucher + "}" : "not JSON",
+            AuthoritySource = (did, livePass) => did == "did:a" ? "{\"livePassEpoch\":" + livePass + "}" : "not JSON",
             LastPulse = did => did switch { "did:a" => DateTimeOffset.UnixEpoch, "did:b" => null, _ => throw new TimeoutException() },
             Epochs = did => did switch { "did:a" => new Dictionary<string, long> { ["did:web:x"] = 3, ["did:web:y"] = 4 }, "did:b" => null, _ => throw new TimeoutException() },
         }, core.Answer);
-        Assert.True(gate.Check("c", Read with { SessionVoucher = "{\"v\":1}" }).Allowed);
+        Assert.True(gate.Check("c", Read with { LivePass = "{\"v\":1}" }).Allowed);
         Assert.Equal("""["documents","logs","statusLists","authority","lastPulse","epochs"]""", core.Asked[1]["can"]!.ToJsonString());
         Assert.Equal("{}", core.Asked[1]["answers"]!.ToJsonString());
         JsonNode answers = core.Asked[3]["answers"]!;
@@ -288,7 +288,7 @@ public class GuardTests
             Assert.True(answers[kind]!.AsObject().ContainsKey(name), kind);
             Assert.Null(answers[kind]![name]);
         }
-        Assert.Equal("""{"voucherEpoch":{"v":1}}""", answers["authority"]!["did:a"]!.ToJsonString());
+        Assert.Equal("""{"livePassEpoch":{"v":1}}""", answers["authority"]!["did:a"]!.ToJsonString());
         Assert.Equal("""{"at":"1970-01-01T00:00:00Z"}""", answers["lastPulse"]!["did:a"]!.ToJsonString());
         Assert.Equal("""{"at":null}""", answers["lastPulse"]!["did:b"]!.ToJsonString());
         Assert.Equal("""{"by":{"did:web:x":3,"did:web:y":4}}""", answers["epochs"]!["did:a"]!.ToJsonString());

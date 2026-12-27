@@ -3,7 +3,7 @@
  * (`@vouch-protocol-official/core-wasm`).
  *
  * The protocol's rules (the verifier's decision, issuance, delegation chains,
- * authority state, session vouchers, equivocation proofs, trusted roots) are
+ * authority state, live passes, equivocation proofs, trusted roots) are
  * written once, in Rust, and every SDK calls the same code. This SDK keeps
  * only the host's jobs: fetching DID documents and status lists, the replay
  * store, keys held in this process, and the TypeScript API.

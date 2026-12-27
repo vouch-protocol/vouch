@@ -7,23 +7,23 @@
 ## 1. Problem
 
 Trust freshness in Vouch Protocol has, until now, been a function of elapsed time. A
-SessionVoucher carries an `initialTrust` and a `decayLambda`, and a verifier
+LivePass carries an `initialTrust` and a `decayLambda`, and a verifier
 computes `trust(t) = initialTrust * exp(-decayLambda * (t - issuedAt))` and
 compares it to a per-action threshold (Specification 11.5). Revocation adds a
 coarse second signal, but a disconnected verifier only refreshes its revocation
 view on a cache interval that defaults to five minutes.
 
 That is not enough for a high-consequence agent. Picture a treasury or trading
-agent that holds a valid SessionVoucher. Its mandate is suspended for fraud one
-second after the voucher was issued. The voucher's time-decay trust is still far
+agent that holds a valid LivePass. Its mandate is suspended for fraud one
+second after the live pass was issued. The live pass's time-decay trust is still far
 above threshold, and the revocation cache will not refresh for minutes. Pure
-elapsed-time freshness keeps accepting that voucher and authorizes the transfer.
+elapsed-time freshness keeps accepting that live pass and authorizes the transfer.
 The gap is that a real change in authority state has no way to instantly shrink
 the acceptable freshness window for the actions that matter most.
 
 ## 2. Why an epoch rather than a fresher timestamp
 
-A timestamp tells you when a voucher was minted. It never tells you whether the
+A timestamp tells you when a live pass was minted. It never tells you whether the
 authority behind it has changed since. Those are different questions, and only
 the first one has an answer written on the credential, so a verifier working
 from time alone has to guess a staleness window that is short enough to be safe
@@ -31,12 +31,12 @@ and long enough to be usable. It is guessing because it has no signal for the
 thing it actually cares about. A monotonic epoch carries what a clock cannot. A
 new epoch is not an opinion about elapsed time, it is proof that a real
 transition occurred, published and signed by the authority itself. Walk it
-through a treasury agent: at 10:00:00 the agent holds a voucher minted under
+through a treasury agent: at 10:00:00 the agent holds a live pass minted under
 epoch 7 and everything about it is valid. At 10:00:04 a fraud signal fires and
 the authority republishes its state at epoch 8. At 10:00:06 the agent presents
-that voucher for a transfer. It is six seconds old and its time-decay trust is
+that live pass for a transfer. It is six seconds old and its time-decay trust is
 still comfortably above threshold, so on elapsed time alone the transfer would
-go through. Because the verifier has seen epoch 8, it rejects a voucher minted
+go through. Because the verifier has seen epoch 8, it rejects a live pass minted
 under epoch 7 as stale, and the window that was notionally five minutes wide
 closes in the moment the authority changed. The honest limit is that this only
 works once the verifier has learned about the newer epoch, so a verifier that
@@ -71,28 +71,28 @@ freshness(action) = f(elapsed_time, authority_state_version, consequence)
   consequence vocabulary rather than two.
 
 A heartbeat request carries the `authorityEpoch` the agent reports, and the
-SessionVoucher records that epoch. A verifier gets each authority's current epoch
+LivePass records that epoch. A verifier gets each authority's current epoch
 and status from the authority's signed `AuthorityState`, which it verifies and
 passes to the check as `last_seen_authority_epoch` and `current_authority_status`.
 When an authority-relevant transition bumps the epoch, the verifier passes the
-new, higher epoch, and any voucher that reports the old one is now stale.
+new, higher epoch, and any live pass that reports the old one is now stale.
 
 ## 4. The collapse rule
 
-For an action whose consequence tier requires state-freshness, a voucher whose
+For an action whose consequence tier requires state-freshness, a live pass whose
 `authorityEpoch` is lower than the highest epoch the verifier has seen for that
 authority is rejected, even when its time-decay trust still passes. That is the
 window collapsing to now instead of in five minutes. The verifier returns a
-clear reason code, for example `authority_epoch_stale:seen=7,voucher=5`.
+clear reason code, for example `authority_epoch_stale:seen=7,live_pass=5`.
 
 Reason codes are byte-identical across every language binding, so an audit log
 reads the same whichever SDK produced it. When an epoch is not available at all
 the verifier still fails closed, rendering the absent side as `?`, for example
-`authority_epoch_unknown:voucher=?,seen=9`. Every reason code is pinned by the
+`authority_epoch_unknown:live_pass=?,seen=9`. Every reason code is pinned by the
 shared interop vector.
 
 An epoch is a whole number from 0 to 2^53 - 1. A guard refuses a
-voucher epoch outside that range with `authority_epoch_unknown`. The functions
+live pass epoch outside that range with `authority_epoch_unknown`. The functions
 that evaluate freshness directly refuse it with an error in each binding:
 `ValueError` in Python, `RangeError` in TypeScript, an error return in Go
 (`EvaluateAuthorityFreshness` returns the verdict and an error), and a `Result`
@@ -164,49 +164,49 @@ from datetime import datetime, timezone
 import vouch
 from vouch import Call, Guard, Policy
 from vouch.autosign import resolve_signer
-from vouch.credential import sign_session_voucher
+from vouch.credential import sign_live_pass
 from vouch.crypto import multikey
 from vouch.guard import AuthorityFacts
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 
 agent = resolve_signer()
 keys = vouch.generate_identity()
 raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
-validator_signer = vouch.Signer(private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw))
+vitals_signer = vouch.Signer(private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw))
 
-# A live session: the validator answers a heartbeat with a voucher
-validator = HeartbeatValidator(validator_did=validator_signer.did)
+# A live session: the vitals service answers a heartbeat with a live pass
+vitals = HeartbeatVitals(vitals_did=vitals_signer.did)
 beat = HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=datetime.now(timezone.utc))
-voucher = sign_session_voucher(validator.validate(beat.to_dict()).session_voucher, validator_signer)
+live_pass = sign_live_pass(vitals.validate(beat.to_dict()).live_pass, vitals_signer)
 
 policy = Policy.from_dict({
     "version": 1,
     "target": "treasury",
     "trust": {"issuers": [agent.did]},
-    "heartbeat": {"trustedValidators": [validator_signer.did]},
+    "heartbeat": {"vitals": [vitals_signer.did]},
     "freshness": {"tiers": {"sensitive": {"requireSession": True, "trustThreshold": 0.9}}},
     "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
 })
 
-def authority(issuer, voucher):
+def authority(issuer, live_pass):
     # What this verifier knows: it has seen epoch 7 (a suspension bumped it),
-    # and this voucher was minted under epoch 5.
-    return AuthorityFacts(last_seen_epoch=7, voucher_epoch=5)
+    # and this live pass was minted under epoch 5.
+    return AuthorityFacts(last_seen_epoch=7, live_pass_epoch=5)
 
 guard = Guard(policy, authority_source=authority)
 credential = agent.sign(action="pay", target="treasury", resource="invoice/1")
-decision = guard.check(credential, Call("pay", "invoice/1", tier="sensitive", session_voucher=voucher))
+decision = guard.check(credential, Call("pay", "invoice/1", tier="sensitive", live_pass=live_pass))
 print(decision.allowed, decision.reason)
 # False authority not fresh
-# The log line carries the detail: authority_epoch_stale:seen=7,voucher=5,
-# even though the voucher's trust (1.0) passes the 0.9 threshold.
+# The log line carries the detail: authority_epoch_stale:seen=7,live_pass=5,
+# even though the live pass's trust (1.0) passes the 0.9 threshold.
 ```
 
 The default tier is `routine`, so existing callers see no change until they opt
 a higher tier in. Tiers are set under `freshness.tiers` in the policy
 (`requireSession`, `trustThreshold`, and `authority` with `enforceEpoch` and
-`requireLiveCosign`). When the voucher records a verified state (the validator did
+`requireLiveCosign`). When the live pass records a verified state (the vitals service did
 this for a state it trusted), the guard reads its epoch and status from it, and
 `AuthorityFacts` only needs `last_seen_epoch`.
 
@@ -221,12 +221,12 @@ the policy does not write out:
   authority source and no `freshness.tiers.critical` written, every critical
   call is refused (`live_cosign_required`) until the host supplies a co-sign
   that verified (`AuthorityFacts.live_cosign_ok`).
-- A `sensitive` or `critical` call needs a session voucher that records an
+- A `sensitive` or `critical` call needs a live pass that records an
   AuthorityState the source can hand back, and the state must verify under a
   trusted authority. Without one the call is refused (`authority_state_missing`).
   With `AuthorityEpochs` as the source, that means the authority published the
-  caller's state to this guard before the call, and the validator minted the
-  voucher under that state.
+  caller's state to this guard before the call, and the vitals service minted the
+  live pass under that state.
 - You can stop an authority with `vouch revoke` and its DID. `AuthorityEpochs`
   then leaves out what it said, also what it said earlier, in Python,
   TypeScript and Go. If only that authority had suspended an agent, or ended

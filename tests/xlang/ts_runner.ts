@@ -18,7 +18,7 @@ import * as fs from 'fs';
 import { core } from '../../packages/sdk-ts/src/core';
 import { didWebToUrl } from '../../packages/sdk-ts/src/did-resolve';
 import { MISSING_MLDSA_KEY, Verifier, type VerifyOptions } from '../../packages/sdk-ts/src/verifier';
-import { evaluateTrust, verifySessionVoucher } from '../../packages/sdk-ts/src/session-voucher';
+import { evaluateTrust, verifyLivePass } from '../../packages/sdk-ts/src/live-pass';
 import { nonExpansion, validateChainJson } from '../../packages/sdk-ts/src/attenuation';
 import { canonicalizeToString } from '../../packages/sdk-ts/src/jcs';
 import { Signer } from '../../packages/sdk-ts/src/signer';
@@ -233,12 +233,12 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
       return { ts_core: call(() => c.verifyInputsNeeded(JSON.stringify(input))) };
     case 'structure_only':
       return { ts_core: call(() => c.checkStructureOnly(JSON.stringify(input))) };
-    case 'session_voucher': {
+    case 'live_pass': {
       const out: Record<string, Outcome> = {
-        ts_core: call(() => c.verifySessionVoucher(JSON.stringify(input))),
+        ts_core: call(() => c.verifyLivePass(JSON.stringify(input))),
       };
       out.ts_api = call(() =>
-        verifySessionVoucher(input.voucher, input.validators, {
+        verifyLivePass(input.livePass, input.vitals, {
           threshold: input.threshold,
           subjectKey: input.subjectKey ?? undefined,
           now: input.now,
@@ -250,7 +250,7 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
     case 'evaluate_trust': {
       const threshold = nonFinite(input.threshold) as number;
       const out: Record<string, Outcome> = {
-        ts_api: call(() => evaluateTrust(input.voucher, threshold, input.now)),
+        ts_api: call(() => evaluateTrust(input.livePass, threshold, input.now)),
       };
       if (typeof input.threshold === 'number')
         out.ts_core = call(() => c.evaluateTrust(JSON.stringify(input)));
@@ -281,15 +281,15 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
       return { ts_core: call(() => c.guardSessionRefusal(JSON.stringify(input))) };
     case 'guard_authority_refusal':
       return { ts_core: call(() => c.guardAuthorityRefusal(JSON.stringify(input))) };
-    case 'voucher_authority':
-      return { ts_core: call(() => ({ authority: JSON.parse(c.voucherAuthority(JSON.stringify(input.voucher))) })) };
+    case 'live_pass_authority':
+      return { ts_core: call(() => ({ authority: JSON.parse(c.livePassAuthority(JSON.stringify(input.livePass))) })) };
     case 'attached_authority_state':
       return {
         ts_core: call(() =>
           c.checkAttachedAuthorityState(
             input.state ?? null,
             JSON.stringify(input.trustedAuthorities),
-            input.voucher == null ? null : JSON.stringify(input.voucher),
+            input.livePass == null ? null : JSON.stringify(input.livePass),
             input.caller ?? null,
             input.nowIso,
             input.clockSkewSeconds ?? 30,

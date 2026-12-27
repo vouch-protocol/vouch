@@ -14,8 +14,8 @@ public struct Call: Sendable {
     public var tier: String?
     /// What the call really spends. The credential must state the same amount.
     public var amount: Double?
-    /// The session voucher that came with the call, or a list of them, as JSON.
-    public var sessionVoucher: String?
+    /// The live pass that came with the call, or a list of them, as JSON.
+    public var livePass: String?
     /// Whether the credential works once. Leave it true for every call. False is
     /// for a published document that many may read.
     public var consume: Bool
@@ -27,14 +27,14 @@ public struct Call: Sendable {
 
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
-        sessionVoucher: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil
+        livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil
     ) {
         self.action = action
         self.resource = resource
         self.target = target
         self.tier = tier
         self.amount = amount
-        self.sessionVoucher = sessionVoucher
+        self.livePass = livePass
         self.consume = consume
         self.peerSpiffeId = peerSpiffeId
         self.spiffeBinding = spiffeBinding
@@ -206,8 +206,8 @@ public final class Guard: @unchecked Sendable {
     public typealias Fetch = (String) throws -> String?
 
     /// One kind of thing this server can be asked for, by the core's name for it.
-    /// `find` is given the DID or the address, and the session voucher of the call.
-    typealias Source = (kind: String, find: (_ name: String, _ voucher: String?) throws -> Json)
+    /// `find` is given the DID or the address, and the live pass of the call.
+    typealias Source = (kind: String, find: (_ name: String, _ livePass: String?) throws -> Json)
 
     /// The policy it decides by.
     public let policy: Policy
@@ -237,7 +237,7 @@ public final class Guard: @unchecked Sendable {
     ///   - fetchStatusList: gives the status list at an address, as JSON.
     ///   - authoritySource: gives what you know about the authority of a DID, as one
     ///     JSON object, for a tier that checks it. It is given the DID, and the
-    ///     session voucher that came with the call or nil. Say who gave an epoch:
+    ///     live pass that came with the call or nil. Say who gave an epoch:
     ///     `{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}`.
     ///   - lastPulse: gives the time of a DID's last heartbeat, or nil when there
     ///     was none.
@@ -260,7 +260,7 @@ public final class Guard: @unchecked Sendable {
     public convenience init(
         _ policy: PolicySource, replayStore: ReplayStore? = nil, fetchDocument: Fetch? = nil,
         fetchDidLog: Fetch? = nil, fetchStatusList: Fetch? = nil,
-        authoritySource: ((_ did: String, _ sessionVoucher: String?) throws -> String?)? = nil,
+        authoritySource: ((_ did: String, _ livePass: String?) throws -> String?)? = nil,
         lastPulse: ((String) throws -> Date?)? = nil, epochs: ((String) throws -> [String: Int]?)? = nil,
         escrowKey: String? = nil, revocationRegistry: ((String) throws -> Bool?)? = nil,
         authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
@@ -303,7 +303,7 @@ public final class Guard: @unchecked Sendable {
         }
         if let fetch = fetchStatusList { sources.append(("statusLists", { url, _ in .text(try fetch(url)) })) }
         if let facts = authoritySource {
-            sources.append(("authority", { did, voucher in try facts(did, voucher).map(JsonReader.read) ?? .null }))
+            sources.append(("authority", { did, livePass in try facts(did, livePass).map(JsonReader.read) ?? .null }))
         }
         if let pulse = lastPulse {
             sources.append(("lastPulse", { did, _ in
@@ -384,7 +384,7 @@ public final class Guard: @unchecked Sendable {
             settled {
                 try decide(
                     input: [Json.Member("card", .string(card)), Json.Member("singleUse", .bool(singleUse))],
-                    consume: singleUse, voucher: nil, amount: nil)
+                    consume: singleUse, livePass: nil, amount: nil)
             }
         }
     }
@@ -423,7 +423,7 @@ public final class Guard: @unchecked Sendable {
                 if let value = value { members.append(Json.Member(name, .string(value))) }
             }
             if amount == nil, let spent = call.amount { members.append(Json.Member("amount", .number(String(spent)))) }
-            for (name, value) in [("sessionVoucher", call.sessionVoucher), ("spiffeBinding", call.spiffeBinding)] {
+            for (name, value) in [("livePass", call.livePass), ("spiffeBinding", call.spiffeBinding)] {
                 if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
             members.append(Json.Member("consume", .bool(call.consume)))
@@ -571,13 +571,13 @@ public final class Guard: @unchecked Sendable {
         if case .bool(false)? = call["consume"] { usedOnce = false }
         return try decide(
             input: [Json.Member("credential", .text(credential)), Json.Member("call", call)], consume: usedOnce,
-            voucher: call["sessionVoucher"]?.text, amount: amount)
+            livePass: call["livePass"]?.text, amount: amount)
     }
 
     /// `input` says which call this is: `credential` and `call`, or `card` and
     /// `singleUse`. `consume`: the credential is used up.
     private func decide(
-        input: [Json.Member], consume usedOnce: Bool, voucher: String?, amount: (() -> Double?)?
+        input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?
     ) throws -> (Decision, line: String) {
         let list = try revokedText()
         let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
@@ -608,7 +608,7 @@ public final class Guard: @unchecked Sendable {
             case "mark":
                 return try mark(answer, now: now)
             case "fetch":
-                try fetch(answer["fetch"], voucher: voucher, amount: amount, into: &answers, until: fetchUntil)
+                try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
             default:
                 throw GuardFailure.badAnswer
             }
@@ -660,7 +660,7 @@ public final class Guard: @unchecked Sendable {
     /// Fetch what the core asks for. What cannot be fetched is null, never left
     /// out.
     private func fetch(
-        _ wanted: Json?, voucher: String?, amount: (() -> Double?)?, into answers: inout [(kind: String, held: [Json.Member])],
+        _ wanted: Json?, livePass: String?, amount: (() -> Double?)?, into answers: inout [(kind: String, held: [Json.Member])],
         until end: TimeInterval
     ) throws {
         guard let wanted = wanted?.members, !wanted.isEmpty else { throw GuardFailure.badAnswer }
@@ -678,7 +678,7 @@ public final class Guard: @unchecked Sendable {
                 // Asked twice: it would go round in circles.
                 guard Json.object(answers[index].held)[name] == nil else { throw GuardFailure.badAnswer }
                 var found: Json?
-                if ProcessInfo.processInfo.systemUptime < end { found = try? sources[index].find(name, voucher) }
+                if ProcessInfo.processInfo.systemUptime < end { found = try? sources[index].find(name, livePass) }
                 answers[index].held.append(Json.Member(name, found ?? .null))
             }
         }

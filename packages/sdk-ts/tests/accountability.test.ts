@@ -71,7 +71,7 @@ describe('history', () => {
   const vector = vectors('agent-history/vector.json');
   const names: Record<string, string> = {
     audit_trails: 'auditTrails', audit_heads: 'auditHeads', audit_head_key: 'auditHeadKey',
-    flight_recorders: 'flightRecorders', validator_dirs: 'validatorDirs', log_public_key: 'logPublicKey',
+    flight_recorders: 'flightRecorders', vitals_dirs: 'vitalsDirs', live_passes: 'livePasses', log_public_key: 'logPublicKey',
   };
 
   it.each(vector.cases.map((c: any) => [c.name, c]))('matches the shared vector: %s', (_name, c: any) => {

@@ -128,7 +128,7 @@ The skill fires on any of these (and many natural-language variants):
 - `did:web`, `did:key`, `did:vouch`, DID Document, Verifiable Credential
 - `eddsa-jcs-2022`, `mldsa44-jcs-2024`
 - BitstringStatusList, revocation registry
-- SessionVoucher, Heartbeat Protocol, trust decay, canary commitment
+- LivePass, Heartbeat Protocol, trust decay, canary commitment
 - Identity Sidecar, vouch-sidecar
 - vouch-policy.json, `vouch policy`, `VOUCH_KEY`, `vouch.guard`
 - delegation chain, parentProofValue

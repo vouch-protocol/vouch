@@ -1,4 +1,4 @@
-//! The validator's web routes: method, path, headers and body in, status and
+//! The vitals service's web routes: method, path, headers and body in, status and
 //! body out.
 
 use serde_json::Value;

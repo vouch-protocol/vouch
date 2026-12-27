@@ -4,7 +4,7 @@ Every signature in the file is a real one. A proof set verifies only when
 every proof in it names a key of the credential's issuer, in the low-level
 checks as in the full one. The one-proof check answers for the signature and
 the key it is given, so a document signed by someone other than its issuer on
-purpose (an endorsement, a delegation link, a co-signed voucher) still checks.
+purpose (an endorsement, a delegation link, a co-signed live pass) still checks.
 """
 
 import copy
@@ -19,9 +19,9 @@ pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not 
 from vouch import Signer, generate_identity  # noqa: E402
 from vouch.crypto import data_integrity, multikey  # noqa: E402
 from vouch.crypto import data_integrity_hybrid as H  # noqa: E402
-from vouch.credential import build_session_voucher, sign_session_voucher  # noqa: E402
+from vouch.credential import build_live_pass, sign_live_pass  # noqa: E402
 from vouch.crypto.ed25519_check import public_key_from_bytes  # noqa: E402
-from vouch.heartbeat.voucher import verify_session_voucher_quorum  # noqa: E402
+from vouch.heartbeat.live_pass import verify_live_pass_quorum  # noqa: E402
 from vouch.profiles.robotics import pq  # noqa: E402
 from vouch.verifier import Verifier  # noqa: E402
 
@@ -146,14 +146,14 @@ def test_a_post_quantum_endorsement_is_checked_one_proof_at_a_time():
     assert data_integrity.verify_proof(dict(endorsed, proof=classical), other) is False
 
 
-def test_a_voucher_signed_by_two_validators_verifies():
-    """A co-signed voucher names both validators as issuers and carries one
+def test_a_live_pass_signed_by_two_vitals_verifies():
+    """A co-signed live pass names both vitals services as issuers and carries one
     Ed25519 proof from each. It has its own check, and is not a proof set."""
     first, second = _party(None), _party(None)
     keys = [first.get_did(), second.get_did()]
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         subject_did="did:web:agent.example.org",
-        validator_dids=keys,
+        vitals_dids=keys,
         decay_lambda=0.0,
         initial_trust=1.0,
         max_ttl_seconds=60,
@@ -162,15 +162,17 @@ def test_a_voucher_signed_by_two_validators_verifies():
         issued_at=NOW,
     )
     for signer in (first, second):
-        voucher = sign_session_voucher(voucher, signer, co_sign=True)
-    assert len(voucher["proof"]) == 2
-    assert verify_session_voucher_quorum(voucher, keys, 2, at_time=NOW) == (True, "voucher_ok")
-    # Two proofs by one validator are one validator, whatever the second says.
-    copied = dict(voucher["proof"][0], verificationMethod=voucher["proof"][1]["verificationMethod"])
-    forged = dict(voucher, proof=[voucher["proof"][0], copied])
-    assert verify_session_voucher_quorum(forged, keys, 2, at_time=NOW)[0] is False
+        live_pass = sign_live_pass(live_pass, signer, co_sign=True)
+    assert len(live_pass["proof"]) == 2
+    assert verify_live_pass_quorum(live_pass, keys, 2, at_time=NOW) == (True, "live_pass_ok")
+    # Two proofs by one vitals service are one vitals service, whatever the second says.
+    copied = dict(
+        live_pass["proof"][0], verificationMethod=live_pass["proof"][1]["verificationMethod"]
+    )
+    forged = dict(live_pass, proof=[live_pass["proof"][0], copied])
+    assert verify_live_pass_quorum(forged, keys, 2, at_time=NOW)[0] is False
     ed = first._raw_priv.public_key()
-    assert H.verify_proof_set(voucher, ed25519_public_key=ed) is False
+    assert H.verify_proof_set(live_pass, ed25519_public_key=ed) is False
 
 
 def test_every_grant_of_a_post_quantum_chain_is_checked_with_its_own_issuer():

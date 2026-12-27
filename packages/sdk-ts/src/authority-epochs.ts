@@ -5,7 +5,7 @@
  * It keeps the highest epoch verified for each DID, from the AuthorityStates
  * its trusted authorities publish. Give a guard its `authoritySource`
  * (`new Guard(policy, { authoritySource: epochs.authoritySource })`): the
- * guard's tiers then compare a session voucher's epoch with the highest one
+ * guard's tiers then compare a live pass's epoch with the highest one
  * here, and, because that source also answers `epoch(did)`, its grant-epoch
  * check compares each grant's `intent.delegateeEpoch` with it (strict
  * equality). To end a delegate's grants, the authority signs the delegate's
@@ -25,7 +25,7 @@ type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string 
 
 /**
  * In-memory reference authority epoch store for `Guard` grant-epoch and
- * session-voucher checks.
+ * live-pass checks.
  *
  * @example
  * ```ts
@@ -64,7 +64,7 @@ export class AuthorityEpochs implements EpochSource {
     this.trusted = trustedAuthorities;
     this.now = options.now ?? (() => new Date());
     this.authoritySource = Object.assign(
-      (issuer: string, voucher: unknown): AuthorityFacts => this.facts(voucher, this.epoch(issuer)),
+      (issuer: string, livePass: unknown): AuthorityFacts => this.facts(livePass, this.epoch(issuer)),
       { epoch: (did: string) => this.epoch(did) },
     );
   }
@@ -97,9 +97,9 @@ export class AuthorityEpochs implements EpochSource {
     return counts.length ? Math.max(...counts) : undefined;
   }
 
-  private facts(voucher: unknown, lastSeenEpoch: number | undefined): AuthorityFacts {
+  private facts(livePass: unknown, lastSeenEpoch: number | undefined): AuthorityFacts {
     const subject =
-      voucher !== null && typeof voucher === 'object' ? (voucher as Record<string, unknown>).credentialSubject : undefined;
+      livePass !== null && typeof livePass === 'object' ? (livePass as Record<string, unknown>).credentialSubject : undefined;
     const digest =
       subject !== null && typeof subject === 'object' ? (subject as Record<string, unknown>).authorityStateDigest : undefined;
     return {

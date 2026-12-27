@@ -33,7 +33,7 @@ from vouch.guard._resource import (
     BODY_BOUND_METHODS,
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
-    SESSION_VOUCHER_META_KEY,
+    LIVE_PASS_META_KEY,
     call_resource,
     http_resource,
 )
@@ -58,7 +58,7 @@ __all__ = [
     "http_resource",
     "CREDENTIAL_ARG",
     "CREDENTIAL_META_KEY",
-    "SESSION_VOUCHER_META_KEY",
+    "LIVE_PASS_META_KEY",
     "BODY_BOUND_METHODS",
     "REASONS",
 ]

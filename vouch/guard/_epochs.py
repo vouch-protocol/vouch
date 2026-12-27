@@ -100,7 +100,7 @@ def grant_epoch_refusal(
 
 class SourceEpochs:
     """The epochs an authority source knows: ``epoch(did)`` asks the source
-    about ``did`` with no voucher and reads ``last_seen_epoch``. A guard uses
+    about ``did`` with no live pass and reads ``last_seen_epoch``. A guard uses
     it when its authority source has no ``epoch`` method of its own."""
 
     def __init__(self, source: Callable[[str, Any], Any]) -> None:

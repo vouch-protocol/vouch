@@ -106,7 +106,7 @@ class VouchDecisionTest {
                 + Json.write(state) + ",\"publicKey\":\"" + k.get("public_b64") + "\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30}"));
         assertEquals(Boolean.TRUE, verdict.get("valid"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.signAuthorityState(request.replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));
-        assertNotNull(Json.parseObject(Vouch.voucherAuthorityProblem("{\"authorityStatus\":\"active\"}")).get("problem"));
+        assertNotNull(Json.parseObject(Vouch.livePassAuthorityProblem("{\"authorityStatus\":\"active\"}")).get("problem"));
     }
 
     @SuppressWarnings("unchecked")

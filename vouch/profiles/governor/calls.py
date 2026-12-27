@@ -13,7 +13,7 @@ What each side enforces:
   exact arguments, it is within its window and the grant's (both with the
   policy's clock skew, 30 seconds unless ``credential.clockSkew`` says
   otherwise), nothing in the chain is revoked, it was not used before, and
-  for a tier that asks for them a live session voucher, minted under the
+  for a tier that asks for them a live live pass, minted under the
   worker's current authority epoch, and a fresh intent seal
   (:func:`tool_policy` sets these per tier). Then, before the credential
   is marked used: the last grant is a task grant from the governor of at
@@ -22,7 +22,7 @@ What each side enforces:
   for the tool; the amount argument, when the grant or the tool names one,
   equals ``intent.amount``; on a guard with an authority source (or given
   ``epochs``), the grant records exactly the worker's current authority
-  epoch, so a raised epoch ends it on every tier, whatever voucher the
+  epoch, so a raised epoch ends it on every tier, whatever live pass the
   worker holds; and a call is left under the grant's ``rate.limit``.
 - **The tool does not check the justification.** On a tier without an
   intent seal a call needs none, and its evidence anchors are never
@@ -115,7 +115,7 @@ def tool_policy(
     owner_did: str,
     target: str,
     tools: Mapping[str, str],
-    validator_dids: Sequence[str] = (),
+    vitals_dids: Sequence[str] = (),
     seal_max_age: str = "60s",
     **sections: Any,
 ) -> Policy:
@@ -124,7 +124,7 @@ def tool_policy(
     ``tools`` (``{tool: tier}``) its tier:
 
     - ``routine``: the guard's checks and the task grant, nothing live;
-    - ``sensitive``: also a live session voucher from ``validator_dids``,
+    - ``sensitive``: also a live live pass from ``vitals_dids``,
       minted under the worker's current authority epoch;
     - ``critical``: also a fresh intent seal from the escrow, at most
       ``seal_max_age`` old.
@@ -139,15 +139,15 @@ def tool_policy(
 
     Raises:
       ValueError: no tool, a tier that is not one of the three, or a
-        sensitive or critical tool without validators.
+        sensitive or critical tool without vitals services.
     """
     if not tools or not all(isinstance(t, str) and t for t in tools):
         raise ValueError("tools maps at least one tool name to its tier")
     if any(tier not in _TIERS for tier in tools.values()):
         raise ValueError(f"each tier is one of {', '.join(_TIERS)}")
     live = any(tier != "routine" for tier in tools.values())
-    if live and not validator_dids:
-        raise ValueError("a sensitive or critical tool needs validator_dids")
+    if live and not vitals_dids:
+        raise ValueError("a sensitive or critical tool needs vitals_dids")
     used = set(tools.values())
     tiers: Dict[str, Dict[str, Any]] = {}
     for name, settings in _TIERS.items():
@@ -173,8 +173,8 @@ def tool_policy(
             }
         ],
     }
-    if validator_dids:
-        document["heartbeat"] = {"trustedValidators": list(validator_dids)}
+    if vitals_dids:
+        document["heartbeat"] = {"vitals": list(vitals_dids)}
     document.update(sections)
     return Policy.from_dict(document)
 
@@ -272,7 +272,7 @@ class TaskGrantGuard:
     Args:
       guard: the tool's guard. Its policy names the owner in
         ``trust.roots``, and gives each tool its consequence tier; a tier
-        whose freshness settings require a session voucher
+        whose freshness settings require a live pass
         (``requireSession``) or an intent seal (``intentSealMaxAge``) then
         requires them here. Its ``credential.clockSkew`` is how long past
         its end a grant is still honoured.
@@ -289,7 +289,7 @@ class TaskGrantGuard:
         refused unless its task grant records exactly the worker's current
         epoch (``issue_task_grant(worker_epoch=...)``), on every tier, so a
         raised epoch ends the worker's earlier grants for good, and its older
-        vouchers too. A grant that records no epoch, a worker whose epoch
+        live passes too. A grant that records no epoch, a worker whose epoch
         this tool has not seen, and a grant ahead of the tool's epoch are
         refused too (the governor publishes before it issues:
         :class:`~vouch.profiles.governor.IssuingEpochs`). When ``guard`` has
@@ -345,7 +345,7 @@ class TaskGrantGuard:
         tool: str,
         arguments: Any,
         *,
-        session_voucher: Any = None,
+        live_pass: Any = None,
     ) -> Decision:
         """Decide one call; never raises. ``arguments`` are the tool's
         arguments alone: the credential travels apart, and an argument named
@@ -364,7 +364,7 @@ class TaskGrantGuard:
         call = Call(
             tool,
             resource,
-            session_voucher=session_voucher,
+            live_pass=live_pass,
             log_args=args_digest(payload) if error is None else "args=-",
             resource_error=error,
         )

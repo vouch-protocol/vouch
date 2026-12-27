@@ -37,7 +37,7 @@ import tempfile
 from vouch import Signer, delegate, generate_identity
 from vouch.profiles.media.attribution import AttributionSession, blame, summarize
 from vouch.autosign import sign_intent
-from vouch.credential import build_session_voucher
+from vouch.credential import build_live_pass
 from vouch.profiles.reputation.engine import MemoryReputationStore, ReputationEngine
 from vouch.tools.scan import scan_text
 from vouch.policy.rules import load_policy_rules
@@ -91,19 +91,19 @@ def main() -> None:
     if not decision.allow:
         raise SystemExit("worker not permitted to write -- stopping")
 
-    # 3) check_trust -- the worker holds a trust-decaying session voucher. A
+    # 3) check_trust -- the worker holds a trust-decaying live pass. A
     #    high-stakes write requires the *current* (post-decay) trust to still
     #    clear the bar. Fresh here, so it passes; hours later it might not.
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         subject_did=worker.get_did(),
-        validator_dids=[supervisor.get_did()],
+        vitals_dids=[supervisor.get_did()],
         decay_lambda=0.0005,
         initial_trust=1.0,
         max_ttl_seconds=3600,
         scope=["write_report"],
         valid_seconds=3600,
     )
-    trust = evaluate_trust(voucher, threshold=0.6)
+    trust = evaluate_trust(live_pass, threshold=0.6)
     step(
         3,
         "check_trust",

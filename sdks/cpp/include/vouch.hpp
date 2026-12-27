@@ -585,14 +585,14 @@ inline void verified_span(const std::string& decision, const std::string& creden
   }
 }
 
-inline void voucher_span(const std::string& request_json, const std::string& answer) noexcept {
+inline void live_pass_span(const std::string& request_json, const std::string& answer) noexcept {
   const telemetry::Hook to = span_hook();
   if (!to) return;
   try {
     const auto asked = Json::parse(request_json);
-    const auto* voucher = asked.find("voucher");
-    emit_span(to, "{\"fn\":\"span\",\"kind\":\"voucher.verify\",\"decision\":" + answer +
-                 (voucher ? ",\"voucher\":" + voucher->dump() : std::string()) + "}");
+    const auto* live_pass = asked.find("livePass");
+    emit_span(to, "{\"fn\":\"span\",\"kind\":\"live_pass.verify\",\"decision\":" + answer +
+                 (live_pass ? ",\"livePass\":" + live_pass->dump() : std::string()) + "}");
   } catch (...) {
   }
 }
@@ -601,7 +601,7 @@ inline void voucher_span(const std::string& request_json, const std::string& ans
 
 namespace telemetry {
 
-// Give each span of a sign, delegate, verify or session voucher check in this
+// Give each span of a sign, delegate, verify or live pass check in this
 // process to `hook`.
 inline void enable(Hook hook) {
   std::lock_guard<std::mutex> lock(detail::span_state().mutex);
@@ -1427,7 +1427,7 @@ inline std::string verify_proof_set(const std::string& credential_json,
 
 // The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 ||
 // SHA-256(JCS(credential without proof))), what a heartbeat signs as
-// authorityStateDigest and a SessionVoucher records. Throws VouchError for
+// authorityStateDigest and a LivePass records. Throws VouchError for
 // anything but a JSON object, or text that names a key twice.
 inline std::string authority_state_digest(const std::string& credential_json) {
   char* err = nullptr;
@@ -1444,16 +1444,16 @@ inline std::string verify_authority_state_bound(const std::string& credential_js
       vouch_verify_authority_state_bound(detail::cstr(credential_json), detail::cstr(request_json), &err), err);
 }
 
-// A SessionVoucher's authority fields: JSON {authority, problem}. A lone
+// A LivePass's authority fields: JSON {authority, problem}. A lone
 // authorityEpoch counts as no authority.
-inline std::string voucher_authority(const std::string& voucher_json) {
+inline std::string live_pass_authority(const std::string& live_pass_json) {
   char* err = nullptr;
-  return detail::take(vouch_voucher_authority(detail::cstr(voucher_json), &err), err);
+  return detail::take(vouch_live_pass_authority(detail::cstr(live_pass_json), &err), err);
 }
 
 // Check the AuthorityState attached to a call (empty state_json for none)
-// against the trusted authorities and the voucher in request_json
-// {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns
+// against the trusted authorities and the live pass in request_json
+// {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
 // JSON {ok, reason, passport}.
 inline std::string check_attached_authority_state(const std::string& state_json,
                                                   const std::string& request_json) {
@@ -1589,7 +1589,7 @@ inline std::string authority_state_rules(const std::string& request_json) {
   return detail::json_call(vouch_authority_state_rules, request_json);
 }
 
-// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch",
 // "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}.
 inline std::string evaluate_authority_freshness(const std::string& request_json) {
   return detail::json_call(vouch_evaluate_authority_freshness, request_json);
@@ -1600,9 +1600,9 @@ inline std::string sign_authority_state(const std::string& request_json) {
   return detail::json_call(vouch_sign_authority_state, request_json);
 }
 
-// Why a voucher's authority fields are not well formed: {"problem"}.
-inline std::string voucher_authority_problem(const std::string& subject_json) {
-  return detail::json_call(vouch_voucher_authority_problem, subject_json);
+// Why a live pass's authority fields are not well formed: {"problem"}.
+inline std::string live_pass_authority_problem(const std::string& subject_json) {
+  return detail::json_call(vouch_live_pass_authority_problem, subject_json);
 }
 
 // Heartbeat lineage rules: {"fn", ...} to {"ok"}.
@@ -1640,7 +1640,7 @@ inline std::string delegation_links(const std::string& request_json) {
   return detail::json_call(vouch_delegation_links, request_json);
 }
 
-// A SessionVoucher's decayed trust against a threshold.
+// A LivePass's decayed trust against a threshold.
 inline std::string evaluate_trust(const std::string& request_json) {
   return detail::json_call(vouch_evaluate_trust, request_json);
 }
@@ -1655,7 +1655,7 @@ inline std::string guard_authority_refusal(const std::string& request_json) {
   return detail::json_call(vouch_guard_authority_refusal, request_json);
 }
 
-// The guard's session-voucher step: {"refusal"}.
+// The guard's live-pass step: {"refusal"}.
 inline std::string guard_session_refusal(const std::string& request_json) {
   return detail::json_call(vouch_guard_session_refusal, request_json);
 }
@@ -1675,10 +1675,10 @@ inline std::string verify_delegation_chain_request(const std::string& request_js
   return detail::json_call(vouch_verify_delegation_chain_request, request_json);
 }
 
-// A SessionVoucher (one validator, or M of N): {"ok", "reason"}.
-inline std::string verify_session_voucher(const std::string& request_json) {
-  std::string answer = detail::json_call(vouch_verify_session_voucher, request_json);
-  detail::voucher_span(request_json, answer);
+// A LivePass (one vitals service, or M of N): {"ok", "reason"}.
+inline std::string verify_live_pass(const std::string& request_json) {
+  std::string answer = detail::json_call(vouch_verify_live_pass, request_json);
+  detail::live_pass_span(request_json, answer);
   return answer;
 }
 

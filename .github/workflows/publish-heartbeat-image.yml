@@ -1,7 +1,7 @@
-# Build and publish the heartbeat validator container image (`vouch validator`).
+# Build and publish the heartbeat vitals service container image (`vouch vitals`).
 #
-# A pull request that touches the validator builds the image, starts it,
-# sends it one signed heartbeat and checks the voucher, without publishing
+# A pull request that touches the vitals service builds the image, starts it,
+# sends it one signed heartbeat and checks the live pass, without publishing
 # it. Publishing happens on a tag like `heartbeat-v0.1.0`, or by a manual run.
 #
 # The image goes to GitHub Container Registry as
@@ -68,7 +68,7 @@ jobs:
           cache-from: type=gha,scope=heartbeat-${{ matrix.arch }}
           cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=heartbeat-{0}', matrix.arch) || '' }}
 
-      - name: Start the image, then check a heartbeat gets a voucher
+      - name: Start the image, then check a heartbeat gets a live pass
         run: bash .github/scripts/heartbeat-smoke.sh
 
   image:
@@ -92,7 +92,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      - name: Build and start the image, then check a heartbeat gets a voucher
+      - name: Build and start the image, then check a heartbeat gets a live pass
         run: |
           docker buildx build --load -f deploy/heartbeat/Dockerfile -t heartbeat-check .
           bash .github/scripts/heartbeat-smoke.sh

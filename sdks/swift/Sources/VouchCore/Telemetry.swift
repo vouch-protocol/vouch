@@ -12,7 +12,7 @@ public enum Telemetry {
     private static let state = State()
 
     /// Give each span of a ``VouchAgent`` sign, delegate or verify, and of a
-    /// ``SessionVoucher`` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never
+    /// ``LivePass`` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never
     /// changes a result.
     public static func enable(_ onSpan: @escaping @Sendable (String) throws -> Void) {
         state.lock.lock()
@@ -49,11 +49,11 @@ public enum Telemetry {
         emit(request, to: to)
     }
 
-    /// The span of a session voucher check, with the voucher as its text.
-    static func voucherChecked(ok: Bool, reason: String, voucher: String) {
+    /// The span of a live pass check, with the live pass as its text.
+    static func livePassChecked(ok: Bool, reason: String, livePass: String) {
         guard let to = hook else { return }
         let decision: [String: Any] = ["ok": ok, "reason": reason]
-        emit(["fn": "span", "kind": "voucher.verify", "decision": decision, "voucher": voucher], to: to)
+        emit(["fn": "span", "kind": "live_pass.verify", "decision": decision, "livePass": livePass], to: to)
     }
 
     /// `answer` is the core's answer, or nil for a refusal with `reason`.

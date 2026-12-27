@@ -5,7 +5,7 @@
 //! (at most 64 named, with the true count when the list was cut), and an
 //! intent drift score from 0 to 1. The agent counts as it goes. Here the
 //! counts become the digest, a list of drift samples becomes one score, and a
-//! validator checks a digest it received.
+//! vitals service checks a digest it received.
 //!
 //! This follows `vouch/heartbeat/behavioral.py` (the reference).
 

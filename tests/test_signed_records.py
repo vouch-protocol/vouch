@@ -1030,7 +1030,7 @@ def test_a_malformed_grant_or_journal_line_never_hides_the_timeline(tmp_path):
     lines += [dict(entry, op="freeze", entry={"keys": {"z": proof}}) for proof in beats]
     journal = tmp_path / "lineage.jsonl"
     journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    records = history.build_history(keys.did, grants=[str(grants)], validator_dirs=[str(tmp_path)])
+    records = history.build_history(keys.did, grants=[str(grants)], vitals_dirs=[str(tmp_path)])
     assert sum(r.source == "grant" for r in records) == 1 + len(odd)
     assert sum(r.source == "lineage" for r in records) == len(lines)
     assert "source_unreadable" not in {r.reason for r in records}

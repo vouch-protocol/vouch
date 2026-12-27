@@ -85,7 +85,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string grantJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_authority_state_digest([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_authority_state_bound([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_voucher_authority([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string voucherJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_live_pass_authority([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string livePassJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_attached_authority_state([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? stateJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_equivocation_proof([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string proofJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicKey, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_parse_did_webvh([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string did, out IntPtr err);
@@ -122,7 +122,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_sign_authority_state([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_reasoning_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_lineage_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_voucher_authority_problem([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string subjectJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_live_pass_authority_problem([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string subjectJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_generate_mldsa44(out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_mldsa44_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string secretB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_mldsa44_verify([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string signatureB64, out IntPtr err);
@@ -192,7 +192,7 @@ public static class Vouch
     public static string GrantDigest(string grantJson)
         => Take(vouch_grant_digest(grantJson, out var err), err);
 
-    /// <summary>The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused.</summary>
+    /// <summary>The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a LivePass records. Text that names a key twice is refused.</summary>
     public static string AuthorityStateDigest(string credentialJson)
         => Take(vouch_authority_state_digest(credentialJson, out var err), err);
 
@@ -200,11 +200,11 @@ public static class Vouch
     public static string VerifyAuthorityStateBound(string credentialJson, string requestJson)
         => Take(vouch_verify_authority_state_bound(credentialJson, requestJson, out var err), err);
 
-    /// <summary>A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority.</summary>
-    public static string VoucherAuthority(string voucherJson)
-        => Take(vouch_voucher_authority(voucherJson, out var err), err);
+    /// <summary>A LivePass's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority.</summary>
+    public static string LivePassAuthority(string livePassJson)
+        => Take(vouch_live_pass_authority(livePassJson, out var err), err);
 
-    /// <summary>Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch.</summary>
+    /// <summary>Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch.</summary>
     public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)
         => Take(vouch_check_attached_authority_state(stateJson, requestJson, out var err), err);
 
@@ -451,7 +451,7 @@ public static class Vouch
     public static string AuthorityStateRules(string requestJson)
         => Take(vouch_authority_state_rules(requestJson, out var err), err);
 
-    /// <summary>Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+    /// <summary>Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus",
     /// "liveCosignOk", "policy"?} to {"allow", "tier", "reason"}.</summary>
     public static string EvaluateAuthorityFreshness(string requestJson)
         => Take(vouch_evaluate_authority_freshness(requestJson, out var err), err);
@@ -462,9 +462,9 @@ public static class Vouch
     public static string SignAuthorityState(string requestJson)
         => Take(vouch_sign_authority_state(requestJson, out var err), err);
 
-    /// <summary>Why a voucher's authority fields are not well formed: {"problem"} (null when they are).</summary>
-    public static string VoucherAuthorityProblem(string subjectJson)
-        => Take(vouch_voucher_authority_problem(subjectJson, out var err), err);
+    /// <summary>Why a live pass's authority fields are not well formed: {"problem"} (null when they are).</summary>
+    public static string LivePassAuthorityProblem(string subjectJson)
+        => Take(vouch_live_pass_authority_problem(subjectJson, out var err), err);
 
     /// <summary>Heartbeat lineage rules, {"fn", ...} to {"ok"}.</summary>
     public static string LineageRules(string requestJson)

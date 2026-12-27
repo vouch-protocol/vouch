@@ -274,8 +274,8 @@ func vectorCall(t *testing.T, given map[string]any) signer.GuardCall {
 			call.Tier = value.(string)
 		case "consume":
 			call.Presentation = !value.(bool)
-		case "sessionVoucher":
-			call.SessionVoucher = value
+		case "livePass":
+			call.LivePass = value
 		case "peerSpiffeId":
 			call.PeerSpiffeID = value.(string)
 		case "amount":
@@ -630,7 +630,7 @@ func TestGuardVectorFixedTexts(t *testing.T) {
 	}
 }
 
-const validatorWithNoKey = "a validator has no key"
+const vitalsWithNoKey = "a vitals service has no key"
 
 func TestGuardStartVector(t *testing.T) {
 	for _, given := range readGuardVector(t).Start {
@@ -644,8 +644,8 @@ func TestGuardStartVector(t *testing.T) {
 			if err != nil {
 				got = strings.TrimPrefix(err.Error(), signer.ErrGuardPolicy.Error()+": ")
 			}
-			if given.Name == validatorWithNoKey {
-				// The Go guard is made, and no voucher of that validator counts.
+			if given.Name == vitalsWithNoKey {
+				// The Go guard is made, and no live pass of that vitals service counts.
 				if err != nil {
 					t.Error(err)
 				}
@@ -781,7 +781,7 @@ func effectivePolicy(p *Policy) map[string]any {
 			"replayStore": store, "didResolution": p.Network.DIDResolution, "fetchHosts": list(p.Network.FetchHosts),
 			"allowedHosts": list(p.Network.AllowedHosts), "allowedOrigins": list(p.Network.AllowedOrigins),
 		},
-		"heartbeat": map[string]any{"trustedValidators": list(p.TrustedValidators), "quorum": p.Quorum},
+		"heartbeat": map[string]any{"vitals": list(p.TrustedVitals), "quorum": p.Quorum},
 		"signing": map[string]any{
 			"defaultValidity": HumanDuration(p.Signing.DefaultValidity), "maxValidity": HumanDuration(p.Signing.MaxValidity),
 			"hybrid": p.Signing.Hybrid, "consent": p.Signing.Consent, "allowAnyAction": p.Signing.AllowAnyAction,
@@ -816,7 +816,7 @@ func effectivePolicy(p *Policy) map[string]any {
 var notKeptInGo = map[string][]string{
 	"freshness": {"authorityEpochMaxStep"},
 	"network":   {"fetchBudget", "workers", "maxPending", "maxPendingPerHost"},
-	"heartbeat": {"client", "validator"},
+	"heartbeat": {"client", "vitalsService"},
 }
 
 func TestEffectivePolicyVector(t *testing.T) {

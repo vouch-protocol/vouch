@@ -55,7 +55,7 @@ The key comes from one of these:
 
 `-s` / `--sensitive` stops the start in this release.
 
-Checking heartbeat sessions isn't the sidecar's job. That lives in its own service, `vouch validator`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`.
+Checking heartbeat sessions isn't the sidecar's job. That lives in its own service, `vouch vitals`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`.
 
 ## The HTTP API
 

@@ -2,7 +2,7 @@
 //!
 //! An agent leaves records in many places: the audit trail, the flight
 //! recorder's log, transparency log receipts, delegation grants, a
-//! validator's revocation list and lineage journal, and session vouchers.
+//! vitals service's revocation list and lineage journal, and live passes.
 //! [`history_json`] reads them all for one DID, checks each one and puts them
 //! in order of time. A record that fails is shown, never dropped.
 //!
@@ -749,7 +749,7 @@ fn grant_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Vec<Record> 
     out
 }
 
-/// The validator's revocation list: the operator's own records, unsigned.
+/// The vitals service's revocation list: the operator's own records, unsigned.
 fn revocation_records(did: &str, at: &str, text: &str) -> Vec<Record> {
     let items = strict_json(text.trim())
         .ok()
@@ -875,7 +875,7 @@ fn freeze_records(did: &str, body: &Value, line: &str, keys: &Keys) -> Vec<Recor
     out
 }
 
-/// The validator's lineage journal: sessions opened, freezes with their
+/// The vitals service's lineage journal: sessions opened, freezes with their
 /// equivocation proofs, and the operator's resets.
 fn lineage_records(did: &str, at: &str, text: &str, keys: &Keys) -> Vec<Record> {
     let mut out: Vec<Record> = Vec::new();
@@ -939,54 +939,57 @@ fn lineage_records(did: &str, at: &str, text: &str, keys: &Keys) -> Vec<Record> 
             ("freeze", Some(body)) => out.extend(freeze_records(did, body, &line, keys)),
             ("drop_head", _) => out.push(reset(
                 "lineage reset",
-                "the validator dropped its chain head",
+                "the vitals service dropped its chain head",
             )),
-            ("unfreeze", _) => out.push(reset("freeze dropped", "the validator dropped a freeze")),
+            ("unfreeze", _) => out.push(reset(
+                "freeze dropped",
+                "the vitals service dropped a freeze",
+            )),
             _ => {}
         }
     }
     out
 }
 
-/// SessionVouchers for `did`, each checked with its validator's key at the
-/// voucher's own start time. `files` is (ref, text) of each.
-fn voucher_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Result<Vec<Record>> {
+/// LivePasses for `did`, each checked with its vitals service's key at the
+/// live pass's own start time. `files` is (ref, text) of each.
+fn live_pass_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for (path, text) in files {
-        for (place, voucher) in nested_items(path, text) {
-            let Some(voucher) = voucher.filter(Value::is_object) else {
+        for (place, live_pass) in nested_items(path, text) {
+            let Some(live_pass) = live_pass.filter(Value::is_object) else {
                 out.push(Record::bare(
-                    "voucher",
-                    "unreadable voucher",
+                    "livePass",
+                    "unreadable live pass",
                     FAILED,
-                    "voucher_malformed",
+                    "live_pass_malformed",
                     &place,
                 ));
                 continue;
             };
-            let subject = voucher.get("credentialSubject");
+            let subject = live_pass.get("credentialSubject");
             let Some(subject) = subject.filter(|s| text_of(s, "id") == Some(did)) else {
                 continue;
             };
-            // A voucher names one validator, or several (a quorum).
-            let issuers: Vec<&str> = match voucher.get("issuer") {
+            // A live pass names one vitals service, or several (a quorum).
+            let issuers: Vec<&str> = match live_pass.get("issuer") {
                 Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
-                _ => issuer_of(&voucher).into_iter().collect(),
+                _ => issuer_of(&live_pass).into_iter().collect(),
             };
-            // Only a validator whose key the caller gave counts.
+            // Only a vitals service whose key the caller gave counts.
             let key = issuers.iter().find_map(|i| keys.given(Some(i)));
-            let start = voucher.get("validFrom");
+            let start = live_pass.get("validFrom");
             let at_us = start
                 .and_then(Value::as_str)
                 .and_then(|s| crate::time::parse_protocol_time_ns(s).ok())
                 .map(|ns| ns.div_euclid(1_000));
             let (status, reason) = match (key, at_us) {
-                (None, _) => verdict(UNVERIFIABLE, "validator_not_given"),
-                (Some(_), None) => verdict(FAILED, "voucher_malformed"),
+                (None, _) => verdict(UNVERIFIABLE, "vitals_not_given"),
+                (Some(_), None) => verdict(FAILED, "live_pass_malformed"),
                 (Some(key), Some(at_us)) => {
                     let key = json!(crate::multikey::encode_ed25519_public(&key)?);
-                    let answer = crate::session_voucher::verify_session_voucher(
-                        &voucher,
+                    let answer = crate::live_pass::verify_live_pass(
+                        &live_pass,
                         Some(&key),
                         at_us,
                         0,
@@ -1007,13 +1010,13 @@ fn voucher_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Result<Vec
             if let Some(session) = text_of(subject, "sessionId") {
                 summary.push_str(&format!(", session {}", short_text(session, 40)));
             }
-            if let Some(until) = time_of(voucher.get("validUntil")) {
+            if let Some(until) = time_of(live_pass.get("validUntil")) {
                 summary.push_str(&format!(", until {until}"));
             }
             out.push(Record {
                 time: time_of(start),
-                source: "voucher",
-                event: "voucher issued",
+                source: "livePass",
+                event: "live pass issued",
                 status,
                 summary,
                 reason,
@@ -1044,7 +1047,7 @@ const KINDS: [(&str, &str); 7] = [
     ("grant", "grant"),
     ("revocations", "revocation"),
     ("lineage", "lineage"),
-    ("voucher", "voucher"),
+    ("livePass", "livePass"),
 ];
 
 fn sources(request: &Map<String, Value>) -> Result<Vec<Source<'_>>> {
@@ -1060,7 +1063,7 @@ fn sources(request: &Map<String, Value>) -> Result<Vec<Source<'_>>> {
             let Some(kind) = kind.filter(|k| KINDS.iter().any(|(known, _)| known == k)) else {
                 return Err(refused(
                     "a source's kind must be auditTrail, flightRecorder, transparency, grant, \
-                     revocations, lineage or voucher",
+                     revocations, lineage or live_pass",
                 ));
             };
             let Some(at) = source.get("ref").and_then(Value::as_str) else {
@@ -1098,7 +1101,7 @@ fn not_readable(source: &'static str, place: &str, why: &str) -> Record {
 }
 
 /// The records of the sources read together: one file, or every grant or
-/// voucher file.
+/// live pass file.
 fn read_group(did: &str, group: &[&Source], trust: &Trust) -> Result<Vec<Record>> {
     let first = group[0];
     let name = KINDS
@@ -1121,7 +1124,7 @@ fn read_group(did: &str, group: &[&Source], trust: &Trust) -> Result<Vec<Record>
         "grant" => grant_records(did, &texts, &trust.keys),
         "revocations" => revocation_records(did, at, text),
         "lineage" => lineage_records(did, at, text, &trust.keys),
-        _ => voucher_records(did, &texts, &trust.keys)?,
+        _ => live_pass_records(did, &texts, &trust.keys)?,
     };
     if found.len() > MAX_RECORDS_PER_SOURCE {
         let more = found.len() - MAX_RECORDS_PER_SOURCE;
@@ -1175,7 +1178,7 @@ pub(crate) const HISTORY_OPTIONS: [&str; 6] = [
 ///
 /// Each source is `{"kind", "ref", "text" | "unreadable"}`; an audit trail
 /// may carry its signed `head`, `{"text"}` or `{"unreadable"}`. A grant or a
-/// voucher source is one file, and the files of one kind are read together.
+/// live pass source is one file, and the files of one kind are read together.
 pub(crate) fn history_json(request: &Value) -> Result<Value> {
     let mut names: Vec<&str> = HISTORY_OPTIONS.to_vec();
     names.extend(["fn", "sources"]);
@@ -1196,7 +1199,7 @@ pub(crate) fn history_json(request: &Value) -> Result<Value> {
     };
 
     // In the reference's order: trails, recorders, logs, grants, each
-    // validator folder's two files, then vouchers.
+    // vitals service folder's two files, then live passes.
     let mut groups: Vec<Vec<&Source>> = Vec::new();
     for kind in ["auditTrail", "flightRecorder", "transparency"] {
         groups.extend(of(kind).into_iter().map(|s| vec![s]));
@@ -1208,7 +1211,7 @@ pub(crate) fn history_json(request: &Value) -> Result<Value> {
             .filter(|s| matches!(s.kind, "revocations" | "lineage"))
             .map(|s| vec![s]),
     );
-    groups.push(of("voucher"));
+    groups.push(of("livePass"));
 
     let mut records: Vec<Record> = Vec::new();
     for group in groups.iter().filter(|g| !g.is_empty()) {

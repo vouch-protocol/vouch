@@ -93,7 +93,7 @@ hasura = ["flask>=2.0.0"]
 # Servers (vouch.servers.*)
 sidecar = []
 mcp-signer = ["mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
-validator = ["fastapi>=0.115.3", "uvicorn>=0.26.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
+vitals = ["fastapi>=0.115.3", "uvicorn>=0.26.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
 media-server = [
     "fastapi>=0.115.3",
     "opentelemetry-api<1.46; python_version >= '3.10'",
@@ -183,7 +183,7 @@ dev = [
     # Builds the Python API reference (scripts/reference/gen_api_docs.py).
     # pdoc 16 needs Python 3.10 or later.
     "pdoc==16.0.0; python_version >= '3.10'",
-    "vouch-protocol[media,yaml,fastapi,validator]",
+    "vouch-protocol[media,yaml,fastapi,vitals]",
 ]
 
 # Every extra above except openvla and dev
@@ -324,9 +324,12 @@ ignore = [
 "vouch.transport.did_key".msg = "moved to vouch.did.key in release 4.0"
 "vouch.trifecta".msg = "moved to vouch.tools.trifecta in release 4.0"
 "vouch.trust_check".msg = "removed in release 4.0: use vouch.guard"
-"vouch.trust_entropy".msg = "split into vouch.heartbeat.trust and vouch.heartbeat.voucher in release 4.0"
-"vouch.validator_flags".msg = "moved to vouch.servers.validator.flags in release 4.0"
-"vouch.validator_server".msg = "moved to vouch.servers.validator.server in release 4.0"
+"vouch.trust_entropy".msg = "split into vouch.heartbeat.trust and vouch.heartbeat.live_pass"
+"vouch.validator_flags".msg = "moved to vouch.servers.vitals.flags"
+"vouch.validator_server".msg = "moved to vouch.servers.vitals.server"
+"vouch.heartbeat.validator".msg = "renamed to vouch.heartbeat.vitals"
+"vouch.heartbeat.voucher".msg = "renamed to vouch.heartbeat.live_pass"
+"vouch.servers.validator".msg = "renamed to vouch.servers.vitals"
 "vouch.vc".msg = "moved to vouch.credential in release 4.0"
 "vouch.verification".msg = "moved to vouch.tools.git_verify in release 4.0"
 

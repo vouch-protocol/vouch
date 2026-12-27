@@ -125,7 +125,7 @@ export async function grantEpochRefusal(
 
 /**
  * The epochs an authority source knows: `epoch(did)` asks the source about
- * `did` with no voucher and reads `lastSeenEpoch`. A guard uses it when its
+ * `did` with no live pass and reads `lastSeenEpoch`. A guard uses it when its
  * authority source has no `epoch` of its own and a tier checks the epoch.
  */
 export function sourceEpochs(source: AuthoritySource): EpochSource {

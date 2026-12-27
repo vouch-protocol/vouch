@@ -1,1 +1,1 @@
-//! `HeartbeatStore`: what a validator remembers.
+//! `HeartbeatStore`: what a vitals service remembers.

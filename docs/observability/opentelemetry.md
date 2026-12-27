@@ -40,7 +40,7 @@ A span carries what an operator needs to see a decision: who signed or was verif
 
 A span never carries the call's arguments, the intent's resource, keys, proof values, or anything fetched from the network.
 
-Refusal reasons are fixed words, with one safety step on top. Any DID inside a reason is replaced with `<did>`. Text in brackets, and anything after a reason code's colon, is dropped. So `voucher_unverified:no validator key supplied` becomes `voucher_unverified`. Anything that still does not look like a short plain sentence becomes `refused`.
+Refusal reasons are fixed words, with one safety step on top. Any DID inside a reason is replaced with `<did>`. Text in brackets, and anything after a reason code's colon, is dropped. So `live_pass_unverified:no vitals key supplied` becomes `live_pass_unverified`. Anything that still does not look like a short plain sentence becomes `refused`.
 
 The action's name goes on a span only when it is plain printable text of at most 160 characters. Anything else, such as a name with a line break in it or a very long one, is replaced with `<action>`. The same goes for every other text on a span: a DID that is not plain text is `<did>`, a credential id `<credential>`, a session id `<session>`.
 
@@ -115,8 +115,8 @@ A refusal does not mark the span as an error. Refusing is the protocol working. 
 | `vouch.delegate` | a grant (an intent with a `delegatee`) is issued | yes | yes | |
 | `vouch.verify` | a credential is verified | yes | yes | |
 | `vouch.guard` | a guard decides a call | yes | yes | |
-| `vouch.heartbeat` | a validator checks one heartbeat | yes | | |
-| `vouch.voucher.verify` | a session voucher is checked | yes | yes | |
+| `vouch.heartbeat` | a vitals service checks one heartbeat | yes | | |
+| `vouch.live_pass.verify` | a live pass is checked | yes | yes | |
 
 A guard checks the credential inside its own span and opens no `vouch.verify` span. So each guarded call gives one span, and a refused call shows only what the guard span shows.
 
@@ -126,12 +126,12 @@ This table is the one place the names are written down. The three SDKs use these
 
 | Attribute | Type | On | Meaning |
 |---|---|---|---|
-| `vouch.operation` | string | every span | `sign`, `delegate`, `verify`, `guard`, `heartbeat` or `voucher.verify` |
-| `vouch.did` | string | sign, delegate: always. verify, guard, heartbeat, voucher: only when allowed | the signer's DID, or the verified issuer or agent, or `<did>` when it is not plain printable text of at most 160 characters |
+| `vouch.operation` | string | every span | `sign`, `delegate`, `verify`, `guard`, `heartbeat` or `live_pass.verify` |
+| `vouch.did` | string | sign, delegate: always. verify, guard, heartbeat, live pass: only when allowed | the signer's DID, or the verified issuer or agent, or `<did>` when it is not plain printable text of at most 160 characters |
 | `vouch.intent.action` | string | sign, delegate, verify (allowed), guard, Go sidecar | the action's name (a tool name, never its arguments), or `<action>` when it is not plain printable text of at most 160 characters. Always `<action>` on a refused guard call, a refused Go sidecar request, and a sign or delegate that failed |
 | `vouch.credential.id` | string | sign, delegate, verify and guard (allowed) | the credential's `id`, or `<credential>` when it is not plain printable text of at most 160 characters |
 | `vouch.proof` | string | sign, delegate, verify (allowed) | `eddsa-jcs-2022`, or a proof set's suites joined with `+` |
-| `vouch.decision` | string | verify, guard, heartbeat, voucher, Go sidecar | `allow` or `refuse` |
+| `vouch.decision` | string | verify, guard, heartbeat, live pass, Go sidecar | `allow` or `refuse` |
 | `vouch.refusal.reason` | string | any refusal, Go sidecar too | the fixed reason, made safe as above |
 | `vouch.refusal.detail` | string | guard refusals with a fixed detail | the fixed detail |
 | `vouch.refusal.issuer` | string | guard refusals, only with `record_refused_issuers` / `recordRefusedIssuers` | the claimed issuer, when it is one of the partner DIDs you named |
@@ -139,9 +139,9 @@ This table is the one place the names are written down. The three SDKs use these
 | `vouch.guard.transport` | string | guard | `mcp`, `http`, `function`, `hasura`, `a2a` or `openai`, or `<transport>` when it is not plain printable text of at most 160 characters |
 | `vouch.guard.rule_id` | string | guard (allowed) | the policy rule that allowed the call, or `<rule>` when it is not plain printable text of at most 160 characters |
 | `vouch.guard.tier` | string | guard | the freshness tier the call asked for, or `<tier>` when it is not plain printable text of at most 160 characters |
-| `vouch.heartbeat.session_id` | string | heartbeat and voucher (allowed) | the heartbeat session, or `<session>` when it is not plain printable text of at most 160 characters |
+| `vouch.heartbeat.session_id` | string | heartbeat and live pass (allowed) | the heartbeat session, or `<session>` when it is not plain printable text of at most 160 characters |
 | `vouch.heartbeat.interval_index` | int | heartbeat (allowed) | the heartbeat's interval |
-| `vouch.heartbeat.validator` | string | heartbeat | the validator's DID |
+| `vouch.heartbeat.vitals` | string | heartbeat | the vitals service's DID |
 
 The Go sidecar also sets the standard `http.request.method`, `url.path` and `http.response.status_code`, and `error.type` (the status code) when a signing request failed in the sidecar. The method is one of the standard HTTP methods, or `_OTHER` for any other.
 
@@ -150,8 +150,8 @@ The Go sidecar also sets the standard `http.request.method`, `url.path` and `htt
 | Event | On | Attributes |
 |---|---|---|
 | `vouch.decision` | every span that decides | `vouch.decision`, and for a refusal `vouch.refusal.reason` (and `vouch.refusal.detail`) |
-| `vouch.voucher.issued` | heartbeat | none |
-| `vouch.heartbeat.equivocation` | heartbeat | none: the validator proved the agent's key is held twice and froze it |
+| `vouch.live_pass.issued` | heartbeat | none |
+| `vouch.heartbeat.equivocation` | heartbeat | none: the vitals service proved the agent's key is held twice and froze it |
 
 ## Testing it
 

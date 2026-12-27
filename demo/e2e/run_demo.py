@@ -14,7 +14,7 @@ What it shows, in one process tree:
   4. A bank verifies the credential and enforces the exact intent binding.
   5. A replayed credential aimed at a different account is rejected.
   6. The same flow runs under the post-quantum profile.
-  7. A trust-decaying session voucher (Heartbeat Protocol) is issued.
+  7. A trust-decaying live pass (Heartbeat Protocol) is issued.
 
 No API keys and no network are required. The agent logic is deterministic so
 the cryptographic pipeline is the only thing on display. To drive it with a
@@ -153,19 +153,19 @@ async def main() -> int:
         else:
             print(red("  refused: ") + cred.strip().splitlines()[0])
 
-        # -- Scene 6: a trust-decaying session voucher (Heartbeat). ------------
-        scene("6. A trust-decaying session voucher (Heartbeat Protocol)")
-        voucher_json = await sidecar.create_session("payments_session", valid_seconds=3600)
-        if voucher_json.lstrip().startswith("{"):
-            voucher = json.loads(voucher_json)
-            subject = voucher.get("credentialSubject", {})
+        # -- Scene 6: a trust-decaying live pass (Heartbeat). ------------
+        scene("6. A trust-decaying live pass (Heartbeat Protocol)")
+        live_pass_json = await sidecar.create_session("payments_session", valid_seconds=3600)
+        if live_pass_json.lstrip().startswith("{"):
+            live_pass = json.loads(live_pass_json)
+            subject = live_pass.get("credentialSubject", {})
             print("  purpose:      payments_session")
             print(
                 "  initial trust: " + str(subject.get("initialTrust", subject.get("trust", "1.0")))
             )
             print(dim("  trust decays over time; a verifier can refuse once it drops."))
         else:
-            print(dim("  " + voucher_json.strip().splitlines()[0]))
+            print(dim("  " + live_pass_json.strip().splitlines()[0]))
 
     # -- Summary: the point of the whole thing. --------------------------------
     scene("What just happened")

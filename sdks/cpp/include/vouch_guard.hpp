@@ -739,7 +739,7 @@ struct Call {
   std::optional<std::string> tier;              // "routine", "sensitive" or "critical"; else the rule's
   std::optional<double> amount;                 // what the call spends; the credential must say the same
   bool consume = true;                          // false for a document that may be shown many times
-  std::optional<std::string> session_voucher;   // a SessionVoucher that came with the call, as JSON
+  std::optional<std::string> live_pass;   // a LivePass that came with the call, as JSON
   std::optional<std::string> resource_as_sent;  // a second text for the same call that counts too
   std::optional<std::string> resource_error;    // why there is no resource: the call is refused
   std::optional<std::string> peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
@@ -1552,7 +1552,7 @@ class Guard {
     out.set("resource", call.resource_error ? Json() : Json::text(call.resource));
     out.set("consume", Json::boolean(call.consume));
     if (call.amount) out.set("amount", Json::number(*call.amount));
-    if (call.session_voucher) out.set("sessionVoucher", voucher(*call.session_voucher));
+    if (call.live_pass) out.set("livePass", parsed(*call.live_pass));
     const auto optional = [&](const char* name, const std::optional<std::string>& text) {
       if (text) out.set(name, Json::text(*text));
     };
@@ -1561,15 +1561,15 @@ class Guard {
     optional("resourceAsSent", call.resource_as_sent);
     optional("resourceError", call.resource_error);
     optional("peerSpiffeId", call.peer_spiffe_id);
-    if (call.spiffe_binding) out.set("spiffeBinding", voucher(*call.spiffe_binding));
+    if (call.spiffe_binding) out.set("spiffeBinding", parsed(*call.spiffe_binding));
     if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
     return out;
   }
 
-  // The voucher as JSON. Text that is not JSON goes to the core as it is, and
-  // counts as no voucher there.
-  static Json voucher(const std::string& text) {
+  // The text as JSON. Text that is not JSON goes to the core as it is, and
+  // counts as nothing there.
+  static Json parsed(const std::string& text) {
     try {
       return Json::parse(text);
     } catch (const JsonError&) {

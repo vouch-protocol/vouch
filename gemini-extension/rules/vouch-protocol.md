@@ -24,7 +24,7 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 - `check_action(action, target, resource, did)`: ask whether the policy lets a
   DID take an action, without signing anything.
 - `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` and
-  `check_trust(voucher_json, threshold)`: a session voucher whose trust fades
+  `check_trust(live_pass_json, threshold)`: a live pass whose trust fades
   over time, and its trust right now.
 
 The server has more tools (revocation, authority state, freshness, robotics,

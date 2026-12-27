@@ -645,10 +645,10 @@ func TestDIDWebDocumentURL(t *testing.T) {
 	}
 }
 
-// A voucher signed with the agent's own key does not vouch for the agent, also
+// A live pass signed with the agent's own key does not vouch for the agent, also
 // when the key came from its DID document or a key resolver.
-func TestAGuardRefusesAVoucherSignedWithTheAgentsOwnKey(t *testing.T) {
-	agent, validator := newWebParty(t, "did:web:agent.example"), newParty(t)
+func TestAGuardRefusesALivePassSignedWithTheAgentsOwnKey(t *testing.T) {
+	agent, vitals := newWebParty(t, "did:web:agent.example"), newParty(t)
 	own, err := signer.DIDKeyFromEd25519(agent.sign.PublicKeyEd25519())
 	if err != nil {
 		t.Fatal(err)
@@ -659,7 +659,7 @@ func TestAGuardRefusesAVoucherSignedWithTheAgentsOwnKey(t *testing.T) {
 	}
 	key := agent.sign.PublicKeyEd25519()
 	now := time.Now().UTC().Truncate(time.Second)
-	doc := sessionPolicy(party{did: agent.sign.DID()}, party{did: own}, validator)
+	doc := sessionPolicy(party{did: agent.sign.DID()}, party{did: own}, vitals)
 	doc["target"], doc["rules"], doc["checks"] = guardTarget, allowAll, map[string]any{"revocation": false}
 	host := &documentHost{documents: map[string]map[string]any{agent.url: agent.document}}
 	for name, opt := range map[string]signer.GuardOption{
@@ -680,19 +680,19 @@ func TestAGuardRefusesAVoucherSignedWithTheAgentsOwnKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Signed by the agent, under the did:key of the same key.
-		self := voucher(t, party{did: own, sign: sameKey}, agent.sign.DID(), now.Add(-time.Second), 300)
-		good := voucher(t, validator, agent.sign.DID(), now.Add(-time.Second), 300)
+		self := livePass(t, party{did: own, sign: sameKey}, agent.sign.DID(), now.Add(-time.Second), 300)
+		good := livePass(t, vitals, agent.sign.DID(), now.Add(-time.Second), 300)
 		for resource, tc := range map[string]struct {
-			voucher any
-			allowed bool
+			livePass any
+			allowed  bool
 		}{"self": {self, false}, "good": {good, true}} {
 			cred := signedBy(t, agent.sign.SignHybrid, signer.SignOptions{
 				Intent: map[string]any{"action": "read", "target": guardTarget, "resource": resource},
 			})
 			c := call("read", resource)
-			c.Tier, c.SessionVoucher = "sensitive", tc.voucher
+			c.Tier, c.LivePass = "sensitive", tc.livePass
 			d := g.Check(cred, c)
-			if d.Allowed != tc.allowed || (!tc.allowed && (d.Reason != signer.GuardReasonNoSession || d.Note != "voucher_self_issued")) {
+			if d.Allowed != tc.allowed || (!tc.allowed && (d.Reason != signer.GuardReasonNoSession || d.Note != "live_pass_self_issued")) {
 				t.Errorf("%s, %s: %+v", name, resource, d)
 			}
 		}

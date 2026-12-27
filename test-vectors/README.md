@@ -49,7 +49,7 @@ There are two families of vectors in this directory:
 | Folder | Python module | Spec section | What it covers |
 |---|---|---|---|
 | `trust_entropy/` | `vouch.trust_entropy` | 11.5 | Time-decaying trust, half-life, time-to-threshold |
-| `quorum/` | `vouch.quorum` | 11.6 | M-of-N validator coordination and trust aggregation |
+| `quorum/` | `vouch.quorum` | 11.6 | M-of-N vitals service coordination and trust aggregation |
 | `merkle/` | `vouch.merkle` | 11.3 | Merkle tree, root, inclusion proofs (RFC 6962) |
 | `canary/` | `vouch.canary` | 11.7 | Commit/reveal canary chain |
 | `behavioral_attestation/` | `vouch.behavioral_attestation` | 11.3 | Per-interval behavioural digest and drift scorers |
@@ -58,7 +58,7 @@ There are two families of vectors in this directory:
 Folder names match the Python module names so a porter mapping "the
 `trust_entropy` module" finds the same-named folder.
 
-## Heartbeat sessions, validators and receipts
+## Heartbeat sessions, vitals services and receipts
 
 These folders are written by
 [`scripts/gen_heartbeat_vectors.py`](../scripts/gen_heartbeat_vectors.py) and
@@ -68,10 +68,10 @@ README with the shape of its cases.
 | Folder | Python module | Spec section | What it covers |
 |---|---|---|---|
 | `heartbeat-agent/` | `vouch.heartbeat.session`, `vouch.heartbeat.lineage` | 11.3, 11.10 | What an agent signs and sends at each step, and its lineage file after each one |
-| `heartbeat-validator/` | `vouch.heartbeat.validator`, `vouch.heartbeat.lineage` | 11.3, 11.7, 11.10 | What a validator answers to each heartbeat of a script, the session it keeps, and its lineage records (`vector.json` by hand, `random.json` from a fixed seed) |
-| `heartbeat-files/` | `vouch.heartbeat.lineage`, `vouch.servers.validator` | 11.10 | The validator's journal, the agent's lineage file and the revocation file, read and written byte for byte |
-| `heartbeat-routes/` | `vouch.servers.validator` | 11.3 | The validator's nine web routes: request in, status and body out |
-| `heartbeat-store/` | none (the store rules in its README) | 11.3 | `read` and `commit` of the store a validator writes through |
+| `heartbeat-vitals/` | `vouch.heartbeat.vitals`, `vouch.heartbeat.lineage` | 11.3, 11.7, 11.10 | What a vitals service answers to each heartbeat of a script, the session it keeps, and its lineage records (`vector.json` by hand, `random.json` from a fixed seed) |
+| `heartbeat-files/` | `vouch.heartbeat.lineage`, `vouch.servers.vitals` | 11.10 | The vitals service's journal, the agent's lineage file and the revocation file, read and written byte for byte |
+| `heartbeat-routes/` | `vouch.servers.vitals` | 11.3 | The vitals service's nine web routes: request in, status and body out |
+| `heartbeat-store/` | none (the store rules in its README) | 11.3 | `read` and `commit` of the store a vitals service writes through |
 | `conformance-receipt/` | `vouch.heartbeat.conformance` | PAD-073 (not in the specification) | Liveness receipts: built, checked, trust over time, and when to revoke |
 
 ## Delegation chains
@@ -179,8 +179,8 @@ The harness removes every source of non-determinism so the output is stable:
 
 - The clock is pinned to **`2026-01-01T00:00:00Z`**. `trust_entropy` and
   `heartbeat` receive it through their existing `at_time` / `now` parameters;
-  the `SessionVoucher` builder (`sign_session_voucher` in `vouch/credential.py`) has its `datetime.now` pinned.
-- The `SessionVoucher` UUID is pinned to
+  the `LivePass` builder (`sign_live_pass` in `vouch/credential.py`) has its `datetime.now` pinned.
+- The `LivePass` UUID is pinned to
   **`urn:uuid:00000000-0000-4000-8000-000000000001`**.
 - `os.urandom` (canary secrets) is pinned: the nth call (0-indexed) returns the
   single byte `(n + 1)` repeated to the requested length, and the counter resets

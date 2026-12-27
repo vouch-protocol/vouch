@@ -391,7 +391,7 @@ def consumable_trust(
 
     # Trust-entropy half-life decay (see vouch.heartbeat.trust.half_life_seconds):
     # trust(t) = baseline * 0.5 ** (elapsed / half_life). Reusing the same model
-    # keeps this consistent with SessionVoucher decay across the SDK.
+    # keeps this consistent with LivePass decay across the SDK.
     half_life_seconds = half_life_days * 86400.0
     return baseline * (0.5 ** (elapsed_seconds / half_life_seconds))
 

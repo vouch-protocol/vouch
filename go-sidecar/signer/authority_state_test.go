@@ -31,7 +31,7 @@ type authorityVector struct {
 		Cases []struct {
 			Name           string  `json:"name"`
 			Tier           string  `json:"tier"`
-			VoucherEpoch   *int64  `json:"voucher_epoch"`
+			LivePassEpoch  *int64  `json:"live_pass_epoch"`
 			LastSeenEpoch  *int64  `json:"last_seen_epoch"`
 			CurrentStatus  *string `json:"current_status"`
 			LiveCosignOK   *bool   `json:"live_cosign_ok"`
@@ -126,7 +126,7 @@ func TestAuthorityStateVerifiesAndRejectsTamper(t *testing.T) {
 func TestAuthorityStateFreshnessCasesMatch(t *testing.T) {
 	v := loadAuthorityVector(t)
 	for _, c := range v.Freshness.Cases {
-		verdict, err := EvaluateAuthorityFreshness(c.Tier, c.VoucherEpoch, c.LastSeenEpoch, c.CurrentStatus, c.LiveCosignOK)
+		verdict, err := EvaluateAuthorityFreshness(c.Tier, c.LivePassEpoch, c.LastSeenEpoch, c.CurrentStatus, c.LiveCosignOK)
 		if c.ExpectedError {
 			if err == nil {
 				t.Fatalf("%s: expected an error, got %+v", c.Name, verdict)
