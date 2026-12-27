@@ -738,7 +738,7 @@ fn a_request_the_rule_does_not_know_is_refused() {
     let chain = three_links();
     let mut request = verify_request(&chain, good_facts(), &did(1));
     request["trustedRoots"] = json!([did(1)]);
-    assert!(call(&request).is_err(), "both spellings");
+    assert!(call(&request).is_err(), "a plural spelling");
     let mut request = verify_request(&chain, good_facts(), &did(1));
     request["trustedroot"] = json!(did(1));
     assert!(call(&request).is_err(), "an unknown member");
@@ -779,15 +779,14 @@ fn a_request_the_rule_does_not_know_is_refused() {
     let mut request = verify_request(&chain, good_facts(), &did(1));
     request["context"] = json!("[1]");
     assert!(call(&request).is_err());
-    // The plural spelling alone works, and so does rootIssuer.
+    // trustedRoot takes a list, and rootIssuer works alone.
     let mut request = verify_request(&chain, good_facts(), &did(1));
-    request.as_object_mut().unwrap().remove("trustedRoot");
-    request["trustedRoots"] = json!([did(9), did(1)]);
+    request["trustedRoot"] = json!([did(9), did(1)]);
     assert_eq!(
         reason(&Host::default().verify(request.clone()).unwrap()),
         None
     );
-    request.as_object_mut().unwrap().remove("trustedRoots");
+    request.as_object_mut().unwrap().remove("trustedRoot");
     request["rootIssuer"] = json!(did(1));
     assert_eq!(reason(&Host::default().verify(request).unwrap()), None);
 }
