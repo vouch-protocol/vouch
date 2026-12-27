@@ -22,10 +22,10 @@ export default function RoboticsDemosPage() {
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
             A robot acts in the physical world, so the questions get sharper: what is it allowed to touch, is the world it
             sees real, and is it still fit to do the job. Vouch answers each with a credential the robot or the resource
-            can check on the spot. Ten of them run below, on the real credential shapes.
+            can check on the spot. See them below on the real credential shapes, ending with safe defaults you can run yourself.
           </p>
           <p className="footnote mt-5">
-            Every verdict here mirrors the shipped SDK modules
+            Every illustrated verdict here mirrors the shipped SDK modules
             {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.access</code>,
             {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.fusion</code>,
             {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.wear</code>,
