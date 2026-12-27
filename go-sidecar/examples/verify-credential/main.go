@@ -39,10 +39,10 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("verify-credential", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	issuer := flags.String("issuer", "", "the one issuer to trust: a did:key or a domain for its did:web")
+	issuer := flags.String("issuer", "", "the one issuer to trust: the did:key that signed (a did:web issuer's key is not fetched by this example)")
 	quiet := flags.Bool("quiet", false, "print nothing when the credential is valid, so a script can read the exit code")
 	flags.Usage = func() {
-		fmt.Fprintf(stderr, "usage: verify-credential -issuer DID_OR_DOMAIN CREDENTIAL.json\n\n")
+		fmt.Fprintf(stderr, "usage: verify-credential -issuer DID CREDENTIAL.json\n\n")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -97,8 +97,16 @@ func verifyFile(path, issuer string, quiet bool, stdout io.Writer) (bool, error)
 	// VerifyWith trusts the one issuer you name. WithTrustedRoot names the DID
 	// a delegation chain may start from, and WithPublicKey is the key the
 	// issuer's signature is checked with. A did:key carries its own key, read
-	// from the DID below; a did:web issuer's key is not fetched here.
-	//
+	// from the DID here; a did:web issuer's key is not fetched by this example,
+	// so only a did:key can be named on the command line.
+	var pubKey []byte
+	if signer.IsDIDKey(issuer) {
+		pubKey, err = signer.Ed25519FromDIDKey(issuer)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", issuer, err)
+		}
+	}
+
 	// The credential text goes to the verifier as well, so it decides on
 	// exactly the bytes that are in the file. Replay protection is off: this
 	// program checks one credential and keeps no memory, so running it twice on
@@ -106,14 +114,14 @@ func verifyFile(path, issuer string, quiet bool, stdout io.Writer) (bool, error)
 	// leaves it on.
 	outcome, err := signer.VerifyWithOutcome(credential,
 		signer.WithTrustedRoot(issuer),
-		signer.WithPublicKey(didKey(issuer)),
+		signer.WithPublicKey(pubKey),
 		signer.WithCredentialText(body),
 		signer.WithoutReplayStore(),
 	)
 	if err != nil {
 		if errors.Is(err, signer.ErrNoVerificationKey) {
 			return false, fmt.Errorf("no key to check the signature with for %s: "+
-				"this example trusts a did:key issuer, whose key it reads from the DID itself", issuer)
+				"this example reads a did:key issuer's key from the DID itself, and does not fetch a did:web issuer's key", issuer)
 		}
 		return false, err
 	}
@@ -125,20 +133,6 @@ func verifyFile(path, issuer string, quiet bool, stdout io.Writer) (bool, error)
 		report(stdout, outcome.Passport)
 	}
 	return true, nil
-}
-
-// didKey returns the Ed25519 public key a did:key carries, and nil for any
-// other DID. A did:key is its own key: nothing has to be fetched to check a
-// credential it signed.
-func didKey(did string) []byte {
-	if !signer.IsDIDKey(did) {
-		return nil
-	}
-	key, err := signer.Ed25519FromDIDKey(did)
-	if err != nil {
-		return nil
-	}
-	return key
 }
 
 // report prints what a valid credential says, in the order a reader asks it:

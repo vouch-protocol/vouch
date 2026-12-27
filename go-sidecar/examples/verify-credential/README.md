@@ -28,13 +28,12 @@ From `go-sidecar/`, after `bash build-native.sh` has put the Rust core in `lib/`
 ```bash
 # 1. Make an identity. A did:key: nothing to host, anyone can verify it offline
 vouch init -y
-ISSUER=$(vouch whoami)          # prints the DID the next commands sign with
 
 # 2. Sign an action with it
 vouch sign --json '{"action":"read","target":"reports-api","resource":"reports/q3"}' > credential.json
 
-# 3. Verify it: trust that one issuer, and read the answer
-go run ./examples/verify-credential -issuer "$ISSUER" credential.json
+# 3. Verify it: trust that one issuer (`vouch whoami` prints the DID it signs with)
+go run ./examples/verify-credential -issuer "$(vouch whoami)" credential.json
 ```
 
 The third command prints the credential as accepted:
@@ -58,7 +57,7 @@ Copy the file, change one character of the intent, and run the same command:
 
 ```bash
 sed 's|reports/q3|reports/q4|' credential.json > tampered.json
-go run ./examples/verify-credential -issuer "$ISSUER" tampered.json
+go run ./examples/verify-credential -issuer "$(vouch whoami)" tampered.json
 ```
 
 ```
@@ -78,6 +77,12 @@ itself checks out.
 
 | Flag | Meaning |
 |---|---|
-| `-issuer DID_OR_DOMAIN` | The one issuer to trust, as a DID or as a domain for its `did:web`. Required |
+| `-issuer DID` | The one issuer to trust, as the `did:key` that signed the credential. Required |
 | `-quiet` | Print nothing when the credential is valid |
 | `FILE` | The credential to check, as `vouch sign` wrote it |
+
+`-issuer` takes a `did:key` because the example reads that key from the DID
+itself. Given any other DID, a `did:web` domain, it stops with
+`error: no key to check the signature with` and exit status 2: a `did:web`
+key has to be passed in with `signer.WithPublicKey` or fetched with
+`signer.WithDIDDocumentFetcher`, as shown above.
