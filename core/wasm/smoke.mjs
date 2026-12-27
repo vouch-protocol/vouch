@@ -934,5 +934,49 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('verifyDelegatedChain matches the shared fleet codes', badChains === 0 && chains.length > 0);
 }
 
+// Replica identities: each running copy of an agent gets a DID of its own,
+// under a grant from the parent that it may act under and never hand on.
+{
+  const parent = { did: core.didKeyFromEd25519(pub), seed };
+  const copies = [0, 1, 2].map(() => JSON.parse(core.generateEd25519()));
+  const now = '2026-12-27T10:00:00Z';
+  const grantFor = (copy, extra = {}) => JSON.parse(core.issueReplicaGrant(JSON.stringify({
+    issuer: parent.did, ed25519Seed: parent.seed, replica: copy.did_key,
+    action: 'read', target: 'crm', resource: 'customers', now, ...extra })));
+  const grants = copies.map((c) => grantFor(c));
+  const intent = grants[0].credentialSubject?.intent ?? grants[0].credentialSubject;
+  ok('a replica grant names the copy and its parent',
+    JSON.stringify(grants[0]).includes(`"replicaOf":"${parent.did}"`) &&
+    JSON.stringify(grants[0]).includes(`"delegatee":"${copies[0].did_key}"`) && intent !== undefined);
+  const signAs = (copy, grant, what) => JSON.parse(core.issueCredential(JSON.stringify({
+    issuer: copy.did_key, ed25519Seed: copy.seed_b64, intent: what, now, parentCredential: grant })));
+  const read42 = { action: 'read', target: 'crm', resource: 'customers/42' };
+  const decide = (cred, revokedList) => JSON.parse(core.verifyDecision(JSON.stringify({
+    credential: cred, now, clockSkewSeconds: 30, checkStatus: false, trustedRoots: [parent.did],
+    ...(revokedList && { revokedList }) })));
+  ok('every copy acts under its own grant',
+    copies.every((c, i) => decide(signAs(c, grants[i], read42)).valid === true));
+  const refusal = (f) => { try { f(); return null; } catch (e) { return String(e.message ?? e); } };
+  ok('a copy cannot do more than its parent gave',
+    /non-expansion/.test(refusal(() => signAs(copies[0], grants[0], { ...read42, action: 'delete' })) ?? ''));
+  const helper = JSON.parse(core.generateEd25519());
+  ok('a copy cannot hand its permission on',
+    /replica_chain_too_long/.test(refusal(() => signAs(copies[0], grants[0],
+      { action: 'read', target: 'crm', resource: 'customers', delegatee: helper.did_key })) ?? ''));
+  const list = JSON.stringify({ version: 1, revoked: [{ did: copies[1].did_key, at: now }] });
+  ok('one copy is cut off alone',
+    decide(signAs(copies[1], grants[1], read42), list).valid === false &&
+    decide(signAs(copies[0], grants[0], read42), list).valid === true &&
+    decide(signAs(copies[2], grants[2], read42), list).valid === true);
+  ok('a replica grant lasts one day unless told',
+    Date.parse(grants[0].validUntil ?? grants[0].expirationDate) - Date.parse(now) === 86400 * 1000);
+  ok('a copy needs a DID of its own',
+    /own/.test(refusal(() => core.issueReplicaGrant(JSON.stringify({ issuer: parent.did,
+      ed25519Seed: parent.seed, replica: parent.did, action: 'read', target: 'crm', resource: 'customers', now }))) ?? ''));
+  ok('a replica grant takes no other member',
+    refusal(() => grantFor(copies[0], { parentCredential: grants[1] })) !== null &&
+    refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

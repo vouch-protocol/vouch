@@ -1810,8 +1810,11 @@ class TestAmentPackageMetadata(unittest.TestCase):
         manifest = ElementTree.parse(ROS2_PKG_DIR / "package.xml").getroot()
         self.assertEqual(manifest.get("format"), "3")
         self.assertEqual(manifest.findtext("name"), "vouch_ros2")
-        self.assertEqual(manifest.findtext("buildtool_depend"), "ament_python")
         self.assertEqual(manifest.findtext("export/build_type"), "ament_python")
+        # rosdep and bloom have no key for ament_python, so naming it as a
+        # dependency stops `rosdep install`; the build type above is enough.
+        buildtool = {el.text for el in manifest.findall("buildtool_depend")}
+        self.assertNotIn("ament_python", buildtool)
         exec_depends = {el.text for el in manifest.findall("exec_depend")}
         for dependency in ("rclpy", "std_msgs", "launch", "launch_ros", "ament_index_python"):
             self.assertIn(dependency, exec_depends)

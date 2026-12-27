@@ -196,7 +196,7 @@ def _constants(path, pattern: str) -> List[str]:
     text = path.read_text()
     return [
         value
-        for name, value in re.findall(rf'^({pattern})\s*=\s*"([^"]+)"', text, re.M)
+        for name, _, value in re.findall(rf"""^({pattern})\s*=\s*(["'])([^"'\n]+)\2""", text, re.M)
         if len(re.findall(rf"\b{name}\b", text)) > 1
     ]
 

@@ -1157,6 +1157,54 @@ The log has one entry. In it:
 - \`portable\` is false, so the DID stays on this domain.
 - The DID document inside lists the same key as \`#key-1\` under \`assertionMethod\`. That's the key credentials are checked with.
 
+## Creating one from any language {#create-did-webvh}
+
+Every language can make a new did:webvh identity. It writes and signs the first entry of the history log for your Ed25519 key. You get back the new DID and the \`did.jsonl\` bytes to host. The same key, domain, path and time give the same DID and the same bytes in every language.
+
+In Python:
+
+\`\`\`python
+import vouch
+from vouch.did import webvh
+
+keys = vouch.generate_identity()
+did, log = webvh.create_log(keys, "example.com", path="agents/billing")
+
+print(webvh.did_webvh_to_url(did))   # where to host the log
+print(did.split(":", 3)[3])          # the domain and path inside the DID
+\`\`\`
+
+It prints:
+
+\`\`\`text
+https://example.com/agents/billing/did.jsonl
+example.com:agents:billing
+\`\`\`
+
+In TypeScript:
+
+\`\`\`typescript
+import { createDidWebvhLog, didWebvhToUrl, generateIdentity } from '@vouch-protocol-official/sdk';
+
+const key = await generateIdentity();
+const { did, log } = createDidWebvhLog(key.privateKeyJwk, 'example.com', 'agents/billing');
+console.log(didWebvhToUrl(did)); // https://example.com/agents/billing/did.jsonl
+// Upload the bytes in log to that address.
+\`\`\`
+
+In other languages:
+
+| Language | Call |
+|---|---|
+| Go | \`signer.CreateDIDWebVHLog(seed, "example.com", nil, time.Now())\` |
+| Rust | \`did_webvh::create_log(&seed, "example.com", CreatePath::None, now)\` |
+| C++ | \`vouch::create_did_webvh_log(seed, "example.com")\` |
+| .NET | \`DidWebvh.CreateLog(seed, "example.com")\` |
+| Java | \`DidWebvh.createLog(seed, "example.com")\` |
+| Swift | \`DidWebvh.createLog(seed: seed, domain: "example.com")\` |
+
+On the command line, \`vouch init --webvh example.com\` does the same (see above). Later changes to the log, such as a new key, are made with the DIF did:webvh tools.
+
 ## Changing keys later
 
 Vouch Protocol writes the first entry. To add entries later (a new key, pre-rotation or switching the DID off), use the did:webvh tools listed at [didwebvh.info](https://didwebvh.info). Sign the new entry with the key in \`updateKeys\`. Vouch Protocol checks the longer log the same way.
@@ -2244,6 +2292,157 @@ If something that used to work is refused after an upgrade, sign it again with a
 The [delegation chain demo](/demos/delegation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then run these commands in a terminal. It's [examples/demos/delegation.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/delegation.sh), which runs on every change to the repo.
 
 {{demo-snippet:delegation}}
+`,
+      },
+      {
+        id: 'replica-identities',
+        title: 'Copies of an agent',
+        summary:
+          'Give each running copy of an agent its own identity, with permission it cannot pass on.',
+        body: `
+
+This guide helps you run several copies of one agent. Use it when the same agent runs on more than one machine or process at the same time.
+
+## Why each copy gets its own identity
+
+Say you run three copies of one agent. If they all use one DID, you cannot tell them apart in your logs. And each identity can hold only one live heartbeat session. Two sessions from one key look exactly like a stolen key.
+
+So each copy gets a DID of its own. Your agent signs each copy a **replica grant**: a permission slip that says "this copy may do this, for me".
+
+- The copy can never do more than the grant says.
+- The copy cannot hand its permission on to anyone else.
+- You can cut off one copy, and the others keep working.
+
+A replica grant lasts one day unless you choose another length.
+
+Read [Copies of an agent](/concepts/replicas/) for the picture, or try the [One agent, many copies demo](/demos/replicas/).
+
+## In Python
+
+(new in 4.5.0: \`AgentIdentity\` and \`trusted_root=\`; on 4.4.1 use \`Agent\` and \`trusted_roots=\`)
+
+\`\`\`python
+import json
+
+import vouch
+from vouch import AgentIdentity, Guard, Call
+from vouch.delegation.replica import issue_replica_identity
+
+agent = AgentIdentity(persist=False)
+
+# One copy, with its own DID. It may read orders, and nothing more.
+copy, grant = issue_replica_identity(
+    agent.signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+second, second_grant = issue_replica_identity(
+    agent.signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+
+def call(signer, its_grant, action="read", resource="https://shop.example.com/orders/17"):
+    return signer.sign(
+        intent={"action": action, "target": "shop", "resource": resource},
+        parent_credential=its_grant,
+    )
+
+ok, passport = vouch.verify(call(copy, grant), trusted_root=[agent.did])
+print(ok, passport.iss == copy.did)
+
+# More than the grant: the signer says no.
+try:
+    call(copy, grant, action="delete")
+except Exception as error:
+    print(error)
+
+# A copy cannot hand its permission on.
+try:
+    copy.sign(
+        intent={"action": "read", "target": "shop",
+                "resource": "https://shop.example.com/orders",
+                "delegatee": second.did},
+        parent_credential=grant,
+    )
+except Exception as error:
+    print(error)
+
+# Cut off one copy. The other keeps working.
+policy = {
+    "version": 1,
+    "target": "shop",
+    "trust": {"roots": [agent.did]},
+    "rules": [{"did": "*", "allow": [{"action": "read", "resource": "https://shop.example.com/orders/**"}]}],
+}
+with open("vouch-policy.json", "w") as f:
+    json.dump(policy, f)
+guard = Guard("vouch-policy.json")
+guard.revoke(copy.did)
+for signer, its_grant in ((copy, grant), (second, second_grant)):
+    decision = guard.check(
+        call(signer, its_grant),
+        Call(action="read", resource="https://shop.example.com/orders/17"),
+    )
+    print(decision.allowed, decision.reason)
+\`\`\`
+
+It prints:
+
+\`\`\`text
+True True
+Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one
+Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)
+False credential revoked
+True None
+\`\`\`
+
+The copy signs with its grant as \`parent_credential\`. A verifier that trusts your agent then accepts the copy's calls, within the grant.
+
+## In TypeScript
+
+\`\`\`typescript
+import { AgentIdentity, issueReplicaIdentity, verify } from '@vouch-protocol-official/sdk';
+
+const agent = await AgentIdentity.create(undefined, { persist: false });
+const { replica, grant } = await issueReplicaIdentity(agent, {
+  action: 'read', target: 'shop', resource: 'https://shop.example.com/orders',
+});
+
+const call = await replica.sign({
+  intent: { action: 'read', target: 'shop', resource: 'https://shop.example.com/orders/17' },
+  parentCredential: grant,
+});
+const result = await verify(call, undefined, { trustedRoot: [agent.did] });
+console.log(result.isValid); // true
+\`\`\`
+
+(\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
+
+## In other languages
+
+| Language | Call |
+|---|---|
+| Go | \`agent.IssueReplica(action, target, resource, signer.ReplicaOptions{})\` |
+| Rust | \`agent.issue_replica(action, target, resource, ReplicaOptions::default())\` |
+| C++ | \`agent.issue_replica(action, target, resource)\` |
+| .NET | \`agent.IssueReplica(action, target, resource)\` |
+| Java | \`agent.issueReplica(action, target, resource)\` |
+| Swift | \`agent.issueReplica(action:target:resource:)\` |
+
+Each gives back the copy's identity and its grant.
+
+## Cut off one copy
+
+Revoke that copy's DID, or its grant. At a server that is \`vouch revoke <copy DID>\`, or \`guard.revoke(copy.did)\` in code.
+
+You can also give the grant a status list entry when you issue it (\`credential_status=\` in Python). Then you revoke it on your status list, and every verifier that reads the list hears about it.
+
+## Why a copy cannot pass it on
+
+A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+
+## Try it yourself {#try-replicas}
+
+The [one agent, many copies demo](/demos/replicas/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, save this as a file, and run it with Python. It's [examples/demos/replicas.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/replicas.py), which runs on every change to the repo.
+
+{{demo-snippet:replicas}}
 `,
       },
       {
@@ -6932,6 +7131,117 @@ The [authority freshness demo](/demos/authority-freshness/) shows this step by s
 {{demo-snippet:authority-freshness}}
 `,
       },
+      {
+        id: 'live-cosign',
+        title: 'Live co-sign for serious actions',
+        summary:
+          'Have the authority sign its current state at the moment of one action, and check it anywhere.',
+        body: `
+
+This guide helps you protect your most serious actions, such as moving a large sum. Use it when a saved "all is well" from the authority is not enough.
+
+## How it works
+
+The authority is whoever stands behind your agent. Its group signs its current state at the moment of one action.
+
+1. The verifier makes a fresh **nonce**, a value used only once.
+2. The authority's group signs its state with that nonce, right now. The state holds its counter (the epoch) and its status, such as \`active\` or \`suspended\`.
+3. The verifier checks it with the group's public key.
+
+The verifier accepts a co-sign only when the nonce matches, it is at most 30 seconds old, the group's key signed it, and the status is \`active\`. An old co-sign cannot be used again, because its nonce no longer matches.
+
+You pass your own signing function. So the group key can be a threshold key, where 2 of 3 people must sign.
+
+## In Python
+
+\`\`\`python
+import uuid
+
+from vouch.identity.threshold import ThresholdSigner, generate_key
+from vouch.status.authority import (
+    build_live_authority_cosign,
+    verify_live_authority_cosign,
+)
+
+# The authority's group: any 2 of its 3 people can sign.
+group = generate_key(2, 3)
+two_people = ThresholdSigner(group.shares[:2], group.group_public_key)
+
+nonce = uuid.uuid4().hex          # the verifier makes this for one action
+
+cosign = build_live_authority_cosign(
+    authority_did="did:web:treasury.example.com",
+    authority_epoch=7,
+    status="active",
+    nonce=nonce,
+    sign=two_people.sign,
+)
+
+group_key = group.group_public_key.public_key_multikey
+result = verify_live_authority_cosign(cosign, group_key, expected_nonce=nonce)
+print(result.ok, result.reason)
+
+# The same co-sign, offered for the next action.
+again = verify_live_authority_cosign(cosign, group_key, expected_nonce=uuid.uuid4().hex)
+print(again.ok, again.reason)
+\`\`\`
+
+It prints:
+
+\`\`\`text
+True live co-sign fresh and valid
+False cosign_nonce_mismatch
+\`\`\`
+
+## In TypeScript
+
+(new in the next release)
+
+\`\`\`typescript
+import * as crypto from 'crypto';
+import { buildLiveAuthorityCosign, verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
+
+const group = crypto.generateKeyPairSync('ed25519'); // stands in for your group's key
+const nonce = crypto.randomUUID();
+
+const cosign = await buildLiveAuthorityCosign(
+  { authorityDid: 'did:web:treasury.example.com', authorityEpoch: 7, nonce },
+  (bytes) => new Uint8Array(crypto.sign(null, bytes, group.privateKey)),
+);
+const result = verifyLiveAuthorityCosign(cosign, group.publicKey, { expectedNonce: nonce });
+console.log(result.ok); // true
+\`\`\`
+
+## In other languages
+
+| Language | Make | Check |
+|---|---|---|
+| Go | \`signer.BuildLiveAuthorityCosign\` | \`signer.VerifyLiveAuthorityCosign\` |
+| Rust | \`authority_state::build_live_cosign\` | \`authority_state::verify_live_cosign\` |
+| C++ | \`vouch::build_live_authority_cosign\` | \`vouch::verify_live_authority_cosign\` |
+| .NET | \`LiveCosign.Build\` | \`LiveCosign.Verify\` |
+| Java | \`LiveCosign.build\` | \`LiveCosign.verify\` |
+| Swift | \`LiveCosign.build(authority:epoch:status:nonce:created:sign:)\` | \`LiveCosign.verify(_:groupPublicKey:expectedNonce:maxAgeSeconds:now:)\` |
+
+## Require it in your policy
+
+The \`critical\` tier asks for a live co-sign. You can also set \`authority.requireLiveCosign\` on a tier in the \`freshness\` part of the policy file.
+
+When your verifier has checked a co-sign, pass the answer to the guard in your authority source: \`AuthorityFacts(last_seen_epoch=..., current_status=..., live_cosign_ok=result.ok)\`. A call that needs a co-sign and has none is refused with \`live_cosign_required:tier=critical\`.
+
+## When a co-sign is refused
+
+| Reason | What it means |
+|---|---|
+| \`cosign_nonce_mismatch\` | It was made for another action. Ask for a new one. |
+| \`cosign_stale\` | It is too old. Ask for a new one. |
+| \`cosign_signature_invalid\` | The group's key did not sign it. |
+| \`cosign_status_not_active\` | The authority says its status is not \`active\`. |
+| \`cosign_malformed\` | It is not a complete co-sign. |
+
+See [Authority freshness](/help/#authority-freshness) for the counter and the tiers.
+`,
+      },
     ],
   },
   {
@@ -8998,13 +9308,14 @@ It runs on ROS 2 Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04). Every change to
 
 ## Install and try it {#robotics-ros2-install}
 
-The gate needs \`vouch-protocol\` in the Python that ROS uses. That comes from PyPI. The package itself is copied from the repository into a colcon workspace:
+The gate needs \`vouch-protocol\` in the Python that ROS uses. That comes from PyPI. The package itself is copied from the repository into a colcon workspace, and rosdep installs its ROS dependencies:
 
 \`\`\`bash
-source /opt/ros/jazzy/setup.bash
-python3 -m pip install --break-system-packages vouch-protocol   # Ubuntu 24.04
-mkdir -p ~/robot_ws/src && cp -r integrations/ros2 ~/robot_ws/src/vouch_ros2
-cd ~/robot_ws && rosdep install --from-paths src --ignore-src -y
+source /opt/ros/jazzy/setup.bash    # or humble
+python3 -m pip install --break-system-packages vouch-protocol   # Ubuntu 24.04; leave the flag out on 22.04
+git clone https://github.com/vouch-protocol/vouch.git ~/vouch
+mkdir -p ~/robot_ws/src && cp -r ~/vouch/integrations/ros2 ~/robot_ws/src/vouch_ros2
+cd ~/robot_ws && rosdep update && rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2 && source install/setup.bash
 \`\`\`
 
