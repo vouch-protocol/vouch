@@ -78,7 +78,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           # The number of missing entries only goes down: compare it with main.
-          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+          # No --depth here: it would cut main's history, and the later step that
+          # lists this pull request's commits would then list all of history.
+          git fetch --no-tags origin +main:refs/remotes/origin/main
           python3 scripts/reference/check_features.py
 
       - uses: dtolnay/rust-toolchain@stable

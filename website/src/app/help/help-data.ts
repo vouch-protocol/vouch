@@ -9261,13 +9261,14 @@ It runs on ROS 2 Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04). Every change to
 
 ## Install and try it {#robotics-ros2-install}
 
-The gate needs \`vouch-protocol\` in the Python that ROS uses. That comes from PyPI. The package itself is copied from the repository into a colcon workspace:
+The gate needs \`vouch-protocol\` in the Python that ROS uses. That comes from PyPI. The package itself is copied from the repository into a colcon workspace, and rosdep installs its ROS dependencies:
 
 \`\`\`bash
-source /opt/ros/jazzy/setup.bash
-python3 -m pip install --break-system-packages vouch-protocol   # Ubuntu 24.04
-mkdir -p ~/robot_ws/src && cp -r integrations/ros2 ~/robot_ws/src/vouch_ros2
-cd ~/robot_ws && rosdep install --from-paths src --ignore-src -y
+source /opt/ros/jazzy/setup.bash    # or humble
+python3 -m pip install --break-system-packages vouch-protocol   # Ubuntu 24.04; leave the flag out on 22.04
+git clone https://github.com/vouch-protocol/vouch.git ~/vouch
+mkdir -p ~/robot_ws/src && cp -r ~/vouch/integrations/ros2 ~/robot_ws/src/vouch_ros2
+cd ~/robot_ws && rosdep update && rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2 && source install/setup.bash
 \`\`\`
 
