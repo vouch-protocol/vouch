@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 
 import styles from './DelegationDemos.module.css';
+import CheckGrants from './CheckGrants';
 import { tamperLastGrant, verifyAction, type Core, type Verdict } from './chain';
 import fixtures from './fixtures.json';
 
@@ -340,7 +341,8 @@ function Delegation() {
 
 export default function DelegationDemos() {
   return (
-    <section id="delegation-chain" className="scroll-mt-24">
+    <>
+    <section id="delegation-chain" className="border-b border-rule scroll-mt-24">
       <div className="container-wide py-16">
         <div className="section-heading">
           <span className="num">§ I</span>
@@ -353,5 +355,16 @@ export default function DelegationDemos() {
         <Delegation />
       </div>
     </section>
+    <section id="check-before-signing" className="scroll-mt-24">
+      <div className="container-wide py-16">
+        <div className="section-heading">
+          <span className="num">§ II</span>
+          <h2>Check a chain before you sign under it</h2>
+        </div>
+        <p className="eyebrow mb-6">No private key, nothing signed · check_parent_grants</p>
+        <CheckGrants />
+      </div>
+    </section>
+    </>
   );
 }
