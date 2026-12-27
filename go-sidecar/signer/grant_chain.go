@@ -46,6 +46,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
@@ -264,6 +265,23 @@ func presentedChainProblem(credentials []map[string]any) (int, string) {
 	i, _ := pair[0].(float64)
 	reason, _ := pair[1].(string)
 	return int(i), reason
+}
+
+// grantResourceProblem says why a grant for resource would cover less than
+// its maker means, with the fix, or "". In a grant * and ** are ordinary
+// characters, so a grant for reports/** covers only that text and never
+// reports/q3. Wildcards belong in policy rules. A grant already covers
+// everything under its resource, so the fix is what stands before the first *.
+func grantResourceProblem(resource string) (string, error) {
+	if !strings.Contains(resource, "*") {
+		return "", nil
+	}
+	ok, err := grantRule(map[string]any{"fn": "grantResourceProblem", "resource": resource})
+	if err != nil {
+		return "", err
+	}
+	s, _ := ok.(string)
+	return s, nil
 }
 
 // isGrantIntent reports whether an intent names a delegatee (a grant).
