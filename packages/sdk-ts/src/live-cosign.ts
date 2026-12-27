@@ -89,6 +89,18 @@ function timeText(value: Date | string, name: string): string {
  * Make a live co-sign. `sign` gets the bytes to sign and gives back a 64-byte
  * Ed25519 signature.
  *
+ * @example
+ * ```ts
+ * import * as crypto from 'crypto';
+ * import { buildLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
+ *
+ * const group = crypto.generateKeyPairSync('ed25519').privateKey;
+ * const cosign = await buildLiveAuthorityCosign(
+ *   { authorityDid: 'did:web:treasury.example.com', authorityEpoch: 7, nonce: 'the-verifier-nonce' },
+ *   (bytes) => new Uint8Array(crypto.sign(null, bytes, group)),
+ * );
+ * ```
+ *
  * @throws Error the status is not one of the five, the epoch is not a whole
  *   number from 0 to 2^53 - 1, `sign` fails, or it gives no 64-byte signature.
  */
@@ -134,6 +146,14 @@ function rawKey(key: Uint8Array | crypto.KeyObject): Uint8Array | null {
 /**
  * Check a live co-sign against the group's Ed25519 public key (32 raw bytes or
  * a `KeyObject`). Anything malformed is a no, never an error.
+ *
+ * @example
+ * ```ts
+ * import { verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
+ *
+ * const result = verifyLiveAuthorityCosign(cosign, groupPublicKey, { expectedNonce: 'the-verifier-nonce' });
+ * if (!result.ok) throw new Error(`refused: ${result.reason}`);
+ * ```
  */
 export function verifyLiveAuthorityCosign(
   cosign: unknown,

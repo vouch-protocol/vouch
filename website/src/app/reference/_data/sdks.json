@@ -222,6 +222,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "DidWebvhLog",
+          "kind": "record",
+          "summary": "A new did:webvh DID and the log to host for it.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/DidWebvh.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "DidWebvh",
+          "kind": "class",
+          "summary": "Making a did:webvh DID (DIF did:webvh v1.0).",
+          "members": [
+            {
+              "signature": "public static DidWebvhLog CreateLog(byte[] seed, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)",
+              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte seed, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. domain is example.com or example.com:8443. Without a path the log goes under /.well-known/. now is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log. Host `DidWebvhLog.Log` at `DidWebvhLog.Url`."
+            },
+            {
+              "signature": "public static DidWebvhLog CreateLog(VouchAgent identity, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)",
+              "summary": "`CreateLog(byte[], string, IEnumerable{string}?, DateTimeOffset?)` with the key of identity. Its own DID is not used: the did:webvh DID is a new one for the same key."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/DidWebvh.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Call",
           "kind": "record",
           "summary": "One call, as the guard sees it. Fill it in from the request itself, never from the credential.",
@@ -548,6 +573,35 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "LiveCosignResult",
+          "kind": "record",
+          "summary": "What `LiveCosign.Verify` found.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/LiveCosign.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LiveCosign",
+          "kind": "class",
+          "summary": "A live authority co-sign: for a critical action, the authority's quorum signs its current state at the moment of that one action. Wire a FROST group's signer in as the sign function, so the quorum must be reachable and willing right now. Its signature is a plain Ed25519 signature, so the verifier needs no FROST code. The same rules as the Python reference (build_live_authority_cosign, verify_live_authority_cosign).",
+          "members": [
+            {
+              "signature": "public const long DefaultMaxAgeSeconds = 30",
+              "summary": "How old a co-sign may be, in seconds, when nothing is said."
+            },
+            {
+              "signature": "public static string Build(string authorityDid, long authorityEpoch, Func<byte[], byte[]> sign, string status = \"active\", string? nonce = null, DateTimeOffset? created = null)",
+              "summary": "Make a live co-sign. sign gets the bytes to sign and gives back the 64-byte Ed25519 signature. nonce binds it to one action: use the nonce the verifier challenged you with. Left out, a fresh one is made. Returns the co-sign as JSON."
+            },
+            {
+              "signature": "public static LiveCosignResult Verify(string cosignJson, byte[] groupPublicKey, string expectedNonce, long maxAgeSeconds = DefaultMaxAgeSeconds, DateTimeOffset? now = null)",
+              "summary": "Check a live co-sign for a critical action: the nonce you challenged with (so an old co-sign cannot be replayed), its age (at most maxAgeSeconds, and not from the future), the signature under the 32-byte groupPublicKey, and an active status. Anything malformed is a no, never an exception. Feed `LiveCosignResult.Ok` to the Authority Freshness check."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/LiveCosign.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyException",
           "kind": "class",
           "summary": "A policy cannot be used, so nothing starts on it. `Exception.Message` has one line for each problem.",
@@ -633,6 +687,53 @@
           ],
           "file": "sdks/dotnet/VouchCore/ReplayStore.cs",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.IssueReplica` can also say.",
+          "members": [
+            {
+              "signature": "public AgentIdentity? Replica",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": "How long the grant lasts, in seconds. Left out, one day."
+            },
+            {
+              "signature": "public string? CredentialStatus",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Replica.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaIdentity",
+          "kind": "record",
+          "summary": "A replica identity and the grant it acts under.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/Replica.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public const int DefaultReplicaSeconds = 86400",
+              "summary": "How long a replica grant lasts when nothing is said: one day.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public ReplicaIdentity IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `ReplicaIdentity.Grant` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long).",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Replica.cs"
         },
         {
           "name": "RevokeResult",
@@ -2614,7 +2715,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 548,
+      "memberCount": 558,
       "undocumented": 67
     },
     {
@@ -2938,6 +3039,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "DidWebvh",
+          "kind": "class",
+          "summary": "Making a did:webvh DID (DIF did:webvh v1.0).",
+          "members": [
+            {
+              "signature": "public static final class Created",
+              "summary": "A new did:webvh DID and the log to host for it."
+            },
+            {
+              "signature": "public static Created createLog(byte[] seed, String domain, List<String> path, Instant now)",
+              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte `seed`, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. `domain` is `example.com` or `example.com:8443`. With a null or empty `path` the log goes under `/.well-known/`. `now` (null: now) is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log.\n\n(the message starts with the code, such as `invalidDid`), or the seed is not 32 bytes"
+            },
+            {
+              "signature": "public static Created createLog(byte[] seed, String domain)",
+              "summary": "`#createLog(byte[], String, List, Instant)` with no path, now."
+            },
+            {
+              "signature": "public static Created createLog(VouchAgent identity, String domain, List<String> path, Instant now)",
+              "summary": "`#createLog(byte[], String, List, Instant)` with the key of `identity`. Its own DID is not used: the did:webvh DID is a new one for the same key."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/DidWebvh.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Guard",
           "kind": "class",
           "summary": "Decides whether one call may run, from one `Policy`. The caller sends a signed credential with the call. The guard checks who signed it, that it is for exactly this call, that it is still good, that the rules allow it, and that it was not used before.\n\nA guard refuses whenever something goes wrong, and it writes one line to the log for each decision. Make one guard and use it from every thread.",
@@ -3137,6 +3263,39 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/GuardReason.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LiveCosign",
+          "kind": "class",
+          "summary": "A live authority co-sign: for a critical action, the authority's quorum signs its current state at the moment of that one action. Wire a FROST group's signer in as the sign function, so the quorum must be reachable and willing right now. Its signature is a plain Ed25519 signature, so the verifier needs no FROST code. The same rules as the Python reference (`build_live_authority_cosign`, `verify_live_authority_cosign`).",
+          "members": [
+            {
+              "signature": "public static final long DEFAULT_MAX_AGE_SECONDS = 30",
+              "summary": "How old a co-sign may be, in seconds, when nothing is said."
+            },
+            {
+              "signature": "public static final class Result",
+              "summary": "What `#verify` found."
+            },
+            {
+              "signature": "public static String build(String authorityDid, long authorityEpoch, Function<byte[], byte[]> sign)",
+              "summary": "`#build(String, long, Function, String, String, Instant)` with an active status, a fresh nonce, made now."
+            },
+            {
+              "signature": "public static String build(String authorityDid, long authorityEpoch, Function<byte[], byte[]> sign, String status, String nonce, Instant created)",
+              "summary": "Make a live co-sign. `sign` gets the bytes to sign and gives back the 64-byte Ed25519 signature. `nonce` binds it to one action: use the nonce the verifier challenged you with. Null or empty makes a fresh one. `created` null is now. Returns the co-sign as JSON.\n\nto 2^53 - 1, or a sign function that failed or gave no 64-byte signature"
+            },
+            {
+              "signature": "public static Result verify(String cosignJson, byte[] groupPublicKey, String expectedNonce)",
+              "summary": "`#verify(String, byte[], String, long, Instant)` with the default age limit, now."
+            },
+            {
+              "signature": "public static Result verify(String cosignJson, byte[] groupPublicKey, String expectedNonce, long maxAgeSeconds, Instant now)",
+              "summary": "Check a live co-sign for a critical action: the nonce you challenged with (so an old co-sign cannot be replayed), its age (at most `maxAgeSeconds`, and not from the future), the signature under the 32-byte `groupPublicKey`, and an active status. Anything malformed is a no, never an exception."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/LiveCosign.java",
           "newIn": "4.5.0"
         },
         {
@@ -3384,6 +3543,44 @@
           "summary": "Remembers the credentials a `Guard` has accepted, so that each one is good for one call. Servers that share their work must share one store. Write one over a database your servers already use, such as Redis, or use `MemoryReplayStore` for a single process.",
           "members": [],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplayStore.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Replica",
+          "kind": "class",
+          "summary": "A replica identity and the grant it acts under.",
+          "members": [
+            {
+              "signature": "public AgentIdentity identity()",
+              "summary": "The replica's own identity, with its own DID."
+            },
+            {
+              "signature": "public String grant()",
+              "summary": "The replica grant, as JSON. The replica signs with it as its parent credential."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Replica.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent#issueReplica(String, String, String, ReplicaOptions)` can also say.",
+          "members": [
+            {
+              "signature": "public ReplicaOptions replica(AgentIdentity value)",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public ReplicaOptions validSeconds(int value)",
+              "summary": "How long the grant lasts, in seconds. Left out, one day."
+            },
+            {
+              "signature": "public ReplicaOptions credentialStatus(String value)",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplicaOptions.java",
           "newIn": "4.5.0"
         },
         {
@@ -4118,6 +4315,21 @@
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
               "summary": "`#delegate(String, String, String, String)`, and more about it.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public static final int DEFAULT_REPLICA_SECONDS = 86400",
+              "summary": "How long a replica grant lasts when nothing is said: one day.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `Replica#grant()` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\nstatus entry is not a JSON object or list, or the core refuses to sign",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final Replica issueReplica(String action, String target, String resource)",
+              "summary": "`#issueReplica(String, String, String, ReplicaOptions)` with a fresh did:key replica, for one day.",
               "newIn": "4.5.0"
             },
             {
@@ -5292,7 +5504,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 584,
+      "memberCount": 602,
       "undocumented": 51
     },
     {
@@ -5498,6 +5710,23 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Accountability.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "DidWebvh",
+          "kind": "enum",
+          "summary": "Making a new did:webvh identity: its DID and the first entry of its log, signed with an Ed25519 key (DIF did:webvh v1.0, \"Create (Register)\").\n\nHost the log at the `url` it gives. The same key, domain, path and time always give the same DID and the same log. To check a log you fetched, use `Vouch/verifyDidWebvhLog(_:)`. Updates and key rotation are left to the DIF did:webvh tools.",
+          "members": [
+            {
+              "signature": "public static func createLog(seed: Data, domain: String, path: [String] = [], now: Date = Date()) throws -> Created",
+              "summary": "Create a did:webvh DID for the Ed25519 key of `seed` (32 bytes).\n\n`domain` is `example.com`, or `example.com:8443` with a port. `path` is the path segments (`[\"dids\", \"issuer\"]`); with none the log goes under `/.well-known/`. `now` is the entry's time, cut to whole seconds.\n\nThrows `Refused` when the domain or path breaks a did:webvh rule, and a core error when the seed is not 32 bytes."
+            },
+            {
+              "signature": "public static func createLog(identity: VouchAgent, domain: String, path: [String] = [], now: Date = Date()) throws -> Created",
+              "summary": "Create a did:webvh DID for the key of `identity` (its own DID is not used). An identity whose key is held elsewhere cannot."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/DidWebvh.swift",
           "newIn": "4.5.0"
         },
         {
@@ -5770,6 +5999,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "LiveCosign",
+          "kind": "enum",
+          "summary": "A live authority co-sign: an authority's quorum signs its current state at the moment of one action, for the `critical` tier.\n\nMaking one: `build(authority:epoch:status:nonce:created:sign:)` hands your `sign` function the bytes to sign. Wire a FROST group's signer there, so the quorum must be reachable and willing right now. Its aggregate is a plain Ed25519 signature, so the verifier needs no FROST code.\n\nChecking one: `verify(_:groupPublicKey:expectedNonce:maxAgeSeconds:now:)` checks the nonce you challenged with (so an old co-sign cannot be used again), the age, the signature under the group key and an active status. Feed `ok` to Authority Freshness as `liveCosignOk`.",
+          "members": [
+            {
+              "signature": "public static let type = \"AuthorityStateCosign\"",
+              "summary": "The type a live co-sign carries."
+            },
+            {
+              "signature": "public static let defaultMaxAgeSeconds: Int64 = 30",
+              "summary": "How old a co-sign may be when nothing is said, in seconds."
+            },
+            {
+              "signature": "public static func build(authority: String, epoch: Int64, status: String = \"active\", nonce: String? = nil, created: Date = Date(), sign: (Data) throws -> Data) throws -> String",
+              "summary": "Make a live co-sign. `sign` gets the bytes to sign and returns a 64-byte Ed25519 signature. `nonce` binds the co-sign to one action: the verifier gives the nonce it challenged with. Left out, a fresh one is made. `created` is written in whole seconds. Returns the co-sign as JSON text.\n\nThrows when the status is not one of the five, the epoch is not a whole number from 0 to 2^53 - 1, `sign` throws, or it gives no 64-byte signature."
+            },
+            {
+              "signature": "public static func verify(_ cosignJson: String, groupPublicKey: Data, expectedNonce: String, maxAgeSeconds: Int64 = defaultMaxAgeSeconds, now: Date = Date()) -> Result",
+              "summary": "Check a live co-sign (JSON text) against the group's 32-byte Ed25519 public key. Anything malformed is a no, never an error."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/LiveCosign.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyError",
           "kind": "struct",
           "summary": "A policy that cannot be used. It lists every problem, one per line.",
@@ -5863,6 +6117,44 @@
           ],
           "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/issueReplica(action:target:resource:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var replica: VouchAgent?",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public var validSeconds: Int64",
+              "summary": "How long the grant lasts, in seconds. One day when left out."
+            },
+            {
+              "signature": "public var credentialStatus: String?",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            },
+            {
+              "signature": "public init(replica: VouchAgent? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Replica.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func issueReplica(action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()) throws -> (replica: VouchAgent, grant: String)",
+              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. It signs with the grant as its `parentCredential`. It cannot hand the grant on: every verifier refuses that (`replica_chain_too_long`).\n\nThe grant is signed by this identity alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Replica.swift"
         },
         {
           "name": "RevokeResult",
@@ -7902,8 +8194,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 538,
-      "undocumented": 98
+      "memberCount": 549,
+      "undocumented": 99
     }
   ],
   "released": {

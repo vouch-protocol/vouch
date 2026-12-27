@@ -124,6 +124,8 @@ fn every_shared_verify_case() {
     }
 }
 
+/// A fresh nonce needs a random source, which a `no_std` build does not have.
+#[cfg(feature = "std")]
 #[test]
 fn a_fresh_nonce_is_made_when_none_is_given() {
     let created = parse_protocol_time_ns("2026-08-02T10:00:00Z").unwrap();
