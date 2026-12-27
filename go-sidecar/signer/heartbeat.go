@@ -615,6 +615,8 @@ func (b *beatsState) beat(target HeartbeatTarget) string {
 		b.resend = true
 		return "the heartbeat was not delivered: " + err.Error()
 	}
+	// Until the answer is read as accepted, the next beat sends this one again.
+	b.resend = true
 	outcome, resend, problem, err := b.session.readAnswer(answer)
 	if err != nil {
 		return err.Error()

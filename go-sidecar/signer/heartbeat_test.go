@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -635,6 +636,41 @@ type failingTarget struct{}
 func (failingTarget) DID() string { return "did:web:vitals.example.com" }
 func (failingTarget) Answer(any) (map[string]any, error) {
 	return nil, errors.New("no network here")
+}
+
+// unreadableTarget answers with something no SDK can read, and keeps the
+// interval of each heartbeat it was sent.
+type unreadableTarget struct {
+	mu   sync.Mutex
+	seen []any
+}
+
+func (*unreadableTarget) DID() string { return "did:web:vitals.example.com" }
+func (u *unreadableTarget) Answer(heartbeat any) (map[string]any, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.seen = append(u.seen, heartbeat.(map[string]any)["interval_index"])
+	return map[string]any{"ok": false, "score": math.NaN()}, nil
+}
+
+func TestHeartbeatWithAnUnreadableAnswerIsSentAgain(t *testing.T) {
+	a := newHeartbeatAgent(t)
+	target := &unreadableTarget{}
+	if err := a.StartHeartbeats(target, 30*time.Millisecond, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(140 * time.Millisecond)
+	a.StopHeartbeats()
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	if len(target.seen) < 3 {
+		t.Fatalf("only %d heartbeats", len(target.seen))
+	}
+	for _, s := range target.seen {
+		if !reflect.DeepEqual(s, target.seen[0]) {
+			t.Fatalf("the timer moved on: %v", target.seen)
+		}
+	}
 }
 
 func TestHeartbeatTimerTellsProblems(t *testing.T) {

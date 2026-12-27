@@ -114,7 +114,9 @@ pub fn vitals_dids(did: &str, to: &Value) -> Result<Vec<String>> {
         }
     }
     if !(1..=MAX_AUDIENCE).contains(&dids.len()) {
-        return Err(no(format!("to must name 1 to {MAX_AUDIENCE} vitals services")));
+        return Err(no(format!(
+            "to must name 1 to {MAX_AUDIENCE} vitals services"
+        )));
     }
     if dids.iter().any(|d| d == did) {
         return Err(no(self_message(did)));
@@ -148,8 +150,7 @@ pub struct Collector {
 
 impl Collector {
     fn add_resource(&mut self, resource: &str) {
-        if self.resources.iter().any(|r| r == resource) || self.more.iter().any(|r| r == resource)
-        {
+        if self.resources.iter().any(|r| r == resource) || self.more.iter().any(|r| r == resource) {
             return;
         }
         if self.resources.len() < DEFAULT_MAX_RESOURCES {
@@ -255,12 +256,16 @@ impl LineageFile {
                 _ => {}
             }
         }
-        self.text =
-            Some(dumps_with(&Value::Object(self.data.clone()), FILE_STYLE, None).unwrap_or_default());
+        self.text = Some(
+            dumps_with(&Value::Object(self.data.clone()), FILE_STYLE, None).unwrap_or_default(),
+        );
     }
 
     fn head(&self) -> Option<String> {
-        self.data.get("head").and_then(Value::as_str).map(str::to_string)
+        self.data
+            .get("head")
+            .and_then(Value::as_str)
+            .map(str::to_string)
     }
 
     fn genesis(&self) -> bool {
@@ -340,6 +345,42 @@ pub enum SigningFor {
     DropPending,
 }
 
+/// What an agent remembers of one heartbeat it signed: its content and the
+/// times it was dated.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SignedNote {
+    pub digest: String,
+    pub interval: u64,
+    pub first: i64,
+    pub last: i64,
+}
+
+/// The most signed heartbeats a session remembers.
+const MAX_SIGNED_REMEMBERED: usize = 64;
+
+/// One refusal reason as it is read and shown: cut to 200 characters, each
+/// character that does not print written as its escape, so it can never
+/// look like a log line of its own.
+fn reason_text(reason: &str) -> String {
+    let mut out = String::new();
+    for c in reason.chars().take(200) {
+        if crate::py_printable::is_printable(c) {
+            out.push(c);
+            continue;
+        }
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) <= 0xff => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) <= 0xffff => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push_str(&format!("\\U{:08x}", c as u32)),
+        }
+    }
+    out
+}
+
 /// A heartbeat that waits for the host's signature.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -377,6 +418,13 @@ pub struct AgentSession {
     pub sent_reveals: Vec<String>,
     /// The last heartbeat built, as sent.
     pub pending: Value,
+    /// The heartbeats of this session this agent signed, oldest first.
+    #[serde(default)]
+    pub signed_notes: Vec<SignedNote>,
+    /// Heartbeats below this interval may have been let go from
+    /// `signed_notes`.
+    #[serde(default)]
+    pub forgotten_below: u64,
     pub lineage: Option<LineageFile>,
     pub signing: Option<Signing>,
 }
@@ -477,14 +525,13 @@ impl AgentSession {
                     ))
                 })? as usize,
         };
-        let authority_epoch = match members.get("authorityEpoch") {
-            None | Some(Value::Null) => None,
-            Some(v) => Some(
-                v.as_u64()
-                    .filter(|n| *n <= MAX_SAFE_INTEGER)
-                    .ok_or_else(|| no("authority_epoch must be a whole number from 0 to 2^53 - 1"))?,
-            ),
-        };
+        let authority_epoch =
+            match members.get("authorityEpoch") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_u64().filter(|n| *n <= MAX_SAFE_INTEGER).ok_or_else(
+                    || no("authority_epoch must be a whole number from 0 to 2^53 - 1"),
+                )?),
+            };
         let mut predecessor = members.get("predecessor").cloned().unwrap_or(Value::Null);
         if !predecessor.is_null() {
             if let Some(problem) = predecessor_problem(&predecessor) {
@@ -511,6 +558,8 @@ impl AgentSession {
             canary_commitment: None,
             sent_reveals: Vec::new(),
             pending: Value::Null,
+            signed_notes: Vec::new(),
+            forgotten_below: 0,
             lineage: None,
             signing: None,
         };
@@ -584,9 +633,10 @@ impl AgentSession {
                 let Value::String(action) = action else {
                     return Err(no("action_bytes must be bytes"));
                 };
-                next.actions.push(crate::merkle::encode_multibase(
-                    &crate::merkle::hash_leaf(action.as_bytes()),
-                ));
+                next.actions
+                    .push(crate::merkle::encode_multibase(&crate::merkle::hash_leaf(
+                        action.as_bytes(),
+                    )));
             }
         }
         if let Some(leaves) = members.get("leafHashes") {
@@ -594,7 +644,9 @@ impl AgentSession {
                 .as_array()
                 .ok_or_else(|| no("leafHashes must be a list"))?
             {
-                let text = leaf.as_str().ok_or_else(|| no("leafHashes must be a list"))?;
+                let text = leaf
+                    .as_str()
+                    .ok_or_else(|| no("leafHashes must be a list"))?;
                 crate::merkle::decode_hash(text)
                     .ok_or_else(|| no("each leaf hash must be 'u' and 43 base64url characters"))?;
                 next.actions.push(text.to_string());
@@ -647,7 +699,10 @@ impl AgentSession {
             }
         }
         if let Some(samples) = members.get("drift") {
-            for d in samples.as_array().ok_or_else(|| no("drift must be a list"))? {
+            for d in samples
+                .as_array()
+                .ok_or_else(|| no("drift must be a list"))?
+            {
                 next.collector
                     .add_drift(d.as_f64().ok_or_else(|| no("drift must be a number"))?)?;
             }
@@ -688,7 +743,9 @@ impl AgentSession {
         match (&self.canary_commitment, reveal) {
             (None, None) => {}
             (None, Some(_)) => {
-                return Err(no("the first heartbeat of a session shows no canary secret"))
+                return Err(no(
+                    "the first heartbeat of a session shows no canary secret",
+                ))
             }
             (Some(_), None) => {
                 return Err(no(
@@ -713,7 +770,8 @@ impl AgentSession {
             crate::merkle::compute_action_merkle_root::<&[u8]>(&[])
         } else {
             crate::merkle::encode_multibase(
-                &crate::merkle::root_from_leaf_hashes(&leaves).ok_or_else(|| no("no action root"))?,
+                &crate::merkle::root_from_leaf_hashes(&leaves)
+                    .ok_or_else(|| no("no action root"))?,
             )
         };
         let digest = self.collector.digest()?;
@@ -854,14 +912,130 @@ impl AgentSession {
                 if wire.get("interval_index").and_then(Value::as_u64) == Some(0) {
                     self.remember_opening(&wire);
                 }
+                self.note_signed(&wire);
                 self.pending = Value::Object(wire.clone());
             }
             SigningFor::Resend | SigningFor::DropPending => {
+                self.note_signed(&wire);
                 self.pending = Value::Object(wire.clone());
             }
             SigningFor::OpeningResend => {}
         }
         Ok(wire)
+    }
+
+    fn note_signed(&mut self, wire: &Map<String, Value>) {
+        let signed = strip_sidecars(wire);
+        let digest = heartbeat_request::content_digest(&signed, true);
+        let when = signed
+            .get("issued_at")
+            .and_then(Value::as_str)
+            .and_then(|t| whole_seconds(t).ok())
+            .unwrap_or(0);
+        let interval = signed
+            .get("interval_index")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let note = match self.signed_notes.iter().position(|n| n.digest == digest) {
+            Some(at) => {
+                let mut note = self.signed_notes.remove(at);
+                note.first = note.first.min(when);
+                note.last = note.last.max(when);
+                note
+            }
+            None => SignedNote {
+                digest,
+                interval,
+                first: when,
+                last: when,
+            },
+        };
+        self.signed_notes.push(note);
+        while self.signed_notes.len() > MAX_SIGNED_REMEMBERED {
+            let old = self.signed_notes.remove(0);
+            self.forgotten_below = self.forgotten_below.max(old.interval + 1);
+        }
+    }
+
+    /// False only when this session surely never made `heartbeat`.
+    fn may_have_signed(&self, heartbeat: &Map<String, Value>) -> bool {
+        if heartbeat.get("session_id").and_then(Value::as_str) != Some(self.session_id.as_str()) {
+            return true;
+        }
+        let digest = heartbeat_request::content_digest(heartbeat, true);
+        let Some(note) = self.signed_notes.iter().find(|n| n.digest == digest) else {
+            return heartbeat
+                .get("interval_index")
+                .and_then(Value::as_u64)
+                .is_some_and(|i| i < self.forgotten_below);
+        };
+        issued_of(&Value::Object(heartbeat.clone()))
+            .is_some_and(|when| note.first <= when && when <= note.last)
+    }
+
+    /// True when `evidence` holds a heartbeat of the session of `sent` that
+    /// verifies under the agent's own key and that this session never
+    /// signed: only another holder of the key can have made it.
+    fn proves_second_key(&self, sent: &Map<String, Value>, evidence: &Value) -> bool {
+        let Ok(key) = crate::multikey::decode(&self.public_key) else {
+            return false;
+        };
+        let items = evidence.as_array().map(Vec::as_slice).unwrap_or_default();
+        items
+            .iter()
+            .take(heartbeat_request::MAX_EVIDENCE_ITEMS)
+            .any(|item| {
+                // Rough size first, so a large answer is never parsed or hashed.
+                let Some(members) = item.as_object().filter(|_| {
+                    heartbeat_request::fits(
+                        item,
+                        2 * heartbeat_request::MAX_EVIDENCE_BYTES,
+                        heartbeat_request::FITS_DEPTH,
+                    )
+                }) else {
+                    return false;
+                };
+                let signed = strip_sidecars(members);
+                heartbeat_request::shape_problem(&Value::Object(signed.clone())).is_none()
+                    && signed.get("subject_did") == sent.get("subject_did")
+                    && signed.get("session_id") == sent.get("session_id")
+                    && heartbeat_request::signature_precheck(&signed, &self.did).is_none()
+                    && heartbeat_request::signature_verifies(&signed, &key.raw_key)
+                    && !self.may_have_signed(&signed)
+            })
+    }
+
+    /// What this agent reads in a freeze answer's equivocation proof:
+    /// `key_copy_proven`, `key_copy_or_lineage_lost`, `lineage_bug` or
+    /// `unproven`, as the reference's `freeze_verdict`.
+    fn freeze_verdict(&self, proof: &Value) -> &'static str {
+        if proof.get("agent").and_then(Value::as_str) != Some(self.did.as_str()) {
+            return "unproven";
+        }
+        let Ok(key) = crate::multikey::decode(&self.public_key) else {
+            return "unproven";
+        };
+        if !crate::lineage::verify_equivocation_proof(proof, &key.raw_key).valid {
+            return "unproven";
+        }
+        if self.opening_digests.is_empty() {
+            return "key_copy_or_lineage_lost";
+        }
+        let mine = proof
+            .get("heartbeats")
+            .and_then(Value::as_array)
+            .is_some_and(|beats| {
+                beats.iter().all(|b| {
+                    b.as_object()
+                        .and_then(opening_digest)
+                        .is_some_and(|d| self.opening_digests.contains(&d))
+                })
+            });
+        if mine {
+            "lineage_bug"
+        } else {
+            "key_copy_proven"
+        }
     }
 
     fn remember_opening(&mut self, wire: &Map<String, Value>) {
@@ -873,7 +1047,9 @@ impl AgentSession {
         let openings: Vec<Value> = self
             .recent_openings
             .iter()
-            .filter(|o| o.get("session_id").and_then(Value::as_str) != Some(self.session_id.as_str()))
+            .filter(|o| {
+                o.get("session_id").and_then(Value::as_str) != Some(self.session_id.as_str())
+            })
             .cloned()
             .collect();
         let mut openings = tail(&openings, MAX_LINEAGE_LINKS);
@@ -906,6 +1082,8 @@ impl AgentSession {
         self.interval_index = 0;
         self.pending = Value::Null;
         self.sent_reveals.clear();
+        self.signed_notes.clear();
+        self.forgotten_below = 0;
         self.signing = None;
         Ok(())
     }
@@ -972,7 +1150,10 @@ impl AgentSession {
         wanted.sort();
         let mut current: Vec<String> = match &self.audience {
             Value::String(d) => vec![d.clone()],
-            Value::Array(list) => list.iter().filter_map(|d| d.as_str().map(str::to_string)).collect(),
+            Value::Array(list) => list
+                .iter()
+                .filter_map(|d| d.as_str().map(str::to_string))
+                .collect(),
             _ => Vec::new(),
         };
         current.sort();
@@ -993,7 +1174,7 @@ impl AgentSession {
         let Some(opening) = head.get("opening").filter(|o| o.is_object()) else {
             return false;
         };
-        if crate::heartbeat_lineage::checked_link(opening, &self.did, &self.public_key).is_none() {
+        if !crate::heartbeat_lineage::opening_signed_by(opening, &self.did, &self.public_key) {
             return false;
         }
         opening
@@ -1015,9 +1196,16 @@ impl AgentSession {
     /// `newSession`, `keyCopy`, `chainBroken` or `refused`; `resend` says
     /// whether the next beat sends the same heartbeat again; `problem` is
     /// null or what went wrong, in plain words.
-    pub fn read_answer(&mut self, answer: &Value, new_session_id: &str) -> Result<Map<String, Value>> {
+    pub fn read_answer(
+        &mut self,
+        answer: &Value,
+        new_session_id: &str,
+    ) -> Result<Map<String, Value>> {
         let sent = self.pending.as_object().cloned().unwrap_or_default();
-        let sent_session = sent.get("session_id").and_then(Value::as_str).map(str::to_string);
+        let sent_session = sent
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let outcome = |outcome: &str, resend: bool, problem: Option<String>| {
             let mut out = Map::new();
             out.insert("outcome".into(), json!(outcome));
@@ -1035,22 +1223,42 @@ impl AgentSession {
         let reasons: Vec<String> = answer
             .get("reasons")
             .and_then(Value::as_array)
-            .map(|list| list.iter().take(8).filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|list| {
+                list.iter()
+                    .take(8)
+                    .filter_map(Value::as_str)
+                    .map(reason_text)
+                    .collect()
+            })
             .unwrap_or_default();
         let has = |name: &str| reasons.iter().any(|r| r == name);
         let listed = reasons.join(", ");
         let words = answer
             .get("words")
             .and_then(Value::as_str)
-            .map(str::to_string)
+            .map(reason_text)
             .unwrap_or_else(|| crate::heartbeat_vitals::refusal_words(&reasons));
         if has("agent_frozen") {
+            let proof = answer.get("equivocation").unwrap_or(&Value::Null);
+            let meaning = match self.freeze_verdict(proof) {
+                "key_copy_proven" => {
+                    "a second holder of this agent's key opened a session (proven): rotate the key"
+                }
+                "key_copy_or_lineage_lost" => {
+                    "a key copy, or this agent lost its lineage: the proof holds, and this agent \
+                     keeps no record of the openings it signed"
+                }
+                "lineage_bug" => {
+                    "both openings in the proof are this agent's own: it lost track of its own \
+                     sessions"
+                }
+                _ => "the answer shows no proof that holds under this agent's key",
+            };
             return Ok(outcome(
                 "keyCopy",
                 true,
                 Some(format!(
-                    "A vitals service froze this agent (agent_frozen): a second holder of the \
-                     agent's key may have opened a session. Rotate the key. ({listed})"
+                    "a vitals service froze this agent (agent_frozen): {meaning}"
                 )),
             ));
         }
@@ -1070,7 +1278,12 @@ impl AgentSession {
         let lineage: Vec<&str> = reasons
             .iter()
             .map(String::as_str)
-            .filter(|r| matches!(*r, "predecessor_mismatch" | "predecessor_lapsed" | "lineage_required"))
+            .filter(|r| {
+                matches!(
+                    *r,
+                    "predecessor_mismatch" | "predecessor_lapsed" | "lineage_required"
+                )
+            })
             .collect();
         if !lineage.is_empty() {
             let head = answer
@@ -1126,26 +1339,36 @@ impl AgentSession {
             ));
         }
         if has("canary_chain_broken") {
-            return Ok(outcome(
-                "chainBroken",
-                true,
-                Some(format!(
-                    "The vitals service holds this session's canary chain broken: a second copy \
-                     of the agent's key may be sending heartbeats in it. Someone should look at \
-                     it; no new session starts on its own. ({listed})"
-                )),
-            ));
+            let evidence = answer.get("evidence").unwrap_or(&Value::Null);
+            let problem = if self.proves_second_key(&sent, evidence) {
+                format!(
+                    "the vitals service holds this session's canary chain broken and shows a \
+                     heartbeat signed with this agent's key that this agent never signed: a \
+                     second copy of the key is sending heartbeats in this session: {listed}"
+                )
+            } else {
+                format!(
+                    "the vitals service answered that this session's canary chain is broken, but \
+                     the claim could not be checked: it shows no heartbeat signed with this \
+                     agent's key that this agent never signed: {listed}"
+                )
+            };
+            return Ok(outcome("chainBroken", true, Some(problem)));
         }
         let lapsed = reasons.iter().any(|r| {
-            matches!(r.as_str(), "session_lapsed" | "missed_heartbeats_unverifiable")
-                || r.starts_with("missed_heartbeats:")
+            matches!(
+                r.as_str(),
+                "session_lapsed" | "missed_heartbeats_unverifiable"
+            ) || r.starts_with("missed_heartbeats:")
         });
         if lapsed && sent_session.as_deref() == Some(self.session_id.as_str()) {
             self.new_session(new_session_id, None)?;
             return Ok(outcome(
                 "newSession",
                 false,
-                Some(format!("{words} A new session starts at the next heartbeat.")),
+                Some(format!(
+                    "{words} A new session starts at the next heartbeat."
+                )),
             ));
         }
         Ok(outcome("refused", true, Some(words)))
@@ -1279,7 +1502,9 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
         }
         Some("follow") => session.follow(text("sessionId")?)?,
         Some("answer") => {
-            let given = event.get("answer").ok_or_else(|| no("event.answer is required"))?;
+            let given = event
+                .get("answer")
+                .ok_or_else(|| no("event.answer is required"))?;
             let read = session.read_answer(given, text("newSessionId")?)?;
             answer.extend(read);
             answer.insert("sessionId".into(), json!(session.session_id));
@@ -1312,7 +1537,11 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
     let agent = session.to_json();
     answer.insert(
         "agent".into(),
-        if as_text { Value::String(agent.to_string()) } else { agent },
+        if as_text {
+            Value::String(agent.to_string())
+        } else {
+            agent
+        },
     );
     Ok(Value::Object(answer))
 }

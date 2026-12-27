@@ -150,14 +150,18 @@ pub fn entry_problem(entry: &Value) -> Option<String> {
         record.and_then(Value::as_object).is_some_and(|r| {
             r.get("session").is_some_and(Value::is_string)
                 && r.get("key").is_none_or(|k| k.is_null() || k.is_string())
-                && r.get("opening").is_none_or(|o| o.is_null() || o.is_string())
+                && r.get("opening")
+                    .is_none_or(|o| o.is_null() || o.is_string())
         })
     };
     let named = ["head", "succ", "freeze", "drop_head", "unfreeze"];
     if op_text.is_some_and(|o| named.contains(&o))
         && !members.get("did").is_some_and(Value::is_string)
     {
-        return Some(format!("a {} entry names no DID", op_text.unwrap_or_default()));
+        return Some(format!(
+            "a {} entry names no DID",
+            op_text.unwrap_or_default()
+        ));
     }
     match op_text {
         Some("head") => {
@@ -563,9 +567,14 @@ impl LineageRegistry {
             };
         };
         for (link_pred, link_session, link_text) in &path {
-            if let Some(proof) =
-                conflict(did, key, succ, link_pred, link_session, link_text.as_deref())
-            {
+            if let Some(proof) = conflict(
+                did,
+                key,
+                succ,
+                link_pred,
+                link_session,
+                link_text.as_deref(),
+            ) {
                 return LineageDecision {
                     proof: Some(proof),
                     ..LineageDecision::refused(AGENT_FROZEN)
@@ -770,7 +779,12 @@ impl LineageRegistry {
         let key = Self::auth_key(issuer, subject);
         if let Some(held) = self.authority.get(&key) {
             let epoch = |v: &Value| v.get("epoch").and_then(Value::as_i64).unwrap_or(i64::MIN);
-            if epoch(held) > record.get("epoch").and_then(Value::as_i64).unwrap_or(i64::MIN) {
+            if epoch(held)
+                > record
+                    .get("epoch")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MIN)
+            {
                 return;
             }
             if held.as_object() == Some(&record) {
@@ -865,6 +879,34 @@ fn link_path(
         }
     }
     None
+}
+
+/// True when `link` is a well formed opening of `did` signed with `key` (a
+/// multikey), under any key name of `did`. An agent reads what a vitals
+/// service shows it this way, since only its key can have signed it.
+pub(crate) fn opening_signed_by(link: &Value, did: &str, key: &str) -> bool {
+    let Some(members) = link.as_object() else {
+        return false;
+    };
+    if opening_text(link).is_none() {
+        return false;
+    }
+    let signed = strip_sidecars(members);
+    if heartbeat_request::shape_problem(&Value::Object(signed.clone())).is_some()
+        || signed.get("subject_did").and_then(Value::as_str) != Some(did)
+        || signed.get("predecessor").map_or(true, Value::is_null)
+    {
+        return false;
+    }
+    let names_the_agent = signed
+        .get("proof")
+        .and_then(|p| p.get("verificationMethod"))
+        .and_then(Value::as_str)
+        .is_some_and(|m| m.split('#').next() == Some(did));
+    names_the_agent
+        && crate::multikey::decode(key).is_ok_and(|k| {
+            k.algorithm == "Ed25519" && heartbeat_request::signature_verifies(&signed, &k.raw_key)
+        })
 }
 
 /// (predecessor key, session id, text) of a lineage link that is a well

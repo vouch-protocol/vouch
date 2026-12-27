@@ -455,6 +455,8 @@ async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | nul
     beats.resend = true;
     return `the heartbeat was not delivered: ${e instanceof Error ? e.message : String(e)}`;
   }
+  // Until the answer is read as accepted, the next beat sends this one again.
+  beats.resend = true;
   let read: { outcome: string; resend: boolean; problem: string | null };
   try {
     read = beats.session._readAnswer(answer);

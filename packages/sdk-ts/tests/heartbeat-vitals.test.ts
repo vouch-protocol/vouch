@@ -419,6 +419,11 @@ describe('heartbeats through the SDK', () => {
     for (const s of seen) expect(s).toEqual(seen[0]);
   });
 
+  it('sends a heartbeat again when the answer cannot be read', async () => {
+    const seen = await beatsAgainst({ ok: false, score: BigInt(1) });
+    for (const s of seen) expect(s).toEqual(seen[0]);
+  });
+
   it('refuses a canary step that does not follow the chain', async () => {
     const a = await agent();
     const session = new HeartbeatSession(a, 'did:web:vitals.example.com');

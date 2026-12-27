@@ -32,8 +32,8 @@ use serde_json::{json, Value};
 
 use super::vitals::{now_ns, refused_or_pass, Vitals};
 use super::{AgentIdentity, BoxError, SignFunction};
-use crate::error::{CoreError, Result};
 use crate::canary::CanaryChain;
+use crate::error::{CoreError, Result};
 use crate::heartbeat_agent::{vitals_dids, AgentSession};
 
 fn no(message: impl Into<String>) -> CoreError {
@@ -72,7 +72,10 @@ impl HeartbeatSession {
             "publicKey".into(),
             json!(crate::multikey::encode_ed25519_public(&agent.public_key())?),
         );
-        start.insert("sessionId".into(), json!(crate::issuance::new_credential_id()?));
+        start.insert(
+            "sessionId".into(),
+            json!(crate::issuance::new_credential_id()?),
+        );
         start.insert("to".into(), json!(to));
         if let Some(after) = after {
             start.insert("predecessor".into(), json!({"session": after}));
@@ -118,7 +121,8 @@ impl HeartbeatSession {
         let input = next
             .signing_input()?
             .ok_or_else(|| no("no heartbeat waits for a signature"))?;
-        let signature = (self.sign)(&input).map_err(|e| no(format!("the signer did not sign: {e}")))?;
+        let signature =
+            (self.sign)(&input).map_err(|e| no(format!("the signer did not sign: {e}")))?;
         let wire = next.signed(&signature)?;
         self.state = next;
         Ok(Value::Object(wire).to_string())
@@ -266,6 +270,8 @@ fn beat(beats: &Beats, target: &HeartbeatTarget, resend: &mut bool) -> Option<St
             return Some(format!("the heartbeat was not delivered: {e}"));
         }
     };
+    // Until the answer is read as accepted, the next beat sends this one again.
+    *resend = true;
     let read = match session.read_answer(&answer) {
         Ok(read) => read,
         Err(e) => return Some(e.to_string()),
@@ -387,5 +393,27 @@ impl AgentIdentity {
         let until = value["validUntil"].as_str()?;
         let until = crate::time::parse_protocol_time_ns(until).ok()?;
         (until > now_ns()).then_some(pass)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_cannot_be_read_leaves_the_beat_to_be_sent_again() {
+        let agent = AgentIdentity::create().unwrap();
+        let did = "did:web:vitals.example.com";
+        let beats = beats_for(&agent, &[did]).unwrap();
+        // A session id too long to be followed, so reading the answer fails.
+        lock(&beats.session).state.session_id = "x".repeat(10_000);
+        let target = HeartbeatTarget::Send {
+            did: did.into(),
+            send: Arc::new(|_| Ok(r#"{"ok": false, "reasons": ["session_superseded"]}"#.into())),
+        };
+        let mut resend = false;
+        assert!(beat(&beats, &target, &mut resend).is_some());
+        assert!(resend);
+        agent.stop_heartbeats();
     }
 }
