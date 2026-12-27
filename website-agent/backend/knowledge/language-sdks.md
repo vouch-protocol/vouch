@@ -167,6 +167,26 @@ same key, domain, path and time always give the same DID in every language.
 Later changes to the log, such as a new key, are made with the DIF did:webvh
 tools.
 
+## Heartbeats and the vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it
+and gives back a live pass: a short-lived signed note that says the agent is
+running and still itself. The agent sends the pass with each call.
+
+| Language | Send one heartbeat | Check it | Keep beating |
+|---|---|---|---|
+| Python | `agent.heartbeat(to=vitals.did)` | `Vitals(identity).check(heartbeat)` | `agent.start_heartbeats(to=..., every=60)` |
+| TypeScript | `await agent.heartbeat({ to: vitals.did })` | `await new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, { every: 60 })` |
+| Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
+| Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
+
+A refusal says why in plain words, the same in every language. A vitals
+service never gives a pass to a heartbeat from its own DID or key
+(`subject_is_vitals`), so an agent cannot vouch for itself.
+`HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
+secrets that links one heartbeat to the next. The same classes for C++, .NET,
+Java and Swift are planned.
+
 ## Signed media, envelopes and tool checks
 
 Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.

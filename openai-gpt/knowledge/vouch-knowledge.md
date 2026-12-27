@@ -4293,6 +4293,26 @@ same key, domain, path and time always give the same DID in every language.
 Later changes to the log, such as a new key, are made with the DIF did:webvh
 tools.
 
+### Heartbeats and the vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it
+and gives back a live pass: a short-lived signed note that says the agent is
+running and still itself. The agent sends the pass with each call.
+
+| Language | Send one heartbeat | Check it | Keep beating |
+|---|---|---|---|
+| Python | `agent.heartbeat(to=vitals.did)` | `Vitals(identity).check(heartbeat)` | `agent.start_heartbeats(to=..., every=60)` |
+| TypeScript | `await agent.heartbeat({ to: vitals.did })` | `await new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, { every: 60 })` |
+| Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
+| Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
+
+A refusal says why in plain words, the same in every language. A vitals
+service never gives a pass to a heartbeat from its own DID or key
+(`subject_is_vitals`), so an agent cannot vouch for itself.
+`HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
+secrets that links one heartbeat to the next. The same classes for C++, .NET,
+Java and Swift are planned.
+
 ### Signed media, envelopes and tool checks
 
 Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
@@ -5969,7 +5989,11 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python. TypeScript and Go check what it produces, such as live passes.
+Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+`Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
+language's style (see `language-sdks.md`). All four run the same rules from the
+Rust core and give the same refusals. TypeScript and Go also check what it
+produces, such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
 
@@ -7218,7 +7242,8 @@ reference values. Tune them to your own risk.
 ### What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, and the data formats it produces work in every language.
+Python, TypeScript, Go and Rust, and the data formats it produces work in every
+language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.
@@ -13197,6 +13222,22 @@ To verify:
 - `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses. `signer.VerifyWithOutcome` gives the same answer with a `Code`, one fixed word such as `nonce_replay`, when a chain of grants is the problem or the credential was already used. `help.CodeFor(reason, detail)` gives the code of a reason you already have.
 - With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root. `signer.WithChainOutsideRoots()` turns that off, for a host that applies its own chain rule.
 
+#### Heartbeats and a vitals service
+
+```go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil) // agent.LivePass() stays fresh
+agent.StopHeartbeats()
+```
+
+The rules run in the Rust core, so a refusal reads the same as in Python. A
+vitals service refuses a heartbeat from its own DID or key.
+`signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain`
+the chain of secrets that links one heartbeat to the next.
+
 ### The policy package and the Go guard
 
 The policy loader is public: `github.com/vouch-protocol/vouch/go-sidecar/policy`.
@@ -14036,6 +14077,26 @@ A host that applies its own chain rule can turn this off with
 chain rule.
 
 A verified result also carries `issuerKey`, the key the proof checked against.
+
+### Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval, and a vitals service answers
+with a live pass. Both sides run in TypeScript, on the same rules as Python:
+
+```typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+await agent.startHeartbeats(vitals, { every: 60 }); // agent.livePass stays fresh
+agent.stopHeartbeats();
+```
+
+`vitals.check` throws `HeartbeatRefused`, whose message says why in the same
+words as Python. A vitals service refuses a heartbeat from its own DID or key.
+`HeartbeatSession` is the step-by-step form, and `CanaryChain` the chain of
+secrets that links one heartbeat to the next.
 
 ### Live passes
 

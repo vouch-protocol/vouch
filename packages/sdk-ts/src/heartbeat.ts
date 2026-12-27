@@ -70,6 +70,14 @@ function asText(heartbeat: string | Json): string {
 /**
  * A vitals service refused a heartbeat. The message says why in plain words;
  * `reasons` holds the codes, `answer` the service's whole answer.
+ * @example
+ * ```ts
+ * try {
+ *   await vitals.check(heartbeat);
+ * } catch (e) {
+ *   if (e instanceof HeartbeatRefused) console.log(e.reasons, e.message);
+ * }
+ * ```
  */
 export class HeartbeatRefused extends Error {
   readonly reasons: string[];
@@ -94,6 +102,12 @@ export interface CanaryStep {
  * secret (its commitment) and shows the secret promised the heartbeat before.
  * A vitals service checks each shown secret against the last promise, so a
  * second copy of the agent's key breaks the chain at once.
+ * @example
+ * ```ts
+ * const chain = new CanaryChain();
+ * const first = chain.next(); // a commitment, and no secret shown yet
+ * const second = chain.next(); // shows the secret the first one promised
+ * ```
  */
 export class CanaryChain {
   private pending: string | null = null;
@@ -126,6 +140,12 @@ export class CanaryChain {
  * One agent's heartbeat session: it makes each heartbeat, signs it with the
  * agent's key and keeps the canary chain going. A signer that fails moves
  * nothing: the next build makes the same heartbeat.
+ * @example
+ * ```ts
+ * const session = new HeartbeatSession(agent, vitals.did);
+ * session.recordAction('submit_claim:HC-001');
+ * const livePass = await vitals.check(await session.build());
+ * ```
  */
 export class HeartbeatSession {
   private state: string;
@@ -249,6 +269,11 @@ export interface VitalsOptions {
  * A vitals service: it checks heartbeats and signs live passes with its own
  * identity. It never gives a live pass to a heartbeat from its own DID or its
  * own key, so an agent cannot vouch for itself.
+ * @example
+ * ```ts
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+ * ```
  */
 export class Vitals {
   private state: string;

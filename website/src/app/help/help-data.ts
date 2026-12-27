@@ -5563,7 +5563,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in the Python SDK.
+This runs in Python, TypeScript, Go and Rust. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
 
 ## Install
 
@@ -5600,6 +5600,51 @@ agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
+
+## In TypeScript, Go and Rust
+
+The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
+
+TypeScript:
+
+\`\`\`typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+await agent.startHeartbeats(vitals, { every: 60 });
+agent.livePass;        // the latest pass
+agent.stopHeartbeats();
+\`\`\`
+
+Go:
+
+\`\`\`go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil)
+pass := agent.LivePass()
+agent.StopHeartbeats()
+\`\`\`
+
+Rust:
+
+\`\`\`rust
+use std::{sync::Arc, time::Duration};
+use vouch_core::sdk::{AgentIdentity, Vitals};
+
+let vitals = Arc::new(Vitals::new(vitals_identity)?);
+let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
+
+agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
+let pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+\`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
 
 | | Vitals service | Guard |
 |---|---|---|

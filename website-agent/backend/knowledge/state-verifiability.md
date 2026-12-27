@@ -79,7 +79,11 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python. TypeScript and Go check what it produces, such as live passes.
+Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+`Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
+language's style (see `language-sdks.md`). All four run the same rules from the
+Rust core and give the same refusals. TypeScript and Go also check what it
+produces, such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
 
@@ -1329,7 +1333,8 @@ reference values. Tune them to your own risk.
 ## What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, and the data formats it produces work in every language.
+Python, TypeScript, Go and Rust, and the data formats it produces work in every
+language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.
