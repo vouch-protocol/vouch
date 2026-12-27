@@ -75,7 +75,7 @@ public sealed class AgentVerifyOptions
 /// <see cref="AgentIdentity"/> is the clearer name for this class. It is a
 /// VouchAgent, so it works everywhere a VouchAgent is taken.
 /// </summary>
-public class VouchAgent
+public partial class VouchAgent
 {
     private protected const int DefaultExpirySeconds = 300;
 
@@ -337,6 +337,22 @@ public class VouchAgent
     // names, with this identity's key or with the function that holds it.
     private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
     {
+        string? signed = null;
+        try
+        {
+            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum);
+        }
+        finally
+        {
+            if (Telemetry.Enabled) Telemetry.Signed(_did, Said(sign, "action"), Said(sign, "delegatee"), signed);
+        }
+    }
+
+    private static string? Said(JsonObject sign, string name)
+        => sign[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
+    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
+    {
         sign["defaultValidSeconds"] = _defaultExpiry;
         if (validSeconds is int valid) sign["validSeconds"] = valid;
         if (reputationScore is int score) sign["reputationScore"] = score;
@@ -537,9 +553,17 @@ public class VouchAgent
         string validFrom = Iso(now);
         string validUntil = Iso(now.AddSeconds(validSeconds ?? _defaultExpiry));
         string credentialId = "urn:uuid:" + Guid.NewGuid();
-        string unsigned = VouchCredentials.Build(
-            _did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.Sign(unsigned, _seedB64, SignerMethod(_did), validFrom);
+        string? signed = null;
+        try
+        {
+            string unsigned = VouchCredentials.Build(
+                _did, action, target, resource, validFrom, validUntil, credentialId);
+            return signed = Vouch.Sign(unsigned, _seedB64, SignerMethod(_did), validFrom);
+        }
+        finally
+        {
+            Telemetry.Signed(_did, action, null, signed);
+        }
     }
 
     /// <summary>
@@ -603,9 +627,12 @@ public class VouchAgent
         }
         catch (VouchException e)
         {
+            Telemetry.Verified(null, e.Message, credentialJson);
             return VerifyOutcome.Refused(e.Message);
         }
-        return Accept(answer);
+        VerifyOutcome outcome = Accept(answer);
+        Telemetry.Verified(outcome.Valid ? answer : null, outcome.Reason, credentialJson);
+        return outcome;
     }
 
     // The statusLists object of a request, as JSON text. A list that cannot be

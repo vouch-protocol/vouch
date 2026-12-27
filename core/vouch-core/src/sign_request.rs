@@ -7,10 +7,12 @@
 //! ```text
 //! {"action", "target", "resource", "amount"?, "delegatee"?, "maxSpend"?,
 //!  "validSeconds"?, "defaultValidSeconds"?, "reputationScore"?,
-//!  "credentialStatus"?, "parentCredential"?, "documents"?}
+//!  "credentialStatus"?, "parentCredential"?, "documents"?, "replicaOf"?}
 //! ```
 //!
-//! With a `delegatee` it is a grant, else an action. A grant made under
+//! With a `delegatee` it is a grant, else an action. A grant with `replicaOf`
+//! (the signer's own DID) is a replica grant: the delegatee is a running copy
+//! of the signer, and cannot hand the grant on. A grant made under
 //! another grant comes back as the whole chain, root first, so the agent it is
 //! for can sign with it at once.
 
@@ -34,7 +36,7 @@ use crate::keys::{self, strict_verifying_key, ED25519_PUBLIC_LEN, ED25519_SIGNAT
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
 /// The members of `S`.
-const SIGN_MEMBERS: [&str; 12] = [
+const SIGN_MEMBERS: [&str; 13] = [
     "action",
     "target",
     "resource",
@@ -47,6 +49,7 @@ const SIGN_MEMBERS: [&str; 12] = [
     "credentialStatus",
     "parentCredential",
     "documents",
+    "replicaOf",
 ];
 
 /// The largest amount: 2^53 - 1, the largest whole number every language
@@ -70,6 +73,8 @@ struct Sign {
     parent: Option<Value>,
     /// What the parent grants are checked with.
     known_keys: KnownGrantKeys,
+    /// For a replica grant, the DID it says the replica copies.
+    replica_of: Option<String>,
     /// The amount, when it is not one a cap could hold. It is refused after
     /// the grant rules have run, so a grant that caps spending says why in
     /// its own words.
@@ -77,6 +82,21 @@ struct Sign {
 }
 
 impl Sign {
+    /// A replica grant is made by the identity it names as the one copied,
+    /// for a delegatee with a DID of its own.
+    fn check_replica(&self, did: &str) -> Result<()> {
+        let Some(of) = &self.replica_of else {
+            return Ok(());
+        };
+        if of != did {
+            return Err(bad("replicaOf must be the DID of the identity that signs"));
+        }
+        if self.intent.get("delegatee").and_then(Value::as_str) == Some(did) {
+            return Err(bad("a replica needs a DID of its own"));
+        }
+        Ok(())
+    }
+
     /// Refuses an amount no cap could hold, once the grant rules let the
     /// credential through.
     fn check_amount(&self) -> Result<()> {
@@ -164,6 +184,21 @@ fn read_sign(value: &Value) -> Result<Sign> {
     if let Some(to) = given(m, "delegatee") {
         intent.insert("delegatee".into(), to.clone());
     }
+    // Like the reference, a replicaOf that is there marks a replica grant,
+    // even a null one: it never falls back to a grant that can be passed on.
+    let replica_of = match m.get(grant_chain::REPLICA_OF) {
+        None => None,
+        Some(_) if !grant => {
+            return Err(bad(
+                "a replica grant needs delegatee, the DID of the replica",
+            ))
+        }
+        Some(Value::String(of)) => {
+            intent.insert(grant_chain::REPLICA_OF.into(), Value::String(of.clone()));
+            Some(of.clone())
+        }
+        Some(_) => return Err(bad("replicaOf must be the DID of the identity that signs")),
+    };
     let mut bad_amount = None;
     match m.get("amount") {
         None => {}
@@ -207,6 +242,7 @@ fn read_sign(value: &Value) -> Result<Sign> {
         parent,
         known_keys: known_grant_keys(&known)?,
         bad_amount,
+        replica_of,
     })
 }
 
@@ -278,6 +314,7 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
     let keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
     let now = now_member(m)?;
     let s = sign_member(m)?;
+    s.check_replica(&keys.did)?;
     let suites = match given(m, "postQuantum") {
         None | Some(Value::Bool(false)) => Vec::new(),
         Some(v) => post_quantum_suites(v, &keys)?,
@@ -326,6 +363,7 @@ pub(crate) fn prepare_json(request: &Value) -> Result<Value> {
     }
     let now = now_member(m)?;
     let s = sign_member(m)?;
+    s.check_replica(did)?;
     let mut prepared = prepare_signing(&issue_request(did, now, &s))?;
     valid_now(&prepared["credential"], now)?;
     s.check_amount()?;

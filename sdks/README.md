@@ -23,4 +23,13 @@ The C/C++ header (#36) ships with the core at
 - **API clients** (`clients/`): typed HTTP clients for the media server (`vouch media serve`)
   (sign / verify / audio endpoints), generated from its OpenAPI spec.
 
+## https in Rust and Swift
+
+- **Rust** (the `sdk` feature of `core/vouch-core`): https does not work by
+  itself. Rust's standard library has no TLS and we have not added a library for
+  it, so give `Network::tls` your own TLS function. Without it, a safe fetch or
+  an https sidecar address is refused.
+- **Swift**: on Apple platforms https works as it is, with the system's TLS. On
+  Linux, set `VouchNetwork.tls`.
+
 Each SDK directory has its own README with build and usage instructions.

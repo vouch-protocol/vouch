@@ -34,6 +34,7 @@ mod guard;
 mod identity;
 mod policy;
 mod replay;
+mod replica;
 mod revoke;
 
 // Entry points that later work fills in. Each holds only its doc line now.
@@ -42,6 +43,7 @@ pub mod budget;
 pub mod calls;
 pub mod capability;
 pub mod deliberation;
+pub mod fetch;
 pub mod governor;
 pub mod heartbeat;
 pub mod heartbeat_store;
@@ -53,6 +55,7 @@ pub mod outcomes;
 pub mod pacing;
 pub mod reputation;
 pub mod sidecar;
+pub mod telemetry;
 pub mod tools;
 pub mod transparency;
 pub mod transport;
@@ -61,13 +64,20 @@ pub mod validator;
 
 pub use crate::rules::RuleDecision;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
+pub use calls::{sign_tools, McpSession, SignToolsOptions, SignedTool};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
-pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
+pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
+pub use guard::{
+    AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
+    MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
+    ToolOptions,
+};
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
     VerifyOutcome,
 };
+pub use media::*;
 pub use outcomes::{
     accountability_pointer, attest_outcome, build_oversight, commit_outcome, timestamp_anchor,
     verify_attestation, verify_commitment, verify_export, verify_oversight,
@@ -77,6 +87,10 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use replica::ReplicaOptions;
+pub use sidecar::SidecarClient;
+pub use tools::*;
+pub use transport::*;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,

@@ -344,7 +344,7 @@ def cases() -> List[Dict[str, Any]]:
         ("a whole number", 42),
         ("true", True),
         ("a fraction", 1.5),
-        ("a large number", 1e21),
+        ("a small number", 1.5e-7),
         ("minus zero", -0.0),
         ("leading zeros", "007"),
     ]:
@@ -361,9 +361,37 @@ def cases() -> List[Dict[str, Any]]:
             "numbers in all the arguments are written as JCS writes them",
             [tool("read", all_)],
             "read",
-            {"a": 1e21, "b": -0.0, "c": 1.5e-7, "d": 0.1},
+            {"b": -0.0, "c": 1.5e-7, "d": 0.1, "e": 123.456},
         )
     )
+    # A whole float outside the 64-bit range has no exact JSON reading: JSON
+    # writes 1e20 with every digit, and JavaScript and Go read 1e21 as the
+    # same number as its digits. Every language refuses it, as TypeScript does.
+    for label, value in [("1e20", 1e20), ("1e21", 1e21), ("-1e19", -1e19)]:
+        add(
+            one(
+                f"a whole float outside the 64-bit range is refused: {label}",
+                [tool("read", all_, ["id"])],
+                "read",
+                {"id": [{"n": value}]},
+            )
+        )
+    # A whole float from 2**53 up whose shortest digits, the ones JSON
+    # writes, are not its exact value: 2.0**63 is written 9223372036854776000,
+    # a different whole number. Every language refuses it too.
+    for label, value in [
+        ("2**63", 9.223372036854776e18),
+        ("-(2**63)", -9.223372036854776e18),
+        ("1.2345678901234567e19", 1.2345678901234567e19),
+    ]:
+        add(
+            one(
+                f"a whole float whose JSON digits are not its value is refused: {label}",
+                [tool("read", all_, ["id"])],
+                "read",
+                {"id": value},
+            )
+        )
     add(
         one(
             "a whole number past 2**53 is written exactly",

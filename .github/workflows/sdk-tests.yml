@@ -402,6 +402,8 @@ jobs:
         # The guard runs every shared guard vector, then again with the checks
         # for memory faults turned on.
         run: make -C sdks/cpp/test test_guard_memory && LD_LIBRARY_PATH=sdks/cpp/lib sdks/cpp/test/test_guard_memory
+      - name: Run replicas, live co-signs and did:webvh create with the checks for memory faults
+        run: make -C sdks/cpp/test replica_cosign_webvh_memory
 
   dotnet:
     name: .NET SDK

@@ -1566,6 +1566,13 @@ public func codeFor(reason: String, detail: String?) -> String? {
     )
 })
 }
+public func createDidWebvhLog(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_create_did_webvh_log(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func decodeMultikey(multikey: String)throws  -> DecodedKey {
     return try  FfiConverterTypeDecodedKey.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_decode_multikey(
@@ -3898,6 +3905,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_create_did_webvh_log() != 15663) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {

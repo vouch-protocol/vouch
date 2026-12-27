@@ -222,6 +222,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "DidWebvhLog",
+          "kind": "record",
+          "summary": "A new did:webvh DID and the log to host for it.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/DidWebvh.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "DidWebvh",
+          "kind": "class",
+          "summary": "Making a did:webvh DID (DIF did:webvh v1.0).",
+          "members": [
+            {
+              "signature": "public static DidWebvhLog CreateLog(byte[] seed, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)",
+              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte seed, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. domain is example.com or example.com:8443. Without a path the log goes under /.well-known/. now is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log. Host `DidWebvhLog.Log` at `DidWebvhLog.Url`."
+            },
+            {
+              "signature": "public static DidWebvhLog CreateLog(VouchAgent identity, string domain, IEnumerable<string>? path = null, DateTimeOffset? now = null)",
+              "summary": "`CreateLog(byte[], string, IEnumerable{string}?, DateTimeOffset?)` with the key of identity. Its own DID is not used: the did:webvh DID is a new one for the same key."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/DidWebvh.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Call",
           "kind": "record",
           "summary": "One call, as the guard sees it. Fill it in from the request itself, never from the credential.",
@@ -245,6 +270,18 @@
             {
               "signature": "public string? SessionVoucher",
               "summary": "The session voucher that came with the call, as JSON."
+            },
+            {
+              "signature": "public string? PeerSpiffeId",
+              "summary": "The caller's workload, as your server read it from its mTLS certificate. A guard that cannot check it refuses the call."
+            },
+            {
+              "signature": "public string? SpiffeBinding",
+              "summary": "A VouchSpiffeBinding that came with the call, as JSON."
+            },
+            {
+              "signature": "public bool PeerRead",
+              "summary": "Your server looked which workload calls, whatever it found."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -362,6 +399,26 @@
               "summary": "The Ed25519 public key (Multikey text) of the escrow that seals intents, for a tier that sets intentSealMaxAge."
             },
             {
+              "signature": "public Func<string, bool>? RevocationRegistry",
+              "summary": "Whether a DID is on a revocation registry. The guard asks about the signer, and about who gave and who got each grant. Throwing says that nobody knows, and the call is refused. See `Core.RevocationRegistry`."
+            },
+            {
+              "signature": "public AuthorityEpochs? AuthorityEpochs",
+              "summary": "Check each grant of a chain against these authority epochs. It takes the place of `Epochs`."
+            },
+            {
+              "signature": "public SpiffeBindings? Spiffe",
+              "summary": "Check which workload calls, against these bindings."
+            },
+            {
+              "signature": "public Action<string>? OnSpan",
+              "summary": "Takes one span for each decision, as JSON {\"name\", \"attributes\", \"events\"}, to put on your tracer. A span never changes a decision."
+            },
+            {
+              "signature": "public IReadOnlyList<string>? SpanPartners",
+              "summary": "The refused issuers a span may name."
+            },
+            {
               "signature": "public Func<DateTimeOffset>? Clock",
               "summary": "The time now. Leave it out for the computer's clock."
             },
@@ -411,6 +468,18 @@
               "summary": "Decide one call. It never throws: what goes wrong is a refusal. A yes uses the credential up, so check a call once, right before it runs."
             },
             {
+              "signature": "public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)",
+              "summary": "`Check` for a call whose amount only your tool can say. amount is asked once every other check passed, so a refused call asks for nothing. Null, or a throw, refuses the call. `Call.Amount` is not used."
+            },
+            {
+              "signature": "public Decision CheckAgentCard(string card, bool singleUse = false)",
+              "summary": "Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its credential is not used up, unless singleUse is true."
+            },
+            {
+              "signature": "public Decision CheckOpenAIToolCall(string toolCall, string? credential, string? resource = null, string? amount = null)",
+              "summary": "Whether a tool call an OpenAI model asked for may run. Run the function with `Decision.Arguments`, which is what was checked."
+            },
+            {
               "signature": "public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)",
               "summary": "Decide one MCP tools/call. The credential is read from the call itself. Run the tool with `Decision.Arguments`, which is what was checked."
             },
@@ -432,6 +501,148 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "IRevocationStore",
+          "kind": "interface",
+          "summary": "Where your own revocations are kept. `MemoryRevocationStore` keeps them in this process. Write your own over Redis or a database to share them between servers, or to keep them over a restart.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryRevocationStore",
+          "kind": "class",
+          "summary": "Revocations kept in this process. They are gone after a restart.",
+          "members": [
+            {
+              "signature": "public MemoryRevocationStore(Func<DateTimeOffset>? clock = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public bool IsRevoked(string did)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Revoke(string did, DateTimeOffset? effectiveFrom)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Reinstate(string did)",
+              "summary": "<inheritdoc/>"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RevocationRegistry",
+          "kind": "class",
+          "summary": "DIDs you revoked, and the lists that domains publish about their own agents. Give it to a guard as new GuardOptions { RevocationRegistry = registry.IsRevoked }.",
+          "members": [
+            {
+              "signature": "public RevocationRegistry(Func<string, (int Status, byte[] Body)>? domainLists = null, Func<DateTimeOffset>? clock = null, IRevocationStore? store = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public void Revoke(string did, DateTimeOffset? effectiveFrom = null)",
+              "summary": "Revoke a DID, at once or from a time."
+            },
+            {
+              "signature": "public void Reinstate(string did)",
+              "summary": "Take a DID off your own list. A domain's list is not changed."
+            },
+            {
+              "signature": "public bool IsRevoked(string did)",
+              "summary": "Whether did is revoked."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AuthorityEpochs",
+          "kind": "class",
+          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard as `GuardOptions.AuthorityEpochs`: each grant of a chain must then hold its delegate's current epoch.",
+          "members": [
+            {
+              "signature": "public AuthorityEpochs(string trustedJson)",
+              "summary": ""
+            },
+            {
+              "signature": "public long Publish(string stateJson)",
+              "summary": "Verify a state (JSON text) under a trusted authority and keep its epoch."
+            },
+            {
+              "signature": "public long? Epoch(string did)",
+              "summary": "The highest epoch verified for did, or null when none was."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SpiffeBindings",
+          "kind": "class",
+          "summary": "The SPIFFE bindings a guard accepts. Give it to a guard as `GuardOptions.Spiffe`, and set `Call.PeerSpiffeId` on each call.",
+          "members": [
+            {
+              "signature": "public SpiffeBindings(params string[] bindingsJson)",
+              "summary": "The binding credentials themselves, each as JSON."
+            },
+            {
+              "signature": "public static SpiffeBindings FromFile(string path)",
+              "summary": "The file that vouch bind writes. It is read at every check."
+            },
+            {
+              "signature": "public IReadOnlyList<string>? TrustDomains",
+              "summary": "The only trust domains accepted. Null: any."
+            },
+            {
+              "signature": "public bool AcceptPresented",
+              "summary": "Also accept a binding that comes with the call."
+            },
+            {
+              "signature": "public ulong ClockSkewSeconds",
+              "summary": "Allowed clock drift for a binding's window."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HasuraResponse",
+          "kind": "record",
+          "summary": "What the Hasura webhook answers a request with.",
+          "members": [
+            {
+              "signature": "public string ContentType",
+              "summary": "The type of the body."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HasuraWebhook",
+          "kind": "class",
+          "summary": "The auth webhook Hasura GraphQL Engine calls for each request. Serve `Authenticate` with the server of your choice.",
+          "members": [
+            {
+              "signature": "public HasuraWebhook(Guard guard, string resource, string? rolesJson = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public string? Header",
+              "summary": "The request header that carries the credential, when it is not Vouch-Credential."
+            },
+            {
+              "signature": "public HasuraResponse Authenticate(IEnumerable<(string Name, string Value)> headers)",
+              "summary": "Decide one request from its header lines, one pair for each line. It never throws."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/GuardExtras.cs",
           "newIn": "4.5.0"
         },
         {
@@ -548,6 +759,35 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "LiveCosignResult",
+          "kind": "record",
+          "summary": "What `LiveCosign.Verify` found.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/LiveCosign.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LiveCosign",
+          "kind": "class",
+          "summary": "A live authority co-sign: for a critical action, the authority's quorum signs its current state at the moment of that one action. Wire a FROST group's signer in as the sign function, so the quorum must be reachable and willing right now. Its signature is a plain Ed25519 signature, so the verifier needs no FROST code. The same rules as the Python reference (build_live_authority_cosign, verify_live_authority_cosign).",
+          "members": [
+            {
+              "signature": "public const long DefaultMaxAgeSeconds = 30",
+              "summary": "How old a co-sign may be, in seconds, when nothing is said."
+            },
+            {
+              "signature": "public static string Build(string authorityDid, long authorityEpoch, Func<byte[], byte[]> sign, string status = \"active\", string? nonce = null, DateTimeOffset? created = null)",
+              "summary": "Make a live co-sign. sign gets the bytes to sign and gives back the 64-byte Ed25519 signature. nonce binds it to one action: use the nonce the verifier challenged you with. Left out, a fresh one is made. Returns the co-sign as JSON."
+            },
+            {
+              "signature": "public static LiveCosignResult Verify(string cosignJson, byte[] groupPublicKey, string expectedNonce, long maxAgeSeconds = DefaultMaxAgeSeconds, DateTimeOffset? now = null)",
+              "summary": "Check a live co-sign for a critical action: the nonce you challenged with (so an old co-sign cannot be replayed), its age (at most maxAgeSeconds, and not from the future), the signature under the 32-byte groupPublicKey, and an active status. Anything malformed is a no, never an exception. Feed `LiveCosignResult.Ok` to the Authority Freshness check."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/LiveCosign.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyException",
           "kind": "class",
           "summary": "A policy cannot be used, so nothing starts on it. `Exception.Message` has one line for each problem.",
@@ -635,6 +875,53 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "ReplicaOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.IssueReplica` can also say.",
+          "members": [
+            {
+              "signature": "public AgentIdentity? Replica",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": "How long the grant lasts, in seconds. Left out, one day."
+            },
+            {
+              "signature": "public string? CredentialStatus",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Replica.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaIdentity",
+          "kind": "record",
+          "summary": "A replica identity and the grant it acts under.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/Replica.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public const int DefaultReplicaSeconds = 86400",
+              "summary": "How long a replica grant lasts when nothing is said: one day.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public ReplicaIdentity IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `ReplicaIdentity.Grant` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long).",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Replica.cs"
+        },
+        {
           "name": "RevokeResult",
           "kind": "record",
           "summary": "What a call to revoke, or to let in again, came to (new in 4.5.0).",
@@ -702,6 +989,97 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SidecarException",
+          "kind": "class",
+          "summary": "The sidecar refused a request, or could not be reached (status 0).",
+          "members": [
+            {
+              "signature": "public SidecarException(int status, string reason) : base(status != 0 ? $\"sidecar answered {status}: {reason}\" : reason)",
+              "summary": ""
+            },
+            {
+              "signature": "public int Status",
+              "summary": ""
+            },
+            {
+              "signature": "public string Reason",
+              "summary": ""
+            },
+            {
+              "signature": "public string? Help",
+              "summary": "What to do next, or null."
+            },
+            {
+              "signature": "public string? Code",
+              "summary": "One fixed word when a grant is the reason, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/SidecarClient.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SidecarSignOptions",
+          "kind": "class",
+          "summary": "What `SidecarClient.SignAsync` can also say.",
+          "members": [
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": ""
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant, or the grant chain root first, to act under, as JSON."
+            },
+            {
+              "signature": "public int? ReputationScore",
+              "summary": ""
+            },
+            {
+              "signature": "public string? CredentialStatus",
+              "summary": ""
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Ask for post-quantum signatures too."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/SidecarClient.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SidecarClient",
+          "kind": "class",
+          "summary": "Asks the signing sidecar to sign, so the key stays out of this program. A token goes over https to any host, and over plain http only to a nearby sidecar: this machine, a private or link-local address, or a one-word name whose addresses are all filtered to those. No proxy is used and no redirect is followed.",
+          "members": [
+            {
+              "signature": "public SidecarClient(string? url = null, string? token = null, double timeoutSeconds = 10, VouchNetwork? network = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public Task<string> SignAsync(string intent, SidecarSignOptions? options = null)",
+              "summary": "Ask the sidecar to sign intent (JSON). Returns the credential, or the whole grant chain when the intent names a delegatee."
+            },
+            {
+              "signature": "public Task<string> SignContentAsync(string content)",
+              "summary": "Ask the sidecar to sign a piece of text."
+            },
+            {
+              "signature": "public Task<string> HealthAsync()",
+              "summary": ""
+            },
+            {
+              "signature": "public Task<string> DidAsync()",
+              "summary": ""
+            },
+            {
+              "signature": "public Task<string> PublicKeysAsync()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/SidecarClient.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "StatusCheck",
           "kind": "class",
           "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent.Verify(string)` does not fetch it, so it refuses such a credential (status_unavailable) unless the call says one of these.",
@@ -733,6 +1111,23 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/StatusCheck.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Telemetry",
+          "kind": "class",
+          "summary": "Trace spans for signing and checking, for your own tracer. Off by default. The names and fields are those of the Python SDK. A guard gives its own spans to `GuardOptions.OnSpan`.",
+          "members": [
+            {
+              "signature": "public static void Enable(Action<string> onSpan)",
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to onSpan, as JSON: name, attributes and events. A span never changes a result."
+            },
+            {
+              "signature": "public static void Disable()",
+              "summary": "Turn the spans off again."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Telemetry.cs",
           "newIn": "4.5.0"
         },
         {
@@ -1586,6 +1981,217 @@
           "file": "sdks/dotnet/VouchCore/VouchAgent.cs"
         },
         {
+          "name": "CallNotSentException",
+          "kind": "class",
+          "summary": "A call to a guarded MCP server that was not sent, so the server never saw it. The message says why.",
+          "members": [
+            {
+              "signature": "public CallNotSentException(string message) : base(message)",
+              "summary": ""
+            },
+            {
+              "signature": "public string? Help",
+              "summary": "What to do next, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SigningRefusedException",
+          "kind": "class",
+          "summary": "A function that was not run, because its call could not be signed.",
+          "members": [
+            {
+              "signature": "public SigningRefusedException(string message) : base(message)",
+              "summary": ""
+            },
+            {
+              "signature": "public string? Help",
+              "summary": "What to do next, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ToolRequest",
+          "kind": "class",
+          "summary": "One tools/call to send. Every text is JSON.",
+          "members": [
+            {
+              "signature": "public string Name",
+              "summary": ""
+            },
+            {
+              "signature": "public string Arguments",
+              "summary": "The arguments, exactly as they were signed."
+            },
+            {
+              "signature": "public string Meta",
+              "summary": "The _meta, which holds the credential."
+            },
+            {
+              "signature": "public string? InputResponses",
+              "summary": "The answers to what the tool asked for, on a later round."
+            },
+            {
+              "signature": "public string? RequestState",
+              "summary": "The server's requestState, on a later round."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "McpSession",
+          "kind": "class",
+          "summary": "Your MCP connection to one server. Keep one for the whole session: what the server published first is remembered in it.",
+          "members": [
+            {
+              "signature": "public McpSession(Func<string?, Task<string>> listTools, Func<ToolRequest, Task<string>> callTool)",
+              "summary": ""
+            },
+            {
+              "signature": "public Func<string, Task<string>>? AnswerInput",
+              "summary": "On MCP 2.x, answers what a tool asks for: inputRequests to inputResponses. Each later round is signed afresh."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CallOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.CallAsync` may not work out for itself.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "The name the server's policy checks calls against. Left out, it is the one your grant is for. It is never read from the server."
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public async Task<string> CallAsync(McpSession session, string tool, string arguments = \"{}\", CallOptions? options = null)",
+              "summary": "Call tool on a guarded MCP server: sign exactly what the server publishes for it, then send it. arguments is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
+        },
+        {
+          "name": "SignToolsOptions",
+          "kind": "class",
+          "summary": "What `VouchTools.SignTools` signs each call for.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "A template for the target. Left out, it is the grant's target, else the first of the arguments target, url, endpoint, to, host and service that is text, else agent:tool-call."
+            },
+            {
+              "signature": "public string? Resource",
+              "summary": "A template for the resource, such as \"invoices/{invoice_id}\". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+            },
+            {
+              "signature": "public string? Amount",
+              "summary": "The argument that holds what a call spends."
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": ""
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": ""
+            },
+            {
+              "signature": "public Action<string, string>? OnSigned",
+              "summary": "Called with each credential and tool name before the function runs."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTools",
+          "kind": "class",
+          "summary": "Signs every call an agent's functions make.",
+          "members": [
+            {
+              "signature": "public static IReadOnlyDictionary<string, Func<string, Task<string>>> SignTools(VouchAgent agent, IReadOnlyDictionary<string, Func<string, string, Task<string>>> tools, SignToolsOptions? options = null)",
+              "summary": "Wrap each function so that every call is signed by agent before it runs. Each takes its arguments as a JSON object and the credential of the call. A call that cannot be signed does not run."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SafeFetchException",
+          "kind": "class",
+          "summary": "A fetch the rules refuse, or one that failed.",
+          "members": [
+            {
+              "signature": "public SafeFetchException(string message, int status = 0) : base(message)",
+              "summary": ""
+            },
+            {
+              "signature": "public int Status",
+              "summary": "The HTTP status, when the server answered with one that is refused; else 0."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchFetch.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchNetwork",
+          "kind": "class",
+          "summary": "How names are looked up and connections are made. Left as it is, it uses the system's. Connect is only ever given an address that has passed the checks, and certificates are always checked for the host of the address.",
+          "members": [
+            {
+              "signature": "public Func<string, CancellationToken, Task<IPAddress[]>>? Resolve",
+              "summary": ""
+            },
+            {
+              "signature": "public Func<IPAddress, int, CancellationToken, Task<Stream>>? Connect",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchFetch.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchFetch",
+          "kind": "class",
+          "summary": "Gets DID documents, did:webvh logs and status lists from the web safely: https only, public addresses only, one look-up whose addresses are all checked, no proxy, no redirect, one deadline and a size limit.",
+          "members": [
+            {
+              "signature": "public static Task<string> SafeFetchJsonAsync(string url, VouchNetwork? network = null)",
+              "summary": "A JSON object at an https address, such as a status list: at most 5 MiB."
+            },
+            {
+              "signature": "public static Task<string> SafeFetchDidDocumentAsync(string did, string[]? hosts = null, VouchNetwork? network = null)",
+              "summary": "The DID document of a did:web DID. hosts, when not empty, are the only hosts it may come from."
+            },
+            {
+              "signature": "public static Task<string> SafeFetchDidLogAsync(string did, string[]? hosts = null, VouchNetwork? network = null)",
+              "summary": "The log of a did:webvh DID. Verify it before you use it."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchFetch.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "VouchFleet",
           "kind": "class",
           "summary": "Cross-device identity by per-device keys and delegation (the OSS path).\n\nThe private key never travels. Each device mints its OWN key locally (see `VouchAgent.Create`), and the user's root identity delegates scoped, time-bound, revocable authority to that device's DID via `EnrollDevice`. A device signs its own actions with its own key, chained under the root grant, and `VerifyDelegatedChain` checks the whole chain. Losing a device means revoking one delegation, not rotating the whole identity, and no key is ever copied between devices.\n\nMirrors vouch.fleet (Python), fleet.ts (TypeScript), and go-sidecar/signer/fleet.go (Go).",
@@ -1613,6 +2219,298 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchFleet.cs"
+        },
+        {
+          "name": "MediaHost",
+          "kind": "class",
+          "summary": "What only your program can do while a record is checked. With neither, a did:key signer of a format 3.2 record is checked offline.",
+          "members": [
+            {
+              "signature": "public Func<int, string?>? PixelDigest",
+              "summary": "The pixel digest of an older record (format 3 or 2), or null."
+            },
+            {
+              "signature": "public Func<string, string?>? FetchDocument",
+              "summary": "The DID document of a did:web signer as JSON text, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchMedia",
+          "kind": "class",
+          "summary": "Signed media, covenants, and who made what.",
+          "members": [
+            {
+              "signature": "public static string ComputeFileDigest(byte[] data)",
+              "summary": "The SHA-256 digest of a file's bytes, as a record holds it."
+            },
+            {
+              "signature": "public static JsonObject SignImageNative(byte[] data, byte[] seed, JsonObject members)",
+              "summary": "Sign a file and get the record that goes beside it. members takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\"."
+            },
+            {
+              "signature": "public static JsonObject VerifyImageNative(byte[] data, string record, JsonObject? members = null, MediaHost? host = null)",
+              "summary": "Check the record that goes beside data. members takes \"publicKey\" to pin the signer's key and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
+            },
+            {
+              "signature": "public static JsonObject FinishImageNative(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject VerifyMediaChain(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject SuggestClaim(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject GenerateVerifyShortlink(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject SignInferenceProvenance(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject VerifyInferenceProvenance(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject CheckReplay(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject OutputDigest(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject ContextRoot(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject ObserveAttribution(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject RecordAttributionEdit(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject FinalizeAttribution(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject VerifyAttributionManifest(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject BlameAttribution(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject Covenant(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject CheckCovenantCompliance(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject BindMediaIdentity(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject MediaManifest(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject CheckSignedMedia(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject C2paStep(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject ManifestStore(byte[] data, string mime)",
+              "summary": "The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file."
+            },
+            {
+              "signature": "public static (JsonObject Answer, byte[] Sound) EmbedWatermark(byte[] sound, JsonObject members)",
+              "summary": "Put a mark people do not hear into 16-bit mono sound (\"sampleRate\", \"did\"). The answer comes with the marked sound."
+            },
+            {
+              "signature": "public static JsonObject DetectWatermark(byte[] sound, JsonObject members)",
+              "summary": "Whether a sound holds a mark (\"sampleRate\"). A mark never names a signer."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "TransportError",
+          "kind": "class",
+          "summary": "A failure of a transport. Any other exception from it is noted and the next transport is tried.",
+          "members": [
+            {
+              "signature": "public TransportError(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "TransportUnavailable",
+          "kind": "class",
+          "summary": "This transport cannot reach the peer: try the next one.",
+          "members": [
+            {
+              "signature": "public TransportUnavailable(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PayloadIntegrityError",
+          "kind": "class",
+          "summary": "The envelope no longer matches its seal: stop, send nothing.",
+          "members": [
+            {
+              "signature": "public PayloadIntegrityError(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ITransport",
+          "kind": "interface",
+          "summary": "One way to reach a peer. It is addressed by DID, never by place, and must not change the wire text it is given.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "DeliveryResult",
+          "kind": "record",
+          "summary": "What a dispatch did. Attempts lists every transport tried, in order.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "TransportManager",
+          "kind": "class",
+          "summary": "Sends an envelope by the first transport that reaches the peer.",
+          "members": [
+            {
+              "signature": "public TransportManager(params ITransport[] transports)",
+              "summary": ""
+            },
+            {
+              "signature": "public async Task<DeliveryResult> DispatchAsync(string wire, CancellationToken cancel = default)",
+              "summary": "Deliver the envelope to the peer it names. The seal is checked first: an altered envelope is never routed."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTransport",
+          "kind": "class",
+          "summary": "Sealed envelopes and signed routes. Nothing here connects to anything.",
+          "members": [
+            {
+              "signature": "public static JsonObject BuildEnvelope(JsonObject members)",
+              "summary": "Seal a credential (\"from\", \"to\", \"payload\" as JSON text, and as you like \"attestations\" and \"provenance\"). The answer has the \"wire\" text to send."
+            },
+            {
+              "signature": "public static JsonObject OpenEnvelope(string wire)",
+              "summary": "Read an envelope's wire text and check its seal."
+            },
+            {
+              "signature": "public static JsonObject BuildRouteRecord(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject FinishRouteRecord(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject VerifyRouteRecord(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject AcceptRouteRecord(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject AnnounceRoute(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject RouteFloor(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static string RouteFingerprint(string did)",
+              "summary": ""
+            },
+            {
+              "signature": "public static string UdnaAddress(string did, string? facet = null)",
+              "summary": "The udna:// address of a DID's lane."
+            },
+            {
+              "signature": "public static JsonObject ParseUdnaAddress(string address)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject InboxUrl(string did)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTools",
+          "kind": "class",
+          "summary": "Signed tools, checks for a set of tools, and the key scan.",
+          "members": [
+            {
+              "signature": "public static JsonObject SignTool(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject CheckTool(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject ApproveTool(JsonObject members)",
+              "summary": "Check a tool a person is approving. When allowed, keep its \"digest\" under its \"name\"."
+            },
+            {
+              "signature": "public static JsonObject ToolDigest(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject AnalyzeTrifecta(JsonObject members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static JsonObject ScanText(string text)",
+              "summary": "Find private keys in a text. The answer never holds a letter of a key."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchMedia.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchRobotics",
@@ -2614,8 +3512,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 548,
-      "undocumented": 67
+      "memberCount": 686,
+      "undocumented": 127
     },
     {
       "id": "jvm",
@@ -2827,6 +3725,35 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "AuthorityEpochs",
+          "kind": "class",
+          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `new Guard.Options().authorityEpochs(epochs)`: each grant of a chain must then hold its delegate's current epoch.",
+          "members": [
+            {
+              "signature": "public AuthorityEpochs(Map<String, String> trusted)",
+              "summary": "Trust these authorities."
+            },
+            {
+              "signature": "public AuthorityEpochs(List<String> trustedDidKeys)",
+              "summary": "Trust these authorities."
+            },
+            {
+              "signature": "public AuthorityEpochs(String... trustedDidKeys)",
+              "summary": "Trust these authorities."
+            },
+            {
+              "signature": "public long publish(String state)",
+              "summary": "Verify a state under a trusted authority and keep its epoch."
+            },
+            {
+              "signature": "public OptionalLong epoch(String did)",
+              "summary": "The highest epoch verified for a DID."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AuthorityEpochs.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Call",
           "kind": "class",
           "summary": "One call that a `Guard` is asked about: what the caller wants to do, and what it wants to do it to. Fill it in from the request itself, never from the credential.",
@@ -2854,9 +3781,30 @@
             {
               "signature": "public Call sessionVoucher(String voucherJson)",
               "summary": "The session voucher that came with the call."
+            },
+            {
+              "signature": "public Call peerSpiffeId(String id)",
+              "summary": "The caller's workload, as your server read it from its mTLS certificate. A guard with no `SpiffeBindings` refuses a call that has one."
+            },
+            {
+              "signature": "public Call spiffeBinding(String bindingJson)",
+              "summary": "A `VouchSpiffeBinding` that came with the call."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CallNotSentException",
+          "kind": "class",
+          "summary": "A call to a guarded MCP server that was not sent, so the server never saw it.",
+          "members": [
+            {
+              "signature": "public String help()",
+              "summary": "What to do next, or null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CallNotSentException.java",
           "newIn": "4.5.0"
         },
         {
@@ -2938,6 +3886,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "DidWebvh",
+          "kind": "class",
+          "summary": "Making a did:webvh DID (DIF did:webvh v1.0).",
+          "members": [
+            {
+              "signature": "public static final class Created",
+              "summary": "A new did:webvh DID and the log to host for it."
+            },
+            {
+              "signature": "public static Created createLog(byte[] seed, String domain, List<String> path, Instant now)",
+              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte `seed`, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. `domain` is `example.com` or `example.com:8443`. With a null or empty `path` the log goes under `/.well-known/`. `now` (null: now) is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log.\n\n(the message starts with the code, such as `invalidDid`), or the seed is not 32 bytes"
+            },
+            {
+              "signature": "public static Created createLog(byte[] seed, String domain)",
+              "summary": "`#createLog(byte[], String, List, Instant)` with no path, now."
+            },
+            {
+              "signature": "public static Created createLog(VouchAgent identity, String domain, List<String> path, Instant now)",
+              "summary": "`#createLog(byte[], String, List, Instant)` with the key of `identity`. Its own DID is not used: the did:webvh DID is a new one for the same key."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/DidWebvh.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Guard",
           "kind": "class",
           "summary": "Decides whether one call may run, from one `Policy`. The caller sends a signed credential with the call. The guard checks who signed it, that it is for exactly this call, that it is still good, that the rules allow it, and that it was not used before.\n\nA guard refuses whenever something goes wrong, and it writes one line to the log for each decision. Make one guard and use it from every thread.",
@@ -2981,6 +3954,26 @@
             {
               "signature": "public Decision check(String credential, Call call)",
               "summary": "Decide one call. It never throws because of what the caller sent: a check that cannot be finished is a refusal."
+            },
+            {
+              "signature": "public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount)",
+              "summary": "`#check` for a call whose amount only your tool can say. The amount is asked once every other check passed, so a refused call asks for nothing. A null refuses the call, and `Call#amount` is not used."
+            },
+            {
+              "signature": "public Decision checkAgentCard(String card, boolean singleUse)",
+              "summary": "Whether an A2A Agent Card's credential is good for the card. A card is shown to many, so its credential is not used up, unless `singleUse` is true."
+            },
+            {
+              "signature": "public Decision checkAgentCard(String card)",
+              "summary": "`#checkAgentCard` for a card whose credential is shown again and again."
+            },
+            {
+              "signature": "public Decision checkOpenAIToolCall(String toolCall, String credential, String resource, String amount)",
+              "summary": "Whether a tool call that an OpenAI model asked for may run."
+            },
+            {
+              "signature": "public Decision checkOpenAIToolCall(String toolCall, String credential)",
+              "summary": "`#checkOpenAIToolCall` for a function whose credential is for exactly its arguments."
             },
             {
               "signature": "public <T, E extends Exception> T run(String credential, Call call, Action<T, E> action) throws E",
@@ -3140,6 +4133,89 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "HasuraWebhook",
+          "kind": "class",
+          "summary": "The auth webhook Hasura GraphQL Engine calls for each request. Serve `#authenticate` with the server of your choice.",
+          "members": [
+            {
+              "signature": "public static final class Response",
+              "summary": "What the webhook answers a request with."
+            },
+            {
+              "signature": "public HasuraWebhook(Guard guard, String resource, String rolesJson)",
+              "summary": "A webhook.\n\n\"defaultRole\", \"delegatedRole\"`}, or null"
+            },
+            {
+              "signature": "public HasuraWebhook header(String name)",
+              "summary": "The request header that carries the credential, when it is not `Vouch-Credential`."
+            },
+            {
+              "signature": "public Response authenticate(Map<String, ? extends List<String>> headers)",
+              "summary": "Decide one request."
+            },
+            {
+              "signature": "public Response authenticate(List<String[]> lines)",
+              "summary": "Decide one request from its header lines."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HasuraWebhook.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LiveCosign",
+          "kind": "class",
+          "summary": "A live authority co-sign: for a critical action, the authority's quorum signs its current state at the moment of that one action. Wire a FROST group's signer in as the sign function, so the quorum must be reachable and willing right now. Its signature is a plain Ed25519 signature, so the verifier needs no FROST code. The same rules as the Python reference (`build_live_authority_cosign`, `verify_live_authority_cosign`).",
+          "members": [
+            {
+              "signature": "public static final long DEFAULT_MAX_AGE_SECONDS = 30",
+              "summary": "How old a co-sign may be, in seconds, when nothing is said."
+            },
+            {
+              "signature": "public static final class Result",
+              "summary": "What `#verify` found."
+            },
+            {
+              "signature": "public static String build(String authorityDid, long authorityEpoch, Function<byte[], byte[]> sign)",
+              "summary": "`#build(String, long, Function, String, String, Instant)` with an active status, a fresh nonce, made now."
+            },
+            {
+              "signature": "public static String build(String authorityDid, long authorityEpoch, Function<byte[], byte[]> sign, String status, String nonce, Instant created)",
+              "summary": "Make a live co-sign. `sign` gets the bytes to sign and gives back the 64-byte Ed25519 signature. `nonce` binds it to one action: use the nonce the verifier challenged you with. Null or empty makes a fresh one. `created` null is now. Returns the co-sign as JSON.\n\nto 2^53 - 1, or a sign function that failed or gave no 64-byte signature"
+            },
+            {
+              "signature": "public static Result verify(String cosignJson, byte[] groupPublicKey, String expectedNonce)",
+              "summary": "`#verify(String, byte[], String, long, Instant)` with the default age limit, now."
+            },
+            {
+              "signature": "public static Result verify(String cosignJson, byte[] groupPublicKey, String expectedNonce, long maxAgeSeconds, Instant now)",
+              "summary": "Check a live co-sign for a critical action: the nonce you challenged with (so an old co-sign cannot be replayed), its age (at most `maxAgeSeconds`, and not from the future), the signature under the 32-byte `groupPublicKey`, and an active status. Anything malformed is a no, never an exception."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/LiveCosign.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "McpSession",
+          "kind": "class",
+          "summary": "Your MCP connection to one server. Keep one for the whole session: what the server published first is remembered in it.",
+          "members": [
+            {
+              "signature": "public static final class ToolRequest",
+              "summary": "One tools/call to send. Every text is JSON."
+            },
+            {
+              "signature": "public McpSession(Function<String, String> listTools, Function<ToolRequest, String> callTool)",
+              "summary": ""
+            },
+            {
+              "signature": "public McpSession answerInput(Function<String, String> answer)",
+              "summary": "On MCP 2.x a tool may ask for more input: `answer` takes the inputRequests and gives the inputResponses. Each later round is signed afresh."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/McpSession.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "MemoryReplayStore",
           "kind": "class",
           "summary": "A `ReplayStore` in this process's memory. It can be used from many threads at once. It forgets a key only when the key has expired. When it cannot say, it throws, and the guard refuses the call: when it is full of keys that are still good, and when the clock goes back to a time whose keys it has dropped.",
@@ -3170,6 +4246,31 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryReplayStore.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryRevocationStore",
+          "kind": "class",
+          "summary": "Revocations kept in this process. They are gone after a restart.",
+          "members": [
+            {
+              "signature": "public MemoryRevocationStore()",
+              "summary": "An empty store."
+            },
+            {
+              "signature": "public boolean isRevoked(String did)",
+              "summary": ""
+            },
+            {
+              "signature": "public void revoke(String did, Instant effectiveFrom)",
+              "summary": ""
+            },
+            {
+              "signature": "public void reinstate(String did)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryRevocationStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -3384,6 +4485,97 @@
           "summary": "Remembers the credentials a `Guard` has accepted, so that each one is good for one call. Servers that share their work must share one store. Write one over a database your servers already use, such as Redis, or use `MemoryReplayStore` for a single process.",
           "members": [],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplayStore.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Replica",
+          "kind": "class",
+          "summary": "A replica identity and the grant it acts under.",
+          "members": [
+            {
+              "signature": "public AgentIdentity identity()",
+              "summary": "The replica's own identity, with its own DID."
+            },
+            {
+              "signature": "public String grant()",
+              "summary": "The replica grant, as JSON. The replica signs with it as its parent credential."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Replica.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent#issueReplica(String, String, String, ReplicaOptions)` can also say.",
+          "members": [
+            {
+              "signature": "public ReplicaOptions replica(AgentIdentity value)",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public ReplicaOptions validSeconds(int value)",
+              "summary": "How long the grant lasts, in seconds. Left out, one day."
+            },
+            {
+              "signature": "public ReplicaOptions credentialStatus(String value)",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplicaOptions.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RevocationRegistry",
+          "kind": "class",
+          "summary": "DIDs you revoked, and the lists that domains publish about their own agents. Give it to a guard with `new Guard.Options().revocationRegistry(registry)`.",
+          "members": [
+            {
+              "signature": "public static final class ListResponse",
+              "summary": "The HTTP status and the body of one domain's revocation list."
+            },
+            {
+              "signature": "public interface Fetch",
+              "summary": "Gets one address over https, with no redirects and a time and size limit of its own."
+            },
+            {
+              "signature": "public RevocationRegistry()",
+              "summary": "A registry of your own list only."
+            },
+            {
+              "signature": "public RevocationRegistry(Fetch domainLists, RevocationStore store)",
+              "summary": "A registry that keeps your revocations in your own store."
+            },
+            {
+              "signature": "public RevocationRegistry(Fetch domainLists)",
+              "summary": "A registry that also asks the domain of a did:web or did:webvh for its list at `/.well-known/did-revocations.json`."
+            },
+            {
+              "signature": "public void revoke(String did)",
+              "summary": "Revoke a DID at once."
+            },
+            {
+              "signature": "public void revoke(String did, Instant effectiveFrom)",
+              "summary": "Revoke a DID from a time on."
+            },
+            {
+              "signature": "public void reinstate(String did)",
+              "summary": "Take a DID off your own list. A domain's list is not changed."
+            },
+            {
+              "signature": "public boolean isRevoked(String did) throws Exception",
+              "summary": "Whether a DID is revoked."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RevocationRegistry.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RevocationStore",
+          "kind": "interface",
+          "summary": "Where your own revocations are kept. `MemoryRevocationStore` keeps them in this process. Write your own over Redis or a database to share them between servers, or to keep them over a restart.",
+          "members": [],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RevocationStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -3612,6 +4804,97 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SidecarClient",
+          "kind": "class",
+          "summary": "Asks the signing sidecar to sign, so the key stays out of this program. A token goes over https to any host, and over plain http only to a nearby sidecar: this machine, a private or link-local address, or a one-word name whose addresses are all filtered to those. No proxy is used and no redirect is followed.",
+          "members": [
+            {
+              "signature": "public static final class SidecarException extends RuntimeException",
+              "summary": "The sidecar refused a request, or could not be reached (status 0)."
+            },
+            {
+              "signature": "public static final class SignOptions",
+              "summary": "What `#sign(String, SignOptions)` can also say."
+            },
+            {
+              "signature": "public SidecarClient()",
+              "summary": "The sidecar VOUCH_SIDECAR_URL names, else the one on this machine."
+            },
+            {
+              "signature": "public SidecarClient(String url, String token, double timeoutSeconds, VouchFetch.VouchNetwork network)",
+              "summary": "token file, which is sent to this machine only"
+            },
+            {
+              "signature": "public String sign(String intent)",
+              "summary": "Ask the sidecar to sign `intent` (JSON). Returns the credential, or the whole grant chain when the intent names a delegatee."
+            },
+            {
+              "signature": "public String sign(String intent, SignOptions options)",
+              "summary": ""
+            },
+            {
+              "signature": "public String signContent(String content)",
+              "summary": "Ask the sidecar to sign a piece of text."
+            },
+            {
+              "signature": "public String health()",
+              "summary": ""
+            },
+            {
+              "signature": "public String did()",
+              "summary": ""
+            },
+            {
+              "signature": "public String publicKeys()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SidecarClient.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SigningRefusedException",
+          "kind": "class",
+          "summary": "A function that was not run, because its call could not be signed.",
+          "members": [
+            {
+              "signature": "public String help()",
+              "summary": "What to do next, or null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SigningRefusedException.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SpiffeBindings",
+          "kind": "class",
+          "summary": "The SPIFFE bindings a guard accepts. Give it to a guard with `new Guard.Options().spiffe(bindings)`, and set `Call#peerSpiffeId` on each call. Each method gives back new bindings.",
+          "members": [
+            {
+              "signature": "public static SpiffeBindings of(List<String> bindingsJson)",
+              "summary": "The binding credentials themselves."
+            },
+            {
+              "signature": "public static SpiffeBindings fromFile(Path path)",
+              "summary": "The file that `vouch bind` writes. It is read at every check."
+            },
+            {
+              "signature": "public SpiffeBindings trustDomains(String... domains)",
+              "summary": "The only trust domains accepted."
+            },
+            {
+              "signature": "public SpiffeBindings acceptPresented()",
+              "summary": "Also accept a binding that comes with the call."
+            },
+            {
+              "signature": "public SpiffeBindings clockSkewSeconds(long seconds)",
+              "summary": "The clock drift allowed for a binding's window. 30 seconds by default."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SpiffeBindings.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "StatusCheck",
           "kind": "class",
           "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent#verify(String)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
@@ -3723,6 +5006,23 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusList.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Telemetry",
+          "kind": "class",
+          "summary": "Trace spans for signing and checking, for your own tracer. Off by default. The names and fields are those of the Python SDK. A guard gives its own spans to `Guard.Options.onSpan`.",
+          "members": [
+            {
+              "signature": "public static void enable(Consumer<Map<String, Object>> onSpan)",
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to `onSpan`: `name`, `attributes` and `events`. A span never changes a result."
+            },
+            {
+              "signature": "public static void disable()",
+              "summary": "Turn the spans off again."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Telemetry.java",
           "newIn": "4.5.0"
         },
         {
@@ -4081,6 +5381,16 @@
               "newIn": "4.5.0"
             },
             {
+              "signature": "public final String call(McpSession session, String tool, String arguments)",
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential)",
+              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one VOUCH_GRANT names",
+              "newIn": "4.5.0"
+            },
+            {
               "signature": "public static VouchAgent load()",
               "summary": "The identity this computer saved, the one `vouch init` made: the key VOUCH_KEY names, else the identity VOUCH_DID names in the keystore, else the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws.",
               "newIn": "4.5.0"
@@ -4118,6 +5428,21 @@
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
               "summary": "`#delegate(String, String, String, String)`, and more about it.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public static final int DEFAULT_REPLICA_SECONDS = 86400",
+              "summary": "How long a replica grant lasts when nothing is said: one day.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `Replica#grant()` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\nstatus entry is not a JSON object or list, or the core refuses to sign",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final Replica issueReplica(String action, String target, String resource)",
+              "summary": "`#issueReplica(String, String, String, ReplicaOptions)` with a fresh did:key replica, for one day.",
               "newIn": "4.5.0"
             },
             {
@@ -4228,6 +5553,47 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchCredentials.java"
         },
         {
+          "name": "VouchFetch",
+          "kind": "class",
+          "summary": "Gets DID documents, did:webvh logs and status lists from the web safely: https only, public addresses only, one look-up whose addresses are all checked, no proxy, no redirect, one deadline and a size limit.",
+          "members": [
+            {
+              "signature": "public static final class SafeFetchException extends RuntimeException",
+              "summary": "A fetch the rules refuse, or one that failed."
+            },
+            {
+              "signature": "public interface Resolver",
+              "summary": "Looks a name up."
+            },
+            {
+              "signature": "public interface Connector",
+              "summary": "Opens a connection to an address that has passed the checks."
+            },
+            {
+              "signature": "public static final class VouchNetwork",
+              "summary": "How names are looked up and connections are made. Left as it is, it uses the system's. Certificates are always checked for the host of the address."
+            },
+            {
+              "signature": "public static String safeFetchJson(String url, VouchNetwork network)",
+              "summary": "A JSON object at an https address, such as a status list: at most 5 MiB."
+            },
+            {
+              "signature": "public static String safeFetchJson(String url)",
+              "summary": "`#safeFetchJson(String, VouchNetwork)` on the system's network."
+            },
+            {
+              "signature": "public static String safeFetchDidDocument(String did, List<String> hosts, VouchNetwork network)",
+              "summary": "The DID document of a did:web DID. hosts, when not empty, are the only hosts it may come from."
+            },
+            {
+              "signature": "public static String safeFetchDidLog(String did, List<String> hosts, VouchNetwork network)",
+              "summary": "The log of a did:webvh DID. Verify it before you use it."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchFetch.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "VouchFleet",
           "kind": "class",
           "summary": "Cross-device identity by per-device keys and delegation (the OSS path).\n\nThe private key never travels. Each device mints its OWN key locally (see `VouchAgent#create`), and the user's root identity delegates scoped, time-bound, revocable authority to that device's DID via `#enrollDevice`. A device signs its own actions with its own key, chained under the root grant, and `#verifyDelegatedChain` checks the whole chain. Losing a device means revoking one delegation, not rotating the whole identity, and no key is ever copied between devices.\n\nMirrors `vouch.fleet` (Python), `fleet.ts` (TypeScript), and `go-sidecar/signer/fleet.go` (Go).",
@@ -4266,6 +5632,131 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchFleet.java"
+        },
+        {
+          "name": "VouchMedia",
+          "kind": "class",
+          "summary": "Signed media, covenants, and who made what.\n\n<p>Your program opens files and decodes pictures and sound. The core signs and checks the bytes it is given, and never decodes a codec. Every method takes the request's members, with the same names in every Vouch Protocol SDK, and gives back the core's answer. `now` is the current time unless you give it.",
+          "members": [
+            {
+              "signature": "public static final class MediaHost",
+              "summary": "What only your program can do while a record is checked. With neither, a did:key signer of a format 3.2 record is checked offline."
+            },
+            {
+              "signature": "public static final class Marked",
+              "summary": "The marked sound and what was marked."
+            },
+            {
+              "signature": "public static String computeFileDigest(byte[] data)",
+              "summary": "The SHA-256 digest of a file's bytes, as a record holds it."
+            },
+            {
+              "signature": "public static Map<String, Object> signImageNative(byte[] data, byte[] seed, Map<String, ?> members)",
+              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\"."
+            },
+            {
+              "signature": "public static Map<String, Object> verifyImageNative(byte[] data, String record, Map<String, ?> members, MediaHost host)",
+              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
+            },
+            {
+              "signature": "public static Map<String, Object> verifyImageNative(byte[] data, String record)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> finishImageNative(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> verifyMediaChain(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> suggestClaim(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> generateVerifyShortlink(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> signInferenceProvenance(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> verifyInferenceProvenance(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> checkReplay(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> outputDigest(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> contextRoot(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> observeAttribution(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> recordAttributionEdit(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> finalizeAttribution(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> verifyAttributionManifest(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> blameAttribution(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> covenant(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> checkCovenantCompliance(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> bindMediaIdentity(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> mediaManifest(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> checkSignedMedia(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> c2paStep(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> manifestStore(byte[] data, String mime)",
+              "summary": "The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file."
+            },
+            {
+              "signature": "public static Marked embedWatermark(byte[] sound, Map<String, ?> members)",
+              "summary": "Put a mark people do not hear into 16-bit mono sound (\"sampleRate\", \"did\"). `sound` is left as it was; the marked copy comes back."
+            },
+            {
+              "signature": "public static Map<String, Object> detectWatermark(byte[] sound, Map<String, ?> members)",
+              "summary": "Whether a sound holds a mark (\"sampleRate\"). A mark never names a signer."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchMedia.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchRobotics",
@@ -5290,10 +6781,132 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
+        },
+        {
+          "name": "VouchTools",
+          "kind": "class",
+          "summary": "Signed tools, checks for a set of tools, the key scan, and signing every call an agent's functions make. Every method takes the request's members, with the same names in every Vouch Protocol SDK.",
+          "members": [
+            {
+              "signature": "public static Map<String, Object> signTool(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> checkTool(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> approveTool(Map<String, ?> members)",
+              "summary": "Check a tool a person is approving. When allowed, keep its \"digest\" under its \"name\"."
+            },
+            {
+              "signature": "public static Map<String, Object> toolDigest(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> analyzeTrifecta(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> scanText(String text)",
+              "summary": "Find private keys in a text. The answer never holds a letter of a key."
+            },
+            {
+              "signature": "public static final class SignToolsOptions",
+              "summary": "What each call is signed for."
+            },
+            {
+              "signature": "public static Map<String, Function<String, String>> signTools(VouchAgent agent, Map<String, BiFunction<String, String, String>> tools, SignToolsOptions options)",
+              "summary": "Wrap each function so that every call is signed by `agent` before it runs. Each takes its arguments as a JSON object and the credential of the call. A call that cannot be signed does not run."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTools.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTransport",
+          "kind": "class",
+          "summary": "Sealed envelopes and signed routes. Nothing here connects to anything: you give a `TransportManager` the transports that do. Every method takes the request's members, with the same names in every Vouch Protocol SDK.",
+          "members": [
+            {
+              "signature": "public static class TransportError extends RuntimeException",
+              "summary": "A failure of a transport. Any other exception from it is noted and the next one tried."
+            },
+            {
+              "signature": "public static final class TransportUnavailable extends TransportError",
+              "summary": "This transport cannot reach the peer: try the next one."
+            },
+            {
+              "signature": "public static final class PayloadIntegrityError extends TransportError",
+              "summary": "The envelope no longer matches its seal: stop, send nothing."
+            },
+            {
+              "signature": "public interface Transport",
+              "summary": "One way to reach a peer. It is addressed by DID, never by place, and must not change the wire text it is given."
+            },
+            {
+              "signature": "public static final class DeliveryResult",
+              "summary": "What a dispatch did."
+            },
+            {
+              "signature": "public static final class TransportManager",
+              "summary": "Sends an envelope by the first transport that reaches the peer."
+            },
+            {
+              "signature": "public static Map<String, Object> buildEnvelope(Map<String, ?> members)",
+              "summary": "Seal a credential (\"from\", \"to\", \"payload\" as JSON text, and as you like \"attestations\" and \"provenance\"). The answer has the \"wire\" text to send."
+            },
+            {
+              "signature": "public static Map<String, Object> openEnvelope(String wire)",
+              "summary": "Read an envelope's wire text and check its seal."
+            },
+            {
+              "signature": "public static Map<String, Object> buildRouteRecord(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> finishRouteRecord(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> verifyRouteRecord(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> acceptRouteRecord(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> announceRoute(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> routeFloor(Map<String, ?> members)",
+              "summary": ""
+            },
+            {
+              "signature": "public static String routeFingerprint(String did)",
+              "summary": ""
+            },
+            {
+              "signature": "public static String udnaAddress(String did, String facet)",
+              "summary": "The udna:// address of a DID's lane. A null facet means the default lane."
+            },
+            {
+              "signature": "public static Map<String, Object> parseUdnaAddress(String address)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Map<String, Object> inboxUrl(String did)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java",
+          "newIn": "4.5.0"
         }
       ],
-      "memberCount": 584,
-      "undocumented": 51
+      "memberCount": 719,
+      "undocumented": 93
     },
     {
       "id": "swift",
@@ -5501,6 +7114,23 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "DidWebvh",
+          "kind": "enum",
+          "summary": "Making a new did:webvh identity: its DID and the first entry of its log, signed with an Ed25519 key (DIF did:webvh v1.0, \"Create (Register)\").\n\nHost the log at the `url` it gives. The same key, domain, path and time always give the same DID and the same log. To check a log you fetched, use `Vouch/verifyDidWebvhLog(_:)`. Updates and key rotation are left to the DIF did:webvh tools.",
+          "members": [
+            {
+              "signature": "public static func createLog(seed: Data, domain: String, path: [String] = [], now: Date = Date()) throws -> Created",
+              "summary": "Create a did:webvh DID for the Ed25519 key of `seed` (32 bytes).\n\n`domain` is `example.com`, or `example.com:8443` with a port. `path` is the path segments (`[\"dids\", \"issuer\"]`); with none the log goes under `/.well-known/`. `now` is the entry's time, cut to whole seconds.\n\nThrows `Refused` when the domain or path breaks a did:webvh rule, and a core error when the seed is not 32 bytes."
+            },
+            {
+              "signature": "public static func createLog(identity: VouchAgent, domain: String, path: [String] = [], now: Date = Date()) throws -> Created",
+              "summary": "Create a did:webvh DID for the key of `identity` (its own DID is not used). An identity whose key is held elsewhere cannot."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/DidWebvh.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Call",
           "kind": "struct",
           "summary": "One call, as the guard sees it.",
@@ -5534,7 +7164,15 @@
               "summary": "Whether the credential works once. Leave it true for every call. False is for a published document that many may read."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, sessionVoucher: String? = nil, consume: Bool = true)",
+              "signature": "public var peerSpiffeId: String?",
+              "summary": "The caller's workload, as your server read it from its mTLS certificate. A guard with no `SpiffeBindings` refuses a call that has one."
+            },
+            {
+              "signature": "public var spiffeBinding: String?",
+              "summary": "A `VouchSpiffeBinding` that came with the call, as JSON."
+            },
+            {
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, sessionVoucher: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil)",
               "summary": ""
             }
           ],
@@ -5746,6 +7384,18 @@
               "summary": "Decide one call. It never throws: an error of any kind is a refusal.\n\n`credential` is the text the caller sent, unchanged, or nil when the caller sent none. After a yes the credential is used up."
             },
             {
+              "signature": "public func checkWithAmount(_ credential: String?, _ call: Call, amount: () -> Double?) -> Decision",
+              "summary": "The same as `check`, for a call whose amount only your tool can say. `amount` is asked once every other check passed, so a refused call asks for nothing. Nil refuses the call, and `Call/amount` is not used."
+            },
+            {
+              "signature": "public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision",
+              "summary": "Whether an A2A Agent Card's credential is good for the card. `card` is the text you received. A card is shown to many, so its credential is not used up, unless `singleUse` is true."
+            },
+            {
+              "signature": "public func checkOpenAIToolCall(_ toolCall: String, credential: String?, resource: String? = nil, amount: String? = nil) -> Decision",
+              "summary": "Whether a tool call an OpenAI model asked for may run. `toolCall` is the call as JSON text, and `credential` came beside it. `resource` and `amount` are as in `checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)`. Run the function with `Decision/arguments`."
+            },
+            {
               "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil) -> Decision",
               "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two."
             },
@@ -5767,6 +7417,291 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RevocationStore",
+          "kind": "protocol",
+          "summary": "The guard's extras: a revocation registry, authority epochs, SPIFFE bindings and the Hasura webhook. Where your own revocations are kept. `MemoryRevocationStore` keeps them in this process. Write your own over Redis or a database to share them between servers, or to keep them over a restart.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryRevocationStore",
+          "kind": "class",
+          "summary": "Revocations kept in this process. They are gone after a restart.",
+          "members": [
+            {
+              "signature": "public func isRevoked(_ did: String) -> Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public func revoke(_ did: String, effectiveFrom: Date?)",
+              "summary": ""
+            },
+            {
+              "signature": "public func reinstate(_ did: String)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RevocationRegistry",
+          "kind": "class",
+          "summary": "DIDs you revoked, and the lists that domains publish about their own agents. Give it to a guard with `Guard(policy, revocationRegistry: registry.isRevoked)`.",
+          "members": [
+            {
+              "signature": "public func revoke(_ did: String, effectiveFrom: Date? = nil) throws",
+              "summary": "Revoke a DID, at once or from a time on."
+            },
+            {
+              "signature": "public func reinstate(_ did: String) throws",
+              "summary": "Take a DID off your own list. A domain's list is not changed."
+            },
+            {
+              "signature": "public func isRevoked(_ did: String) throws -> Bool",
+              "summary": "Whether a DID is revoked. It throws when nobody can say."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "GuardExtraError",
+          "kind": "enum",
+          "summary": "What the extras throw.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AuthorityEpochs",
+          "kind": "class",
+          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `Guard(policy, authorityEpochs: epochs)`: each grant of a chain must then hold its delegate's current epoch.",
+          "members": [
+            {
+              "signature": "public func publish(_ state: String) throws -> Int",
+              "summary": "Verify a state (JSON text) under a trusted authority and keep its epoch. Gives its subject's highest epoch, which never goes down."
+            },
+            {
+              "signature": "public func epoch(_ did: String) -> Int?",
+              "summary": "The highest epoch verified for `did`, or nil when none was."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SpiffeBindings",
+          "kind": "struct",
+          "summary": "The SPIFFE bindings a guard accepts. Give it to a guard with `Guard(policy, spiffe: bindings)`, and set `Call/peerSpiffeId` on each call.",
+          "members": [
+            {
+              "signature": "public init(bindings: [String] = [], file: String? = nil, trustDomains: [String]? = nil, acceptPresented: Bool = false, clockSkewSeconds: Int = 30) throws",
+              "summary": "- Parameters: - bindings: the binding credentials, each as JSON text. - file: the file that `vouch bind` writes. It is read at every check. - trustDomains: the only trust domains accepted, or nil for any. - acceptPresented: also accept a binding that comes with the call. - clockSkewSeconds: the clock drift allowed for a binding's window."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HasuraResponse",
+          "kind": "struct",
+          "summary": "What the Hasura webhook answers a request with.",
+          "members": [
+            {
+              "signature": "public let allowed: Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public let status: Int",
+              "summary": "200 or 401."
+            },
+            {
+              "signature": "public let body: String",
+              "summary": "The JSON body: the session variables, or `{\"error\": reason}`."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HasuraWebhook",
+          "kind": "struct",
+          "summary": "The auth webhook Hasura GraphQL Engine calls for each request. Serve `authenticate(_:)` with the server of your choice.",
+          "members": [
+            {
+              "signature": "public init(_ gate: Guard, resource: String, roles: String? = nil, header: String? = nil) throws",
+              "summary": "- Parameters: - resource: the GraphQL endpoint URL the agents sign for. - roles: which signer has which Hasura role, as JSON: `{\"didRoles\", \"orgRoles\", \"orgPrefixRoles\", \"defaultRole\", \"delegatedRole\"}`, or nil. - header: the header that carries the credential, when it is not `Vouch-Credential`."
+            },
+            {
+              "signature": "public func authenticate(_ headers: [(String, String)]) -> HasuraResponse",
+              "summary": "Decide one request from its header lines, one pair for each line."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LiveCosign",
+          "kind": "enum",
+          "summary": "A live authority co-sign: an authority's quorum signs its current state at the moment of one action, for the `critical` tier.\n\nMaking one: `build(authority:epoch:status:nonce:created:sign:)` hands your `sign` function the bytes to sign. Wire a FROST group's signer there, so the quorum must be reachable and willing right now. Its aggregate is a plain Ed25519 signature, so the verifier needs no FROST code.\n\nChecking one: `verify(_:groupPublicKey:expectedNonce:maxAgeSeconds:now:)` checks the nonce you challenged with (so an old co-sign cannot be used again), the age, the signature under the group key and an active status. Feed `ok` to Authority Freshness as `liveCosignOk`.",
+          "members": [
+            {
+              "signature": "public static let type = \"AuthorityStateCosign\"",
+              "summary": "The type a live co-sign carries."
+            },
+            {
+              "signature": "public static let defaultMaxAgeSeconds: Int64 = 30",
+              "summary": "How old a co-sign may be when nothing is said, in seconds."
+            },
+            {
+              "signature": "public static func build(authority: String, epoch: Int64, status: String = \"active\", nonce: String? = nil, created: Date = Date(), sign: (Data) throws -> Data) throws -> String",
+              "summary": "Make a live co-sign. `sign` gets the bytes to sign and returns a 64-byte Ed25519 signature. `nonce` binds the co-sign to one action: the verifier gives the nonce it challenged with. Left out, a fresh one is made. `created` is written in whole seconds. Returns the co-sign as JSON text.\n\nThrows when the status is not one of the five, the epoch is not a whole number from 0 to 2^53 - 1, `sign` throws, or it gives no 64-byte signature."
+            },
+            {
+              "signature": "public static func verify(_ cosignJson: String, groupPublicKey: Data, expectedNonce: String, maxAgeSeconds: Int64 = defaultMaxAgeSeconds, now: Date = Date()) -> Result",
+              "summary": "Check a live co-sign (JSON text) against the group's 32-byte Ed25519 public key. Anything malformed is a no, never an error."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/LiveCosign.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CallNotSent",
+          "kind": "struct",
+          "summary": "A call to a guarded MCP server that was not sent, so the server never saw it.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var help: String?",
+              "summary": "What to do next, or nil."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SigningRefused",
+          "kind": "struct",
+          "summary": "A function that was not run, because its call could not be signed.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var help: String?",
+              "summary": "What to do next, or nil."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ToolRequest",
+          "kind": "struct",
+          "summary": "One tools/call to send. Every text is JSON.",
+          "members": [
+            {
+              "signature": "public let name: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let arguments: String",
+              "summary": "The arguments, exactly as they were signed."
+            },
+            {
+              "signature": "public let meta: String",
+              "summary": "The `_meta`, which holds the credential."
+            },
+            {
+              "signature": "public let inputResponses: String?",
+              "summary": "The answers to what the tool asked for, on a later round."
+            },
+            {
+              "signature": "public let requestState: String?",
+              "summary": "The server's requestState, on a later round."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "McpSession",
+          "kind": "class",
+          "summary": "Your MCP connection to one server. Keep one for the whole session: what the server published first is remembered in it.",
+          "members": [
+            {
+              "signature": "public init(listTools: @escaping (String?) throws -> String, callTool: @escaping (ToolRequest) throws -> String, answerInput: ((String) throws -> String)? = nil)",
+              "summary": "- Parameters: - listTools: the result of tools/list for a cursor (nil for the first page). - callTool: sends one call and gives its result. - answerInput: on MCP 2.x, turns inputRequests into inputResponses. Each later round is signed afresh."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignToolsOptions",
+          "kind": "struct",
+          "summary": "What `VouchTools/signTools(_:_:options:)` signs each call for.",
+          "members": [
+            {
+              "signature": "public var target: String?",
+              "summary": "A template for the target. Left out, it is the grant's target, else the first of the arguments target, url, endpoint, to, host and service that is text, else agent:tool-call."
+            },
+            {
+              "signature": "public var resource: String?",
+              "summary": "A template for the resource. Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+            },
+            {
+              "signature": "public var amount: String?",
+              "summary": "The argument that holds what a call spends."
+            },
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": ""
+            },
+            {
+              "signature": "public var validSeconds: Int?",
+              "summary": ""
+            },
+            {
+              "signature": "public var onSigned: ((String, String) -> Void)?",
+              "summary": "Called with each credential and tool name before the function runs."
+            },
+            {
+              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTools",
+          "kind": "extension",
+          "summary": "Signs every call an agent's functions make.",
+          "members": [
+            {
+              "signature": "public static func signTools(_ agent: VouchAgent, _ tools: [String: (String, String) throws -> String], options: SignToolsOptions = SignToolsOptions()) -> [String: (String) throws -> String]",
+              "summary": "Wrap each function so that every call is signed by `agent` before it runs. Each takes its arguments as a JSON object and the credential of the call. A call that cannot be signed does not run."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
           "newIn": "4.5.0"
         },
         {
@@ -5863,6 +7798,44 @@
           ],
           "file": "sdks/swift/Sources/VouchCore/ReplayStore.swift",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "ReplicaOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/issueReplica(action:target:resource:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var replica: VouchAgent?",
+              "summary": "The replica's identity. Left out, a fresh did:key identity is made."
+            },
+            {
+              "signature": "public var validSeconds: Int64",
+              "summary": "How long the grant lasts, in seconds. One day when left out."
+            },
+            {
+              "signature": "public var credentialStatus: String?",
+              "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
+            },
+            {
+              "signature": "public init(replica: VouchAgent? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Replica.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func issueReplica(action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()) throws -> (replica: VouchAgent, grant: String)",
+              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. It signs with the grant as its `parentCredential`. It cannot hand the grant on: every verifier refuses that (`replica_chain_too_long`).\n\nThe grant is signed by this identity alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Replica.swift"
         },
         {
           "name": "RevokeResult",
@@ -5988,6 +7961,147 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SafeFetchError",
+          "kind": "struct",
+          "summary": "A fetch the rules refuse, or one that failed.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let status: Int",
+              "summary": "The HTTP status, when the server answered with one that is refused; else 0."
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(_ message: String, status: Int = 0)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/SafeFetch.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchStream",
+          "kind": "protocol",
+          "summary": "An open connection.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/SafeFetch.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchNetwork",
+          "kind": "struct",
+          "summary": "How names are looked up and connections are made. Left as it is, it uses the system's.\n\nOn Apple platforms https works as it is: the system's TLS (the Network framework) connects to the address that was checked, uses no proxy, and checks the certificate for the host. `connect` is then not used for https. URLSession is not used, because it looks the name up again by itself and so could connect to an address nobody checked.\n\nOn Linux, Swift has no TLS of its own here, so https needs `tls`: your function that runs TLS over an open stream and checks the certificate for the host.",
+          "members": [
+            {
+              "signature": "public var resolve: (String) throws -> [String] = SocketStream.resolve",
+              "summary": ""
+            },
+            {
+              "signature": "public var connect: (String, Int, Double) throws -> VouchStream",
+              "summary": "Only ever given an address that has passed the checks."
+            },
+            {
+              "signature": "public var tls: ((VouchStream, String) throws -> VouchStream)?",
+              "summary": ""
+            },
+            {
+              "signature": "public init()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/SafeFetch.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchFetch",
+          "kind": "enum",
+          "summary": "Gets DID documents, did:webvh logs and status lists from the web safely: https only, public addresses only, one look-up whose addresses are all checked, no proxy, no redirect, one deadline and a size limit.",
+          "members": [
+            {
+              "signature": "public static func safeFetchJson(_ url: String, network: VouchNetwork) throws -> String",
+              "summary": "A JSON object at an https address, such as a status list: at most 5 MiB."
+            },
+            {
+              "signature": "public static func safeFetchDidDocument(_ did: String, hosts: [String] = [], network: VouchNetwork) throws -> String",
+              "summary": "The DID document of a did:web DID. `hosts`, when not empty, are the only hosts it may come from."
+            },
+            {
+              "signature": "public static func safeFetchDidLog(_ did: String, hosts: [String] = [], network: VouchNetwork) throws -> String",
+              "summary": "The log of a did:webvh DID. Verify it before you use it."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/SafeFetch.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SidecarError",
+          "kind": "struct",
+          "summary": "The sidecar refused a request, or could not be reached (status 0).",
+          "members": [
+            {
+              "signature": "public let status: Int",
+              "summary": ""
+            },
+            {
+              "signature": "public let reason: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var help: String?",
+              "summary": "What to do next, or nil."
+            },
+            {
+              "signature": "public var code: String?",
+              "summary": "One fixed word when a grant is the reason, or nil."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/SidecarClient.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SidecarClient",
+          "kind": "struct",
+          "summary": "Asks the signing sidecar to sign, so the key stays out of this program. A token goes over https to any host, and over plain http only to a nearby sidecar: this machine, a private or link-local address, or a one-word name whose addresses are all filtered to those. No proxy is used and no redirect is followed. An https sidecar needs `VouchNetwork/tls`.",
+          "members": [
+            {
+              "signature": "public init(url: String? = nil, token: String? = nil, timeoutSeconds: Double = 10, network: VouchNetwork = VouchNetwork())",
+              "summary": "- Parameters: - url: the sidecar's address. Left out, VOUCH_SIDECAR_URL, else http://127.0.0.1:8877. - token: the bearer token; \"\" for none. Left out, VOUCH_SIDECAR_TOKEN, else the saved token file, which is sent to this machine only. - timeoutSeconds: how long one call may take."
+            },
+            {
+              "signature": "public func sign(_ intent: String, validSeconds: Int? = nil, parentCredential: String? = nil, reputationScore: Int? = nil, credentialStatus: String? = nil, postQuantum: Bool = false) throws -> String",
+              "summary": "Ask the sidecar to sign `intent` (JSON). Returns the credential, or the whole grant chain when the intent names a delegatee."
+            },
+            {
+              "signature": "public func signContent(_ content: String) throws -> String",
+              "summary": "Ask the sidecar to sign a piece of text."
+            },
+            {
+              "signature": "public func health() throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func did() throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func publicKeys() throws -> String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/SidecarClient.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "StatusCheck",
           "kind": "struct",
           "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent/verify(_:)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
@@ -6019,6 +8133,23 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Telemetry",
+          "kind": "enum",
+          "summary": "Trace spans for signing and checking, for your own tracer. Off by default. The names and fields are those of the Python SDK. A guard gives its own spans to its `onSpan`.",
+          "members": [
+            {
+              "signature": "public static func enable(_ onSpan: @escaping @Sendable (String) throws -> Void)",
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never changes a result."
+            },
+            {
+              "signature": "public static func disable()",
+              "summary": "Turn the spans off again."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Telemetry.swift",
           "newIn": "4.5.0"
         },
         {
@@ -6722,6 +8853,11 @@
               "newIn": "4.5.0"
             },
             {
+              "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`.",
+              "newIn": "4.5.0"
+            },
+            {
               "signature": "public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome",
               "summary": "Verify with whom you trust named: a chain of grants must start at `AgentVerifyOptions/trustedRoot`. One use, as `verify(_:)` is.",
               "newIn": "4.5.0"
@@ -6900,6 +9036,284 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchFleet.swift"
+        },
+        {
+          "name": "Members",
+          "kind": "typealias",
+          "summary": "A rule's request members, or its answer, as a JSON object.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchMedia",
+          "kind": "enum",
+          "summary": "Signed media, covenants, and who made what.",
+          "members": [
+            {
+              "signature": "public static func computeFileDigest(_ data: Data) throws -> String",
+              "summary": "The SHA-256 digest of a file's bytes, as a record holds it."
+            },
+            {
+              "signature": "public static func signImageNative(_ data: Data, seed: Data, members: Members) throws -> Members",
+              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\"."
+            },
+            {
+              "signature": "public static func verifyImageNative(_ data: Data, record: String, members: Members = [:], host: MediaHost = MediaHost()) throws -> Members",
+              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
+            },
+            {
+              "signature": "public static func finishImageNative(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func verifyMediaChain(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func suggestClaim(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func generateVerifyShortlink(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func signInferenceProvenance(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func verifyInferenceProvenance(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func checkReplay(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func outputDigest(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func contextRoot(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func observeAttribution(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func recordAttributionEdit(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func finalizeAttribution(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func verifyAttributionManifest(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func blameAttribution(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func covenant(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func checkCovenantCompliance(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func bindMediaIdentity(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func mediaManifest(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func checkSignedMedia(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func c2paStep(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func manifestStore(_ data: Data, mime: String) throws -> Members",
+              "summary": "The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file."
+            },
+            {
+              "signature": "public static func embedWatermark(_ sound: Data, members: Members) throws -> (answer: Members, sound: Data)",
+              "summary": "Put a mark people do not hear into 16-bit mono sound (\"sampleRate\", \"did\"). The answer comes with the marked sound."
+            },
+            {
+              "signature": "public static func detectWatermark(_ sound: Data, members: Members) throws -> Members",
+              "summary": "Whether a sound holds a mark (\"sampleRate\"). A mark never names a signer."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "TransportError",
+          "kind": "enum",
+          "summary": "A failure of a transport. Any other error from it is noted and the next transport is tried.",
+          "members": [
+            {
+              "signature": "public var message: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Transport",
+          "kind": "protocol",
+          "summary": "One way to reach a peer. It is addressed by DID, never by place, and must not change the wire text it is given.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "DeliveryResult",
+          "kind": "struct",
+          "summary": "What a dispatch did.",
+          "members": [
+            {
+              "signature": "public let transport: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let locator: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let envelopeId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let response: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let attempts: [String]",
+              "summary": "Every transport tried, in order."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "TransportManager",
+          "kind": "struct",
+          "summary": "Sends an envelope by the first transport that reaches the peer.",
+          "members": [
+            {
+              "signature": "public init(_ transports: [Transport]) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func dispatch(_ wire: String) throws -> DeliveryResult",
+              "summary": "The seal is checked first: an altered envelope is never routed."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTransport",
+          "kind": "enum",
+          "summary": "Sealed envelopes and signed routes. Nothing here connects to anything.",
+          "members": [
+            {
+              "signature": "public static func buildEnvelope(_ m: Members) throws -> Members",
+              "summary": "Seal a credential (\"from\", \"to\", \"payload\" as JSON text, and as you like \"attestations\" and \"provenance\"). The answer has the \"wire\" text to send."
+            },
+            {
+              "signature": "public static func openEnvelope(_ wire: String) throws -> Members",
+              "summary": "Read an envelope's wire text and check its seal."
+            },
+            {
+              "signature": "public static func buildRouteRecord(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func finishRouteRecord(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func verifyRouteRecord(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func acceptRouteRecord(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func announceRoute(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func routeFloor(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func routeFingerprint(_ did: String) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public static func udnaAddress(_ did: String, facet: String? = nil) throws -> String",
+              "summary": "The udna:// address of a DID's lane."
+            },
+            {
+              "signature": "public static func parseUdnaAddress(_ address: String) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func inboxUrl(_ did: String) throws -> Members",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchTools",
+          "kind": "enum",
+          "summary": "Signed tools, checks for a set of tools, and the key scan.",
+          "members": [
+            {
+              "signature": "public static func signTool(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func checkTool(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func approveTool(_ m: Members) throws -> Members",
+              "summary": "Check a tool a person is approving. When allowed, keep its \"digest\" under its \"name\"."
+            },
+            {
+              "signature": "public static func toolDigest(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func analyzeTrifecta(_ m: Members) throws -> Members",
+              "summary": ""
+            },
+            {
+              "signature": "public static func scanText(_ text: String) throws -> Members",
+              "summary": "Find private keys in a text. The answer never holds a letter of a key."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchMedia.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchRobotics",
@@ -7902,8 +10316,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 538,
-      "undocumented": 98
+      "memberCount": 665,
+      "undocumented": 162
     }
   ],
   "released": {

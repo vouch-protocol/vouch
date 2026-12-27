@@ -2,6 +2,7 @@ package signer
 
 import (
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
@@ -53,6 +54,12 @@ type TrustEvaluation struct {
 // The error is for a caller mistake (no validators, a bad key, a threshold
 // out of range), never a verdict.
 func VerifySessionVoucher(voucher any, validators map[string]string, opts SessionVoucherOptions) (SessionVoucherVerdict, error) {
+	verdict, err := verifySessionVoucher(voucher, validators, opts)
+	traceVoucher(voucher, verdict, err)
+	return verdict, err
+}
+
+func verifySessionVoucher(voucher any, validators map[string]string, opts SessionVoucherOptions) (SessionVoucherVerdict, error) {
 	if len(validators) == 0 {
 		return SessionVoucherVerdict{}, errors.New("VerifySessionVoucher needs at least one trusted validator")
 	}
@@ -91,6 +98,31 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 	if opts.SubjectKey != "" {
 		request["subjectKey"] = opts.SubjectKey
 	}
+	verdict, err := askSessionVoucher(request)
+	if err != nil || verdict.OK || len(validators) != 1 || threshold != 1 || isList(voucher) {
+		return verdict, err
+	}
+	// One validator and one voucher is the Python SDK's verify_session_voucher:
+	// a refusal gives its reason, not the count of a quorum. It stays a refusal.
+	for did, key := range validators {
+		if key == "" {
+			key = did
+		}
+		request["validators"] = key
+	}
+	delete(request, "threshold")
+	one, err := askSessionVoucher(request)
+	if err != nil {
+		return SessionVoucherVerdict{}, err
+	}
+	if one.OK {
+		// The key signed it, under a DID that is not the trusted validator's.
+		return SessionVoucherVerdict{Reason: "voucher_signature_invalid"}, nil
+	}
+	return one, nil
+}
+
+func askSessionVoucher(request map[string]any) (SessionVoucherVerdict, error) {
 	answer, err := core.VerifySessionVoucher(request)
 	if err != nil {
 		return SessionVoucherVerdict{}, coreError(err)
@@ -100,6 +132,12 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 		return SessionVoucherVerdict{}, err
 	}
 	return verdict, nil
+}
+
+// isList reports whether voucher is a list of copies.
+func isList(voucher any) bool {
+	kind := reflect.ValueOf(voucher).Kind()
+	return kind == reflect.Slice || kind == reflect.Array
 }
 
 // EvaluateTrust is a voucher's decayed trust at now: initialTrust *

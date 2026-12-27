@@ -246,7 +246,7 @@ fn follows(line: &Line, state: &ChainState) -> bool {
 /// outside the 64-bit range, and from 2^53 up its shortest digits may not be
 /// its exact value. From 1e21 up the exponent is kept, so it reads back as
 /// the double it is. Python's `check_whole_numbers(..., floats=True)`.
-fn first_wide_float(value: &Value) -> Option<String> {
+pub(crate) fn first_wide_float(value: &Value) -> Option<String> {
     match value {
         Value::Number(n) if n.is_f64() => {
             let f = n.as_f64()?;
