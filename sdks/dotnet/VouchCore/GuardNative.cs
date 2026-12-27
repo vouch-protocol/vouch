@@ -31,6 +31,7 @@ internal static class GuardNative
     [DllImport(Lib)] private static extern IntPtr vouch_policy_rules(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_guard_rules(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_revoked_list_file(byte[] requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_guard_audit(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
 
     internal static string PolicyRules(byte[] request)
@@ -52,6 +53,16 @@ internal static class GuardNative
         catch (EntryPointNotFoundException)
         {
             throw new VouchException("the native library is older than this package and cannot change a revoked list: use the one that comes with the package");
+        }
+    }
+
+    /// <summary>The core's audit trail of a guard: where it is, and the writer of one entry for each decision.</summary>
+    internal static string GuardAudit(byte[] request)
+    {
+        try { return Take(vouch_guard_audit(request, out IntPtr err), err); }
+        catch (EntryPointNotFoundException)
+        {
+            throw new VouchException("the native library is older than this package and cannot record decisions: use the one that comes with the package");
         }
     }
 

@@ -17,6 +17,7 @@ export default defineConfig({
     environment: 'node',
     pool: 'forks',
     setupFiles: ['./vitest.setup.ts'],
+    globalSetup: ['./vitest.global-setup.ts'],
     include: ['src/**/*.test.ts'],
   },
 });

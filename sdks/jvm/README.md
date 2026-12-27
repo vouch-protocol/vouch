@@ -94,6 +94,26 @@ gate.unrevoke("did:key:z6Mk...");                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
+## Every decision is recorded (new in 4.5.0)
+
+A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
+
+```java
+Guard gate = new Guard(Policy.load());
+System.out.println(gate.auditPath());   // where it records, or null when it is off
+
+new Guard(policy, new Guard.Options().audit(Audit.off()));                                // record nothing
+new Guard(policy, new Guard.Options().audit(Audit.file("logs/audit.jsonl")));             // this file
+new Guard(policy, new Guard.Options().audit(Audit.file("logs/audit.jsonl").required()));  // refuse a call that is not recorded
+new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));            // the usual file, and refuse a call that is not recorded
+```
+
+- The same can go in the policy file: `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}` or `"audit": {"required": true}`. The setting in code wins.
+- At start the guard says once where it records, on the `java.util.logging` logger named `vouch.audit`.
+- When the usual place cannot be written, such as in a read-only container, the guard keeps serving and logs one warning with the fix. A file you named that cannot be written stops the guard from starting, with a `PolicyException`.
+- With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
+- Several guards and processes, in any language, can share one file safely.
+
 ## Check a credential with your agent
 
 ```java

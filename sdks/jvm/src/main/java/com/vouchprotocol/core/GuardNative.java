@@ -30,12 +30,18 @@ final class GuardNative {
         String policyRules(String request);
 
         String guardRules(String request);
+
+        /** The audit trail of a guard: where it is, and the writer of one entry for each decision. */
+        default String guardAudit(String request) {
+            return GuardNative.guardAudit(request);
+        }
     }
 
     interface Lib extends Library {
         Pointer vouch_policy_rules(byte[] request, PointerByReference err);
         Pointer vouch_guard_rules(byte[] request, PointerByReference err);
         Pointer vouch_revoked_list_file(byte[] request, PointerByReference err);
+        Pointer vouch_guard_audit(byte[] request, PointerByReference err);
         void vouch_string_free(Pointer text);
     }
 
@@ -59,6 +65,24 @@ final class GuardNative {
         } catch (UnsatisfiedLinkError old) {
             throw new Vouch.VouchException("the native library is older than this package and cannot change a "
                     + "revoked list: use the one that comes with the package");
+        }
+        return take(lib, answer, err);
+    }
+
+    /**
+     * The core's audit trail of a guard ({@link Guard#auditPath}): where it is,
+     * and the writer of one entry for each decision. One JSON request, one JSON
+     * answer.
+     */
+    static String guardAudit(String request) {
+        Lib lib = Loaded.LIB;
+        PointerByReference err = new PointerByReference();
+        Pointer answer;
+        try {
+            answer = lib.vouch_guard_audit(utf8(request), err);
+        } catch (UnsatisfiedLinkError old) {
+            throw new Vouch.VouchException("the native library is older than this package and cannot record "
+                    + "decisions: use the one that comes with the package");
         }
         return take(lib, answer, err);
     }

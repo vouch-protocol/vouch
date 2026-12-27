@@ -30,31 +30,27 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 
 
-def _console_entry() -> Optional[str]:
-    """The installed ``vouch`` script: beside this Python first, then on PATH."""
+def _console_entry() -> List[str]:
+    """The ``vouch`` command of this Python: the script installed beside it,
+    else ``python -m vouch.cli``. Never another ``vouch`` that happens to be
+    first on PATH, which may run another Python."""
     here = Path(sys.executable).parent
     for name in ("vouch", "vouch.exe"):
         candidate = here / name
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return shutil.which("vouch")
+            return [str(candidate)]
+    return [sys.executable, "-m", "vouch.cli"]
 
 
 @pytest.fixture(scope="module")
-def vouch_command() -> str:
-    command = _console_entry()
-    if command is None:
-        message = "the vouch console script is not installed (pip install -e .)"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    return command
+def vouch_command() -> List[str]:
+    return _console_entry()
 
 
 class Party:
     """One person's machine: an empty home folder and the ``vouch`` command."""
 
-    def __init__(self, command: str, home: Path, work: Path) -> None:
+    def __init__(self, command: List[str], home: Path, work: Path) -> None:
         self.command = command
         self.home = home
         self.work = work
@@ -76,7 +72,7 @@ class Party:
     def run(
         self, *args: str, stdout_to: Optional[str] = None, env: Optional[dict] = None
     ) -> subprocess.CompletedProcess:
-        argv: List[str] = [self.command, *args]
+        argv: List[str] = [*self.command, *args]
         result = subprocess.run(
             argv,
             cwd=str(self.work),

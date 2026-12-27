@@ -370,6 +370,32 @@ impl Default for RoboticsPolicy {
     }
 }
 
+/// Where the guard records each decision (`audit`). Recording is on unless
+/// the policy turns it off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditPolicy {
+    /// False when the policy says `"audit": false`.
+    pub on: bool,
+    /// The file the policy names, as written: next to the policy when it is
+    /// not a whole path. None means `vouch-audit.jsonl` there.
+    pub file: Option<String>,
+    /// Refuse a call whose entry could not be written.
+    pub required: bool,
+    /// Whether the policy wrote an `audit` member at all.
+    pub written: bool,
+}
+
+impl Default for AuditPolicy {
+    fn default() -> Self {
+        AuditPolicy {
+            on: true,
+            file: None,
+            required: false,
+            written: false,
+        }
+    }
+}
+
 /// A loaded policy. The default one trusts nobody and allows nothing.
 #[derive(Debug, Clone, Default)]
 pub struct Policy {
@@ -384,6 +410,7 @@ pub struct Policy {
     pub heartbeat: HeartbeatPolicy,
     pub signing: SigningPolicy,
     pub robotics: RoboticsPolicy,
+    pub audit: AuditPolicy,
     /// Where it came from, for messages.
     pub source: String,
 }
@@ -510,6 +537,26 @@ impl Policy {
                 "maxItems": self.robotics.max_items,
             }),
         );
+        // Written out only when the policy says it, so that a policy that
+        // leaves it out reads the same as before.
+        let audit = &self.audit;
+        if audit.written {
+            let section = match (audit.on, &audit.file, audit.required) {
+                (false, _, _) => json!(false),
+                (true, None, false) => json!(true),
+                (true, file, required) => {
+                    let mut section = Map::new();
+                    if let Some(file) = file {
+                        section.insert("file".into(), json!(file));
+                    }
+                    if required {
+                        section.insert("required".into(), json!(true));
+                    }
+                    Value::Object(section)
+                }
+            };
+            out.insert("audit".into(), section);
+        }
         Value::Object(out)
     }
 }
@@ -1044,6 +1091,7 @@ impl<'s> Reader<'s> {
                 "heartbeat",
                 "signing",
                 "robotics",
+                "audit",
             ],
         );
         match member(top, "version") {
@@ -1078,6 +1126,7 @@ impl<'s> Reader<'s> {
         let heartbeat = self.heartbeat(member(top, "heartbeat"));
         let signing = self.signing(member(top, "signing"));
         let robotics = self.robotics(member(top, "robotics"));
+        let audit = self.audit(member(top, "audit"));
 
         if checks.chain == ChainCheck::Required && trust.roots.is_empty() {
             self.err(
@@ -1111,8 +1160,44 @@ impl<'s> Reader<'s> {
             heartbeat,
             signing,
             robotics,
+            audit,
             source: self.source.into(),
         })
+    }
+
+    /// `audit`: false, true, or `{"file"?, "required"?}`.
+    fn audit(&mut self, value: Option<&Json>) -> AuditPolicy {
+        let at = "/audit";
+        let mut audit = AuditPolicy {
+            written: !matches!(value, None | Some(Json::Null)),
+            ..AuditPolicy::default()
+        };
+        match value {
+            None | Some(Json::Null) => {}
+            Some(Json::Bool(on)) => audit.on = *on,
+            Some(Json::Object(_)) => {
+                let s = self.obj(value, at, &["file", "required"]);
+                audit.file = member(s, "file").and_then(|value| self.file_name(value, "/audit/file"));
+                audit.required = self.boolean(s, "required", at, false);
+            }
+            Some(_) => self.err(at, "must be false, true, or an object with \"file\" and \"required\""),
+        }
+        audit
+    }
+
+    /// A file's path: text of at most 4096 characters, with no control
+    /// characters.
+    fn file_name(&mut self, value: &Json, pointer: &str) -> Option<String> {
+        match value {
+            Json::Text(text) if !text.is_empty() => {
+                if text.chars().count() <= 4096 && !text.chars().any(|c| c < ' ' || c == '\u{7f}') {
+                    return Some(text.clone());
+                }
+                self.err(pointer, "must be at most 4096 characters, with no control characters");
+            }
+            _ => self.err(pointer, "must be a non-empty string"),
+        }
+        None
     }
 
     fn trust(&mut self, value: Option<&Json>) -> TrustPolicy {

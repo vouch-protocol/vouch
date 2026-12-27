@@ -6532,8 +6532,85 @@ The [authority freshness demo](/demos/authority-freshness/) shows this step by s
         id: 'audit-trails',
         title: 'Audit trails',
         summary:
-          'Keep a log nobody can quietly edit, and spot it when someone cuts entries off the end.',
+          'Every guard keeps a log of its decisions. See where it is, read it, change it, and spot it when someone edits it.',
         body: `
+## Every guard records by itself (new in 4.5.0)
+
+Yes, it is automatic. Each guard writes one entry for each decision, allowed or
+refused, before the answer goes back to the caller. Guards in all 8 SDKs and
+the MCP guard (Python and npm) do it.
+
+**Where.** \`vouch-audit.jsonl\`, next to the policy file, in the same folder as
+the stop list \`vouch-revoked.json\`. With rules written in code and no policy
+file, it is in the current folder.
+
+**The file.** One JSON line for each decision. Each line holds the hash (a
+fingerprint) of the one before it, so a changed or missing line shows. Several
+server processes can share one file. They take turns through a lock file,
+\`vouch-audit.jsonl.lock\`.
+
+**An entry holds** the time, the agent's DID, the tool or route, what it acts on,
+the decision (\`allowed\` or \`denied\`), the reason for a refusal, the credential's
+id and the policy's id (a SHA-256 of the policy). It never holds the call's
+arguments, a request body or secrets. For an MCP tool with no resource template,
+what it acts on is left out, because it would be the arguments.
+
+\`\`\`json
+{"seq": 0, "timestamp": "2026-12-27T09:14:05Z", "action": "delete_file", "actor": "did:key:z6Mk...", "resource": "reports/q3.csv", "decision": "denied", "metadata": {"policyId": "sha256:9f2c4b7e...", "verified": true, "reason": "no matching rule", "credentialId": "urn:uuid:3f8a1c2e-..."}, "prev_hash": "0000...", "entry_hash": "227f3e77..."}
+\`\`\`
+
+**Read it** with \`vouch history did:key:z6Mk...\`. No flags are needed. It looks
+next to the policy a server there would load (\`VOUCH_POLICY\` or
+\`./vouch-policy.json\`), else in the current folder. \`vouch policy check --show\`
+prints where a guard records.
+
+**Change it** in the policy file:
+
+- \`"audit": false\` turns it off.
+- \`"audit": {"file": "logs/audit.jsonl"}\` uses that file. A path that is not
+  whole is read from the policy file's folder.
+- \`"audit": {"required": true}\` refuses a call whose entry could not be
+  written, with the reason \`audit not written\`. Use it for strict compliance.
+  A required trail also waits until each entry is saved to disk before the
+  caller gets the answer, so each call takes a few milliseconds longer.
+  Without \`required\`, the guard hands each entry to the system, which saves
+  it to disk soon after.
+- They combine: \`"audit": {"file": "logs/audit.jsonl", "required": true}\`.
+
+Or in code, which wins over the policy:
+
+| SDK | Turn it off | Use another file, and require it | Where it records |
+|---|---|---|---|
+| Python | \`Guard(policy, audit=False)\` | \`audit={"file": "logs/audit.jsonl", "required": True}\` | \`guard.audit_path\` |
+| TypeScript | \`new Guard(policy, { audit: false })\` | \`{ audit: { file: 'logs/audit.jsonl', required: true } }\` | \`guard.auditPath\` |
+| Rust | \`GuardOptions::new().audit(Audit::off())\` | \`Audit::file("logs/audit.jsonl").required()\` | \`guard.audit_path()\` |
+| Go | \`signer.WithAudit(signer.Audit{Off: true})\` | \`signer.Audit{File: "logs/audit.jsonl", Required: true}\` | \`g.AuditPath()\` |
+
+C++, .NET, Java and Swift have the same option. In Python, \`audit=\` also takes a path or an \`AuditTrail\`.
+
+**At start** the guard logs one line (logger \`vouch.audit\`, INFO):
+
+\`\`\`text
+Vouch Protocol records every decision in /srv/app/vouch-audit.jsonl. To change it, set "audit" in the policy file. To read it: vouch history <DID>.
+\`\`\`
+
+**A warning at start.** If the default place cannot be written, for example in a
+read-only container, the guard keeps serving and warns once:
+
+\`\`\`text
+Vouch Protocol cannot record decisions in <path> (<reason>). Name a folder it can write with "audit": {"file": "..."} in the policy file, or turn recording off with "audit": false.
+\`\`\`
+
+If a file you named cannot be written, the guard refuses to start, with the same
+message.
+
+**The agent's side.** The agent keeps its own flight recorder. The server's trail
+is the server owner's record, because an agent's record of itself proves little.
+
+## Keep your own trail
+
+You can also write your own events to a trail.
+
 This guide helps you keep a record of what your agents did that nobody can quietly change later. Use it when you may one day need to show exactly what happened, to an auditor or to yourself.
 
 An audit trail is a log you only ever add to. Each entry holds a fingerprint (hash) of the entry before it. So if someone changes or removes an entry in the middle, the chain breaks. Think of pages in a bound notebook: tear one out and the gap shows.
@@ -6617,7 +6694,7 @@ vouch history did:key:z6Mk... \\
   --live-passes live_passes.json
 \`\`\`
 
-Every source is optional, and each can be given more than once. With no source named, it reads the flight recorder log and the vitals service's data folder from their usual places, when they exist. Add \`--json\` for JSON instead of a table.
+Every source is optional, and each can be given more than once. With no source named, it reads the audit trail a guard here writes by default, the flight recorder log and the vitals service's data folder from their usual places, when they exist. Add \`--json\` for JSON instead of a table.
 
 ## What counts as checked
 
@@ -7356,7 +7433,7 @@ The policy file's \`heartbeat.vitalsService\` section sets which agents it accep
 
 ### vouch history <did>
 
-Show one agent's history from the records this machine keeps, each one checked (see One agent's history).
+Show one agent's history from the records this machine keeps, each one checked (see One agent's history). With no flags, it also reads the audit trail a guard in this folder writes by default (see Audit trails).
 
 \`\`\`bash
 vouch history did:key:z6Mk... --audit-trail audit.jsonl --audit-head audit-head.json --audit-head-key z6Mk...

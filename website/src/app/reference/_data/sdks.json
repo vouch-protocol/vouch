@@ -222,6 +222,27 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Audit",
+          "kind": "class",
+          "summary": "Where a `Guard` records each decision, set in code (new in 4.5.0). It wins over the policy's \"audit\".\n\nBy default a guard writes one entry for each decision, allowed or refused, to vouch-audit.jsonl next to the policy file (the working directory for rules written in code), before its answer goes back. An entry never holds the call's arguments or a secret. Read it with vouch history &lt;DID&gt;.\n\n<example>\n\nnew Guard(policy, new GuardOptions { Audit = Audit.Off }); new Guard(policy, new GuardOptions { Audit = Audit.File(\"logs/audit.jsonl\", required: true) });\n\n</example>",
+          "members": [
+            {
+              "signature": "public static Audit Off",
+              "summary": "Record nothing."
+            },
+            {
+              "signature": "public static Audit Required",
+              "summary": "Record in the default place, and refuse a call whose entry could not be written (audit not written)."
+            },
+            {
+              "signature": "public static Audit File(string path, bool required = false)",
+              "summary": "Record in this file. A path that is not whole is read from the policy file's folder. A guard whose named file cannot be written does not start."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Audit.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "DidWebvhLog",
           "kind": "record",
           "summary": "A new did:webvh DID and the log to host for it.",
@@ -425,6 +446,10 @@
             {
               "signature": "public Action<string>? Log",
               "summary": "Takes one line for each decision. Leave it out to write them to standard error."
+            },
+            {
+              "signature": "public Audit? Audit",
+              "summary": "Where the guard records each decision (new in 4.5.0): `Core.Audit.Off`, `Core.Audit.File` or `Core.Audit.Required`. Leave it out for the policy's \"audit\", and without that for vouch-audit.jsonl next to the policy file."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -440,8 +465,12 @@
               "summary": "A guard for rules written in code."
             },
             {
-              "signature": "public Guard(Policy policy, GuardOptions? options = null) : this(policy, options, GuardNative.GuardRules)",
+              "signature": "public Guard(Policy policy, GuardOptions? options = null) : this(policy, options, GuardNative.GuardRules, audit: GuardNative.GuardAudit)",
               "summary": "A guard for a policy."
+            },
+            {
+              "signature": "public string? AuditPath",
+              "summary": "The file this guard records each decision in (new in 4.5.0). Null when recording is off."
             },
             {
               "signature": "public RevokeResult Revoke(string what)",
@@ -748,6 +777,10 @@
             },
             {
               "signature": "public const string MalformedRules = \"malformed rules\"",
+              "summary": ""
+            },
+            {
+              "signature": "public const string AuditNotWritten = \"audit not written\"",
               "summary": ""
             },
             {
@@ -3514,8 +3547,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 686,
-      "undocumented": 127
+      "memberCount": 692,
+      "undocumented": 128
     },
     {
       "id": "jvm",
@@ -3671,6 +3704,31 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Attenuation.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Audit",
+          "kind": "class",
+          "summary": "Where a `Guard` records each decision, set in code (new in 4.5.0). It wins over the policy's `\"audit\"`.\n\n<p>By default a guard writes one entry for each decision, allowed or refused, to `vouch-audit.jsonl` next to the policy file (the working directory for rules written in code), before its answer goes back. An entry never holds the call's arguments or a secret. Read it with `vouch history <DID>`.",
+          "members": [
+            {
+              "signature": "public static Audit off()",
+              "summary": "Record nothing."
+            },
+            {
+              "signature": "public static Audit file(String path)",
+              "summary": "Record in this file. A path that is not whole is read from the policy file's folder. A guard whose named file cannot be written does not start."
+            },
+            {
+              "signature": "public static Audit defaultPlace()",
+              "summary": "Record in the usual place: `vouch-audit.jsonl` next to the policy file. Add `#required()` to refuse calls that are not recorded."
+            },
+            {
+              "signature": "public Audit required()",
+              "summary": "Refuse a call whose entry could not be written (`audit not written`)."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Audit.java",
           "newIn": "4.5.0"
         },
         {
@@ -3926,6 +3984,10 @@
               "summary": "A guard for a policy, with settings of its own."
             },
             {
+              "signature": "public String auditPath()",
+              "summary": "The file this guard records each decision in (new in 4.5.0)."
+            },
+            {
               "signature": "public Guard(Rules rules)",
               "summary": "A guard for rules written in code."
             },
@@ -4127,7 +4189,11 @@
               "summary": "The rules cannot be read."
             },
             {
-              "signature": "public static final List<String> ALL = Collections.unmodifiableList(Arrays.asList(NO_CREDENTIAL, NOT_READABLE, BODY_TOO_LARGE, UNTRUSTED_ISSUER, DID_NOT_VERIFY, MISMATCH, ALREADY_USED, REVOKED, SUSPENDED, STATUS_UNAVAILABLE, GRANT_REVOKED, GRANT_SUSPENDED, GRANT_STATUS_UNAVAILABLE, NOT_PROTECTED, BUSY, BUSY_ISSUER, NO_SESSION, LOW_TRUST, AUTHORITY_NOT_FRESH, INTENT_NOT_FRESH, UNKNOWN_DID, NO_MATCHING_RULE, RESOURCE_OUTSIDE_SCOPE, INVALID_RESOURCE, MALFORMED_RULES))",
+              "signature": "public static final String AUDIT_NOT_WRITTEN = \"audit not written\"",
+              "summary": "The policy requires an entry in the audit trail for every call, and this one could not be written."
+            },
+            {
+              "signature": "public static final List<String> ALL = Collections.unmodifiableList(Arrays.asList(NO_CREDENTIAL, NOT_READABLE, BODY_TOO_LARGE, UNTRUSTED_ISSUER, DID_NOT_VERIFY, MISMATCH, ALREADY_USED, REVOKED, SUSPENDED, STATUS_UNAVAILABLE, GRANT_REVOKED, GRANT_SUSPENDED, GRANT_STATUS_UNAVAILABLE, NOT_PROTECTED, BUSY, BUSY_ISSUER, NO_SESSION, LOW_TRUST, AUTHORITY_NOT_FRESH, INTENT_NOT_FRESH, UNKNOWN_DID, NO_MATCHING_RULE, RESOURCE_OUTSIDE_SCOPE, INVALID_RESOURCE, MALFORMED_RULES, AUDIT_NOT_WRITTEN))",
               "summary": "All of them."
             }
           ],
@@ -6909,7 +6975,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 719,
+      "memberCount": 725,
       "undocumented": 93
     },
     {
@@ -7115,6 +7181,27 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Accountability.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Audit",
+          "kind": "struct",
+          "summary": "Where a `Guard` records each decision, set in code (new in 4.5.0). It wins over the policy's `\"audit\"`.\n\nBy default a guard writes one entry for each decision, allowed or refused, to `vouch-audit.jsonl` next to the policy file (the working directory for rules written in code), before its answer goes back. An entry never holds the call's arguments or a secret. Read it with `vouch history <DID>`.",
+          "members": [
+            {
+              "signature": "public static let off = Audit(off: true, path: nil, required: false)",
+              "summary": "Record nothing."
+            },
+            {
+              "signature": "public static let required = Audit(off: false, path: nil, required: true)",
+              "summary": "Record in the usual place, and refuse a call whose entry could not be written (`audit not written`)."
+            },
+            {
+              "signature": "public static func file(_ path: String, required: Bool = false) -> Audit",
+              "summary": "Record in this file. A path that is not whole is read from the policy file's folder. A guard whose named file cannot be written does not start.\n\n- Parameter required: true to refuse a call whose entry could not be written (`audit not written`)."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Audit.swift",
           "newIn": "4.5.0"
         },
         {
@@ -7367,6 +7454,10 @@
               "summary": ""
             },
             {
+              "signature": "public static let auditNotWritten = \"audit not written\"",
+              "summary": "The policy requires an entry in the audit trail for every call, and this one could not be written."
+            },
+            {
               "signature": "public static let all = [",
               "summary": ""
             }
@@ -7382,6 +7473,10 @@
             {
               "signature": "public let policy: Policy",
               "summary": "The policy it decides by."
+            },
+            {
+              "signature": "public var auditPath: String?",
+              "summary": "The file this guard records each decision in (new in 4.5.0). Nil when recording is off."
             },
             {
               "signature": "public func check(_ credential: String?, _ call: Call) -> Decision",
@@ -10321,7 +10416,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 665,
+      "memberCount": 670,
       "undocumented": 162
     }
   ],
