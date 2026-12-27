@@ -1330,6 +1330,22 @@ def main():
             lambda a, w=want: a is w,
         )
 
+    # With no graceIntervals, a robot may miss 2 heartbeats, as the docs say.
+    # The heartbeat is 30 s old and the cadence is 12 s: past 2 cadences, inside 3.
+    late = live_heartbeat({"scopeChecked": True})
+    add(
+        "liveness (all options): with no grace set, 2 missed heartbeats is the limit",
+        "is_live_params",
+        {"params": {"credential": late, "intervalSeconds": 12}},
+        lambda a: a is False,
+    )
+    add(
+        "liveness (all options): a grace of 3 set by the caller still counts",
+        "is_live_params",
+        {"params": {"credential": late, "intervalSeconds": 12, "graceIntervals": 3}},
+        lambda a: a is True,
+    )
+
     # --- a request member a call does not read is refused ------------------
     # A misspelt pin or limit would otherwise be skipped, and the check would
     # run without it.

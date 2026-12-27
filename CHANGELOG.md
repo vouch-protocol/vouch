@@ -19,6 +19,12 @@ Some answers in reputation scores and the Pacing Profile are stricter now. If yo
 - **Save the state of a `LivenessChain`,** and pass it back after a restart. A new chain has not lapsed.
 - **Pass only a pace record as `last_accepted`** to `select_epoch`.
 
+Robot checks are stricter about what a robot did not say:
+
+- **Give the motion collector the robot's scope.** `is_live` now counts a robot as live only when its heartbeat says its moves were checked against its limits (`scopeChecked` true), in every language. A `MotionCollector` built with no scope makes `is_live` false. So build it with the robot's scope, for example `MotionCollector(scope=scope)` in Python.
+- **In Rust, write `near_humans: Some(false)` when no one is near.** `near_humans` on `PhysicalAction` and `MotionSample` is now an `Option<bool>`. Leaving it out (`None`) counts as a person near, so the slower near-people speed applies.
+- **Set the grace yourself if 2 missed heartbeats is too few.** `is_live_params` with no `graceIntervals` now allows 2 missed heartbeats before a robot stops counting as live, as the docs say. Before, it allowed 3.
+
 Look through these first:
 
 - **Your governor's `publish` function returns nothing.** Make it return what the tools answered: `return [tool.publish(state) for tool in tools]`. Or use `gv.publish_to(tools, validator)`, which does it for you. Without that, `start` works and logs a warning, and `cancel` raises `EpochNotConfirmed`.
@@ -275,7 +281,6 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 - **A re-issued credential keeps every field of the original**, so a limit cannot be dropped in a re-issue. Each kept value must be the same JSON value, so `true` never stands in for `1`. A number is the same value however it is written, so `100` and `100.0` match, and a credential read back from its stored form still matches. Python now asks the shared core, the same as every other language.
 - **An autonomy schedule step holds only its staleness limit and its scope.** A limit placed on the step itself, outside its scope, is refused when you build it.
 - **Heartbeat motion summaries say whether they were checked.** The summary now has `scopeChecked`. It is true only when the samples were checked against a scope the check can read in full. Only a checked summary with at least one sample counts for the ISO/TS 15066 monitoring requirement. The shared core now judges every sample in Python, TypeScript and Go, so the summary is the same in each, however many samples the interval holds.
-- **A robot counts as live only when its moves were checked against its limits.** `is_live` now needs a heartbeat whose motion summary says `scopeChecked` true, in every language. A summary built with no limits, or one that leaves `scopeChecked` out, no longer counts, because it says nothing about how the robot moved. What to do: build the motion collector with the robot's limits, for example `MotionCollector(scope=scope)` in Python.
 - **Grant narrowing needs two real grants.** `attenuates_grant` now answers yes only for two grant credentials that each name a resource and their operations.
 - **The MCP robot check says why a signed scope cannot be used**, for example a scope that sets no limit, or how many members it has that the check does not know.
 

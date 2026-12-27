@@ -37,7 +37,7 @@ This guide shows an encrypted, tamper-evident recorder that an investigator can 
 
 {{code:08_event_recorder_and_safety_record.py|# 2. The safety ledger|# 3. A heartbeat}}
 
-**3. Send a heartbeat with a motion digest.** `MotionCollector` records each commanded motion against the car's limits. `is_live` is true only when the heartbeat is fresh, covers at least one sample, and reports no broken limits. A car that broke a limit is not treated as live, even with a freshly signed heartbeat.
+**3. Send a heartbeat with a motion digest.** `MotionCollector` records each commanded motion against the car's limits. `is_live` is true only when the heartbeat is fresh, covers at least one sample, was checked against the car's limits, and reports no broken limits. A car that broke a limit is not treated as live, even with a freshly signed heartbeat.
 
 {{code:08_event_recorder_and_safety_record.py|# 3. A heartbeat|if __name__}}
 
