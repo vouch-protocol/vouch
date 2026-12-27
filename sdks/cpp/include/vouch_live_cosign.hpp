@@ -9,9 +9,11 @@
 #ifndef VOUCH_LIVE_COSIGN_HPP
 #define VOUCH_LIVE_COSIGN_HPP
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -108,6 +110,11 @@ inline LiveCosignResult verify_live_authority_cosign(const std::string& cosign_j
                                                      double max_age_seconds = kDefaultCosignMaxAgeSeconds,
                                                      const std::string& now = std::string()) {
   using detail::Json;
+  // Like the reference, an age limit that is not a finite number is the
+  // caller's mistake, so it throws rather than reading as a no.
+  if (!std::isfinite(max_age_seconds)) {
+    throw std::invalid_argument("max_age_seconds must be finite");
+  }
   LiveCosignResult no;
   no.reason = "cosign_malformed";
   try {
@@ -116,7 +123,12 @@ inline LiveCosignResult verify_live_authority_cosign(const std::string& cosign_j
     request.set("cosign", Json::parse(cosign_json));
     request.set("groupPublicKey", Json::text(detail::base64_encode(group_public_key)));
     request.set("expectedNonce", Json::text(expected_nonce));
-    if (max_age_seconds == static_cast<double>(static_cast<int64_t>(max_age_seconds))) {
+    // A whole number that fits 64 bits goes as an integer; anything else
+    // (a fraction, or past 64 bits) goes as it is, so the cast never sees a
+    // value it cannot hold.
+    const bool fits = max_age_seconds >= -9223372036854775808.0 &&
+                      max_age_seconds < 9223372036854775808.0;
+    if (fits && max_age_seconds == static_cast<double>(static_cast<int64_t>(max_age_seconds))) {
       request.set("maxAgeSeconds", Json::integer(static_cast<int64_t>(max_age_seconds)));
     } else {
       request.set("maxAgeSeconds", Json::number(max_age_seconds));

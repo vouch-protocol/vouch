@@ -184,7 +184,9 @@ fn read_sign(value: &Value) -> Result<Sign> {
     if let Some(to) = given(m, "delegatee") {
         intent.insert("delegatee".into(), to.clone());
     }
-    let replica_of = match given(m, "replicaOf") {
+    // Like the reference, a replicaOf that is there marks a replica grant,
+    // even a null one: it never falls back to a grant that can be passed on.
+    let replica_of = match m.get(grant_chain::REPLICA_OF) {
         None => None,
         Some(_) if !grant => {
             return Err(bad(

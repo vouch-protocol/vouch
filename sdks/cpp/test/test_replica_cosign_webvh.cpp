@@ -244,6 +244,15 @@ static void cosign_api() {
   bad = options;
   bad.authority_epoch = -1;
   CHECK(refusal([&] { vouch::build_live_authority_cosign(bad, seed_signer(group_seed)); }) != "(no refusal)");
+  // An age limit that is not finite is refused before it reaches a cast;
+  // one past 64 bits goes to the core as a number and still checks.
+  for (const double limit : {std::nan(""), HUGE_VAL, -HUGE_VAL}) {
+    CHECK(refusal([&] {
+            vouch::verify_live_authority_cosign(cosign, group_key, "action-1", limit, "2026-08-02T10:00:01Z");
+          }) == "max_age_seconds must be finite");
+  }
+  CHECK(vouch::verify_live_authority_cosign(cosign, group_key, "action-1", 1e20, "2026-08-02T10:00:01Z").ok);
+  CHECK(!vouch::verify_live_authority_cosign(cosign, group_key, "action-1", -1e20, "2026-08-02T10:00:01Z").ok);
   // A fresh nonce when none is given.
   vouch::LiveCosignOptions fresh_nonce = options;
   fresh_nonce.nonce.clear();

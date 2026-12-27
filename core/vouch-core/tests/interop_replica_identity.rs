@@ -113,6 +113,23 @@ fn replica_of_must_name_the_signer() {
     let mut not_text = v["issue"][0]["request"].clone();
     not_text["sign"]["replicaOf"] = json!(true);
     assert!(rules_json(&not_text).is_err());
+
+    // A null replicaOf still marks a replica grant, as in the reference:
+    // it is refused, never signed as a grant that can be passed on.
+    let mut null_of = v["issue"][0]["request"].clone();
+    null_of["sign"]["replicaOf"] = Value::Null;
+    let e = rules_json(&null_of).unwrap_err().to_string();
+    assert!(
+        e.contains("replicaOf must be the DID of the identity that signs"),
+        "{e}"
+    );
+    let mut null_alone = null_of.clone();
+    null_alone["sign"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delegatee");
+    let e = rules_json(&null_alone).unwrap_err().to_string();
+    assert!(e.contains("a replica grant needs delegatee"), "{e}");
 }
 
 #[cfg(feature = "sdk")]

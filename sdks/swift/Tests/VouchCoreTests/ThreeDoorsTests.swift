@@ -202,6 +202,22 @@ final class ThreeDoorsTests: XCTestCase {
         XCTAssertEqual(
             LiveCosign.verify("not json", groupPublicKey: groupKey, expectedNonce: "action-1").reason,
             "cosign_malformed")
+        // The core reads the caller's own text: an epoch written 4.0 and a
+        // member named twice (even with the same value) are a no, and text
+        // after the co-sign cannot join the request.
+        let float = made.replacingOccurrences(of: "\"authorityEpoch\":4", with: "\"authorityEpoch\":4.0")
+        XCTAssertNotEqual(float, made)
+        XCTAssertEqual(
+            LiveCosign.verify(float, groupPublicKey: groupKey, expectedNonce: "action-1", now: at(1)).reason,
+            "cosign_bad_epoch")
+        let twice = "{\"status\":\"active\"," + made.dropFirst()
+        XCTAssertEqual(
+            LiveCosign.verify(twice, groupPublicKey: groupKey, expectedNonce: "action-1", now: at(1)).reason,
+            "cosign_malformed")
+        XCTAssertEqual(
+            LiveCosign.verify(made + ",\"expectedNonce\":\"action-1\"", groupPublicKey: groupKey,
+                              expectedNonce: "action-1", now: at(1)).reason,
+            "cosign_malformed")
     }
 
     func testASigningFunctionThatFailsOrGivesNoSignatureIsRefused() throws {

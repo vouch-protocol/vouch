@@ -32,7 +32,10 @@ public enum LiveCosign {
     }
 
     private static func rules(_ request: [String: Any]) throws -> [String: Any] {
-        let text = try VouchAgent.jsonText(request)
+        try rulesText(try VouchAgent.jsonText(request))
+    }
+
+    private static func rulesText(_ text: String) throws -> [String: Any] {
         let answer = try VouchCore.authorityStateRules(requestJson: text)
         guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else {
             throw CoreError.Core(message: "the core gave no answer")
@@ -80,14 +83,20 @@ public enum LiveCosign {
         maxAgeSeconds: Int64 = defaultMaxAgeSeconds, now: Date = Date()
     ) -> Result {
         let malformed = Result(ok: false, reason: "cosign_malformed", authorityEpoch: nil, status: nil)
-        guard let cosign = try? JSONSerialization.jsonObject(
-            with: Data(cosignJson.utf8), options: [.fragmentsAllowed])
+        // The co-sign goes to the core as the caller's own text, so the core
+        // reads it strictly: a member named twice, or an epoch written 7.0,
+        // is a no there. Reading it here first only checks it is one JSON
+        // value, so nothing after it can join the request.
+        guard (try? JSONSerialization.jsonObject(
+            with: Data(cosignJson.utf8), options: [.fragmentsAllowed])) != nil,
+            let rest = try? VouchAgent.jsonText([
+                "fn": "verifyLiveCosign",
+                "groupPublicKey": groupPublicKey.base64EncodedString(),
+                "expectedNonce": expectedNonce, "maxAgeSeconds": maxAgeSeconds, "now": micro(now),
+            ])
         else { return malformed }
-        guard let answer = try? rules([
-            "fn": "verifyLiveCosign", "cosign": cosign,
-            "groupPublicKey": groupPublicKey.base64EncodedString(),
-            "expectedNonce": expectedNonce, "maxAgeSeconds": maxAgeSeconds, "now": micro(now),
-        ]) else { return malformed }
+        guard let answer = try? rulesText("\(rest.dropLast()),\"cosign\":\(cosignJson)}")
+        else { return malformed }
         return Result(
             ok: (answer["ok"] as? Bool) == true,
             reason: answer["reason"] as? String ?? "cosign_malformed",
