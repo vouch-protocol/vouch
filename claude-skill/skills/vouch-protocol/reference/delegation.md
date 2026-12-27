@@ -532,3 +532,40 @@ A verifier refuses a credential that leaves out any of these: the Vouch Protocol
 - `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**` too, and prints what to type instead.
 - A rule for `"*"` in a policy is for the callers you trust. The sidecar and the MCP signer sign by it only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots`. Otherwise run `vouch policy init --signer --action ACTION` to write a rule for your signer.
 - When the operator sets `VOUCH_GRANT`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave `parent` or `parentCredential` out.
+
+## Read and check a grant before using it
+
+`vouch verify grant.json` reads a grant, or a chain of grants, and says in words who lets whom do what, until when, and whether you trust who gave it. When you do not, it shows the command to run. `vouch verify --policy FILE` gives the same answer a server with that policy gives.
+
+To check only the signatures, without signing:
+
+```python
+from vouch.delegation.grants import check_parent_grants
+
+check = check_parent_grants(grant)   # one grant, or a chain with the root first
+# {"refusal": None, "unchecked": []}
+```
+
+```typescript
+const { refusal, unchecked } = await checkParentGrants(grant);
+```
+
+Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust `check_parent_grants_json`, C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
+
+## Ending grants by epoch in code
+
+```python
+from vouch.guard import Guard
+from vouch.status.authority import AuthorityEpochs
+
+epochs = AuthorityEpochs({authority_did: authority_key})
+guard = Guard(rules, epochs=epochs)
+epochs.publish(signed_state)
+```
+
+```typescript
+const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+const guard = new Guard(rules, { epochs });
+```
+
+Go uses `WithGuardEpochs`. Publish the new number to every guard first, then give grants with it.

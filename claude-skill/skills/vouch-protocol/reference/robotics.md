@@ -468,6 +468,10 @@ A heartbeat that's fresh but out of envelope doesn't count as live. Neither
 does one whose digest was not checked against a scope: `scopeChecked` must be
 true. So build the `MotionCollector` with the robot's scope.
 
+With no setting of your own, a robot may miss 2 heartbeats before it stops
+counting as live (`grace_intervals` in Python, `graceIntervals` elsewhere).
+New in the next release: the `scopeChecked` rule and the grace of 2 (before, 3).
+
 The digest also says whether it was checked against a scope it could read in
 full (`scopeChecked`). A sample that leaves out a value the scope limits counts
 as a breach, and a sample that does not say whether a person is near is

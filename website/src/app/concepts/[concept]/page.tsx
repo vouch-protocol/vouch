@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import ShareBlock from '@/components/ShareBlock';
 import ConceptBody from '../ConceptBody';
 import ConceptMap from '../ConceptMap';
-import FlowDiagram from '../FlowDiagram';
+import FlowDiagram, { inline } from '../FlowDiagram';
 import JobCardView from '../JobCardView';
 import ReplicaPicture from '../ReplicaPicture';
 import { CONCEPTS, getConcept } from '../concepts-data';
@@ -42,7 +42,7 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           <h1 className="font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)] max-w-[880px]">
             {concept.question}
           </h1>
-          <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{concept.intro}</p>
+          <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{inline(concept.intro)}</p>
         </div>
       </section>
 

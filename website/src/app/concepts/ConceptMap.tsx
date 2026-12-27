@@ -42,6 +42,8 @@ const PARTIES: Party[] = [
       { id: 'organisations', label: 'Organisation', line: 'root of trust' },
       { id: 'delegation', label: 'Grants', line: 'what an agent may do' },
       { id: 'revocation', label: 'Revocation', line: 'stop an agent' },
+      { id: 'spending', label: 'Spending limits', line: 'a cap that holds' },
+      { id: 'risky-actions', label: 'Risky actions', line: 'wait, then act' },
     ],
   },
   {
@@ -91,6 +93,7 @@ const PARTIES: Party[] = [
       { id: 'signing', label: 'Verifying', line: 'checks the signature' },
       { id: 'heartbeats', label: 'Heartbeat check', line: 'is it live?' },
       { id: 'audit', label: 'Audit trail', line: 'what happened' },
+      { id: 'refusals', label: 'Refusals', line: 'why, and what next' },
     ],
   },
 ];
@@ -114,7 +117,7 @@ const MOVES: Move[] = [
     label: 'grant',
     detail: 'what it may do, and until when',
     phoneDetail: 'what it may do, until when',
-    lit: ['identity', 'organisations', 'delegation'],
+    lit: ['identity', 'organisations', 'delegation', 'spending'],
   },
   {
     from: 1,
@@ -131,7 +134,7 @@ const MOVES: Move[] = [
     detail: 'a refusal says why',
     phoneLabel: 'yes or no',
     phoneDetail: 'no says why',
-    lit: ['policy', 'guards', 'audit'],
+    lit: ['policy', 'guards', 'audit', 'refusals', 'spending', 'risky-actions'],
   },
   {
     from: 1,

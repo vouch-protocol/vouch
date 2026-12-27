@@ -48,6 +48,10 @@ Install:
   (Windows: `pip install vouch-protocol`), then `vouch` for a menu, or
   `vouch onboard --quick` for a full agent setup.
 
+In every language (Python, TypeScript, Go, Rust, C++, .NET, Java, Swift): a guard in
+front of your own code, one-line guarded tool calls (`agent.call`), rules in code, the
+audit trail, outcomes and waited actions, signed media, and opening the saved identity.
+
 Lead with the one-line path:
 - `vouch init --yes` makes a did:key identity that later calls find on their
   own; `vouch whoami` prints the DID. `--domain` makes a did:web,
