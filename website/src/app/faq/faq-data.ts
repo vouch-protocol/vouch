@@ -785,6 +785,28 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
         a: `No. A justification is for one action only. The intent inside it must be the intent you sign, or signing stops.`,
         helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
       },
+      {
+        q: 'Can I check a reputation proof as of an earlier date?',
+        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python.`,
+        helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
+      },
+      {
+        q: 'How do I keep Pacing Profile totals over a restart?',
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
+      },
+      {
+        q: 'Why do I need a key to check a log receipt or an outcome?',
+        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`.`,
+        helpLinks: [{ label: 'Proving a track record', href: '/help/#outcome-evidence' }],
+      },
+      {
+        q: 'Can I check a grant before I sign under it?',
+        a: `Yes. Signing checks a grant by itself, so this is only for a look first. It checks the signatures of one grant or a whole chain and fetches nothing. It gives back \`refusal\`, empty when all is well, and \`unchecked\`, a list of what it had no key for.
+
+It is \`check_parent_grants\` in Python (\`vouch.delegation.grants\`), Rust and C++, \`checkParentGrants\` in TypeScript, Java and Swift, \`CheckParentGrants\` in Go and .NET.`,
+        helpLinks: [{ label: 'Check grants', href: '/help/#grant-checks' }],
+      },
     ],
   },
 
@@ -1049,6 +1071,52 @@ Every record is an ordinary signed credential, so it checks like any other.`,
         a: `\`vouch attribute verify\` checks the signatures and that every region is accounted for. Add \`--check-files\` to check the files on disk too.`,
         helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
       },
+      {
+        q: 'Can the Go guard read an agent\'s DID document?',
+        a: `Yes. Give it one function that gets JSON from a URL, with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`. The guard works out the address from the agent's \`did:web\` name and reads the keys from the document. If the agent lists a post-quantum key there, the guard asks for that signature too.
+
+It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Which languages can put a guard in front of their code?',
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. Each checks a credential the same way and gives the same answers, because they share one core.
+
+You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
+      },
+      {
+        q: 'Can a guard check an A2A agent card, an OpenAI tool call or a Hasura request?',
+        a: `Yes, in every language. The names:
+
+- Agent card: \`check_agent_card\` (Python), \`checkAgentCard\` (TypeScript, Java, Swift), \`CheckAgentCard\` (Go, .NET), \`check_agent_card\` (Rust, C++).
+- OpenAI tool call: \`check_tool_call\` (Python), \`checkToolCall\` (TypeScript), \`CheckOpenAIToolCall\` (Go, .NET), \`checkOpenAIToolCall\` (Java, Swift), \`check_openai_tool_call\` (Rust, C++).
+- Hasura: \`HasuraWebhook\` in every language.
+
+A guard can also ask a list of revoked agents. Go asks only through a function you give it.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
+      },
+      {
+        q: 'How does my client know what to sign for a tool?',
+        a: `The guarded MCP server says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
+
+A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why.`,
+        helpLinks: [{ label: 'Call a guarded tool', href: '/help/#mcp-call' }],
+      },
+      {
+        q: 'Can I keep an audit trail and commit to outcomes outside Python?',
+        a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can keep an audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it.
+
+The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style.`,
+        helpLinks: [{ label: 'Records in every language', href: '/help/#accountability-languages' }],
+      },
+      {
+        q: 'Can I sign pictures, send sealed envelopes and check signed tools outside Python?',
+        a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can sign a picture or a sound and check who made it, send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it. Your own code still opens the files and connects to the network.
+
+For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET.`,
+        helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
+      },
     ],
   },
 
@@ -1234,6 +1302,11 @@ A robot credential signed in one language checks in every other. Status lists, w
         a: `One robot, by its DID. A permission that names no single robot is refused by the MCP signer's robot check. A permission tied to a place also needs a length of time (\`valid_seconds\`).`,
         helpLinks: [{ label: 'Limits, stops and live trust', href: '/help/#robotics-safe-actions' }],
       },
+      {
+        q: 'Why does is_live say my robot is not live?',
+        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope)\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats.`,
+        helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
+      },
     ],
   },
 
@@ -1322,6 +1395,13 @@ The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID 
 The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
+      },
+      {
+        q: 'How do I sign post-quantum with an identity I already have?',
+        a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
+
+In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity made with \`create()\` in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
     ],
   },
@@ -1544,6 +1624,25 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
         q: 'Does my verifier insist on a post-quantum proof when I give it the key?',
         a: `Yes. When you pin a post-quantum key in the policy, or your own key lookup returns one, that signer's post-quantum proof is required.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can the signing key stay in a cloud key service or hardware key?',
+        a: `Yes. You give Vouch Protocol the public key and a function that signs. The private key never enters your program. Every credential is checked against your public key before you get it.
+
+In Python it is \`AgentIdentity.from_backend(did, public_key, sign)\`, and \`Signer.from_backend\` for a bare signer. TypeScript has \`Signer.fromBackend\`, Go \`signer.NewBackend\`, Rust \`sdk::AgentIdentity::from_backend\`, C++ \`vouch::AgentIdentity::from_backend\`, .NET \`AgentIdentity.FromBackend\`, Java and Swift \`AgentIdentity.fromBackend\`.
+
+An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there.`,
+        helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
+      },
+      {
+        q: 'Do spending totals survive a restart?',
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows use \`MemoryLimitStore\` or a store of your own. This is in Python.`,
+        helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
+      },
+      {
+        q: 'If my governor restarts, do cancels still hold?',
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`gv.publish_to(tools, vitals)\` makes the publish function for you. This is in Python.`,
+        helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],
   },
@@ -1771,6 +1870,27 @@ Run it with \`--verbose\` to see the startup details.`,
         q: 'A credential that used to work is refused now. What must it hold?',
         a: `It needs the Vouch Protocol context, a DID in \`credentialSubject.id\`, \`intent.action\`, \`intent.target\` and \`proof.created\`. In a chain of grants, every link must be complete, and nobody may appear twice (\`delegation_cycle\`). Every call Vouch Protocol signs today already has all of this, so signing again usually fixes it.`,
         helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'A request says it did not verify. How do I know which check failed?',
+        a: `Read the \`help\` line. It says which check failed in plain words. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
+
+A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words.`,
+        helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
+      },
+      {
+        q: 'The server refused my call. Does the tool even exist?',
+        a: `If you can see the tool in the server's tool list, the help says so: "This tool exists, but the server's policy does not allow this identity to use it on this target." So the fix is in the server's policy. Ask its owner.
+
+A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words.`,
+        helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
+      },
+      {
+        q: 'Why is my agent card refused because of an address?',
+        a: `Every address in the card must belong to the signer, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. \`sign_agent_card\` tells you which member to change before it signs.
+
+For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
     ],
   },
