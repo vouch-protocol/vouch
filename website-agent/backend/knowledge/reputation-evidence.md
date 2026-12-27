@@ -33,7 +33,7 @@ There are four kinds:
   The agent can't withhold it. Objective.
 - `OutcomeAttestationCredential`: a settled verdict from commit-before-outcome
   (from `vouch.accountability.outcomes`). Objective.
-- `PenaltyReceipt`: a validator or authority records a violation. Negative.
+- `PenaltyReceipt`: a vitals service or authority records a violation. Negative.
 - `ReviewCredential`: a human rater's rating across several dimensions, bound to
   proof that the interaction happened. Subjective, so it gets low weight.
 

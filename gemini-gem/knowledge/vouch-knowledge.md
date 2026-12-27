@@ -343,7 +343,7 @@ assert is_valid
 The lower-level way, with `generate_identity` and `Signer`, is in
 `python-sdk.md`.
 
-## Python: your first protected MCP server
+### Python: your first protected MCP server
 
 `docs/lessons/first-protected-mcp-server.md` in the repository builds one in
 about ten minutes, and runs as a Colab notebook beside it. The short version:
@@ -374,7 +374,7 @@ A refusal names its reason: `no credential` (no signature), `no matching rule`
 (signed, but the rules do not allow it), `untrusted issuer` (no grant from a
 root), `credential does not match request` (signed for another call).
 
-## TypeScript
+### TypeScript
 
 The same steps in TypeScript.
 
@@ -883,10 +883,8 @@ action = worker.sign(
 ok, passport = vouch.verify(action, trusted_root=[company.did])
 print(ok, passport.iss == worker.did)   # True True
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, in Python and in TypeScript, so code that uses `Agent` keeps working.
 
-The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{UseSaved: true})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. Outside Python and TypeScript, a key kept in the OS keyring is not read.
-
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
 
@@ -1069,7 +1067,7 @@ action = sub_signer.sign(
 
 A sub-grant handed on alone is refused at signing: "this grant names a parent grant; pass the whole grant chain (a list, root first)". A single root grant (the first grant in a chain) can still be passed alone.
 
-### The signer checks the grant first
+#### The signer checks the grant first
 
 Before it signs, the signer checks the signature of every grant above it. A grant that was changed is refused: "Delegation refused: the parent grant's signature does not verify". There is nothing to turn on.
 
@@ -1079,7 +1077,7 @@ Signing never opens a connection, so the check uses the keys at hand:
 - A did:web or did:webvh grant is checked when the policy pins its issuer's key (`trust.keys`), or when you pass `key_resolver=` or `documents=` to the signer (`keyResolver` or `documents` in TypeScript, `GrantKeys` in Go).
 - For any other grant, the signer signs and says which signature it could not check. Whoever receives the call checks it.
 
-### Check a grant, or a whole chain
+#### Check a grant, or a whole chain
 
 `vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it:
 
@@ -1314,6 +1312,43 @@ A verifier refuses a credential that leaves out any of these: the Vouch Protocol
 - `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**` too, and prints what to type instead.
 - A rule for `"*"` in a policy is for the callers you trust. The sidecar and the MCP signer sign by it only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots`. Otherwise run `vouch policy init --signer --action ACTION` to write a rule for your signer.
 - When the operator sets `VOUCH_GRANT`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave `parent` or `parentCredential` out.
+
+### Read and check a grant before using it
+
+`vouch verify grant.json` reads a grant, or a chain of grants, and says in words who lets whom do what, until when, and whether you trust who gave it. When you do not, it shows the command to run. `vouch verify --policy FILE` gives the same answer a server with that policy gives.
+
+To check only the signatures, without signing:
+
+```python
+from vouch.delegation.grants import check_parent_grants
+
+check = check_parent_grants(grant)   # one grant, or a chain with the root first
+# {"refusal": None, "unchecked": []}
+```
+
+```typescript
+const { refusal, unchecked } = await checkParentGrants(grant);
+```
+
+Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust `check_parent_grants_json`, C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
+
+### Ending grants by epoch in code
+
+```python
+from vouch.guard import Guard
+from vouch.status.authority import AuthorityEpochs
+
+epochs = AuthorityEpochs({authority_did: authority_key})
+guard = Guard(rules, epochs=epochs)
+epochs.publish(signed_state)
+```
+
+```typescript
+const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+const guard = new Guard(rules, { epochs });
+```
+
+Go uses `WithGuardEpochs`. Publish the new number to every guard first, then give grants with it.
 
 ---
 
@@ -1770,6 +1805,7 @@ result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 **One credential.** It works like this:
 
@@ -2032,7 +2068,7 @@ In production, swap in one of these:
 
 ### Sizing
 
-The minimum bitstring length in BitstringStatusList §4.2 is 131,072 bits
+The minimum bitstring length in W3C BitstringStatusList §4.2 is 131,072 bits
 (16 KiB uncompressed, ~50 bytes compressed when empty). So one status list
 holds 131,072 credentials.
 
@@ -3153,7 +3189,8 @@ ok, passport = agent.verify(signed, require_post_quantum=True)
 
 `Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
 in a cloud key service or a hardware key. Each credential is checked against
-`public_key` before it is handed out.
+`public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
+`sign_post_quantum` and `from_backend` on an `Agent`.
 
 In other languages:
 
@@ -3233,7 +3270,7 @@ policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 `requireSuites` (`credential.requireSuites` in the policy) holds for every
 grant in a delegation chain, as well as for the credential.
 
-### One form of proof per issuer
+#### One form of proof per issuer
 
 A DID that signs grants or status lists (the published list of cancelled
 credentials) uses one form of proof on all of them:
@@ -4152,6 +4189,8 @@ per language, so they can't slowly drift apart. A credential signed by any SDK
 verifies in every other SDK, byte for byte, and they all pass the same shared
 test vectors.
 
+The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{UseSaved: true})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. Outside Python and TypeScript, a key kept in the OS keyring is not read.
+
 ### What is available where
 
 - **Python** (`pip install vouch-protocol`): the original reference SDK. It has
@@ -4957,6 +4996,7 @@ except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
 - The credential comes in the `credential` keyword.
@@ -5590,6 +5630,49 @@ Signing a signed function again changes the settings you give and keeps every ot
 
 A full working example is in `examples/langgraph_mcp`.
 
+### Call a guarded tool in one line
+
+```python
+result = await agent.call(session, "read_customer", id=1, target="crm")
+```
+
+```typescript
+const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'crm' });
+```
+
+`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in the next release, in every language.
+
+Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `VouchAgent.CallAsync`, Java and Swift `AgentIdentity.call`.
+
+### What a guarded server says to sign
+
+Each guarded tool says it in its `_meta` under `com.vouch-protocol/intent`: a resource template, or `{"arguments": "all"}` when all the arguments are signed. The Python and TypeScript guards say it the same way. A tool whose `resource` or `amount` is a function says nothing, because only the server knows the function, and `call` does not send to it.
+
+### Rules in code
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+```
+
+```typescript
+const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
+  .allow('read_customer', { resource: 'customers/**' });
+```
+
+`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in the next release, in every language.
+
+### `vouch trust` and `vouch untrust`
+
+They change the policy in use: the one `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own in `~/.vouch`. `--policy FILE` names one somewhere else.
+
+- They change only the lines they must, in JSON and YAML. Your comments, layout, owner and mode stay.
+- They print the file they changed and say that a running server needs a restart.
+- When the change also decides who else may call, the command says who and waits for `--yes`.
+- `vouch untrust` takes a name out everywhere the file has it: `roots`, `issuers` and `keys`.
+- A web address you paste, such as `https://yourcompany.com/`, is read as the domain.
+
 ---
 
 ## Cross-Device Identity Reference
@@ -5645,6 +5728,7 @@ grant = enroll_device(
 )
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ### Sign and verify
 
@@ -5905,7 +5989,7 @@ Think of a visitor badge that must be stamped again at the front desk every
 minute. The desk is the vitals service, and the stamp is the live pass. The
 guard at each door only looks at the badge.
 
-## The short way (release 4.5.0 or later)
+### The short way (release 4.5.0 or later)
 
 ```python
 from vouch import Agent, Call, Vitals
@@ -6174,6 +6258,7 @@ d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive
 print(d3.allowed, d3.reason)
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 The same credential passes a guard once. A second check of it is refused with
 `credential already used`. Sign a fresh credential for each call.
@@ -7709,6 +7794,10 @@ It ships in:
 
 The MCP server's `check_intent_freshness` tool runs the same check.
 
+### Ask for a fresh sealed intent on sensitive calls
+
+`freshness.tiers.<tier>.intentSealMaxAge` in the policy says how recent the sealed intent of a call must be. A guard then refuses a call with `intent not fresh` unless its credential carries a recent receipt from your escrow, signed with the key you gave the guard: `escrow_key` in Python, `escrowKey` in TypeScript, `WithGuardEscrowKey` in Go. The receipt must also be newer than the last heartbeat when the guard is told of one (`last_pulse`, `lastPulse`). A guard with no escrow key refuses every call on such a tier. No tier asks for a seal unless the policy sets one.
+
 ---
 
 ## Outcome Evidence Reference
@@ -8326,6 +8415,23 @@ score = {"composite": 72.0, "dimensions": {"compliance": 80.0}}
 evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned=True)
 # ReputationDecision(allowed=True, composite=72.0, failures=[])
 ```
+
+### The same records in every language
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in the next release: these records outside Python.
+
+| What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
+|---|---|---|---|---|---|---|---|
+| Audit trail | `AuditTrail` | `AuditTrail` | `signer.AuditTrail` | `sdk::AuditTrail` | `vouch::AuditTrail` | `AuditTrail` | `AuditTrail` |
+| Commit to an outcome | `commit_outcome` | `commitOutcome` | `signer.CommitOutcome` | `sdk::commit_outcome` | `vouch::commit_outcome` | `Accountability.CommitOutcome` | `Accountability.commitOutcome` |
+| Make an action wait | `commit_intent` | `commitIntent` | `signer.CommitIntent` | `sdk::commit_intent` | `vouch::commit_intent` | `Reasoning.CommitIntent` | `Reasoning.commitIntent` |
+| Limits on a permission | `verify_capability` | `verifyCapability` | `signer.VerifyCapability` | `sdk::verify_capability` | `vouch::verify_capability` | `Reasoning.VerifyCapability` | `Reasoning.verifyCapability` |
+
+### A governor that restarts carries on
+
+`IssuingEpochs` takes a `store`, such as `FileLimitStore` from `vouch.limit_store`. It writes down each worker's epoch before it publishes it. After a restart, `start` publishes the stored epoch again and returns it, and `cancel` works at once. If the tools turn out to be ahead, `start` goes one epoch after theirs.
+
+`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in the next release.
 
 ---
 
@@ -8978,6 +9084,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--dry-run`: Use it to see what the wizard would do before it writes anything. Nothing is written to disk.
 - `--post-quantum`: Use it when you want to sign with both proofs from the start. did.json lists the post-quantum key and vouch-policy.json sets signing.hybrid.
 
+---
+
 ## Troubleshooting Reference
 
 This page lists the errors people hit most often while setting up Vouch Protocol.
@@ -9422,7 +9530,7 @@ server at start.
   JSON object` or `credential too large`.
 - `request body too large`: the request's body is over `credential.maxBytes`.
 
-### A grant or a status list is refused over its proofs
+#### A grant or a status list is refused over its proofs
 
 The caller sees `credential did not verify` or `grant status unavailable`. The
 guard's log line ends with the cause:
@@ -9434,7 +9542,7 @@ guard's log line ends with the cause:
   Sign with it too: `sign_post_quantum` for a grant (new in 4.5.0; on 4.4.1 use `sign_hybrid`),
   `sign_status_list(lst, post_quantum=True)` for a list.
 
-### "credential does not match request" or "credential already used"
+#### "credential does not match request" or "credential already used"
 
 **What it means.** A credential is tied to the exact call it was signed for.
 
@@ -9734,6 +9842,7 @@ unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 #### Diff two implementations' output
 
@@ -9765,6 +9874,24 @@ Repo: https://github.com/vouch-protocol/vouch/issues
 - "Which KMS backend would you pick for Y?"
 
 Discord: https://discord.gg/mMqx5cG9Y
+
+### Which check failed
+
+When a credential does not verify, the `help` says which check failed. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
+
+A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
+
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
+
+### The tool exists but is not allowed
+
+If a caller can see a tool in the server's tool list and a call is refused for "no matching rule", the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
+
+A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in the next release.
+
+### A private key file is refused
+
+A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system except Windows. The message shows the `chmod 600` that fixes it. In Kubernetes, set `defaultMode: 0440` on the Secret and `fsGroup` in the pod's `securityContext`. A link to a key file must belong to you or to root.
 
 ---
 
@@ -10237,6 +10364,10 @@ How it works:
 A heartbeat that's fresh but out of envelope doesn't count as live. Neither
 does one whose digest was not checked against a scope: `scopeChecked` must be
 true. So build the `MotionCollector` with the robot's scope.
+
+With no setting of your own, a robot may miss 2 heartbeats before it stops
+counting as live (`grace_intervals` in Python, `graceIntervals` elsewhere).
+New in the next release: the `scopeChecked` rule and the grace of 2 (before, 3).
 
 The digest also says whether it was checked against a scope it could read in
 full (`scopeChecked`). A sample that leaves out a value the scope limits counts
@@ -13424,7 +13555,7 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `AgentIdentity` keeps the identity for you:
+For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
 - `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
@@ -13491,10 +13622,27 @@ ok, passport = vouch.verify(
 ```
 
 An `Agent` signs with the post-quantum key its identity holds, so every run signs
-with the same key: `agent.sign_post_quantum(...)`. `agent.verify(...)` checks what
-the agent signed itself. A new `Agent` holds its post-quantum key from the start, and
-saves it with the identity. An identity loaded without one says how to get one and
-keep its DID. In the Windows Credential Manager a new `Agent` is saved with its
+with the same key:
+
+```python
+agent = Agent()
+signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
+agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second post-quantum key, same DID
+signed = agent.sign_post_quantum(
+    action="read", target="files", resource="https://files.example/x",
+    suites=["slhdsa128-jcs-2024"],
+)
+ok, passport = agent.verify(signed, require_post_quantum=True)
+```
+
+`agent.verify(...)` checks what the agent signed itself, and takes
+`mldsa44_public_key=`, `slhdsa128_public_key=`, `require_post_quantum=` and
+`require_suites=` for what others signed. A new `Agent` holds its post-quantum key
+from the start, and saves it with the identity. An identity loaded without one gets
+one with `agent.add_post_quantum_key()`, which saves it where the identity is saved
+and keeps its DID. `Agent.from_backend(did, public_key, sign)` is an identity whose
+Ed25519 key stays in a cloud key service or a hardware key: `sign` gets the bytes and
+gives back the signature, and each credential is checked against `public_key`. In the Windows Credential Manager a new `Agent` is saved with its
 Ed25519 key alone, since one entry there holds about 2.5 KB; set
 `VOUCH_KEY_PASSPHRASE` to save it in an encrypted key file with both keys. A governed
 worker can be an `Agent`: its governed calls carry the Ed25519 signature.
@@ -13768,7 +13916,7 @@ Otherwise the answer is not valid, with the reason "the issuer is a did:key that
 
 `VOUCH_GRANT=grant.json python3 agent.py` signs every call of the agent under the grant in that file. A call it doesn't cover is refused and doesn't run. `delegation.md` has the details.
 
-## What a call spends
+### What a call spends
 
 You can put a spending cap in a grant, and every call under it must state its amount:
 
@@ -14239,6 +14387,7 @@ const credential = await agent.sign({
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
 
 `new Guard()` with nothing in it finds the policy by itself: the file
 `VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
@@ -14634,7 +14783,7 @@ In Claude Code, type these two lines:
 
 Then run `/plugin` to check that it's enabled.
 
-### Use the same skill in Codex
+#### Use the same skill in Codex
 
 Codex reads the same skill format. Copy the skill's folder to the place Codex
 looks in:
@@ -14647,7 +14796,7 @@ cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 
 In Codex, start your question with `$vouch-protocol` to use it.
 
-### Connect Codex or Claude Code to a protected server
+#### Connect Codex or Claude Code to a protected server
 
 To let the assistant use somebody's protected MCP server, run one command with
 the grant you were given:
@@ -14705,7 +14854,7 @@ credential argument and no words about signing.
 - In a script, add `--save`. A server that wants a login (OAuth or an API key)
   does not work with it yet.
 
-### Let Codex or Claude Code sign
+#### Let Codex or Claude Code sign
 
 The skill explains Vouch Protocol. To let the assistant sign other things, on
 request, add the MCP signer. This makes an identity and says what it may sign:

@@ -1,5 +1,6 @@
 import ConceptBody from './ConceptBody';
 import type { JobCard } from './concepts-data';
+import { inline } from './FlowDiagram';
 
 /**
  * A part's job card: the same five headings on every page, so a new reader
@@ -11,10 +12,10 @@ export default function JobCardView({ card }: { card: JobCard }) {
       <div className="eyebrow mb-6">Job card</div>
 
       <h2 className="font-serif font-semibold text-ink text-[1.15rem] tracking-tight mb-2">Its job</h2>
-      <p className="text-ink-soft leading-relaxed mb-6">{card.job}</p>
+      <p className="text-ink-soft leading-relaxed mb-6">{inline(card.job)}</p>
 
       <h2 className="font-serif font-semibold text-ink text-[1.15rem] tracking-tight mb-2">Who runs it</h2>
-      <p className="text-ink-soft leading-relaxed mb-6">{card.who}</p>
+      <p className="text-ink-soft leading-relaxed mb-6">{inline(card.who)}</p>
 
       <h2 className="font-serif font-semibold text-ink text-[1.15rem] tracking-tight mb-3">
         The questions it asks, and what you see on a no
