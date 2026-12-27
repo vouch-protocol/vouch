@@ -7,7 +7,7 @@ import TryIt from '../TryIt';
 export const metadata: Metadata = {
   title: 'Robotics interactive demos',
   description:
-    'See Vouch Protocol robotics controls run in the browser: a robot that opens a door with a grant the door authorizes offline, a fused world model bound to the exact sensor frames that made it, a worn robot that narrows its own force and speed envelope as it degrades, bystander consent bound to a single capture, who or what was in control across a teleoperation handoff, operating-domain conformance, swarm accountability, a safe robot-to-human handover, a regulatory evidence pack checked against all five conformance profiles, and a VLA accountability loop with a pre-actuation gate and a tamper-evident black box.',
+    'See Vouch Protocol robotics controls run in the browser: a robot that opens a door with a grant the door authorizes offline, a fused world model bound to the exact sensor frames that made it, a worn robot that narrows its own force and speed envelope as it degrades, bystander consent bound to a single capture, who or what was in control across a teleoperation handoff, operating-domain conformance, swarm accountability, a safe robot-to-human handover, a regulatory evidence pack checked against all five conformance profiles, a VLA accountability loop with a pre-actuation gate and a tamper-evident black box, and safe robot defaults you can sign and check yourself.',
 };
 
 export default function RoboticsDemosPage() {
@@ -21,7 +21,7 @@ export default function RoboticsDemosPage() {
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
             A robot acts in the physical world, so the questions get sharper: what is it allowed to touch, is the world it
-            sees real, and is it still fit to do the job. Vouch answers each with a credential the robot or the resource
+            sees real, and is it still fit to do the job. Vouch Protocol answers each with a credential the robot or the resource
             can check on the spot. See them below on the real credential shapes, ending with safe defaults you can run yourself.
           </p>
           <p className="footnote mt-5">

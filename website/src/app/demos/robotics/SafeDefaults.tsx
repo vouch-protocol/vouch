@@ -70,11 +70,12 @@ function liveAfter(core: Core, digest: unknown, after: number): boolean {
       validFrom: iso(now),
     }),
   );
+  // Throws unless the signature checks out.
   core.roboticsVerifyHeartbeat(heartbeat, robot.public_b64, robot.did_key, iso(now));
   return JSON.parse(
     core.roboticsCall(
       'is_live_params',
-      JSON.stringify({ params: { credential: JSON.parse(heartbeat), now: iso(Date.parse(iso(now)) + after * 1000) } }),
+      JSON.stringify({ params: { credential: JSON.parse(heartbeat), now: iso(now + after * 1000) } }),
     ),
   ) as boolean;
 }
@@ -107,7 +108,7 @@ const STEPS: Array<{
     proved: ([a]) => (a.ok ? 'You proved that an explicit "not near people" lifts the near-people limit.' : null),
   },
   {
-    title: '3. A move nobody checked is not live',
+    title: '3. Nobody checked the moves',
     setup: 'Two signed heartbeats report the same calm move. One was checked against the robot’s limits, one was not.',
     button: 'Send both heartbeats',
     isNew: true,
@@ -120,7 +121,7 @@ const STEPS: Array<{
   },
   {
     title: '4. Two missed heartbeats',
-    setup: `The robot signs one heartbeat, due every ${INTERVAL} seconds, then goes quiet. Nothing changes the default grace.`,
+    setup: `The robot signs one heartbeat, due every ${INTERVAL} seconds, then goes quiet. It keeps the default number of misses allowed.`,
     button: 'Let time pass',
     isNew: true,
     run: (core) => {
@@ -165,16 +166,18 @@ function Step({ step, core, safe }: { step: (typeof STEPS)[number]; core: Core |
           {step.button}
         </button>
       )}
-      {lines.map((line) => (
-        <div key={line.text} className={styles.result}>
-          <span className={styles.badge} style={{ color: line.ok ? ALLOW : DENY, borderColor: line.ok ? ALLOW : DENY }}>
-            {line.badge}
-          </span>
-          <span className={styles.reason}>{line.text}</span>
-        </div>
-      ))}
-      {proved && <p className="text-ink text-[0.95rem] leading-relaxed">{proved}</p>}
-      {error && <div className={styles.mono}>The check could not run: {error}</div>}
+      <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
+        {lines.map((line) => (
+          <div key={line.text} className={styles.result}>
+            <span className={styles.badge} style={{ color: line.ok ? ALLOW : DENY, borderColor: line.ok ? ALLOW : DENY }}>
+              {line.badge}
+            </span>
+            <span className={styles.reason}>{line.text}</span>
+          </div>
+        ))}
+        {proved && <p className="text-ink text-[0.95rem] leading-relaxed">{proved}</p>}
+        {error && <div className={styles.mono}>The check could not run: {error}</div>}
+      </div>
     </div>
   );
 }
