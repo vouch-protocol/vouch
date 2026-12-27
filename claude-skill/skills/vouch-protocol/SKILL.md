@@ -174,7 +174,9 @@ proof attached as a sibling object. It is human-readable JSON.
 
 TypeScript and Go equivalents in `reference/typescript-sdk.md` and
 `reference/go-sidecar.md`. The lower-level way, with `generate_identity` and
-`Signer`, is in `reference/python-sdk.md`.
+`Signer`, is in `reference/python-sdk.md`. New in the next release, in Python:
+`Signer(private_key=...)` also takes the text of a key file, and `did` comes from
+the file.
 
 For someone new who wants a protected MCP server, point them to the lesson in
 the repository, `docs/lessons/first-protected-mcp-server.md` (it also runs as a

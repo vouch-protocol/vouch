@@ -1419,6 +1419,25 @@ The bigger change is size. A credential grows from under 1 KB to about 4 KB with
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
       },
       {
+        q: 'Can I load the key file `vouch init` made straight into the signer?',
+        a: `Yes, in Python. New in the next release: give \`Signer\` the text of the file.
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+path = Path.home() / ".vouch/keyfiles/agent.json"  # vouch init --env prints yours
+signer = Signer(private_key=path.read_text())
+\`\`\`
+
+You can leave \`did\` out, because the file names it. The file's post-quantum keys sign too. The \`agent.key.json\` from the MCP demo setup loads the same way.
+
+A wrong DID, a damaged file, a locked file or a different post-quantum key is refused with a message that says why. \`vouch init\` writes a key file when you set no passphrase. For a locked identity, use \`Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))\`.
+
+This is Python only for now. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+        helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
+      },
+      {
         q: 'How do I sign post-quantum with an identity I already have?',
         a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
 

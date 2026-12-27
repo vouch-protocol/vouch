@@ -13554,6 +13554,21 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
+#### Load a key file into the signer
+
+New in the next release: `Signer(private_key=...)` also takes the text of a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init` writes under `~/.vouch/keyfiles` (`vouch init --env` prints its path). Leave `did` out, because the file names it. The file's post-quantum key signs too.
+
+```python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("agent.key.json").read_text())  # the DID comes from the file
+```
+
+A wrong DID, a damaged file, a locked file or a different post-quantum key is refused with a message that says why. `vouch init` writes a key file when you set no passphrase. For a locked identity, use `Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))`.
+
+This is Python only for now. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
+
 For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.

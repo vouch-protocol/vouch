@@ -924,6 +924,21 @@ chmod 600 path/to/key.json
 
 Making a key in a script? \`vouch init --yes\` locks the new key with \`VOUCH_KEY_PASSPHRASE\` when that is set. \`--no-passphrase\` saves it without one, and asks nothing.
 
+### Load the key file into the signer {#load-key-file}
+
+New in the next release: in Python, \`Signer\` takes the text of a key file. That is the file \`vouch init\` writes under \`~/.vouch/keyfiles\` (\`vouch init --env\` prints its path), or the \`agent.key.json\` the MCP demo setup writes. Leave \`did\` out, because the file names it. The file's post-quantum key signs too.
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("agent.key.json").read_text())  # the DID comes from the file
+\`\`\`
+
+A wrong DID, a damaged file, a locked file or a different post-quantum key is refused with a message that says why. \`vouch init\` writes a key file when you set no passphrase. For a locked identity, use \`Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))\`.
+
+This is Python only for now. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
+
 ## Key rotation
 
 How you rotate depends on where the key lives.
@@ -1394,6 +1409,8 @@ ok, passport = vouch.verify(
     mldsa44_public_key=signer.public_key_mldsa44(),
 )
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json").read_text())\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file). Other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
 
 TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`):
 
@@ -2058,6 +2075,8 @@ action = sub_agent.sign(
   parent_credential=chain,
 )
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json").read_text())\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file). Other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
 
 ## Pass a grant on
 
@@ -5560,6 +5579,8 @@ store.save(status_list)
 # Sign the list as the issuer and republish it at its stable URL.
 published = signer.sign_status_list(status_list)
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json").read_text())\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file). Other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
 
 \`sign_status_list\` takes a few options:
 
