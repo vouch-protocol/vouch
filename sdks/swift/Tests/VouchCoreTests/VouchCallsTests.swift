@@ -315,33 +315,29 @@ final class VouchCallsTests: XCTestCase {
     func testSidecarOverARealSocket() throws {
         let listener = socketListener()
         let thread = Thread {
-            let client = accept(listener.socket, nil, nil)
+            let client = Sys.accept(listener.socket, nil, nil)
             var buffer = [UInt8](repeating: 0, count: 4096)
-            _ = recv(client, &buffer, buffer.count, 0)
+            _ = Sys.recv(client, &buffer, buffer.count, 0)
             let answer = Array(self.http("200 OK", "{\"ok\":true}").utf8)
-            _ = write(client, answer, answer.count)
-            close(client)
+            _ = Sys.write(client, answer, answer.count)
+            _ = Sys.close(client)
         }
         thread.start()
-        defer { close(listener.socket) }
+        defer { _ = Sys.close(listener.socket) }
         XCTAssertEqual(try SidecarClient(url: "http://127.0.0.1:\(listener.port)", token: "").health(), "{\"ok\":true}")
     }
 
     private func socketListener() -> (socket: Int32, port: Int) {
-        #if canImport(Glibc)
-        let number = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
-        #else
-        let number = socket(AF_INET, SOCK_STREAM, 0)
-        #endif
+        let number = Sys.socket()
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         var size = socklen_t(MemoryLayout<sockaddr_in>.size)
         withUnsafeMutablePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                _ = bind(number, $0, size)
-                _ = listen(number, 1)
-                _ = getsockname(number, $0, &size)
+                _ = Sys.bind(number, $0, size)
+                _ = Sys.listen(number, 1)
+                _ = Sys.getsockname(number, $0, &size)
             }
         }
         return (number, Int(UInt16(bigEndian: address.sin_port)))
@@ -379,4 +375,36 @@ final class VouchCallsTests: XCTestCase {
         XCTAssertTrue(wire.dialed.isEmpty, "connected before refusing")
         #endif
     }
+}
+
+// The socket calls, by their module's name. Inside an XCTestCase on macOS a
+// bare `bind` is NSObject's method, and a name in this enum would call itself.
+private enum Sys {
+    #if canImport(Glibc)
+    static func socket() -> Int32 { Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0) }
+    static func bind(_ s: Int32, _ a: UnsafePointer<sockaddr>, _ n: socklen_t) -> Int32 { Glibc.bind(s, a, n) }
+    static func listen(_ s: Int32, _ n: Int32) -> Int32 { Glibc.listen(s, n) }
+    static func getsockname(_ s: Int32, _ a: UnsafeMutablePointer<sockaddr>, _ n: inout socklen_t) -> Int32 {
+        Glibc.getsockname(s, a, &n)
+    }
+    static func accept(_ s: Int32, _ a: UnsafeMutablePointer<sockaddr>?, _ n: UnsafeMutablePointer<socklen_t>?) -> Int32 {
+        Glibc.accept(s, a, n)
+    }
+    static func recv(_ s: Int32, _ b: UnsafeMutableRawPointer, _ n: Int, _ f: Int32) -> Int { Glibc.recv(s, b, n, f) }
+    static func write(_ s: Int32, _ b: UnsafeRawPointer, _ n: Int) -> Int { Glibc.write(s, b, n) }
+    static func close(_ s: Int32) -> Int32 { Glibc.close(s) }
+    #else
+    static func socket() -> Int32 { Darwin.socket(AF_INET, SOCK_STREAM, 0) }
+    static func bind(_ s: Int32, _ a: UnsafePointer<sockaddr>, _ n: socklen_t) -> Int32 { Darwin.bind(s, a, n) }
+    static func listen(_ s: Int32, _ n: Int32) -> Int32 { Darwin.listen(s, n) }
+    static func getsockname(_ s: Int32, _ a: UnsafeMutablePointer<sockaddr>, _ n: inout socklen_t) -> Int32 {
+        Darwin.getsockname(s, a, &n)
+    }
+    static func accept(_ s: Int32, _ a: UnsafeMutablePointer<sockaddr>?, _ n: UnsafeMutablePointer<socklen_t>?) -> Int32 {
+        Darwin.accept(s, a, n)
+    }
+    static func recv(_ s: Int32, _ b: UnsafeMutableRawPointer, _ n: Int, _ f: Int32) -> Int { Darwin.recv(s, b, n, f) }
+    static func write(_ s: Int32, _ b: UnsafeRawPointer, _ n: Int) -> Int { Darwin.write(s, b, n) }
+    static func close(_ s: Int32) -> Int32 { Darwin.close(s) }
+    #endif
 }

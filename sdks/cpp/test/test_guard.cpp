@@ -1,6 +1,6 @@
 // Tests for the C++ guard. Build and run them with `make guard` in this folder:
 //   g++ -std=c++17 -I../include test_guard.cpp -o test_guard -L../lib -lvouch_core_uniffi -ldl -pthread
-//   LD_LIBRARY_PATH=../lib ./test_guard [the test-vectors folder]
+//   LD_LIBRARY_PATH=../lib ./test_guard [the test-vectors folder, found from this program by default]
 //
 // Most of these tests play the part of the core: this file has its own
 // vouch_policy_rules and vouch_guard_rules, which hand out a scripted answer.
@@ -1997,7 +1997,10 @@ static void test_extras() {
 }
 
 int main(int argc, char** argv) {
-  const std::string vectors = argc > 1 ? argv[1] : "../../../test-vectors";
+  // By default the vectors are found from where this program is, so it runs
+  // from any folder (the memory build runs from the top of the repository).
+  const std::string vectors =
+      argc > 1 ? argv[1] : (fs::absolute(argv[0]).parent_path() / "../../../test-vectors").lexically_normal().string();
   unsetenv("VOUCH_POLICY");
   unsetenv("VOUCH_REPLAY_STORE");
   test_json();
@@ -2054,8 +2057,11 @@ int main(int argc, char** argv) {
     }
     test_extras();
     Json spans_vector;
-    check(load_vector(vectors + "/telemetry-span/vector.json", spans_vector), "the telemetry vector is read");
-    test_telemetry_vector(spans_vector);
+    if (load_vector(vectors + "/telemetry-span/vector.json", spans_vector)) {
+      test_telemetry_vector(spans_vector);
+    } else {
+      check(false, "the telemetry vector is read from " + vectors);
+    }
     Json late, late_steps, cards, others, lists;
     check(load_vector(vectors + "/guard-late/vector.json", late) &&
               load_vector(vectors + "/guard-late/steps.json", late_steps) &&
