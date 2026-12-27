@@ -1,5 +1,5 @@
-"""Adversarial tests for the A2A card check, the ADK integrator, Claude Code
-and attribution."""
+"""Adversarial tests for the A2A card check, the ADK integrator and Claude Code
+attribution."""
 
 import asyncio
 import copy

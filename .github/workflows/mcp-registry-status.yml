@@ -52,14 +52,35 @@ jobs:
       contents: read
       id-token: write # GitHub OIDC login to the MCP registry
     steps:
-      - name: Check the server name
+      - name: Check the inputs
         env:
           SERVER: ${{ inputs.server }}
+          STATUS: ${{ inputs.status }}
+          MESSAGE: ${{ inputs.message }}
+        shell: bash
         run: |
-          case "$SERVER" in
-            io.github.vouch-protocol/*) ;;
-            *) echo "::error::Only io.github.vouch-protocol/* servers can be changed here"; exit 1 ;;
+          # Run from main only, so a branch cannot change a listing by accident.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this from main"; exit 1
+          fi
+          # One of our servers, by its exact name: letters, digits, dot, dash
+          # and underscore after the namespace, nothing else.
+          name_re='^io\.github\.vouch-protocol/[a-z0-9][a-z0-9._-]{0,99}$'
+          if ! [[ "$SERVER" =~ $name_re ]]; then
+            echo "::error::Only io.github.vouch-protocol/<name> servers can be changed here"; exit 1
+          fi
+          case "$STATUS" in
+            active|deprecated|deleted) ;;
+            *) echo "::error::Status must be active, deprecated or deleted"; exit 1 ;;
           esac
+          # A short, one-line message of printable characters.
+          if [ "${#MESSAGE}" -gt 200 ]; then
+            echo "::error::Keep the message to 200 characters or fewer"; exit 1
+          fi
+          LC_ALL=C
+          if [[ "$MESSAGE" == *[![:print:]]* ]]; then
+            echo "::error::The message must be one line of printable characters"; exit 1
+          fi
 
       - name: Install mcp-publisher (pinned, hash checked)
         run: |
