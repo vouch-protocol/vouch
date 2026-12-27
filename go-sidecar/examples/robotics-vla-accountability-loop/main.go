@@ -46,7 +46,7 @@ type plannedAction struct {
 var plannedActions = []plannedAction{
 	{"pick up the cup", robotics.PhysicalAction{ForceN: f(20.0), SpeedMps: f(0.3), NearHumans: true, Zone: "cell-3"}},
 	{"hand cup to operator", robotics.PhysicalAction{ForceN: f(10.0), SpeedMps: f(0.2), NearHumans: true, Zone: "cell-3"}},
-	{"sprint to the dock", robotics.PhysicalAction{SpeedMps: f(2.5), NearHumans: true, Zone: "cell-3"}},
+	{"sprint to the dock", robotics.PhysicalAction{ForceN: f(5.0), SpeedMps: f(2.5), NearHumans: true, Zone: "cell-3"}},
 	{"fetch from loading bay", robotics.PhysicalAction{ForceN: f(15.0), SpeedMps: f(0.5), Zone: "loading-bay"}},
 }
 
@@ -118,11 +118,18 @@ func main() {
 			event = "actuation_allowed"
 			verdict = "ALLOW"
 		}
+		// Not said is written as nil (null): the check treated it as near.
+		var nearHumans any
+		if p.action.NearHumans {
+			nearHumans = true
+		} else if p.action.NoHumansNear {
+			nearHumans = false
+		}
 		if _, err := blackbox.Append(event, map[string]any{
 			"task":       p.task,
 			"zone":       p.action.Zone,
 			"speedMps":   p.action.SpeedMps,
-			"nearHumans": p.action.NearHumans,
+			"nearHumans": nearHumans,
 			"reasons":    result.Reasons,
 		}, ""); err != nil {
 			log.Fatal(err)

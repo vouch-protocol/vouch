@@ -166,6 +166,19 @@ non-negative number (never a boolean, a string or NaN). Zones must be a list of
 strings. A shift window must have both "start" and "end" in strict 24-hour
 "HH:MM" form with start &lt;= end. A dimension the scope sets but cannot be read is
 a violation, never "no limit". An empty zone or window list allows nothing.</p>
+
+<p>An action must give every value the scope limits: a force for a force cap, a
+speed for either speed cap, a zone for allowed zones and a time for shift
+windows. A value left out is refused as "field_missing", because an action
+with no speed is unchecked, never "slow enough". An action that does not say
+whether a person is near (<code>near_humans</code> left as None) is checked as if one
+were, so the lower near-human speed cap applies. Set <code>near_humans=False</code> to
+say no person is near.</p>
+
+<p>A scope must be a plain object with only the members above, and it must set
+at least one of them. A scope with a member the check does not know (a
+misspelt cap, or a whole signed credential handed in where the scope goes),
+or with no limit at all, allows nothing.</p>
 </div>
 
                 
@@ -211,13 +224,16 @@ a violation, never "no limit". An empty zone or window list allows nothing.</p>
     <a class="headerlink" href="#PhysicalAction"></a>
     
             <div class="docstring"><p>A proposed physical action to check against a scope.</p>
+
+<p><code><a href="#PhysicalAction.near_humans">near_humans</a></code> left as None means the action does not say, and it is
+checked as if a person were near. Pass False to say no person is near.</p>
 </div>
 
 
                             <div id="PhysicalAction.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -252,8 +268,8 @@ a violation, never "no limit". An empty zone or window list allows nothing.</p>
                             </div>
                             <div id="PhysicalAction.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>        =
-<span class="default_value">False</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>        =
+<span class="default_value">None</span>
 
         
     </div>
@@ -346,6 +362,9 @@ a violation, never "no limit". An empty zone or window list allows nothing.</p>
     <a class="headerlink" href="#build_physical_scope_credential"></a>
     
             <div class="docstring"><p>Build a signed PhysicalCapabilityScope credential.</p>
+
+<p>Raises RoboticsError, with the reasons, when the limits given do not make
+a scope the check can read (for example, no limit at all).</p>
 </div>
 
 
@@ -362,9 +381,15 @@ a violation, never "no limit". An empty zone or window list allows nothing.</p>
     
             <div class="docstring"><p>Check a proposed physical action against a physical scope object.</p>
 
-<p>A scope dimension that is set but malformed, and an action value that is
-not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
-are violations. An empty zone or shift-window list allows nothing.</p>
+<p>A scope that <code><a href="#scope_problems">scope_problems()</a></code> refuses (not a plain object, a member
+the check does not know, no limit at all, or a dimension that is set but
+malformed) allows nothing. So does an action value that is not a finite
+number (NaN, infinity, a string) or not a strict "HH:MM". The action must
+give every value the scope limits (<code>force_n</code> for <code>maxForceN</code>,
+<code>speed_mps</code> for either speed cap, <code>zone</code> for <code>allowedZones</code> and
+<code>time_hm</code> for <code>shiftWindows</code>); a value left out is refused as
+<code>field_missing</code>. An action whose <code>near_humans</code> is None is checked as
+if a person were near. An empty zone or shift-window list allows nothing.</p>
 </div>
 
 
@@ -527,6 +552,9 @@ limit nothing), and, when given, the subject must be <code>subject_did</code>.</
     <a class="headerlink" href="#parse_window"></a>
     
             <div class="docstring"><p>(start, end) minutes for a well-formed {"start","end"} window with start &lt;= end.</p>
+
+<p>A window with any other member is malformed: an extra limit would be
+skipped if it were read past.</p>
 </div>
 
 
@@ -601,7 +629,11 @@ limit nothing), and, when given, the subject must be <code>subject_did</code>.</
     </div>
     <a class="headerlink" href="#scope_problems"></a>
     
-            <div class="docstring"><p>Reasons the scope itself cannot be read. Empty when every set dimension is well-formed.</p>
+            <div class="docstring"><p>Reasons the scope itself cannot be read.</p>
+
+<p>Empty when the scope is a plain object that sets at least one limit, has
+no member outside <code><a href="#SCOPE_KEYS">SCOPE_KEYS</a></code>, and every set dimension is
+well-formed.</p>
 </div>
 
 

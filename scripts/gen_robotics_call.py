@@ -16,6 +16,14 @@ NOW = {"host_now", "_host_now", "now_iso"}
 OPTIONAL_JSON = {("verify_safety_evidence", "entries_json")}
 # Builders with two keys or a post-quantum key are not prepared without a seed.
 NO_PREPARE = {"sign_pq", "migrate_to_pq"}
+# Segment facades whose `_with` variant also takes a history id
+# (`historyId`), read before the clock.
+HISTORY = {
+    "verify_log_segment",
+    "finish_log_segments",
+    "finish_log_segments_head",
+    "check_no_fork_segment",
+}
 # Facades that read a whole log or history, or a segment of one: the host's
 # log limits (robotics_json::LogLimits) through their `<name>_with` variant.
 LONG = [
@@ -46,11 +54,13 @@ seeds = []
 for name, args, ret in sigs:
     ret = ret.strip()
     args = [a.strip() for a in args.replace("\n", " ").split(",") if a.strip()]
-    pre, call = [], []
+    pre, call, keys = [], [], []
     for a in args:
         an, t = [x.strip() for x in a.split(":", 1)]
         v = an.lstrip("_")
         k = camel(an)
+        if not (t == "&str" and an in NOW):
+            keys.append(k)
         if t == "&str" and an in NOW:
             call.append("&now")
         elif t == "&str" and (name, an) in OPTIONAL_JSON:
@@ -87,6 +97,13 @@ for name, args, ret in sigs:
             call.append(v)
         else:
             raise SystemExit(f"unhandled {name} {a}")
+    if name in HISTORY:
+        keys.append("historyId")
+        pre.append("let history = history_arg(req)?;")
+        at = call.index("&now") if "&now" in call else len(call)
+        call.insert(at, "history.as_deref()")
+    known = ", ".join(f'"{k}"' for k in keys)
+    pre.insert(0, f"only_keys(req, &[{known}])?;")
     if name in LONG:
         invoke = f"rj::{name}_with({', '.join(call + ['limits'])})"
     else:
@@ -105,11 +122,7 @@ for name, args, ret in sigs:
         # are taken from it, before the facade parses the log again.
         pre.append("drop(req_value);")
     lines = "\n".join("            " + p for p in pre)
-    out.append(
-        f'        "{name}" => {{\n{lines}\n            {body}\n        }}'
-        if pre
-        else f'        "{name}" => {{ {body} }}'
-    )
+    out.append(f'        "{name}" => {{\n{lines}\n            {body}\n        }}')
 
 hdr = """//! One JSON entry point for every robotics facade.
 //!
@@ -127,6 +140,9 @@ hdr = """//! One JSON entry point for every robotics facade.
 //! Generated from the facade signatures; edit `robotics_json.rs` and
 //! regenerate (scripts/gen_robotics_call.py) rather than editing the table
 //! by hand.
+
+#[allow(unused_imports)]
+use crate::prelude::*;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
@@ -159,6 +175,42 @@ fn opt_json_arg(req: &Value, k: &str) -> Result<Option<String>> {
 }
 fn str_arg(req: &Value, k: &str) -> Result<String> {
     opt_str_arg(req, k)?.ok_or_else(|| missing(k))
+}
+/// `historyId`: absent is none; null or anything but a non-empty string is
+/// an error, never "no history".
+fn history_arg(req: &Value) -> Result<Option<String>> {
+    match req.get("historyId") {
+        None => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
+        Some(_) => Err(CoreError::Json(
+            "historyId must be a non-empty string; leave it out for no history".into(),
+        )),
+    }
+}
+/// Refuse a request member the facade does not read (`now` is read by every
+/// facade). A misspelt optional member, such as a pin on the robot or the
+/// issuer, would otherwise be skipped and the check would run without it.
+fn only_keys(req: &Value, known: &[&str]) -> Result<()> {
+    let o = match req.as_object() {
+        Some(o) => o,
+        None => return Ok(()),
+    };
+    let mut unknown: Vec<&String> = o
+        .keys()
+        .filter(|k| k.as_str() != "now" && !known.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    match unknown.first() {
+        None => Ok(()),
+        Some(k) => Err(CoreError::Json(format!(
+            "unknown request member {k:?}; this call reads {}",
+            if known.is_empty() {
+                "only now".to_string()
+            } else {
+                format!("{} and now", known.join(", "))
+            }
+        ))),
+    }
 }
 fn opt_str_arg(req: &Value, k: &str) -> Result<Option<String>> {
     match field(req, k) {
@@ -244,8 +296,9 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             "json: input is larger than {limit} bytes"
         )));
     }
-    let req_value: Value =
-        serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    crate::nesting::check_text(request_json.as_bytes())?;
+    let req_value: Value = crate::authority_state::parse_json_no_duplicates(request_json)
+        .map_err(|e| CoreError::Json(format!("json: {e}")))?;
     if !req_value.is_object() {
         return Err(CoreError::Json("the request must be a JSON object".into()));
     }

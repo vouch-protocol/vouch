@@ -278,7 +278,8 @@ describe('L4: unknown ODD dimensions', () => {
   it('puts an unknown dimension out of domain', () => {
     const r = checkInDomain({ maxPayloadKg: 1 }, { maxPayloadKg: 500 });
     expect(r.ok).toBe(false);
-    expect(r.reasons).toEqual(['unknown_dimension: maxPayloadKg']);
+    // Its only member is unknown, so it also sets no limit the check can read.
+    expect(r.reasons).toEqual(['unknown_dimension: maxPayloadKg', 'domain_malformed: the domain sets no limit']);
     expect(checkInDomain({ maxSpeedMps: 2 }, { maxSpeedMps: 1 }).ok).toBe(true);
   });
 });
@@ -402,6 +403,28 @@ describe('geoscoped grants end in time', () => {
     const keys = { [m.did]: m.pub };
     expect(dtn.verifyGeoscopedGrant(g, keys, undefined, new Date('2026-01-01T00:30:00Z'))).toBeDefined();
     expect(dtn.verifyGeoscopedGrant(g, keys, undefined, new Date('2026-01-01T02:00:00Z'))).toBeUndefined();
+  });
+
+  it('checks a sub-grant against everything its parent limits', async () => {
+    const m = dk();
+    const keys = { [m.did]: m.pub };
+    const inner = { type: 'sphere', centerM: [0, 0, 0], radiusM: 10 };
+    const grant = (grantId: string, r: Obj, physicalScope?: Obj) =>
+      dtn.buildGeoscopedGrant(m.signer, {
+        holderDid: ROBOT,
+        grantId,
+        region: r,
+        physicalScope,
+        parentGrantId: grantId === 'p' ? undefined : 'p',
+        validSeconds: 3600,
+      });
+    const parent = await grant('p', region, { maxForceN: 10 });
+    expect(dtn.verifyGeoscopedGrant(parent, keys)).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('a', inner, { maxForceN: 5 }), parent, { rootKeys: keys })).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('b', inner, { maxForceN: 1000 }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('c', inner), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('d', { ...region, radiusM: 500 }, { maxForceN: 5 }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('e', inner, { maxForceN: 5 }), null as any, { rootKeys: keys })).toBeUndefined();
   });
 
   it('refuses a grant that carries no validUntil', async () => {

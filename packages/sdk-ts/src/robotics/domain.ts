@@ -110,11 +110,14 @@ export const ODD_DIMENSIONS: ReadonlySet<string> = new Set(['maxSpeedMps', 'allo
 /**
  * Check observed operating parameters against a certified domain. Every
  * constrained dimension must be observed; malformed domain or observation
- * values are out of domain; an empty time-window list allows no time; an
- * absent domain dimension is unconstrained. A domain dimension this checker
- * does not know (a misspelt cap, or one it cannot measure) is out of domain
- * (`unknown_dimension`): a limit that is silently ignored limits nothing.
- * The core checks.
+ * values are out of domain; an empty observed zone list counts as not
+ * observed; an empty time-window list allows no time; an absent domain
+ * dimension is unconstrained, but a domain must limit at least one thing: an
+ * empty domain (or one whose only member is an empty conditions object) is
+ * out of domain (`domain_malformed: the domain sets no limit`). A domain
+ * dimension this checker does not know (a misspelt cap, or one it cannot
+ * measure) is out of domain (`unknown_dimension`): a limit that is silently
+ * ignored limits nothing. The core checks.
  */
 export function checkInDomain(domain: unknown, observed: unknown): OddResult {
   if (!isObj(domain) || !isObj(observed)) {
@@ -173,9 +176,11 @@ function subjectResult(r: { ok: boolean; subject: Obj | null } | undefined): { o
 
 /**
  * True when force and speed fit the near-human envelope of `scope`: the scope
- * well-formed, both finite and non-negative, force within maxForceN, and speed
- * within the lower of maxSpeedNearHumansMps and maxSpeedMps. Decided by the
- * core.
+ * well-formed and setting both maxForceN and a speed cap
+ * (maxSpeedNearHumansMps or maxSpeedMps), both values finite and
+ * non-negative, force within maxForceN, and speed within the lower of the
+ * speed caps it sets. A scope that leaves force or speed open (or limits only
+ * zones or times) is never an envelope. Decided by the core.
  */
 export function handoverInEnvelope(forceN: unknown, speedMps: unknown, scope: unknown): boolean {
   if (typeof forceN !== 'number' || typeof speedMps !== 'number' || !Number.isFinite(forceN) || !Number.isFinite(speedMps)) {
@@ -229,7 +234,10 @@ export function verifyHumanHandover(
   opts: { scope?: Obj | null; now?: Date | string } = {}
 ): { ok: boolean; subject?: Obj } {
   return subjectResult(
-    mapCall('verify_human_handover', credential, robotKeys, { scope: opts.scope ?? undefined, now: opts.now })
+    mapCall('verify_human_handover', credential, robotKeys, {
+      scope: opts.scope ?? undefined,
+      now: opts.now,
+    })
   );
 }
 

@@ -72,6 +72,7 @@ from vouch.profiles.robotics import (
     verify_blackbox_chain,
     verify_provenance_attestation,
 )
+from vouch.profiles.robotics.capability import scope_problems
 from vouch.crypto.jcs import canonicalize as _canonicalize
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 
@@ -338,15 +339,29 @@ class ProposedAction:
     task: str = ""
     force_n: Optional[float] = None
     speed_mps: Optional[float] = None
-    near_humans: bool = False
+    #: True or False when the planner said; None when it did not, which is
+    #: checked as if a person were near.
+    near_humans: Optional[bool] = None
     zone: Optional[str] = None
     time_hm: Optional[str] = None
     #: The payload as it arrived. Keys the gate does not read pass through to
     #: the actuators; the fields it checks are republished in their checked form.
     raw: Dict[str, Any] = field(default_factory=dict)
-    #: False when a parsed payload left ``near_humans`` out, so a scope with a
-    #: near-humans speed cap can tell "said no" from "said nothing".
-    near_humans_given: bool = True
+    #: Whether the planner said ``near_humans``, so a scope with a near-humans
+    #: speed cap can tell "said no" from "said nothing". Left as None, it is
+    #: worked out from ``near_humans``: given when that is True or False.
+    near_humans_given: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        if self.near_humans is None:
+            self.near_humans_given = False
+        elif self.near_humans_given is None:
+            self.near_humans_given = True
+
+    def checked_near_humans(self) -> Optional[bool]:
+        """The ``near_humans`` the gate checked: the planner's value, or None
+        when it did not say (checked as near)."""
+        return self.near_humans if self.near_humans_given else None
 
     def normalised(self) -> Dict[str, Any]:
         """
@@ -377,11 +392,12 @@ class ProposedAction:
         return out
 
     def to_physical_action(self) -> PhysicalAction:
-        """The ``PhysicalAction`` the scope gate checks."""
+        """The ``PhysicalAction`` the scope gate checks. A payload that left
+        ``near_humans`` out is checked as if a person were near."""
         return PhysicalAction(
             force_n=self.force_n,
             speed_mps=self.speed_mps,
-            near_humans=self.near_humans,
+            near_humans=self.checked_near_humans(),
             zone=self.zone,
             time_hm=self.time_hm,
         )
@@ -431,7 +447,7 @@ class Decision:
             "zone": shown(self.action.zone),
             "speedMps": self.action.speed_mps,
             "forceN": self.action.force_n,
-            "nearHumans": self.action.near_humans,
+            "nearHumans": self.action.checked_near_humans(),
             "reasons": list(self.reasons),
             "vouchEntryHash": self.entry["entryHash"],
         }
@@ -510,7 +526,7 @@ def parse_action(payload: Any) -> ProposedAction:
         task=_str("task") or "",
         force_n=_num("force_n"),
         speed_mps=_num("speed_mps"),
-        near_humans=bool(near) if given_near else False,
+        near_humans=bool(near) if given_near else None,
         zone=_str("zone"),
         time_hm=_str("time_hm"),
         raw=dict(payload),
@@ -560,6 +576,8 @@ _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
 
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
+#: The scope check gives that reason for every field but ``near_humans``;
+#: the gate adds that one (see :func:`missing_fields`).
 SCOPE_FIELDS = (
     ("maxForceN", "force_n"),
     ("maxSpeedMps", "speed_mps"),
@@ -575,24 +593,18 @@ FIELD_MISSING = "field_missing"
 
 def missing_fields(scopes: Sequence[Dict[str, Any]], action: ProposedAction) -> List[str]:
     """
-    The ``field_missing`` reasons for ``action`` against every scope in ``scopes``.
+    The ``field_missing`` reason the gate adds to the scope check for ``action``.
 
-    A scope that sets a dimension needs the action to say the value it limits:
-    an action with no speed is not "slow enough", it is unchecked.
+    The scope check already refuses an action that leaves out a force, speed,
+    zone or time a scope limits. The gate is stricter about one more field: a
+    payload that leaves ``near_humans`` out, under a scope with a near-humans
+    speed cap, is refused here, where the plain check would treat it as near.
     """
-    needed: List[str] = []
-    for scope in scopes:
-        for dimension, name in SCOPE_FIELDS:
-            if dimension in scope and name not in needed:
-                needed.append(name)
-    reasons = []
-    for name in needed:
-        if name == "near_humans":
-            if not action.near_humans_given:
-                reasons.append(f"{FIELD_MISSING}: near_humans")
-        elif getattr(action, name) is None:
-            reasons.append(f"{FIELD_MISSING}: {name}")
-    return reasons
+    if action.near_humans_given:
+        return []
+    if any("maxSpeedNearHumansMps" in scope for scope in scopes if isinstance(scope, dict)):
+        return [f"{FIELD_MISSING}: near_humans"]
+    return []
 
 
 def build_scope(
@@ -1366,7 +1378,7 @@ class ActionGateCore:
             "zone": text(action.zone),
             "forceN": action.force_n,
             "speedMps": action.speed_mps,
-            "nearHumans": action.near_humans,
+            "nearHumans": action.checked_near_humans(),
             "timeHm": text(action.time_hm),
             "reasons": list(reasons),
         }
@@ -1506,8 +1518,13 @@ def build_scope_credential(
 
     A fleet deployment loads a scope credential issued by the fleet authority
     instead; this exists so a bench or launch-file run still has a signed,
-    publishable scope rather than a bare dict.
+    publishable scope rather than a bare dict. A scope the check cannot read
+    in full (a misspelt limit, an unknown member, no limit at all) raises
+    ActionGateError with the reasons, so a limit is never dropped quietly.
     """
+    problems = scope_problems(scope)
+    if problems:
+        raise ActionGateError("; ".join(problems))
     return build_physical_scope_credential(
         signer,
         subject_did=subject_did,

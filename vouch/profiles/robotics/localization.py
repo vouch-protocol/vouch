@@ -232,6 +232,11 @@ def kinematically_reachable(
 
     The two-body model is the tight, physically-grounded bound for spacecraft; the
     ball models remain for surface/aerial nodes and as a dependency-free fallback.
+
+    An envelope the check cannot read in full raises RoboticsError: a member
+    its form does not define, another model, a ball or surface envelope with
+    no limit or with both limits, or a limit that is not a finite
+    non-negative number.
     """
     if elapsed_seconds < 0:
         raise RoboticsError("elapsed_seconds must be non-negative")

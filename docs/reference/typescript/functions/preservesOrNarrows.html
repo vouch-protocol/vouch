@@ -17,10 +17,10 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>True when <code>reissued</code> grants nothing <code>original</code> did not: the issuer is the
 original's (or <code>authorityDid</code>, the authority that pre-delegated the
-re-issuance); the same subject party and the same types; every field of the
-reissued subject exists in the original and is no broader (a physicalScope
-must attenuate the original's, a list must be a subset, anything else must
-be equal); credentialStatus is kept unchanged (so the credential stays
+re-issuance); the same subject party and the same types; the reissued
+subject has exactly the original's fields (a dropped field could be a
+dropped limit), each no broader (a physicalScope must attenuate the
+original's, a list must be a subset, anything else must be equal); credentialStatus is kept unchanged (so the credential stays
 revocable); when the original has a validFrom the reissued one has one too,
 no earlier; when the original has a validUntil the reissued one has one
 too, no later; and no other top-level field is added or changed. Decided by

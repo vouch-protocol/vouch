@@ -8315,6 +8315,110 @@
    "expect": false
   },
   {
+   "name": "preserves or narrows, a float in place of a whole number past 2^53 - 1",
+   "fn": "preserves_or_narrows",
+   "params": {
+    "original": {
+     "id": "urn:mission:1",
+     "issuer": "did:web:edge-authority.example.com",
+     "type": [
+      "VerifiableCredential",
+      "MissionCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-06-01T00:00:00Z",
+     "credentialStatus": {
+      "type": "BitstringStatusListEntry",
+      "statusListIndex": "7"
+     },
+     "credentialSubject": {
+      "id": "did:web:rover",
+      "tasks": [
+       "a",
+       "b"
+      ],
+      "maxEpochGap": 9007199254740995
+     }
+    },
+    "reissued": {
+     "id": "urn:mission:2",
+     "issuer": "did:web:edge-authority.example.com",
+     "type": [
+      "VerifiableCredential",
+      "MissionCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-06-01T00:00:00Z",
+     "credentialStatus": {
+      "type": "BitstringStatusListEntry",
+      "statusListIndex": "7"
+     },
+     "credentialSubject": {
+      "id": "did:web:rover",
+      "tasks": [
+       "a",
+       "b"
+      ],
+      "maxEpochGap": 9007199254740996.0
+     }
+    }
+   },
+   "expect": false,
+   "jsonNumberGrammar": true
+  },
+  {
+   "name": "preserves or narrows, a float equal to a safe whole number",
+   "fn": "preserves_or_narrows",
+   "params": {
+    "original": {
+     "id": "urn:mission:1",
+     "issuer": "did:web:edge-authority.example.com",
+     "type": [
+      "VerifiableCredential",
+      "MissionCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-06-01T00:00:00Z",
+     "credentialStatus": {
+      "type": "BitstringStatusListEntry",
+      "statusListIndex": "7"
+     },
+     "credentialSubject": {
+      "id": "did:web:rover",
+      "tasks": [
+       "a",
+       "b"
+      ],
+      "maxEpochGap": 12
+     }
+    },
+    "reissued": {
+     "id": "urn:mission:2",
+     "issuer": "did:web:edge-authority.example.com",
+     "type": [
+      "VerifiableCredential",
+      "MissionCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-06-01T00:00:00Z",
+     "credentialStatus": {
+      "type": "BitstringStatusListEntry",
+      "statusListIndex": "7"
+     },
+     "credentialSubject": {
+      "id": "did:web:rover",
+      "tasks": [
+       "a",
+       "b"
+      ],
+      "maxEpochGap": 12.0
+     }
+    }
+   },
+   "expect": true,
+   "jsonNumberGrammar": true
+  },
+  {
    "name": "epoch acceptable refuses an epoch of 2^53",
    "fn": "epoch_acceptable",
    "params": {
@@ -8340,10 +8444,10 @@
    "params": {
     "epoch": 9.0,
     "verifierEpoch": 10,
-    "seenEpoch": null,
-    "jsonNumberGrammar": true
+    "seenEpoch": null
    },
-   "expect": false
+   "expect": false,
+   "jsonNumberGrammar": true
   },
   {
    "name": "integrity chain continues from the prior head",

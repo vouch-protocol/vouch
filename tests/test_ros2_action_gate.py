@@ -291,6 +291,19 @@ class TestProvenance(unittest.TestCase):
         with self.assertRaises(ActionGateError):
             scope_from_credential({"credentialSubject": {}})
 
+    def test_a_scope_with_a_misspelt_limit_is_not_signed(self):
+        signer, did, _ = load_signer()
+        for bad in ({"maxForceNN": 20, "maxSpeedMps": 0.5}, {}, {"maxForceN": "20"}):
+            with self.assertRaises(ActionGateError):
+                build_scope_credential(signer, subject_did=did, scope=bad)
+
+    def test_a_missing_field_is_listed_once(self):
+        core = make_core()
+        decision = core.evaluate({"actionId": "a1", "task": "pick", "speedMps": 0.1})
+        self.assertFalse(decision.allowed)
+        self.assertEqual(len(decision.reasons), len(set(decision.reasons)))
+        self.assertIn("field_missing: force_n", decision.reasons)
+
 
 class TestBlackBox(unittest.TestCase):
     def test_every_decision_is_recorded_and_the_chain_verifies(self):

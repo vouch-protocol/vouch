@@ -28,7 +28,7 @@ import os
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from vouch.profiles.robotics.capability import SCOPE_KEYS, attenuates, scope_problems
+from vouch.profiles.robotics.capability import attenuates, scope_problems
 from vouch.status.list import (
     STATUS_NONE,
     STATUS_OK,
@@ -103,7 +103,7 @@ def scope_narrowing_problem(parent: Optional[Dict[str, Any]], child: Any) -> Opt
     by whatever above it sets it. A dimension the child does set must be no
     broader than the same dimension above it.
     """
-    if not isinstance(child, dict) or scope_problems(child) or set(child) - SCOPE_KEYS:
+    if not isinstance(child, dict) or scope_problems(child):
         return GRANT_SCOPE_MALFORMED
     if not parent:
         return None

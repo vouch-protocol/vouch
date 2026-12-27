@@ -567,7 +567,7 @@ const sameJ = (a, b, tol) => {
 for (const c of edge.cases) {
   // JSON.parse reads 9.0 as 9, so JavaScript cannot carry an integral float to
   // the core; the Rust tests check that case (the core refuses it).
-  if (c.params && c.params.jsonNumberGrammar) continue;
+  if (c.jsonNumberGrammar) continue;
   const fn = core['robotics' + camel('_' + c.fn)];
   let got;
   try {

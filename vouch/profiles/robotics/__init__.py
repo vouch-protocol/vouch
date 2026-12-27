@@ -143,6 +143,7 @@ from vouch.profiles.robotics.geoscope import (
     region_attenuates,
     region_contains,
     verify_geoscoped_grant,
+    verify_geoscoped_sub_grant,
 )
 from vouch.profiles.robotics.freshness import (
     epoch_acceptable,
@@ -485,6 +486,7 @@ __all__ = [
     # ephemeris-scoped delegation authority (PAD-109)
     "build_geoscoped_grant",
     "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
     "geoscope_permits",
     "region_contains",
     "region_attenuates",

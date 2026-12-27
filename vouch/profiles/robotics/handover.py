@@ -46,7 +46,10 @@ def build_human_handover(
     Build a signed HumanHandoverCredential: the robot released `object_id` to
     `recipient` with the given `force_n` and `speed_mps` at the moment of handover.
     When `scope` is given, whether the handover stayed inside the near-human safety
-    envelope is computed and carried. Signed by the robot.
+    envelope is computed and carried. The scope counts as an envelope only when
+    it is well-formed and sets both a force cap (maxForceN) and a speed cap
+    (maxSpeedNearHumansMps or maxSpeedMps): a scope that leaves force or speed
+    open never puts a handover inside the envelope. Signed by the robot.
     """
     check_valid_seconds(valid_seconds)
     if not robot_did or not recipient or not object_id:

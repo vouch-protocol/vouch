@@ -60,7 +60,9 @@ def main() -> None:
     safe = check_physical_action(
         scope, PhysicalAction(force_n=50, speed_mps=0.4, near_humans=True, zone="zone-A")
     )
-    unsafe = check_physical_action(scope, PhysicalAction(speed_mps=1.5, near_humans=True))
+    unsafe = check_physical_action(
+        scope, PhysicalAction(force_n=50, speed_mps=1.5, near_humans=True, zone="zone-A")
+    )
     print(f"slow near a human: ok={safe.ok}")
     print(f"fast near a human: ok={unsafe.ok}  reasons={unsafe.reasons}")
 

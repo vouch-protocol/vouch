@@ -301,6 +301,7 @@ def main():
         resource="door-3",
         operation="open",
         requested_at=VALID_FROM,
+        zone="cell-3",
     )
 
     # Fused-sensor provenance: a fused world model bound to a fixed set of input

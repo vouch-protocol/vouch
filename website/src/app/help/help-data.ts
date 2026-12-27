@@ -8258,11 +8258,16 @@ cred = build_physical_scope_credential(authority, subject_did=robot_did,
     max_force_n=80.0, max_speed_mps=2.0, max_speed_near_humans_mps=0.5, allowed_zones=["cell-3"])
 ok, scope = verify_physical_scope_credential(cred, authority_key)
 
-res = check_physical_action(scope, PhysicalAction(speed_mps=1.5, near_humans=True))
+res = check_physical_action(scope, PhysicalAction(force_n=20.0, speed_mps=1.5,
+                                                  near_humans=True, zone="cell-3"))
 # res.ok is False: 1.5 m/s is over the 0.5 m/s cap near people
 \`\`\`
 
-A limit that isn't set isn't checked, by design.
+A scope sets at least one limit, and uses only these names: \`maxForceN\`, \`maxSpeedMps\`, \`maxSpeedNearHumansMps\`, \`allowedZones\` and \`shiftWindows\`. A misspelt name or an empty scope allows nothing.
+
+The move has to give every value the scope limits. If the scope caps force, the move says its force. If it lists zones, the move says its zone. A value left out comes back as \`field_missing: zone\` (or \`force_n\`, \`speed_mps\`, \`time_hm\`), and the move is refused. A limit the scope doesn't name isn't checked, by design.
+
+A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: false\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
 
 When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks. A child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
 
@@ -8277,6 +8282,7 @@ Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summ
 - the peak speed near people
 - any zone breaches
 - one flag, \`withinEnvelope\`: did it stay inside its limits?
+- one flag, \`scopeChecked\`: was there a scope it could read in full to check against?
 
 \`\`\`python
 from vouch.profiles.robotics import liveness
@@ -8846,8 +8852,8 @@ Physical access is usually a shared badge, key or code. It can't be limited to o
 An access grant fixes that:
 
 1. The building operator signs an \`InfrastructureAccessGrant\` with \`build_access_grant\`: this robot, this resource, these operations, this zone, for this long.
-2. The robot signs an \`InfrastructureAccessRequest\` for one operation with \`build_access_request\`.
-3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check out, the grant is current, both name the same robot and resource, and the operation is allowed.
+2. The robot signs an \`InfrastructureAccessRequest\` for one operation with \`build_access_request\`, and names the zone it is in.
+3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check out, the grant is current, both name the same robot and resource, the operation is allowed, and the request comes from the grant's zone.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -8857,7 +8863,8 @@ from vouch.profiles.robotics import build_access_grant, build_access_request, au
 operator = Signer.from_keypair(generate_identity(domain="building.example.com"))
 grant = build_access_grant(operator, robot_did=robot_did, resource="door-3",
                            operations=["open", "close"], zone="cell-3", valid_seconds=3600)
-request = build_access_request(robot, robot_did=robot_did, resource="door-3", operation="open")
+request = build_access_request(robot, robot_did=robot_did, resource="door-3",
+                               operation="open", zone="cell-3")
 seen_nonces = set()   # the door's memory of used requests: each works once
 result = authorize_access(grant, request, {operator.did: operator.get_public_key_multikey()},
                           robot_key, seen_nonces=seen_nonces)   # result.ok is True

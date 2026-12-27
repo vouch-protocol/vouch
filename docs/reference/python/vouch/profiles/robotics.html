@@ -503,6 +503,9 @@
                     <a class="function" href="#verify_geoscoped_grant">verify_geoscoped_grant</a>
             </li>
             <li>
+                    <a class="function" href="#verify_geoscoped_sub_grant">verify_geoscoped_sub_grant</a>
+            </li>
+            <li>
                     <a class="function" href="#geoscope_permits">geoscope_permits</a>
             </li>
             <li>
@@ -1571,7 +1574,11 @@ limit nothing), and, when given, the subject must be <code>subject_did</code>.</
     </div>
     <a class="headerlink" href="#scope_problems"></a>
     
-            <div class="docstring"><p>Reasons the scope itself cannot be read. Empty when every set dimension is well-formed.</p>
+            <div class="docstring"><p>Reasons the scope itself cannot be read.</p>
+
+<p>Empty when the scope is a plain object that sets at least one limit, has
+no member outside <code>SCOPE_KEYS</code>, and every set dimension is
+well-formed.</p>
 </div>
 
 
@@ -1734,9 +1741,12 @@ cancelling a dead-man revocation whose deadline is at or before that epoch.</p>
 <li>The issuer is the same as the original's, or <code>authority_did</code> (the
 authority that pre-delegated the re-issuance).</li>
 <li>The subject is the same party and the types match.</li>
-<li>Every field of the reissued subject exists in the original and is no
-broader: a physicalScope must attenuate the original's, a list must be
-a subset, anything else must be equal.</li>
+<li>The reissued subject has exactly the original's fields (a dropped
+field could be a dropped limit), each no broader: a physicalScope must
+attenuate the original's, a list must be a subset, anything else must
+be the same JSON value. Two numbers are the same when their values
+are (<code>100</code> and <code>100.0</code> are one value, as every language reads
+them); <code>1</code> and <code>true</code> differ.</li>
 <li><code>credentialStatus</code> is kept unchanged (present with the same value,
 or absent in both), so the re-issued credential stays revocable.</li>
 <li>When the original has a validFrom, the reissued one has one too, no
@@ -1745,6 +1755,9 @@ earlier (a backdated credential would cover a past it never covered).</li>
 later.</li>
 <li>No other top-level field is added or changed.</li>
 </ul>
+
+<p>Decided by the core, the same rule every language uses. Input with no
+JSON form is never a narrowing.</p>
 </div>
 
 
@@ -2122,13 +2135,16 @@ its hash must match the recorded configHash.</p>
     <a class="headerlink" href="#PhysicalAction"></a>
     
             <div class="docstring"><p>A proposed physical action to check against a scope.</p>
+
+<p><code><a href="#PhysicalAction.near_humans">near_humans</a></code> left as None means the action does not say, and it is
+checked as if a person were near. Pass False to say no person is near.</p>
 </div>
 
 
                             <div id="PhysicalAction.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -2163,8 +2179,8 @@ its hash must match the recorded configHash.</p>
                             </div>
                             <div id="PhysicalAction.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>        =
-<span class="default_value">False</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>        =
+<span class="default_value">None</span>
 
         
     </div>
@@ -2209,6 +2225,9 @@ its hash must match the recorded configHash.</p>
     <a class="headerlink" href="#build_physical_scope_credential"></a>
     
             <div class="docstring"><p>Build a signed PhysicalCapabilityScope credential.</p>
+
+<p>Raises RoboticsError, with the reasons, when the limits given do not make
+a scope the check can read (for example, no limit at all).</p>
 </div>
 
 
@@ -2225,9 +2244,15 @@ its hash must match the recorded configHash.</p>
     
             <div class="docstring"><p>Check a proposed physical action against a physical scope object.</p>
 
-<p>A scope dimension that is set but malformed, and an action value that is
-not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
-are violations. An empty zone or shift-window list allows nothing.</p>
+<p>A scope that <code><a href="#scope_problems">scope_problems()</a></code> refuses (not a plain object, a member
+the check does not know, no limit at all, or a dimension that is set but
+malformed) allows nothing. So does an action value that is not a finite
+number (NaN, infinity, a string) or not a strict "HH:MM". The action must
+give every value the scope limits (<code>force_n</code> for <code>maxForceN</code>,
+<code>speed_mps</code> for either speed cap, <code>zone</code> for <code>allowedZones</code> and
+<code>time_hm</code> for <code>shiftWindows</code>); a value left out is refused as
+<code>field_missing</code>. An action whose <code>near_humans</code> is None is checked as
+if a person were near. An empty zone or shift-window list allows nothing.</p>
 </div>
 
 
@@ -3167,8 +3192,11 @@ many samples fell outside the declared envelope.</p>
 <li><strong>scope:</strong>  Optional physicalScope object (the credentialSubject.physicalScope
 from a PhysicalCapabilityScope credential). When supplied, each recorded
 sample is checked against it and breaches are counted. When omitted, the
-digest still reports observed maxima but cannot judge conformance, so it
-reports withinEnvelope true with a zero breach count.</li>
+digest still reports observed maxima but cannot judge conformance: it
+reports a zero breach count and scopeChecked false. A scope the check
+cannot read in full also gives scopeChecked false (and every sample
+counts as a breach). Only a digest with scopeChecked true and at
+least one sample counts as monitoring evidence in a conformance check.</li>
 </ul>
 </div>
 
@@ -3201,7 +3229,7 @@ reports withinEnvelope true with a zero breach count.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -3214,9 +3242,19 @@ reports withinEnvelope true with a zero breach count.</li>
 <ul>
 <li><strong>force_n:</strong>  Force exerted in this sample, newtons.</li>
 <li><strong>speed_mps:</strong>  Speed in this sample, m/s.</li>
-<li><strong>near_humans:</strong>  Whether a human was within the safety distance.</li>
+<li><strong>near_humans:</strong>  Whether a human was within the safety distance. None
+means the sample does not say, and it is checked as if a human
+were near. Pass False to say no human was near.</li>
 <li><strong>zone:</strong>  Zone id the robot was operating in.</li>
 <li><strong>time_hm:</strong>  Local "HH:MM" the sample occurred, for shift-window checks.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>RoboticsError:</strong>  a force or speed that is not a finite non-negative
+number, a <code>near_humans</code> that is not True, False or None, or a
+zone or time that is not a string.</li>
 </ul>
 </div>
 
@@ -3248,6 +3286,9 @@ reports withinEnvelope true with a zero breach count.</li>
     <a class="headerlink" href="#MotionCollector.digest"></a>
     
             <div class="docstring"><p>Return the motionDigest object for embedding in a heartbeat credential.</p>
+
+<p>It equals the core's digest of the recorded samples: the core judged
+each sample as it was recorded.</p>
 </div>
 
 
@@ -3286,7 +3327,7 @@ reports withinEnvelope true with a zero breach count.</li>
                             <div id="MotionSample.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
+        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
 
         
     </div>
@@ -3319,7 +3360,7 @@ reports withinEnvelope true with a zero breach count.</li>
                             </div>
                             <div id="MotionSample.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>
 
         
     </div>
@@ -4322,10 +4363,46 @@ sub-granting.</p>
             <div class="docstring"><p>Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
 to the issuer (<code>public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
 key of a did:key issuer), its validity window at <code>now</code> (a grant with no
-<code>validUntil</code> is refused), and
-(when <code>parent_region</code> is supplied) that this grant's region attenuates the
-parent. Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
+<code>validUntil</code> is refused), a credentialSubject with no member besides
+id, grantId, region, physicalScope and parentGrantId, and (when
+<code>parent_region</code> is supplied) that this grant's region lies inside it.
+Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
 action. Returns (ok, credentialSubject). No network call.</p>
+</div>
+
+
+                </section>
+                <section id="verify_geoscoped_sub_grant">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_geoscoped_sub_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">root_keys</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_geoscoped_sub_grant"></a>
+    
+            <div class="docstring"><p>Verify a geoscoped sub-grant against its parent grant credential
+(<code>parent</code>, the signed parent grant).</p>
+
+<p>Two key sources, for two different jobs:</p>
+
+<ul>
+<li><code>root_keys</code> holds the parties you trust to issue a root grant. The
+parent must verify under it and must be a root grant itself (no
+parentGrantId of its own). Only the parent's issuer is looked up in it.</li>
+<li><code>holder_keys</code> (optional) holds the key of the party the parent grants
+to (its credentialSubject id). A did:key holder needs no entry: its key
+is inside its DID. A holder key is never used to check a root grant.</li>
+</ul>
+
+<p>The sub-grant must be signed by the parent's issuer or by the parent's
+holder. It must name the parent's grantId as its parentGrantId (with a
+grantId of its own), end no later than the parent, sit inside the
+parent's region, and, when the parent carries a physicalScope, carry one
+that is no broader (see
+<code><a href="#attenuates">vouch.profiles.robotics.capability.attenuates()</a></code>).
+Returns (ok, credentialSubject). No network call.</p>
 </div>
 
 
@@ -4341,7 +4418,9 @@ action. Returns (ok, credentialSubject). No network call.</p>
     <a class="headerlink" href="#geoscope_permits"></a>
     
             <div class="docstring"><p>Decide whether a verified geoscoped grant permits action at <code>position</code>: the
-holder's navigation state must satisfy the grant's region.</p>
+holder's navigation state must satisfy the grant's region, and any
+physicalScope the grant carries must be one the scope check can read in
+full.</p>
 </div>
 
 
@@ -4928,6 +5007,11 @@ position (see <code><a href="#count_consistent">count_consistent()</a></code> fo
 
 <p>The two-body model is the tight, physically-grounded bound for spacecraft; the
 ball models remain for surface/aerial nodes and as a dependency-free fallback.</p>
+
+<p>An envelope the check cannot read in full raises RoboticsError: a member
+its form does not define, another model, a ball or surface envelope with
+no limit or with both limits, or a limit that is not a finite
+non-negative number.</p>
 </div>
 
 
@@ -6981,7 +7065,7 @@ authority can retire the robot.</p>
                     <div class="attr variable">
             <span class="name">PROFILES</span>        =
 <input id="PROFILES-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="PROFILES-view-value"></label><span class="default_value">{&#39;iso-10218&#39;: {&#39;regime&#39;: &#39;ISO 10218-1/-2 industrial robots&#39;, &#39;version&#39;: &#39;2011 (superseded by the 2025 editions; mapping not yet migrated)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso10218-identification&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.2&#39;, &#39;title&#39;: &#39;Robot identification bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-software-integrity&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.3&#39;, &#39;title&#39;: &#39;Control software and configuration integrity&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-limits&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.6&#39;, &#39;title&#39;: &#39;Limiting of speed, force, and workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;, &#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-records&#39;, &#39;clause&#39;: &#39;ISO 10218-2:2011, 5.2&#39;, &#39;title&#39;: &#39;Records of safety-relevant events&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}]}, &#39;iso-ts-15066&#39;: {&#39;regime&#39;: &#39;ISO/TS 15066 collaborative robots&#39;, &#39;version&#39;: &#39;2016&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso15066-power-force-limiting&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.4&#39;, &#39;title&#39;: &#39;Power and force limiting near humans&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;, &#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number.&#39;}, {&#39;id&#39;: &#39;iso15066-collaborative-workspace&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.2&#39;, &#39;title&#39;: &#39;Defined collaborative workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting.&#39;}, {&#39;id&#39;: &#39;iso15066-monitoring&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.2&#39;, &#39;title&#39;: &#39;Continuous monitoring of the collaborative operation&#39;, &#39;credential&#39;: &#39;RobotHeartbeatCredential&#39;, &#39;fields&#39;: [&#39;motionDigest&#39;], &#39;expect&#39;: {&#39;motionDigest.withinEnvelope&#39;: True}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read.&#39;}]}, &#39;eu-machinery-2023-1230&#39;: {&#39;regime&#39;: &#39;EU Machinery Regulation 2023/1230&#39;, &#39;version&#39;: &#39;2023&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-mr-identification&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.7.4&#39;, &#39;title&#39;: &#39;Machinery identification and traceability&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;make&#39;, &#39;model&#39;, &#39;serial&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-software-integrity&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.1.9&#39;, &#39;title&#39;: &#39;Protection against corruption of safety software&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;, &#39;vla.safetyPolicy&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. The Annex III subclause for protection against corruption has not been confirmed and may need to be re-pointed.&#39;}, {&#39;id&#39;: &#39;eu-mr-safe-limits&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Safety and reliability of control systems and limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-records&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Recording of safety-relevant data&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;eu-ai-act-high-risk&#39;: {&#39;regime&#39;: &#39;EU AI Act high-risk systems&#39;, &#39;version&#39;: &#39;2024&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-aia-record-keeping&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 12&#39;, &#39;title&#39;: &#39;Automatic recording of events (logging)&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-transparency&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 13&#39;, &#39;title&#39;: &#39;Model and configuration transparency&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.modelName&#39;, &#39;vla.configHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-human-oversight&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 14&#39;, &#39;title&#39;: &#39;Human oversight through enforced operating limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence.&#39;}, {&#39;id&#39;: &#39;eu-aia-accuracy-robustness&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 15&#39;, &#39;title&#39;: &#39;Accuracy and robustness traceable to a known build&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;ul-3300&#39;: {&#39;regime&#39;: &#39;UL 3300 service, communication, and mobile robots&#39;, &#39;version&#39;: &#39;2022 (see ANSI/CAN/UL 3300:2024)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;ul3300-identity&#39;, &#39;clause&#39;: &#39;UL 3300, identification&#39;, &#39;title&#39;: &#39;Robot identity bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-operating-limits&#39;, &#39;clause&#39;: &#39;UL 3300, operating limits&#39;, &#39;title&#39;: &#39;Enforced speed and zone limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-perception-integrity&#39;, &#39;clause&#39;: &#39;UL 3300, sensing integrity&#39;, &#39;title&#39;: &#39;Integrity of perception used for safe operation&#39;, &#39;credential&#39;: &#39;PerceptionProvenanceCredential&#39;, &#39;fields&#39;: [&#39;frameHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-records&#39;, &#39;clause&#39;: &#39;UL 3300, incident records&#39;, &#39;title&#39;: &#39;Records of safety-relevant incidents&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}]}}</span>
+            <label class="view-value-button pdoc-button" for="PROFILES-view-value"></label><span class="default_value">{&#39;iso-10218&#39;: {&#39;regime&#39;: &#39;ISO 10218-1/-2 industrial robots&#39;, &#39;version&#39;: &#39;2011 (superseded by the 2025 editions; mapping not yet migrated)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso10218-identification&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.2&#39;, &#39;title&#39;: &#39;Robot identification bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-software-integrity&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.3&#39;, &#39;title&#39;: &#39;Control software and configuration integrity&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-limits&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.6&#39;, &#39;title&#39;: &#39;Limiting of speed, force, and workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;, &#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-records&#39;, &#39;clause&#39;: &#39;ISO 10218-2:2011, 5.2&#39;, &#39;title&#39;: &#39;Records of safety-relevant events&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}]}, &#39;iso-ts-15066&#39;: {&#39;regime&#39;: &#39;ISO/TS 15066 collaborative robots&#39;, &#39;version&#39;: &#39;2016&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso15066-power-force-limiting&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.4&#39;, &#39;title&#39;: &#39;Power and force limiting near humans&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;, &#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number.&#39;}, {&#39;id&#39;: &#39;iso15066-collaborative-workspace&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.2&#39;, &#39;title&#39;: &#39;Defined collaborative workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting.&#39;}, {&#39;id&#39;: &#39;iso15066-monitoring&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.2&#39;, &#39;title&#39;: &#39;Continuous monitoring of the collaborative operation&#39;, &#39;credential&#39;: &#39;RobotHeartbeatCredential&#39;, &#39;fields&#39;: [&#39;motionDigest&#39;], &#39;expect&#39;: {&#39;motionDigest.withinEnvelope&#39;: True, &#39;motionDigest.scopeChecked&#39;: True}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read.&#39;}]}, &#39;eu-machinery-2023-1230&#39;: {&#39;regime&#39;: &#39;EU Machinery Regulation 2023/1230&#39;, &#39;version&#39;: &#39;2023&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-mr-identification&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.7.4&#39;, &#39;title&#39;: &#39;Machinery identification and traceability&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;make&#39;, &#39;model&#39;, &#39;serial&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-software-integrity&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.1.9&#39;, &#39;title&#39;: &#39;Protection against corruption of safety software&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;, &#39;vla.safetyPolicy&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. The Annex III subclause for protection against corruption has not been confirmed and may need to be re-pointed.&#39;}, {&#39;id&#39;: &#39;eu-mr-safe-limits&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Safety and reliability of control systems and limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-records&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Recording of safety-relevant data&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;eu-ai-act-high-risk&#39;: {&#39;regime&#39;: &#39;EU AI Act high-risk systems&#39;, &#39;version&#39;: &#39;2024&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-aia-record-keeping&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 12&#39;, &#39;title&#39;: &#39;Automatic recording of events (logging)&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-transparency&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 13&#39;, &#39;title&#39;: &#39;Model and configuration transparency&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.modelName&#39;, &#39;vla.configHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-human-oversight&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 14&#39;, &#39;title&#39;: &#39;Human oversight through enforced operating limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence.&#39;}, {&#39;id&#39;: &#39;eu-aia-accuracy-robustness&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 15&#39;, &#39;title&#39;: &#39;Accuracy and robustness traceable to a known build&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;ul-3300&#39;: {&#39;regime&#39;: &#39;UL 3300 service, communication, and mobile robots&#39;, &#39;version&#39;: &#39;2022 (see ANSI/CAN/UL 3300:2024)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;ul3300-identity&#39;, &#39;clause&#39;: &#39;UL 3300, identification&#39;, &#39;title&#39;: &#39;Robot identity bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-operating-limits&#39;, &#39;clause&#39;: &#39;UL 3300, operating limits&#39;, &#39;title&#39;: &#39;Enforced speed and zone limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-perception-integrity&#39;, &#39;clause&#39;: &#39;UL 3300, sensing integrity&#39;, &#39;title&#39;: &#39;Integrity of perception used for safe operation&#39;, &#39;credential&#39;: &#39;PerceptionProvenanceCredential&#39;, &#39;fields&#39;: [&#39;frameHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-records&#39;, &#39;clause&#39;: &#39;UL 3300, incident records&#39;, &#39;title&#39;: &#39;Records of safety-relevant incidents&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}]}}</span>
 
         
     </div>
@@ -7894,7 +7978,8 @@ never changed. Handoffs without a condition are skipped for the comparison.</p>
     
             <div class="docstring"><p>Build a signed access grant: the infrastructure operator grants <code>robot_did</code>
 permission to perform <code>operations</code> on <code>resource</code> (optionally within <code>zone</code>) for
-<code>valid_seconds</code>. Signed by the operator.</p>
+<code>valid_seconds</code>. Signed by the operator. A grant with a zone authorizes only
+a request that names that same zone (see <code><a href="#build_access_request">build_access_request()</a></code>).</p>
 </div>
 
 
@@ -7932,7 +8017,7 @@ that the operator is in <code>trusted_operators</code>.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -7940,7 +8025,9 @@ that the operator is in <code>trusted_operators</code>.</p>
     
             <div class="docstring"><p>Build a signed access request: the robot requests to perform <code>operation</code> on
 <code>resource</code>. Signed by the robot, timestamped, and carrying a one-time
-<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.</p>
+<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.
+<code>zone</code> is the zone the robot is in: a grant limited to a zone authorizes
+only a request that names that same zone.</p>
 </div>
 
 
@@ -7964,8 +8051,9 @@ party), be no older than <code>max_request_age_seconds</code> and not from the f
 (both with <code>clock_skew_seconds</code>), and carry a nonce that is not in
 <code>seen_nonces</code> (the resource's replay cache; the nonce is added when the
 access is allowed). The grant and request must name the same robot and
-resource, and the requested operation must be permitted by the grant.
-With no operator key, the grant verifies only when its did:key operator
+resource, and the requested operation must be permitted by the grant. A
+grant limited to a zone needs a request that names that same zone; a
+request that names no zone is refused. With no operator key, the grant verifies only when its did:key operator
 is in <code>trusted_operators</code>. With no robot key, the request verifies only
 when its issuer is the robot the verified grant names.</p>
 
@@ -7989,8 +8077,11 @@ when its issuer is the robot the verified grant names.</p>
     <a class="headerlink" href="#attenuates_grant"></a>
     
             <div class="docstring"><p>Return True if <code>child</code> is a valid attenuation of <code>parent</code>: the same resource, a
-subset of the operations, and the same zone (or the parent had no zone). A
-sub-grant may only narrow, never widen, the access it inherits.</p>
+subset of the operations, and the same zone (or the parent had no zone).
+Both must be grant credentials whose credentialSubject names a resource
+and a list of string operations (the child's not empty). A zone that is
+present but not a non-empty string is never an attenuation. A sub-grant
+may only narrow, never widen, the access it inherits.</p>
 </div>
 
 
@@ -8715,8 +8806,9 @@ condition key prefixed max* is an upper bound, min* a lower bound.</p>
 dimension with no observation is out of domain (<code>not_observed</code>), never
 skipped. A domain or observation value that is malformed (not a finite
 number, not a list of strings, not a strict HH:MM, a condition key that is
-neither max* nor min*) is out of domain too. An empty time-window list
-allows no time. An absent domain dimension is unconstrained.</p>
+neither max* nor min*) is out of domain too. An empty observed zone list
+counts as not observed. An empty time-window list allows no time. An absent domain dimension is unconstrained, but a domain
+must limit at least one thing: an empty domain is out of domain.</p>
 
 <p>A domain dimension this checker does not know (for example a misspelt
 <code>maxSpeedMPS</code> or a <code>maxPayloadKg</code> it cannot measure) is out of domain
@@ -8927,7 +9019,10 @@ own key only when <code>coordinator_did</code> names it.</p>
             <div class="docstring"><p>Build a signed HumanHandoverCredential: the robot released <code>object_id</code> to
 <code>recipient</code> with the given <code>force_n</code> and <code>speed_mps</code> at the moment of handover.
 When <code>scope</code> is given, whether the handover stayed inside the near-human safety
-envelope is computed and carried. Signed by the robot.</p>
+envelope is computed and carried. The scope counts as an envelope only when
+it is well-formed and sets both a force cap (maxForceN) and a speed cap
+(maxSpeedNearHumansMps or maxSpeedMps): a scope that leaves force or speed
+open never puts a handover inside the envelope. Signed by the robot.</p>
 </div>
 
 

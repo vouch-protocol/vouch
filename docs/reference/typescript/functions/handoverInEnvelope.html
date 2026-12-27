@@ -16,9 +16,11 @@
 <div class="tsd-signature tsd-anchor-link" id="handoverinenvelope"><span class="tsd-kind-call-signature">handoverInEnvelope</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">forceN</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">speedMps</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">scope</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#handoverinenvelope" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>True when force and speed fit the near-human envelope of <code>scope</code>: the scope
-well-formed, both finite and non-negative, force within maxForceN, and speed
-within the lower of maxSpeedNearHumansMps and maxSpeedMps. Decided by the
-core.</p>
+well-formed and setting both maxForceN and a speed cap
+(maxSpeedNearHumansMps or maxSpeedMps), both values finite and
+non-negative, force within maxForceN, and speed within the lower of the
+speed caps it sets. A scope that leaves force or speed open (or limits only
+zones or times) is never an envelope. Decided by the core.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

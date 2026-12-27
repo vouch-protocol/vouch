@@ -76,17 +76,21 @@ func TestLeaseRoundTrip(t *testing.T) {
 
 	// An action within scope is permitted; one over force is not.
 	lk := LeasePermitsOptions{Keys: kd(cred, s.PublicKeyEd25519())}
-	if !LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, cred, lk) {
+	in := PhysicalAction{ForceN: f64(50), SpeedMps: f64(0.2), Zone: "cell-3"}
+	if !LeasePermits(subject, in, cred, lk) {
 		t.Fatal("expected an in-scope action to be permitted")
 	}
-	if LeasePermits(subject, PhysicalAction{ForceN: f64(200)}, cred, lk) {
+	if LeasePermits(subject, PhysicalAction{ForceN: f64(200), SpeedMps: f64(0.2), Zone: "cell-3"}, cred, lk) {
 		t.Fatal("expected an over-force action to be denied")
+	}
+	if LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, cred, lk) {
+		t.Fatal("an action that left out a limited value was permitted")
 	}
 	// A copy with a re-dated window is no longer the signed lease (L1).
 	redated := clone(cred)
 	redated["validUntil"] = "2099-01-01T00:00:00Z"
 	lk.Now = time.Now().UTC().Add(30 * 24 * time.Hour)
-	if LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, redated, lk) {
+	if LeasePermits(subject, in, redated, lk) {
 		t.Fatal("a re-dated lease copy was honoured")
 	}
 }
