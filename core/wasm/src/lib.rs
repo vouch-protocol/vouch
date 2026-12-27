@@ -452,6 +452,18 @@ pub fn verify_did_webvh_log(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
+/// Create a new did:webvh DID for an Ed25519 key, with its log.
+/// request_json is {"seed" (base64, 32 bytes), "domain", "path" (null, a
+/// text or a list of texts), "now"}. Returns a JSON string {"did", "log",
+/// "url"}, or {"error": {"code", "text"}} when the domain or path breaks a
+/// did:webvh rule. Throws on a malformed request.
+#[wasm_bindgen(js_name = createDidWebvhLog)]
+pub fn create_did_webvh_log(request_json: &str) -> Result<String, JsError> {
+    vouch_core::did_webvh::create_log_json_text(request_json.to_string())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
 /// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
 /// (fetched by the caller): the key comes from the latest verified state,
 /// listed in its assertionMethod, and a state that lists an ML-DSA-44

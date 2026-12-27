@@ -741,6 +741,8 @@ struct AgentVerifyOptions {
   std::map<std::string, std::string> status_lists;
 };
 
+struct ReplicaOptions;
+struct ReplicaIdentity;
 // Defined in vouch_call.hpp: calling tools on a guarded MCP server.
 struct McpSession;
 struct CallOptions;
@@ -858,6 +860,21 @@ class Agent {
     return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
+
+  // Make a replica identity of this agent, and the grant it acts under (the
+  // port of Python's vouch.delegation.replica.issue_replica_identity). Two
+  // running copies of one agent cannot both hold a live session under one
+  // DID, so each copy gets a DID of its own. This agent signs it a replica
+  // grant: a grant that names the copy as its delegatee and carries
+  // replicaOf, this agent's DID. The copy may do this action, at this
+  // service, on this resource and what is under it. It signs with the grant
+  // as its SignOptions::parent_credential, and cannot hand the grant on.
+  // The grant is signed by this identity alone, never under VOUCH_GRANT.
+  // Throws IdentityError for a replica with this agent's own DID.
+  ReplicaIdentity issue_replica(const std::string& action, const std::string& target,
+                                const std::string& resource, const ReplicaOptions& options) const;
+  ReplicaIdentity issue_replica(const std::string& action, const std::string& target,
+                                const std::string& resource) const;
 
   // Verify with whom you trust named: a chain of grants must start at
   // options.trusted_root. One use, as verify() is.
@@ -1287,6 +1304,63 @@ class Agent {
 // with it. It is the same class (a type alias), so code that uses vouch::Agent
 // keeps working unchanged.
 using AgentIdentity = Agent;
+
+// What Agent::issue_replica can also say.
+struct ReplicaOptions {
+  // The copy's identity. Left out, a fresh did:key identity.
+  std::shared_ptr<Agent> replica;
+  // How long the grant lasts, in seconds (one day).
+  int64_t valid_seconds = 86400;
+  // A status list entry, as JSON, so this agent can revoke the grant later.
+  std::string credential_status;
+};
+
+// A replica identity and the grant it signs under (JSON).
+struct ReplicaIdentity {
+  Agent replica;
+  std::string grant;
+};
+
+inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
+                                            const std::string& resource) const {
+  return issue_replica(action, target, resource, ReplicaOptions());
+}
+
+inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
+                                            const std::string& resource, const ReplicaOptions& options) const {
+  Agent replica = options.replica ? *options.replica : Agent::create();
+  if (replica.did() == did_) throw IdentityError("a replica needs a DID of its own");
+  Json sign = intent(action, target, resource);
+  sign.set("delegatee", Json::text(replica.did()));
+  sign.set("replicaOf", Json::text(did_));
+  sign.set("validSeconds", Json::integer(options.valid_seconds));
+  if (!options.credential_status.empty()) {
+    try {
+      sign.set("credentialStatus", Json::parse(options.credential_status));
+    } catch (const JsonError&) {
+      throw IdentityError("credential_status is not valid JSON");
+    }
+  }
+  Json credential;
+  if (backend_) {
+    const Json prepared = prepare(sign);
+    Json attach = Json::object();
+    attach.set("fn", Json::text("attach"));
+    attach.set("prepared", prepared.at("prepared"));
+    attach.set("publicKey", Json::text(public_b64_));
+    attach.set("signature", Json::text(backend_(prepared.at("signingInput").as_text())));
+    credential = rules(attach).at("credential");
+  } else {
+    Json request = Json::object();
+    request.set("fn", Json::text("sign"));
+    request.set("keys", keys());
+    request.set("now", Json::text(detail::iso_now()));
+    request.set("sign", sign);
+    request.set("postQuantum", Json::boolean(false));
+    credential = rules(request).at("credential");
+  }
+  return ReplicaIdentity{std::move(replica), credential.dump()};
+}
 
 // The digest of a signed grant (a JSON object, proof included): "u" +
 // base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its

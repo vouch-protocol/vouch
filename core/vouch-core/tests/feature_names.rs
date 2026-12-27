@@ -5,12 +5,14 @@
 #![allow(unused_imports)]
 
 use vouch_core::attenuation::validate_chain as _;
+use vouch_core::authority_state::build_live_cosign as _;
 use vouch_core::authority_state::verify as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
 use vouch_core::decision::passport as _;
 use vouch_core::decision::structure_only_json as _;
+use vouch_core::did_webvh::create_log as _;
 use vouch_core::did_webvh::verify_log as _;
 use vouch_core::fleet::verify_delegated_chain as _;
 use vouch_core::help::help_for as _;
@@ -80,6 +82,8 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::rules::RuleSet::check;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::issue_replica;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
     #[cfg(feature = "sdk")]

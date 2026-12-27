@@ -528,6 +528,40 @@ public struct VouchAgent {
         return try VouchAgent.jsonValue(credential)
     }
 
+    // Sign `what` (the core's S) with this identity alone: never under a
+    // grant, not even the one VOUCH_GRANT names. A replica grant is made so.
+    func signAlone(_ what: [String: Any]) throws -> String {
+        if let refusal = refusal { throw refusal }
+        var sign = what
+        sign["defaultValidSeconds"] = defaultExpirySeconds
+        if let backend = backend {
+            let prepared = try prepare(sign)
+            guard let body = prepared["prepared"],
+                  let input = (prepared["signingInput"] as? String).flatMap({ Data(base64Encoded: $0) })
+            else { throw CoreError.Core(message: "the core gave nothing to sign") }
+            let signature: Data
+            do {
+                signature = try backend(input)
+            } catch {
+                throw CoreError.Core(message: "the signing backend did not sign")
+            }
+            let attached = try VouchAgent.rules([
+                "fn": "attach", "prepared": body, "publicKey": publicKey.base64EncodedString(),
+                "signature": signature.base64EncodedString(),
+            ])
+            guard let made = attached["credential"] else {
+                throw CoreError.Core(message: "the signing backend did not sign")
+            }
+            return try VouchAgent.jsonValue(made)
+        }
+        let answer = try VouchAgent.rules([
+            "fn": "sign", "keys": try keys(), "now": VouchAgent.iso(Date()), "sign": sign,
+            "postQuantum": false,
+        ])
+        guard let made = answer["credential"] else { throw CoreError.Core(message: "nothing was signed") }
+        return try VouchAgent.jsonValue(made)
+    }
+
     /// Call `tool` on a guarded MCP server: sign exactly what the server
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.

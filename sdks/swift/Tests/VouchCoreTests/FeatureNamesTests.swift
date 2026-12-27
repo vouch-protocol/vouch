@@ -13,6 +13,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
+        _ = AgentIdentity.issueReplica(action:target:resource:options:)
         _ = AgentIdentity.load(did:)
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
@@ -23,6 +24,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AuditTrail.self
         _ = AuthorityEpochs.self
         _ = DidKey.didKeyFromEd25519Public(_:)
+        _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
         _ = Guard.check(_:_:)
         _ = Guard.checkAgentCard(_:singleUse:)
@@ -31,6 +33,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self
+        _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)

@@ -27,6 +27,12 @@ use crate::credentials::{
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 
+mod live_cosign;
+pub use live_cosign::{
+    attach_live_cosign, build_live_cosign, prepare_live_cosign, verify_live_cosign,
+    LiveCosignResult, DEFAULT_COSIGN_MAX_AGE,
+};
+
 pub const AUTHORITY_STATE_TYPE: &str = "AuthorityState";
 
 pub const STATUS_ACTIVE: &str = "active";
@@ -1187,7 +1193,9 @@ pub fn freshness_json(req: &Value) -> Result<Value> {
 /// - "verify" {credential (JSON text), publicKey (base64), now,
 ///   clockSkewSeconds} to {proofValid, timeValid, valid};
 /// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
-/// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+/// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign};
+/// - "cosignSigningInput", "verifyLiveCosign", and "liveCosignPrepare" and
+///   "liveCosignAttach" (see [`prepare_live_cosign`]) for a live co-sign.
 pub fn rules_json(req: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let text = |name: &str| {
@@ -1274,6 +1282,7 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             Ok(json!({ "signingInput": STANDARD.encode(input) }))
         }
         "verifyLiveCosign" => Ok(verify_live_cosign_json(req)?),
+        name @ ("liveCosignPrepare" | "liveCosignAttach") => live_cosign::rules_json(name, req),
         other => Err(CoreError::Json(format!(
             "unknown authority state rule {:?}",
             other.chars().take(40).collect::<String>()
@@ -1342,14 +1351,20 @@ enum MaxAge {
 /// with the age in seconds as a float), now}` to `{ok, reason,
 /// authorityEpoch, status}`.
 fn verify_live_cosign_json(req: &Value) -> Result<Value> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let out = |ok: bool, reason: String, epoch: Option<i64>, status: Option<&str>| json!({"ok": ok, "reason": reason, "authorityEpoch": epoch, "status": status});
-    let fail = |reason: &str| Ok(out(false, reason.to_string(), None, None));
     let now = crate::time::parse_protocol_time_ns(
         req.get("now")
             .and_then(Value::as_str)
             .ok_or_else(|| CoreError::Json("now is required".into()))?,
     )?;
+    verify_live_cosign_at(req, now)
+}
+
+/// [`verify_live_cosign_json`] with the time now already read (nanoseconds
+/// since the Unix epoch); the request's "now" is not read.
+fn verify_live_cosign_at(req: &Value, now: i128) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let out = |ok: bool, reason: String, epoch: Option<i64>, status: Option<&str>| json!({"ok": ok, "reason": reason, "authorityEpoch": epoch, "status": status});
+    let fail = |reason: &str| Ok(out(false, reason.to_string(), None, None));
     // A whole number is compared exactly; a float as the reference compares
     // it, against the age in seconds as a float.
     let max_age = match req.get("maxAgeSeconds") {

@@ -248,6 +248,19 @@ char *vouch_parse_did_webvh(const char *did, char **err_out);
 char *vouch_verify_did_webvh_log(const char *request_json, char **err_out);
 
 /**
+ * Create a new did:webvh DID for an Ed25519 key, with its log (spec 3.6.1,
+ * "Create (Register)"). request_json is {"seed" (the 32-byte Ed25519 seed,
+ * standard base64), "domain" ("example.com" or "example.com:8443"), "path"
+ * (null, a text such as "dids/issuer", or a list of texts), "now" (a
+ * protocol time: the entry's versionTime, in whole seconds)}. Returns JSON
+ * {"did", "log", "url"}: host the log (the did.jsonl text) at url. Returns
+ * {"error": {"code", "text"}} when the domain or path breaks a did:webvh
+ * rule. The library wipes its copies of the request; vouch_string_free
+ * wipes the answer. NULL (with *err_out set) on a malformed request.
+ */
+char *vouch_create_did_webvh_log(const char *request_json, char **err_out);
+
+/**
  * Verify a credential whose issuer is a did:webvh DID, with the issuer's
  * log, which the caller fetched. The issuer's key comes from the latest
  * verified state and must be listed in its assertionMethod; a state that
