@@ -60,7 +60,7 @@ def issue_replica_identity(
     own = getattr(parent, "signer", None) or parent
     if replica is None:
         replica = _new_did_key_signer()
-    if replica.did == parent.did:
+    if replica.did == own.did:
         raise ValueError("a replica needs a DID of its own")
     grant = own.sign(
         intent={
@@ -68,7 +68,7 @@ def issue_replica_identity(
             "target": target,
             "resource": resource,
             "delegatee": replica.did,
-            REPLICA_OF: parent.did,
+            REPLICA_OF: own.did,
         },
         valid_seconds=valid_seconds,
         credential_status=credential_status,

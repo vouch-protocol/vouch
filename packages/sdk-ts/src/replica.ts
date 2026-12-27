@@ -12,13 +12,13 @@
 
 import { REPLICA_OF } from './grant-chain';
 import { Signer, generateIdentity } from './signer';
-import type { VouchCredential } from './types';
+import type { Intent, VouchCredential } from './types';
 
 /** Anything that signs as a DID: a `Signer` or an `Agent`. */
 export interface ReplicaParent {
   readonly did?: string;
   getDid?(): string;
-  sign(opts: { intent: Record<string, unknown>; validSeconds?: number }): Promise<VouchCredential>;
+  sign(opts: { intent: Intent; validSeconds?: number }): Promise<VouchCredential>;
 }
 
 export interface ReplicaOptions {
