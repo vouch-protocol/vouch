@@ -4,8 +4,8 @@
 // and a vitals service answers with a short-lived live pass that the agent
 // sends with each call.
 //
-//   vouch::Agent agent = vouch::Agent::create();
-//   vouch::Vitals vitals(vouch::Agent::create());
+//   vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+//   vouch::Vitals vitals(vouch::AgentIdentity::create());
 //   std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
 //   agent.stop_heartbeats();
 //

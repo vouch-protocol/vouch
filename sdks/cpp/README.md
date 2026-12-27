@@ -134,8 +134,8 @@ An agent sends a signed heartbeat every interval. A vitals service checks it and
 ```cpp
 #include "vouch_heartbeat.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
-vouch::Vitals vitals(vouch::Agent::create());
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+vouch::Vitals vitals(vouch::AgentIdentity::create());
 
 std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
 
@@ -186,7 +186,7 @@ When a chain of grants is refused, or a credential was already used, there is al
 ```cpp
 #include "vouch.hpp"
 
-vouch::Agent agent = vouch::Agent::create("agent.example");
+vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 agent.trust("did:web:partner.example", partner_public_key_b64);   // an issuer you accept
 
 if (agent.verify(credential_json)) {
