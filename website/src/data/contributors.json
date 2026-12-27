@@ -68,5 +68,10 @@
     "login": "mir-ashiq",
     "pr": 520,
     "title": "docs: Hindi translation of the Python quickstart"
+  },
+  {
+    "login": "ff66ccff",
+    "pr": 597,
+    "title": "docs(go): add credential verification example"
   }
 ]

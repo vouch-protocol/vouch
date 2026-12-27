@@ -55,7 +55,7 @@ fn planned_actions() -> Vec<(&'static str, PhysicalAction)> {
             PhysicalAction {
                 force_n: Some(20.0),
                 speed_mps: Some(0.3),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },
@@ -65,7 +65,7 @@ fn planned_actions() -> Vec<(&'static str, PhysicalAction)> {
             PhysicalAction {
                 force_n: Some(10.0),
                 speed_mps: Some(0.2),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },
@@ -74,7 +74,7 @@ fn planned_actions() -> Vec<(&'static str, PhysicalAction)> {
             "sprint to the dock",
             PhysicalAction {
                 speed_mps: Some(2.5),
-                near_humans: true,
+                near_humans: Some(true),
                 zone: Some("cell-3".into()),
                 ..Default::default()
             },

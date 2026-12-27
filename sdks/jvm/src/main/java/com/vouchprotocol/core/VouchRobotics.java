@@ -761,7 +761,10 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, err), err);
     }
 
-    /** Core {@code robotics_is_live} over the C ABI. */
+    /**
+     * Core {@code robotics_is_live} over the C ABI. A heartbeat is live only when its motion summary
+     * says scopeChecked true.
+     */
     public static String isLive(String credentialJson, String nowIso, long intervalSeconds, boolean hasIntervalSeconds, long graceIntervals) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_is_live(credentialJson, nowIso, intervalSeconds, hasIntervalSeconds, graceIntervals, err), err);
@@ -1671,7 +1674,8 @@ public final class VouchRobotics {
      * signature: at a trust boundary use {@link #checkSignedPhysicalAction}, which verifies the scope
      * credential first. {@code scopeJson} is the physicalScope object (maxForceN, maxSpeedMps,
      * maxSpeedNearHumansMps, allowedZones, shiftWindows). {@code actionJson} may hold forceN, speedMps,
-     * nearHumans, zone and timeHm. Returns JSON {ok, reasons}.
+     * nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say
+     * no one is near. Returns JSON {ok, reasons}.
      */
     public static String checkPhysicalAction(String scopeJson, String actionJson) {
         return call("check_physical_action_scope",

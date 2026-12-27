@@ -525,7 +525,7 @@ public static class VouchRobotics
     public static string VerifyHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
         => Take(vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, out var err), err);
 
-    /// <summary>Core <c>robotics_is_live</c> over the C ABI.</summary>
+    /// <summary>Core <c>robotics_is_live</c> over the C ABI. A heartbeat is live only when its motion summary says scopeChecked true.</summary>
     public static string IsLive(string credentialJson, string nowIso, long intervalSeconds, bool hasIntervalSeconds, long graceIntervals)
         => Take(vouch_robotics_is_live(credentialJson, nowIso, intervalSeconds, hasIntervalSeconds, graceIntervals, out var err), err);
 
@@ -1147,7 +1147,7 @@ public static class VouchRobotics
     public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
         => CheckAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
 
-    /// <summary>Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use <see cref="CheckSignedPhysicalAction"/>, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.</summary>
+    /// <summary>Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use <see cref="CheckSignedPhysicalAction"/>, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Leaving nearHumans out counts as a person near; send false to say no one is near. Returns JSON {ok, reasons}.</summary>
     public static string CheckPhysicalAction(string scopeJson, string actionJson)
         => Call("check_physical_action_scope",
             "{\"scope\":" + ObjectPart(scopeJson, "scopeJson") + ",\"action\":" + ObjectPart(actionJson, "actionJson") + "}");

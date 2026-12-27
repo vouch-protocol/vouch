@@ -250,7 +250,9 @@ type IsLiveOptions struct {
 //  1. Freshness: the heartbeat was issued within GraceIntervals cadence periods
 //     of Now. A robot that stopped sending heartbeats loses trust.
 //  2. Conformance: the heartbeat's motion digest is well-formed, has at least
-//     one sample, and reports withinEnvelope true.
+//     one sample, and reports both withinEnvelope true and scopeChecked true.
+//     A digest built with no scope, or one that leaves scopeChecked out, is
+//     not live.
 //
 // Malformed input returns false.
 func IsLive(cred map[string]any, opts IsLiveOptions) (bool, error) {

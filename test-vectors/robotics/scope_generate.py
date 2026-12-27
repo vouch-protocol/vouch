@@ -1287,6 +1287,65 @@ def main():
             lambda a, w=want: monitoring_met(a) is w,
         )
 
+    # --- liveness needs a digest checked against a scope --------------------
+    # A heartbeat whose samples were not checked against a readable scope
+    # says nothing about the envelope, so it never makes a robot live.
+    def live_heartbeat(digest):
+        return {
+            "type": ["VerifiableCredential", "RobotHeartbeatCredential"],
+            "validFrom": "2026-01-01T00:01:30Z",
+            "credentialSubject": {
+                "id": robot.did,
+                "sessionId": "s-1",
+                "intervalIndex": 0,
+                "intervalSeconds": 60,
+                "motionDigest": {
+                    "samples": 3,
+                    "maxForceN": 1.0,
+                    "maxSpeedMps": 0.1,
+                    "maxSpeedNearHumansMps": 0.1,
+                    "zoneBreaches": 0,
+                    "breachCount": 0,
+                    "withinEnvelope": True,
+                    **digest,
+                },
+            },
+        }
+
+    for name, digest, want in (
+        ("a checked digest within its limits is live", {"scopeChecked": True}, True),
+        ("a digest that was not checked is not live", {"scopeChecked": False}, False),
+        ("a digest that does not say it was checked is not live", {}, False),
+    ):
+        add(
+            f"liveness: {name}",
+            "is_live",
+            {"credential": live_heartbeat(digest), "graceIntervals": 2},
+            lambda a, w=want: a is w,
+        )
+        add(
+            f"liveness (all options): {name}",
+            "is_live_params",
+            {"params": {"credential": live_heartbeat(digest), "graceIntervals": 2}},
+            lambda a, w=want: a is w,
+        )
+
+    # With no graceIntervals, a robot may miss 2 heartbeats, as the docs say.
+    # The heartbeat is 30 s old and the cadence is 12 s: past 2 cadences, inside 3.
+    late = live_heartbeat({"scopeChecked": True})
+    add(
+        "liveness (all options): with no grace set, 2 missed heartbeats is the limit",
+        "is_live_params",
+        {"params": {"credential": late, "intervalSeconds": 12}},
+        lambda a: a is False,
+    )
+    add(
+        "liveness (all options): a grace of 3 set by the caller still counts",
+        "is_live_params",
+        {"params": {"credential": late, "intervalSeconds": 12, "graceIntervals": 3}},
+        lambda a: a is True,
+    )
+
     # --- a request member a call does not read is refused ------------------
     # A misspelt pin or limit would otherwise be skipped, and the check would
     # run without it.

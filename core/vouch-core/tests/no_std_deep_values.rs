@@ -236,7 +236,7 @@ fn robot_command_scope() {
         let action = robotics::PhysicalAction {
             force_n: Some(1.0),
             speed_mps: None,
-            near_humans: false,
+            near_humans: Some(false),
             zone: None,
             time_hm: None,
         };

@@ -3480,6 +3480,9 @@ declare a cadence of years and stay live.</li>
 <li>Activity: the motion digest covers at least one sample.</li>
 <li>Conformance: the digest is well-formed, reports withinEnvelope true,
 and that flag agrees with a breach count of zero.</li>
+<li>Checked: the digest reports scopeChecked true, so its samples were
+checked against a scope the check could read in full. A digest built
+with no scope, or one that leaves scopeChecked out, is not live.</li>
 </ol>
 </div>
 

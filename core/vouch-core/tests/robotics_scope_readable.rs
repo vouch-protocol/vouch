@@ -15,7 +15,7 @@ fn fast() -> PhysicalAction {
     PhysicalAction {
         force_n: Some(80.0),
         speed_mps: Some(2.0),
-        near_humans: true,
+        near_humans: Some(true),
         ..Default::default()
     }
 }
@@ -24,7 +24,7 @@ fn gentle() -> PhysicalAction {
     PhysicalAction {
         force_n: Some(10.0),
         speed_mps: Some(0.2),
-        near_humans: true,
+        near_humans: Some(true),
         ..Default::default()
     }
 }
@@ -57,7 +57,7 @@ fn an_action_that_does_not_say_who_is_near_counts_as_near() {
         vec!["near_humans speed_exceeded: 3 m/s > 0.1 m/s"]
     );
     let no_one = PhysicalAction {
-        near_humans: false,
+        near_humans: Some(false),
         ..unsaid.clone()
     };
     assert!(check_physical_action(&near_cap, &no_one).ok);
@@ -212,4 +212,29 @@ fn scope_vector_typed_actions_match_python() {
         let got: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(got, c["expect"], "{name}");
     }
+}
+
+#[test]
+fn near_humans_left_out_stays_distinct_from_false_and_counts_as_near() {
+    let unsaid = PhysicalAction::default();
+    assert_eq!(unsaid.near_humans, None);
+    assert!(unsaid.counts_as_near_humans());
+    let no_one = PhysicalAction {
+        near_humans: Some(false),
+        ..Default::default()
+    };
+    assert!(!no_one.counts_as_near_humans());
+    let sample = MotionSample::default();
+    assert_eq!(sample.near_humans, None);
+    assert!(sample.counts_as_near_humans());
+    // A collector counts an unsaid sample's speed as near-human speed.
+    let mut c = MotionCollector::new(Some(json!({"maxSpeedNearHumansMps": 0.1})));
+    c.record(&MotionSample {
+        speed_mps: Some(3.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let d = c.digest();
+    assert_eq!(d["maxSpeedNearHumansMps"], json!(3.0));
+    assert_eq!(d["withinEnvelope"], json!(false));
 }

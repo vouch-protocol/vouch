@@ -2616,7 +2616,8 @@ pub extern "C" fn vouch_robotics_verify_heartbeat(
 }
 
 /// C entry point for `robotics_is_live`. `interval_seconds` is used only when
-/// `has_interval_seconds` is true; returns "true"/"false".
+/// `has_interval_seconds` is true; returns "true"/"false". A heartbeat is live
+/// only when its motion summary says `scopeChecked` true.
 #[no_mangle]
 pub extern "C" fn vouch_robotics_is_live(
     credential_json: *const c_char,

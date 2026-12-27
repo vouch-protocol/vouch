@@ -121,14 +121,18 @@ fn robot_command_is_checked_against_its_scope() {
     let mut action = PhysicalAction {
         force_n: Some(20.0),
         speed_mps: Some(1.0),
-        near_humans: false,
+        near_humans: Some(false),
         zone: None,
         time_hm: None,
     };
     assert!(check_physical_action(&scope, &action).ok);
-    action.near_humans = true;
+    action.near_humans = Some(true);
     let near = check_physical_action(&scope, &action);
     assert!(!near.ok && !near.reasons.is_empty());
+    // Not saying whether a person is near counts as near.
+    action.near_humans = None;
+    let unsaid = check_physical_action(&scope, &action);
+    assert!(!unsaid.ok && !unsaid.reasons.is_empty());
 }
 
 #[test]

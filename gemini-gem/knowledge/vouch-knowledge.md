@@ -9933,8 +9933,9 @@ How it works:
   zone, and `shiftWindows` needs its time. A value left out is refused with
   `field_missing: <name>`. An action that does not say whether a person is near
   is checked against the near-humans cap. To say no person is near, say so:
-  `near_humans=False` in Python, `near_humans: false` in Rust,
+  `near_humans=False` in Python, `near_humans: Some(false)` in Rust,
   `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
+  In Rust, `near_humans` is an `Option<bool>`, and `None` counts as near.
 - A robotics call refuses a request member it does not read, with its name.
   So a misspelt pin such as `subjectDID` (for `subjectDid`) or `robotDID` (for
   `robotDid`) stops the call instead of being skipped. In TypeScript, a limit
@@ -10181,9 +10182,12 @@ How it works:
    the robot's scope.
 2. The robot signs the digest into a heartbeat credential.
 3. A verifier calls `is_live`. It combines freshness (the heartbeat is recent
-   enough) with conformance (the digest stayed inside the envelope).
+   enough) with conformance (the digest was checked against the robot's scope
+   and stayed inside it).
 
-A heartbeat that's fresh but out of envelope doesn't count as live.
+A heartbeat that's fresh but out of envelope doesn't count as live. Neither
+does one whose digest was not checked against a scope: `scopeChecked` must be
+true. So build the `MotionCollector` with the robot's scope.
 
 The digest also says whether it was checked against a scope it could read in
 full (`scopeChecked`). A sample that leaves out a value the scope limits counts
@@ -10194,10 +10198,11 @@ inside it.
 
 The API: `MotionCollector` (records per-sample force/speed/near_humans/zone and
 produces the digest), `build_robot_heartbeat`, `verify_robot_heartbeat`, `is_live`
-(freshness plus conformance), and `validate_motion_digest`.
+(freshness plus a checked, in-envelope digest), and `validate_motion_digest`.
 
 Security boundary: `is_live` fails if the heartbeat is stale, or if the motion
-digest fell outside the permitted envelope. So a robot that went over its force,
+digest fell outside the permitted envelope, or if the digest was not checked
+against a scope (`scopeChecked` false or left out). So a robot that went over its force,
 speed, near-human speed or zone limits isn't treated as live, even with a
 freshly signed heartbeat. Verification fails on a wrong type or an invalid
 proof.

@@ -297,9 +297,9 @@ export interface IsLiveOptions {
 
 /**
  * True when a heartbeat shows the robot live at `now`: a well-formed digest with
- * samples and within its envelope, issued no more than `graceIntervals`
- * cadences ago (and not from beyond one cadence in the future). The rule runs
- * in the core.
+ * samples, checked against a scope (scopeChecked true) and within its envelope,
+ * issued no more than `graceIntervals` cadences ago (and not from beyond one
+ * cadence in the future). The rule runs in the core.
  */
 export function isLive(
   credential: Record<string, unknown>,

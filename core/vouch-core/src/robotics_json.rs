@@ -243,13 +243,13 @@ fn gbool(v: &Value, k: &str) -> Result<bool> {
         Some(_) => Err(wrong_type(k, "true or false")),
     }
 }
-/// An action's `nearHumans`: a value that is left out counts as true, so the
-/// lower near-human speed cap applies. An action that does not say whether a
-/// person is near is checked as if one were.
-fn near_humans_of(v: &Value) -> Result<bool> {
+/// An action's `nearHumans`: `None` when it is left out, which the check
+/// counts as near, so the lower near-human speed cap applies. An action that
+/// does not say whether a person is near is checked as if one were.
+fn near_humans_of(v: &Value) -> Result<Option<bool>> {
     match present(v, "nearHumans") {
-        None => Ok(true),
-        Some(_) => gbool(v, "nearHumans"),
+        None => Ok(None),
+        Some(_) => gbool(v, "nearHumans").map(Some),
     }
 }
 fn goarr(v: &Value, k: &str) -> Result<Option<Vec<Value>>> {
@@ -300,7 +300,7 @@ fn gwindows(v: &Value, k: &str) -> Result<Option<Vec<r::ShiftWindow>>> {
 }
 /// A physical action object: `{forceN?, speedMps?, nearHumans?, zone?,
 /// timeHm?}`. A present field of the wrong type is an error. A left-out
-/// `nearHumans` counts as true (see [`near_humans_of`]).
+/// `nearHumans` counts as near (see [`near_humans_of`]).
 fn action_from(a: &Value) -> Result<r::PhysicalAction> {
     let o = a
         .as_object()
@@ -6182,7 +6182,7 @@ pub fn is_live_params(params_json: &str, host_now: &str) -> Result<bool> {
         &field(&p, "credential"),
         &now,
         oint(&p, "intervalSeconds")?,
-        oint(&p, "graceIntervals")?.unwrap_or(3),
+        oint(&p, "graceIntervals")?.unwrap_or(r::DEFAULT_GRACE_INTERVALS),
         oint(&p, "maxIntervalSeconds")?.unwrap_or(r::MAX_INTERVAL_SECONDS),
     )
 }
