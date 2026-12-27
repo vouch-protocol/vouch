@@ -53,22 +53,71 @@ fn path_of(members: &Map<String, Value>) -> Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+/// Refuse a folder another user may change. They could take the file away,
+/// and a file that is not there reads as "nothing spent", or put a file of
+/// their own in its place. The folder of a link counts, and so does the
+/// folder of the file it leads to. As Python's `FileLimitStore`.
+fn check_folders(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use crate::revoked_file::{others_can_write, owned_by_another};
+        // The folder the path names, and the folder of the file its links
+        // lead to, also when that file is not there yet.
+        let folders = [
+            path.parent().unwrap_or(Path::new("/")).to_path_buf(),
+            crate::revoked_file::folder_of(path),
+        ];
+        for folder in folders {
+            let info = fs::metadata(&folder).map_err(|e| {
+                error(format!(
+                    "cannot look at the limit file's folder: {}",
+                    e.kind()
+                ))
+            })?;
+            if !info.is_dir() {
+                return Err(error("the limit file's folder is not a folder"));
+            }
+            if owned_by_another(&info) || others_can_write(&info) {
+                return Err(error(format!(
+                    "other users may change the folder of the limit file ({}): give it a \
+                     folder of this user's own",
+                    folder.display()
+                )));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 /// The records in the file. None when there is no file yet.
 fn load(path: &Path) -> Result<Option<Map<String, Value>>> {
+    check_folders(path)?;
+    let unreadable = |e: std::io::Error| error(format!("cannot read the limit file: {}", e.kind()));
+    // Looked at first, because opening a pipe waits for whoever writes to it.
+    match fs::metadata(path) {
+        Ok(info) if !info.is_file() => return Err(error("the limit file is not a file")),
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(unreadable(e)),
+    }
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(error(format!("cannot read the limit file: {}", e.kind()))),
+        Err(e) => return Err(unreadable(e)),
     };
+    let info = file.metadata().map_err(unreadable)?;
+    if !info.is_file() {
+        return Err(error("the limit file is not a file"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = file
-            .metadata()
-            .map_err(|e| error(format!("cannot read the limit file: {}", e.kind())))?
-            .permissions()
-            .mode();
-        if mode & 0o022 != 0 {
+        if crate::revoked_file::owned_by_another(&info) {
+            return Err(error("the limit file belongs to another user"));
+        }
+        if info.permissions().mode() & 0o022 != 0 {
             return Err(error("other users may change the limit file"));
         }
     }
@@ -113,15 +162,15 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(error("the limit file is full"));
     }
-    write(&path, &bytes).map_err(|e| error(format!("cannot write the limit file: {}", e.kind())))?;
+    write(&path, &bytes)
+        .map_err(|e| error(format!("cannot write the limit file: {}", e.kind())))?;
     Ok(json!({ "swapped": true }))
 }
 
 /// The new file in place of the old one, in one step, on the disk.
 fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut random = [0u8; 8];
-    getrandom::getrandom(&mut random)
-        .map_err(|_| std::io::Error::from(ErrorKind::Other))?;
+    getrandom::getrandom(&mut random).map_err(|_| std::io::Error::from(ErrorKind::Other))?;
     let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(format!(".{suffix}.new"));
@@ -165,15 +214,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_swap_needs_the_old_text_and_survives() {
+    /// A new folder of this user's own.
+    fn own_folder() -> PathBuf {
         let mut random = [0u8; 8];
         getrandom::getrandom(&mut random).unwrap();
-        let folder = std::env::temp_dir().join(format!("vouch-limit-{:x}", u64::from_le_bytes(random)));
+        let folder =
+            std::env::temp_dir().join(format!("vouch-limit-{:x}", u64::from_le_bytes(random)));
         fs::create_dir_all(&folder).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        folder
+    }
+
+    #[test]
+    fn a_swap_needs_the_old_text_and_survives() {
+        let folder = own_folder();
         let path = folder.join("limits.json");
         let swap = |old: Value, new: &str| {
-            call("limits.fileSwap", &path, json!({"key": "k", "old": old, "new": new})).unwrap()
+            call(
+                "limits.fileSwap",
+                &path,
+                json!({"key": "k", "old": old, "new": new}),
+            )
+            .unwrap()
         };
         let read = || call("limits.fileRead", &path, json!({"key": "k"})).unwrap();
         assert_eq!(read(), json!({"stored": null}));
@@ -185,12 +251,68 @@ mod tests {
         // A file that is not ours is an error, never a fresh start.
         fs::write(&path, "not json").unwrap();
         assert!(call("limits.fileRead", &path, json!({"key": "k"})).is_err());
-        assert!(call("limits.fileSwap", &path, json!({"key": "k", "old": null, "new": "x"})).is_err());
+        assert!(call(
+            "limits.fileSwap",
+            &path,
+            json!({"key": "k", "old": null, "new": "x"})
+        )
+        .is_err());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Another user could take the file away from a folder they may write
+    /// to, and every total would start again at zero.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_other_users_may_change_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        let swap = || {
+            call(
+                "limits.fileSwap",
+                &path,
+                json!({"key": "k", "old": null, "new": "one"}),
+            )
+        };
+        let read = || call("limits.fileRead", &path, json!({"key": "k"}));
+        assert_eq!(swap().unwrap(), json!({"swapped": true}));
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(read().is_err(), "{:?}", read());
+        fs::remove_file(&path).unwrap();
+        // Gone from an open folder is not "nothing spent".
+        assert!(read().is_err());
+        assert!(swap().is_err());
+        assert!(!path.exists());
+        // A link in a folder of this user's own to a file in an open one.
+        let own = own_folder();
+        let link = own.join("limits.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(call("limits.fileRead", &link, json!({"key": "k"})).is_err());
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        fs::remove_dir_all(&own).unwrap();
+    }
+
+    /// A pipe in the file's place is refused at once: opening it would wait
+    /// for a writer.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_not_a_limit_file() {
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        if made.is_ok_and(|s| s.success()) {
+            assert!(call("limits.fileRead", &path, json!({"key": "k"})).is_err());
+        }
         fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn a_short_path_is_refused() {
-        assert!(read_json(&json!({"fn": "limits.fileRead", "path": "limits.json", "key": "k"})).is_err());
+        assert!(
+            read_json(&json!({"fn": "limits.fileRead", "path": "limits.json", "key": "k"}))
+                .is_err()
+        );
     }
 }

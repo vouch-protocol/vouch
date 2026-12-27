@@ -470,7 +470,7 @@ public func publishTo(
 public final class IssuingEpochs: @unchecked Sendable {
     /// Cancels that could not be stored, for every object in this program: by
     /// governor and worker, the number of the latest one.
-    private static var unstored: [[String]: Int] = [:]
+    private static var unstored: [[[UInt8]]: Int] = [:]
     private static var cancels = 0
     private static let shared = NSLock()
 
@@ -508,14 +508,17 @@ public final class IssuingEpochs: @unchecked Sendable {
         }
     }
 
+    /// The key of a worker's mark: the bytes of the governor and the worker.
+    private func mark(_ worker: String) -> [[UInt8]] { [Array(governor.did.utf8), Array(worker.utf8)] }
+
     private func unsure(_ worker: String) -> Bool {
-        IssuingEpochs.locked(IssuingEpochs.shared) { IssuingEpochs.unstored[[governor.did, worker]] != nil }
+        IssuingEpochs.locked(IssuingEpochs.shared) { IssuingEpochs.unstored[mark(worker)] != nil }
     }
 
     /// Take away the mark of a cancel that failed before `number` was taken.
     private func through(_ worker: String, _ number: Int) {
         IssuingEpochs.locked(IssuingEpochs.shared) {
-            let key = [governor.did, worker]
+            let key = mark(worker)
             if let mark = IssuingEpochs.unstored[key], mark < number { IssuingEpochs.unstored[key] = nil }
         }
     }
@@ -560,7 +563,7 @@ public final class IssuingEpochs: @unchecked Sendable {
         }
         if !stored {
             IssuingEpochs.locked(IssuingEpochs.shared) {
-                let key = [governor.did, workerDid]
+                let key = mark(workerDid)
                 IssuingEpochs.unstored[key] = max(IssuingEpochs.unstored[key] ?? 0, number)
             }
         }
@@ -597,6 +600,15 @@ public final class IssuingEpochs: @unchecked Sendable {
                     ("now", try Limits.time(nil)), ("seen", Limits.number(high)), ("state", state),
                     ("published", published), ("stored", stored),
                 ])
+            if let heard = step["heard"], !heard.isNull {
+                // The rule took the tools' answer: remember the highest epoch.
+                let epoch = try Limits.int(heard)
+                guard epoch >= 0 else { throw Limits.noStep }
+                IssuingEpochs.locked(lock) {
+                    let key = Array(worker.utf8)
+                    seen[key] = max(seen[key] ?? 0, epoch)
+                }
+            }
             switch step["next"]?.string {
             case "done":
                 return try Limits.need(step["answer"])
@@ -604,7 +616,7 @@ public final class IssuingEpochs: @unchecked Sendable {
                 guard let found = Limits.read(store, step["key"]) else { return try Limits.need(step["ifFailed"]) }
                 stored = found
             case "publish":
-                published = told(worker, try Limits.attach(governor, step).text)
+                published = told(try Limits.attach(governor, step).text)
                 state = try Limits.need(step["state"])
                 stored = nil
             case "swap":
@@ -627,16 +639,11 @@ public final class IssuingEpochs: @unchecked Sendable {
         throw Limits.noStep
     }
 
-    /// Publish a state, and remember the highest epoch a tool answered.
-    private func told(_ worker: String, _ state: String) -> Json {
+    /// Publish a state. The rule checks what the tools answered and says which
+    /// epoch to remember (`heard`).
+    private func told(_ state: String) -> Json {
         do {
             let answers = try publish(state) ?? []
-            if let high = answers.max() {
-                IssuingEpochs.locked(lock) {
-                    let key = Array(worker.utf8)
-                    seen[key] = max(seen[key] ?? 0, high)
-                }
-            }
             let list: Json = answers.isEmpty ? .null : .array(answers.map { .number(String($0)) })
             return .object([Json.Member("told", list)])
         } catch {

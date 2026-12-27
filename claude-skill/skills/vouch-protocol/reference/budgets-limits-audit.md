@@ -505,7 +505,8 @@ What to know:
 - **Refusal words are codes**, such as `over_daily` or `counterparty_required`.
   The figures behind a limit are in `numbers`.
 - **Totals that survive a restart.** Give the verifier a `FileLimitStore` with
-  the file's full path. Programs on one computer, in any of these seven
+  the file's full path, in a folder only you can change (a file straight in
+  /tmp is refused). Programs on one computer, in any of these seven
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, `read` and `swap`.

@@ -13149,6 +13149,22 @@
         "jvm",
         "swift"
       ]
+    },
+    {
+      "id": "cl-limit-file-private-folder",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "A file in a folder other people can change, such as /tmp, is refused, because someone could delete it and reset the totals.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_folder_others_can_add_files_to_is_refused",
+        "core/vouch-core/src/limit_file.rs::a_folder_other_users_may_change_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a limit file in a folder other users may change, or one that is no file"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
     }
   ]
 }

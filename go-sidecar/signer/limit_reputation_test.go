@@ -3,6 +3,7 @@ package signer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"testing"
@@ -203,5 +204,45 @@ func TestReputationRecordsAndLedger(t *testing.T) {
 	}
 	if pointer, err := ReputationPointer("https://r.example", "", "", ""); err != nil || pointer["kind"] != "reputation" {
 		t.Fatal(pointer, err)
+	}
+}
+
+// A receipt that arrives while a snapshot is made never changes the count the
+// snapshot signs: it is the number of receipts under its evidence root.
+func TestSnapshotCountMatchesItsRoot(t *testing.T) {
+	bank, agent := limitSigner(t), limitSigner(t)
+	key := bank.PublicKeyEd25519()
+	receipt := func(id string) map[string]any {
+		record, err := BuildStateReceipt(bank, StateReceiptOptions{
+			Agent: agent.DID(), InteractionID: id, Action: "pay", Result: "success",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	late := receipt("i-2")
+	var ledger *ReputationLedger
+	arrive := false
+	ledger = NewReputationLedger(func(did string) any {
+		if arrive {
+			arrive = false
+			if added, err := ledger.Append(late); err != nil || !added {
+				t.Fatal(added, err)
+			}
+		}
+		return key
+	}, ScoreOptions{})
+	if added, err := ledger.Append(receipt("i-1")); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	arrive = true
+	snapshot, err := ledger.Snapshot(bank, agent.DID(), time.Time{}, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := snapshot["credentialSubject"].(map[string]any)
+	if count := fmt.Sprint(subject["receiptCount"]); count != "1" {
+		t.Fatalf("the snapshot signs %s receipts under a root of one", count)
 	}
 }

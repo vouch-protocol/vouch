@@ -11,6 +11,8 @@
  */
 
 import { ruleCall } from '../core';
+import { othersCanWrite, ownedByAnother } from '../file-mode';
+import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
 import { oneAtATime } from '../guard/revoking';
 import { parseStrictJson } from '../policy/strict-json';
@@ -47,6 +49,11 @@ interface Held {
   /** When it was written, by the clock and by time since this process began. */
   at: number;
   ran: number;
+}
+
+/** The clock, but never later than the time a record was written plus the time run since. */
+function clockOf(held: { at: number; ran: number }): number {
+  return Math.min(Date.now(), held.at + Math.max(0, performance.now() - held.ran));
 }
 
 /**
@@ -96,7 +103,8 @@ export class MemoryLimitStore implements LimitStore {
     this.records.set(key, {
       text: newText,
       keepUntil: keepUntil === null ? null : keepUntil.getTime(),
-      at: Date.now(),
+      // A rewrite carries the time on, so a clock set ahead since never ends it early.
+      at: held === undefined ? Date.now() : clockOf(held),
       ran: performance.now(),
     });
     this.chars += growth;
@@ -106,7 +114,7 @@ export class MemoryLimitStore implements LimitStore {
   private dropEnded(keeping: string): void {
     for (const [key, held] of this.records) {
       if (key === keeping || held.keepUntil === null) continue;
-      if (held.keepUntil < Math.min(Date.now(), held.at + (performance.now() - held.ran))) {
+      if (held.keepUntil < clockOf(held)) {
         this.records.delete(key);
         this.chars -= key.length + held.text.length;
       }
@@ -151,9 +159,10 @@ const MAX_FILE_BYTES = 16 * 1024 * 1024;
  * Keeps the records in one file, so they survive a restart. Several programs
  * on one computer can share the file, this SDK and the others that use the
  * core's file store (Python keeps its own database file, so give it another
- * one). Node only. Give the file's full path. A file that is not there is made
- * on the first write, for its owner alone. A file that other users may change,
- * or that cannot be read, is an error, which a limit answers with a refusal.
+ * one). Node only. Give the file's full path, in a folder of your own. A file
+ * that is not there is made on the first write, for its owner alone. A file or
+ * a folder that other users may change, or a file that cannot be read, is an
+ * error, which a limit answers with a refusal.
  *
  * @example
  * ```ts
@@ -186,7 +195,8 @@ export class FileLimitStore implements LimitStore {
   swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
-    const release = oneAtATime(fs, nodePath.dirname(this.path));
+    // The folder of the file its links lead to, as the core locks it.
+    const release = oneAtATime(fs, nodePath.dirname(realPath(this.path)));
     try {
       const records = this.load();
       if ((records.get(key) ?? null) !== oldText) return false;
@@ -205,17 +215,29 @@ export class FileLimitStore implements LimitStore {
   /** The records in the file. Empty only when there is no file. */
   private load(): Map<string, string> {
     const fs = nodeBuiltin('node:fs');
+    this.refuseSharedFolders();
+    const unreadable = (error: unknown): Error =>
+      new Error(`cannot read the limit file: ${(error as NodeJS.ErrnoException).code}`);
+    // Looked at first, because opening a pipe waits for whoever writes to it.
+    try {
+      if (!fs.statSync(this.path).isFile()) throw new Error('the limit file is not a file');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+      if ((error as NodeJS.ErrnoException).code === undefined) throw error;
+      throw unreadable(error);
+    }
     let fd: number;
     try {
       fd = fs.openSync(this.path, 'r');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
-      throw new Error(`cannot read the limit file: ${(error as NodeJS.ErrnoException).code}`);
+      throw unreadable(error);
     }
     let bytes: Buffer;
     try {
       const status = fs.fstatSync(fd);
-      if (!status.isFile()) throw new Error('the limit file is not one of ours');
+      if (!status.isFile()) throw new Error('the limit file is not a file');
+      if (ownedByAnother(status)) throw new Error('the limit file belongs to another user');
       if (process.platform !== 'win32' && status.mode & 0o022) {
         throw new Error('other users may change the limit file');
       }
@@ -241,6 +263,32 @@ export class FileLimitStore implements LimitStore {
       records.set(key, value);
     }
     return records;
+  }
+
+  /**
+   * Refuse a folder another user may change: they could take the file away,
+   * and every total would start again at zero, or put a file of their own in
+   * its place. The folder the path names counts, and so does the folder of
+   * the file its links lead to. As the core's file store and Python's.
+   */
+  private refuseSharedFolders(): void {
+    if (process.platform === 'win32') return;
+    const fs = nodeBuiltin('node:fs');
+    const nodePath = nodeBuiltin('node:path');
+    for (const folder of [nodePath.dirname(this.path), nodePath.dirname(realPath(this.path))]) {
+      let info: import('node:fs').Stats;
+      try {
+        info = fs.statSync(folder);
+      } catch (error) {
+        throw new Error(`cannot look at the limit file's folder: ${(error as NodeJS.ErrnoException).code}`);
+      }
+      if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
+      if (othersCanWrite(info)) {
+        throw new Error(
+          `other users may change the folder of the limit file (${folder}): give it a folder of this user's own`
+        );
+      }
+    }
   }
 
   /** The new file in place of the old one, in one step, on the disk. */

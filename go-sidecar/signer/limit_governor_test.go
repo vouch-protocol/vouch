@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -276,4 +277,15 @@ func copyRecords(records map[string]heldRecord) map[string]heldRecord {
 		out[key] = record
 	}
 	return out
+}
+
+func TestEndWorkerAuthorityRefusesANegativeEpoch(t *testing.T) {
+	governor := limitSigner(t)
+	if _, err := EndWorkerAuthority(governor, "did:example:worker", -1, 0, time.Time{}); err == nil {
+		t.Fatal("an epoch below zero was ended")
+	}
+	state, err := EndWorkerAuthority(governor, "did:example:worker", 0, 0, time.Time{})
+	if err != nil || fmt.Sprint(state["credentialSubject"].(map[string]any)["authorityEpoch"]) != "1" {
+		t.Fatal(state, err)
+	}
 }

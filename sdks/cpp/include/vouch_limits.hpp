@@ -113,7 +113,11 @@ class MemoryLimitStore : public LimitStore {
       }
       if (full()) throw LimitStoreError("the limit store is full of live records");
     }
-    Record record{value, keep_until, now, std::chrono::steady_clock::now()};
+    // A rewrite carries the time on, so a clock set ahead since never ends it
+    // early.
+    const auto kept = records_.find(key);
+    const double at = kept == records_.end() ? now : kept->second.clock(now);
+    Record record{value, keep_until, at, std::chrono::steady_clock::now()};
     records_.insert_or_assign(key, std::move(record));
     bytes_ = bytes_ - before + key.size() + value.size();
     return true;
@@ -130,10 +134,14 @@ class MemoryLimitStore : public LimitStore {
     double written;
     std::chrono::steady_clock::time_point since;
 
-    bool ended(double now) const {
+    // The clock, but never later than the time it was written plus the time
+    // run since.
+    double clock(double now) const {
       const std::chrono::duration<double> ran = std::chrono::steady_clock::now() - since;
-      return keep_until && *keep_until < std::min(now, written + ran.count());
+      return std::min(now, written + std::max(0.0, ran.count()));
     }
+
+    bool ended(double now) const { return keep_until && *keep_until < clock(now); }
   };
 
   static double wall() {
@@ -233,9 +241,25 @@ inline void must_allow(const Json& answer) {
   throw VouchError(why.empty() ? kNoAnswer : why);
 }
 
+// A whole number of zero or more that the core wrote, read digit for digit.
+// Anything else (1.5, -1, 1e3, a number too large) is a VouchError, never a
+// rounded guess.
+inline uint64_t whole(const Json& value) {
+  return checked([&] {
+    value.as_number();  // a number, or a JsonError
+    const std::string digits = value.dump();
+    if (digits.empty() || digits.size() > 19 || digits.find_first_not_of("0123456789") != std::string::npos ||
+        (digits.size() > 1 && digits[0] == '0')) {
+      throw VouchError(kNoAnswer);
+    }
+    return static_cast<uint64_t>(std::stoull(digits));
+  });
+}
+
 // `time` (or now) as a rule takes it, to the microsecond.
 inline std::string time_text(const std::optional<Time>& time) {
-  return guard_detail::protocol_time(time ? *time : std::chrono::system_clock::now());
+  if (time.has_value()) return guard_detail::protocol_time(time.value());
+  return guard_detail::protocol_time(std::chrono::system_clock::now());
 }
 
 // A time the core wrote (UTC, ending in Z), in seconds since 1970.

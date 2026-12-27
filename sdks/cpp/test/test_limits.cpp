@@ -201,6 +201,90 @@ static void spends_at_the_same_time_never_pass_the_limit() {
   CHECK(paid > 0 && paid <= 10);
 }
 
+// Many threads spend 10 against a daily 100 until the day is full, each asking
+// again while the store is busy. Exactly ten spends get through, in memory and
+// in one file that every thread opens for itself.
+static void many_spenders_at_once_spend_exactly_the_cap() {
+  const Money money;
+  const std::string path = (scratch / "race.json").string();
+  const auto memory = std::make_shared<vouch::MemoryLimitStore>();
+  for (const bool in_file : {false, true}) {
+    std::atomic<int> paid{0}, over{0}, other{0};
+    std::vector<std::thread> threads;
+    for (int n = 0; n < 24; n++) {
+      threads.emplace_back([&] {
+        std::shared_ptr<vouch::LimitStore> store = memory;
+        if (in_file) store = std::make_shared<vouch::FileLimitStore>(path);
+        const auto verifier = money.verifier(store);
+        for (int tries = 0; tries < 2000; tries++) {
+          const vouch::BudgetVerdict verdict = verifier.check_and_record({"10", "USD"});
+          if (verdict.allowed) {
+            paid++;
+            continue;
+          }
+          if (verdict.reasons == std::vector<std::string>{"limit_store_busy"}) continue;
+          if (verdict.reasons == std::vector<std::string>{"over_daily"}) {
+            over++;
+          } else {
+            other++;
+          }
+          return;
+        }
+        other++;
+      });
+    }
+    for (std::thread& one : threads) one.join();
+    CHECK(paid == 10);
+    CHECK(over == 24);
+    CHECK(other == 0);
+    std::shared_ptr<vouch::LimitStore> store = memory;
+    if (in_file) store = std::make_shared<vouch::FileLimitStore>(path);
+    CHECK(!money.verifier(store).check_and_record({"0.01", "USD"}).allowed);
+  }
+}
+
+// A store whose first `losses` swaps say someone else wrote first.
+struct Loses : vouch::LimitStore {
+  explicit Loses(int losses) : left(losses) {}
+  std::optional<std::string> read(const std::string& key) override { return inner.read(key); }
+  bool swap(const std::string& key, const std::optional<std::string>& old, const std::string& value,
+            std::optional<double> keep_until) override {
+    swaps++;
+    if (left > 0) {
+      left--;
+      return false;
+    }
+    return inner.swap(key, old, value, keep_until);
+  }
+  vouch::MemoryLimitStore inner;
+  int left;
+  int swaps = 0;
+};
+
+static void a_store_that_keeps_losing_is_busy_after_twenty_swaps() {
+  const Money money;
+  const auto nineteen = std::make_shared<Loses>(19);
+  CHECK(money.verifier(nineteen).check_and_record({"10", "USD"}).allowed);
+  CHECK(nineteen->swaps == 20);
+  const auto always = std::make_shared<Loses>(1000);
+  const vouch::BudgetVerdict busy = money.verifier(always).check_and_record({"10", "USD"});
+  CHECK(!busy.allowed);
+  CHECK(busy.reasons == std::vector<std::string>{"limit_store_busy"});
+  CHECK(always->swaps == 20);
+  CHECK(!always->inner.read("anything").has_value());
+}
+
+// A whole number from the core is read digit for digit, and nothing else
+// passes for one.
+static void a_whole_number_from_the_core_is_exact() {
+  using vouch::limits_detail::whole;
+  CHECK(whole(Json::parse("0")) == 0);
+  CHECK(whole(Json::parse("9007199254740993")) == 9007199254740993ULL);
+  for (const char* wrong : {"1.5", "-1", "1e3", "1.0", "01", "\"7\"", "true", "null", "99999999999999999999"}) {
+    CHECK_THROWS(whole(Json::parse(wrong)));
+  }
+}
+
 // -- pacing ------------------------------------------------------------------------
 
 struct Holders {
@@ -382,6 +466,37 @@ static void a_score_and_a_ledger_work() {
   const std::string upheld = rep::build_dispute_resolution(bank, dispute, true);
   CHECK(ledger.apply_resolution(upheld, key));
   CHECK(ledger.count(agent.did()) == 0);
+}
+
+// An issuer written as {"id": DID} gets its key looked up like a plain DID, as
+// the Rust ledger does.
+static void a_receipt_whose_issuer_is_an_object_is_admitted() {
+  namespace rep = vouch::reputation;
+  const vouch::Agent bank = vouch::Agent::create(), agent = vouch::Agent::create();
+  const std::string key = multikey_of(bank.did());
+  Json params = Json::object();
+  params.set("agent", Json::text(agent.did()));
+  params.set("interactionId", Json::text("i-2"));
+  params.set("action", Json::text("pay"));
+  params.set("result", Json::text("success"));
+  Json receipt = Json::parse(rep::build_state_receipt(bank, params.dump()));
+  Json unsigned_receipt = Json::object();
+  for (const std::string& name : receipt.names()) {
+    if (name != "proof") unsigned_receipt.set(name, receipt.at(name));
+  }
+  Json issuer = Json::object();
+  issuer.set("id", Json::text(bank.did()));
+  unsigned_receipt.set("issuer", std::move(issuer));
+  const std::string signed_receipt = vouch::limits_detail::with_proof(bank, unsigned_receipt, std::nullopt).dump();
+  int asked = 0;
+  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
+    asked++;
+    if (did != bank.did()) return std::nullopt;
+    return key;
+  });
+  CHECK(ledger.append(signed_receipt));
+  CHECK(asked > 0);
+  CHECK(ledger.count(agent.did()) == 1);
 }
 
 // -- the governor ------------------------------------------------------------------
@@ -707,6 +822,10 @@ int main(int, char** argv) {
       {"a_total_survives_a_new_store_on_the_same_file", a_total_survives_a_new_store_on_the_same_file},
       {"a_store_that_cannot_answer_refuses", a_store_that_cannot_answer_refuses},
       {"spends_at_the_same_time_never_pass_the_limit", spends_at_the_same_time_never_pass_the_limit},
+      {"many_spenders_at_once_spend_exactly_the_cap", many_spenders_at_once_spend_exactly_the_cap},
+      {"a_store_that_keeps_losing_is_busy_after_twenty_swaps", a_store_that_keeps_losing_is_busy_after_twenty_swaps},
+      {"a_whole_number_from_the_core_is_exact", a_whole_number_from_the_core_is_exact},
+      {"a_receipt_whose_issuer_is_an_object_is_admitted", a_receipt_whose_issuer_is_an_object_is_admitted},
       {"a_stricter_pace_stays_after_a_restart", a_stricter_pace_stays_after_a_restart},
       {"the_pacing_sums_come_from_the_core", the_pacing_sums_come_from_the_core},
       {"the_shared_reputation_vectors_hold", the_shared_reputation_vectors_hold},

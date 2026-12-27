@@ -456,11 +456,13 @@ public final class ReputationLedger: @unchecked Sendable {
     private let settings: [(String, Json?)]
     private let lock = NSLock()
     private var entries: [Entry] = []
-    private var seenDigests = Set<String>()
-    private var seenIds = Set<String>()
-    private var excluded = Set<String>()
-    private var excludedDigests = Set<String>()
-    private var excludedWholeDigests = Set<String>()
+    // Each set holds the bytes of its texts: two Swift strings with different
+    // letters that look the same are `==`, and they are two receipts here.
+    private var seenDigests = Set<[UInt8]>()
+    private var seenIds = Set<[UInt8]>()
+    private var excluded = Set<[UInt8]>()
+    private var excludedDigests = Set<[UInt8]>()
+    private var excludedWholeDigests = Set<[UInt8]>()
 
     public init(
         resolver: @escaping Resolver, halfLifeDays: Double? = nil, baseline: Double? = nil, span: Double? = nil,
@@ -496,11 +498,13 @@ public final class ReputationLedger: @unchecked Sendable {
             text: receipt, agent: try Limits.text(answer["agent"]), issuer: try Limits.text(answer["issuer"]),
             id: id.string, digest: try Limits.text(answer["digest"]),
             wholeDigest: try Limits.text(answer["wholeDigest"]))
+        let digest = Array(entry.digest.utf8)
+        let byId = idKey.isNull ? nil : Array(idKey.text.utf8)
         return locked {
-            if seenDigests.contains(entry.digest) { return false }
-            if !idKey.isNull, seenIds.contains(idKey.text) { return false }
-            seenDigests.insert(entry.digest)
-            if !idKey.isNull { seenIds.insert(idKey.text) }
+            if seenDigests.contains(digest) { return false }
+            if let byId = byId, seenIds.contains(byId) { return false }
+            seenDigests.insert(digest)
+            if let byId = byId { seenIds.insert(byId) }
             entries.append(entry)
             return true
         }
@@ -509,8 +513,9 @@ public final class ReputationLedger: @unchecked Sendable {
     private func active(_ agent: String) -> [Entry] {
         locked {
             entries.filter {
-                $0.agent.utf8.elementsEqual(agent.utf8) && !($0.id.map(excluded.contains) ?? false)
-                    && !excludedDigests.contains($0.digest) && !excludedWholeDigests.contains($0.wholeDigest)
+                $0.agent.utf8.elementsEqual(agent.utf8) && !($0.id.map { excluded.contains(Array($0.utf8)) } ?? false)
+                    && !excludedDigests.contains(Array($0.digest.utf8))
+                    && !excludedWholeDigests.contains(Array($0.wholeDigest.utf8))
             }
         }
     }
@@ -521,15 +526,18 @@ public final class ReputationLedger: @unchecked Sendable {
 
     private func worked(_ agent: String, at: Date?) throws -> (score: ReputationScore, root: String?) {
         let held = active(agent)
-        var keys: [String: String] = [:]
-        for entry in held where keys[entry.issuer] == nil {
-            keys[entry.issuer] = try resolver(entry.issuer)
+        // By the bytes of each issuer, so two issuers whose names only look
+        // the same each get their own key.
+        var asked = Set<[UInt8]>()
+        var keys: [Json.Member] = []
+        for entry in held where asked.insert(Array(entry.issuer.utf8)).inserted {
+            if let key = try resolver(entry.issuer) { keys.append(Json.Member(entry.issuer, .string(key))) }
         }
         let answer = try Limits.rule(
             "reputation.score",
             [
                 ("agent", .string(agent)), ("receipts", .array(held.map { .string($0.text) })),
-                ("publicKeys", Limits.map(keys)), ("at", try Limits.time(at)),
+                ("publicKeys", .object(keys)), ("at", try Limits.time(at)),
             ] + settings)
         // Every receipt held was verified when it came in. One that is left out
         // now means the answer is not the score of what the ledger holds.
@@ -554,12 +562,12 @@ public final class ReputationLedger: @unchecked Sendable {
 
     /// Drop a receipt from the score and the root, by its id.
     public func exclude(_ receiptId: String) {
-        locked { _ = excluded.insert(receiptId) }
+        locked { _ = excluded.insert(Array(receiptId.utf8)) }
     }
 
     /// Drop the receipt with this ``receiptDigest(_:)``.
     public func excludeDigest(_ digest: String) {
-        locked { _ = excludedDigests.insert(digest) }
+        locked { _ = excludedDigests.insert(Array(digest.utf8)) }
     }
 
     /// Check an arbiter's resolution and, when it is upheld, drop the disputed
@@ -576,12 +584,13 @@ public final class ReputationLedger: @unchecked Sendable {
         }
         return locked {
             guard let digest = subject["receipt"]?["digest"]?.string, !digest.isEmpty else {
-                excluded.insert(id)
+                excluded.insert(Array(id.utf8))
                 return true
             }
-            excludedDigests.insert(digest)
-            excludedWholeDigests.insert(digest)
-            return entries.contains { $0.digest == digest || $0.wholeDigest == digest }
+            let bytes = Array(digest.utf8)
+            excludedDigests.insert(bytes)
+            excludedWholeDigests.insert(bytes)
+            return entries.contains { Array($0.digest.utf8) == bytes || Array($0.wholeDigest.utf8) == bytes }
         }
     }
 

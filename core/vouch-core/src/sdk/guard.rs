@@ -749,6 +749,7 @@ impl Guard {
     /// Write the decision to the trail, before it goes back. When the policy
     /// requires an entry and it could not be written, the answer is the
     /// refusal, and the line to log for it.
+    #[allow(clippy::result_large_err)]
     fn recorded(&self, call: &Value, decision: Decision) -> Result<Decision, (Decision, String)> {
         let Some(recording) = self.recording.as_ref().filter(|r| r.on || r.required) else {
             return Ok(decision);

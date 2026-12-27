@@ -169,6 +169,7 @@ pub mod keys;
 #[cfg(feature = "std")]
 #[cfg(feature = "revoked-file")]
 mod limit_file;
+#[cfg(feature = "std")]
 mod limit_record;
 #[cfg(feature = "std")]
 pub mod limits;

@@ -17,7 +17,35 @@ func holds(_ want: Json, _ got: Json) -> Bool {
     }
 }
 
+/// Signs as `did` with the key of `agent`.
+private struct NamedSigner: RecordSigner {
+    let did: String
+    let agent: VouchAgent
+    var publicKey: Data { agent.publicKey }
+    func signBytes(_ input: Data) throws -> Data { try agent.signBytes(input) }
+}
+
 final class LimitReputationTests: XCTestCase {
+    /// Two issuers whose names differ only in how a letter is written are two
+    /// issuers, each with its own key.
+    func testLedgerKeepsIssuersLetterForLetter() throws {
+        let agent = try VouchAgent.create()
+        let composed = NamedSigner(did: "did:web:caf\u{e9}.example", agent: try VouchAgent.create())
+        let decomposed = NamedSigner(did: "did:web:cafe\u{301}.example", agent: try VouchAgent.create())
+        var keys: [[UInt8]: String] = [:]
+        for signer in [composed, decomposed] {
+            keys[Array(signer.did.utf8)] = try Multikey.encodeEd25519Public(signer.publicKey)
+        }
+        let ledger = ReputationLedger(resolver: { keys[Array($0.utf8)] })
+        for signer in [composed, decomposed] {
+            let receipt = try buildStateReceipt(
+                signer, agent: agent.did, interactionId: "i-1", action: "pay", result: "success")
+            XCTAssertTrue(try ledger.append(receipt))
+        }
+        XCTAssertEqual(try ledger.score(agent.did).count, 2)
+        XCTAssertNotNil(try ledger.root(agent.did))
+    }
+
     func testSharedReputationVectors() throws {
         let cases = limitList(try limitVector("reputation")["cases"])
         XCTAssertGreaterThan(cases.count, 50)

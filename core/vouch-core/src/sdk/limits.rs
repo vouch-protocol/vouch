@@ -104,9 +104,14 @@ struct Record {
 }
 
 impl Record {
+    /// The clock, but never later than the time it was written plus the
+    /// time run since.
+    fn now(&self, now: f64) -> f64 {
+        now.min(self.written.0 + self.written.1.elapsed().as_secs_f64())
+    }
+
     fn ended(&self, now: f64) -> bool {
-        let ran = self.written.0 + self.written.1.elapsed().as_secs_f64();
-        self.keep_until.is_some_and(|end| end < now.min(ran))
+        self.keep_until.is_some_and(|end| end < self.now(now))
     }
 }
 
@@ -171,13 +176,16 @@ impl LimitStore for MemoryLimitStore {
                 return Err("the limit store is full of live records".into());
             }
         }
+        // A rewrite carries the time on, so a clock set ahead since never
+        // ends it early.
+        let at = held.records.get(key).map_or(now, |record| record.now(now));
         held.bytes = held.bytes - before + key.len() + new.len();
         held.records.insert(
             key.to_owned(),
             Record {
                 text: new.to_owned(),
                 keep_until,
-                written: (now, Instant::now()),
+                written: (at, Instant::now()),
             },
         );
         Ok(true)
@@ -349,6 +357,24 @@ pub(super) fn must_allow(answer: &Value) -> Result<()> {
         return Ok(());
     }
     Err(refused(reasons_of(answer)?.join(", ")))
+}
+
+/// A path for a test's limit file, in a new folder of this user's own (the
+/// file store refuses a folder other users may change, such as /tmp).
+#[cfg(test)]
+pub(crate) fn test_limit_file(name: &str) -> PathBuf {
+    let mut random = [0u8; 8];
+    getrandom::getrandom(&mut random).expect("random bytes");
+    let folder =
+        std::env::temp_dir().join(format!("vouch-{name}-{:x}", u64::from_le_bytes(random)));
+    std::fs::create_dir_all(&folder).expect("a test folder");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))
+            .expect("a private test folder");
+    }
+    folder.join("limits.json")
 }
 
 /// `time` as a rule takes it, to the microsecond.

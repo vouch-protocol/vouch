@@ -16,6 +16,7 @@ import {
   TaskGrantGuard,
   buildDecisionRecord,
   compileTask,
+  endWorkerAuthority,
   generateDidKeyIdentity,
   inputPolicy,
   peerGrant,
@@ -256,6 +257,84 @@ describe('a task, end to end', () => {
     );
     expect(verifyDecisionRecord(record, governor.did)).toEqual({ ok: true, reason: null });
     expect(verifyDecisionRecord({ ...record, requestId: 'r-2' }, governor.did).ok).toBe(false);
+  });
+
+  it('hands the tool exactly the arguments the worker signed, or refuses', async () => {
+    const [owner, governor, worker] = [await party(), await party(), await party()];
+    const levels = new InputLevels(new Guard(inputPolicy(owner.did, governor.did), { log: false, audit: false }), {
+      ownerDid: owner.did,
+      workerDid: worker.did,
+    });
+    const request = 'send the note to ana@example.com';
+    const assignment = await levels.assign({
+      owner_policy: request,
+      owner_signature: {
+        credential: await signOwnerRequest(owner.signer, request, { governorDid: governor.did, validSeconds: 300 }),
+      },
+    });
+    const standing = await owner.signer.sign({
+      intent: { action: 'send_email', target: 'mail', resource: 'tool-call', delegatee: governor.did },
+      validSeconds: 600,
+    });
+    const plan = await compileTask(governor.signer, {
+      tools: {
+        send_email: {
+          arguments: { to: { value: 'ana@example.com', source: 'owner' }, account: { source: 'data', type: 'integer' } },
+          calls: 3,
+        },
+      },
+      assignment,
+      standing,
+      worker: worker.did,
+      target: 'mail',
+    });
+    const guard = new Guard(toolPolicy({ owner: owner.did, target: 'mail', tools: { send_email: 'routine' } }), {
+      log: false,
+      audit: false,
+    });
+    const tool = new TaskGrantGuard(guard, { governorDid: governor.did });
+    const signed = async (args: string) =>
+      (
+        await signGovernedCall(worker.signer, plan.grants.send_email, 'send_email', args, {
+          target: 'mail',
+          anchors: [{ type: 'artifact', claim: 'asked', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
+        })
+      ).credential;
+    // A whole number JavaScript cannot hold: the tool would run with another one.
+    const wide = '{"to":"ana@example.com","account":9007199254740993}';
+    const refused = await tool.check(await signed(wide), 'send_email', wide);
+    expect(refused.allowed).toBe(false);
+    expect(refused.arguments).toBeUndefined();
+    // The same call with a number JavaScript holds exactly runs, and uses a call.
+    const exact = '{"to":"ana@example.com","account":9007199254740991}';
+    const ok = await tool.check(await signed(exact), 'send_email', exact);
+    expect(ok, `${ok.reason} ${ok.detail}`).toMatchObject({ allowed: true, arguments: { account: 9007199254740991 } });
+  });
+
+  it('refuses to end an epoch below zero', async () => {
+    const governor = (await party()).signer;
+    expect(() => endWorkerAuthority(governor, 'did:example:worker', -1)).toThrow(/afterEpoch/);
+    const state = await endWorkerAuthority(governor, 'did:example:worker', 0);
+    expect((state.credentialSubject as { authorityEpoch: number }).authorityEpoch).toBe(1);
+  });
+
+  it('keeps only whole epochs a publisher answers', async () => {
+    const governor = (await party()).signer;
+    const worker = (await party()).did;
+    const epochs = new AuthorityEpochs([governor.getDid()]);
+    const real = publishTo(epochs);
+    let answer: unknown = 'not a number';
+    const issuing = new IssuingEpochs(
+      governor,
+      (state) => (answer === undefined ? real(state) : (real(state), [answer] as number[])),
+      { store: new MemoryLimitStore() },
+    );
+    expect(await issuing.start(worker)).toBe(0);
+    answer = undefined;
+    // An answer that is no epoch says nothing, as an empty one does: the
+    // cancel cannot tell epoch 1 is new to the tools, so it goes one higher.
+    expect(await issuing.cancel(worker)).toBe(2);
+    expect(epochs.epoch(worker)).toBe(2);
   });
 
   it('speaks for a peer under the owner, and cancels after a restart', async () => {

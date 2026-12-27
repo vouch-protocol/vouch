@@ -264,7 +264,7 @@ fn decompose(c: char, version: Version, out: &mut Vec<char>) {
         let index = code - S_BASE;
         out.push(hangul(L_BASE + index / N_COUNT));
         out.push(hangul(V_BASE + (index % N_COUNT) / T_COUNT));
-        if index % T_COUNT != 0 {
+        if !index.is_multiple_of(T_COUNT) {
             out.push(hangul(T_BASE + index % T_COUNT));
         }
         return;

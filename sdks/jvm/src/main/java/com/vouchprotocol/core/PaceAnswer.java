@@ -25,7 +25,7 @@ public final class PaceAnswer {
         this.storedPace = LimitRules.json(answer.get("storedPace"));
         this.changed = Boolean.TRUE.equals(answer.get("changed"));
         List<List<String>> each = new ArrayList<>();
-        for (Object one : LimitRules.list(answer.get("candidates"))) {
+        for (Object one : LimitRules.array(answer.get("candidates"))) {
             each.add(Collections.unmodifiableList(GuardNative.texts(one)));
         }
         this.candidates = Collections.unmodifiableList(each);

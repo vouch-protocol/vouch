@@ -54,25 +54,30 @@ public sealed class MemoryLimitStore : ILimitStore
 
     private sealed class Held
     {
-        internal Held(string text, DateTimeOffset? keepUntil)
+        // A rewrite carries the time of the record before it on, so a clock
+        // set ahead since never ends it early.
+        internal Held(string text, DateTimeOffset? keepUntil, Held? before)
         {
             Text = text;
             KeepUntil = keepUntil;
+            _wrote = before?.Now() ?? DateTimeOffset.UtcNow;
         }
 
         internal string Text { get; }
         private DateTimeOffset? KeepUntil { get; }
-        private readonly DateTimeOffset _wrote = DateTimeOffset.UtcNow;
+        private readonly DateTimeOffset _wrote;
         private readonly long _ran = Stopwatch.GetTimestamp();
 
-        // Judged by how long this process has run since the write, too.
-        internal bool Ended()
+        // The clock, but never later than the time it was written plus the
+        // time this process has run since.
+        private DateTimeOffset Now()
         {
-            if (KeepUntil is not DateTimeOffset until) return false;
             DateTimeOffset byRun = _wrote + Stopwatch.GetElapsedTime(_ran);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            return until < (now < byRun ? now : byRun);
+            return now < byRun ? now : byRun;
         }
+
+        internal bool Ended() => KeepUntil is DateTimeOffset until && until < Now();
     }
 
     private readonly object _lock = new();
@@ -117,7 +122,7 @@ public sealed class MemoryLimitStore : ILimitStore
                 }
                 if (Full(held is null, growth)) throw new InvalidOperationException("the limit store is full");
             }
-            _records[key] = new Held(next, keepUntil);
+            _records[key] = new Held(next, keepUntil, held);
             _chars += growth;
             return true;
         }

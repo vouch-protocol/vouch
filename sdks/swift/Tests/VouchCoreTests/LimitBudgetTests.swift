@@ -26,8 +26,13 @@ func limitList(_ value: Json?) -> [Json] {
     return []
 }
 
+// The core refuses a limit file in a folder other users may change (such as
+// /tmp itself), so each test gets a private folder of its own.
 func limitFile() -> String {
-    FileManager.default.temporaryDirectory.appendingPathComponent("vouch-limits-\(UUID().uuidString)").path
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vouch-limits-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(
+        at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return folder.appendingPathComponent("limits.json").path
 }
 
 final class LimitBudgetTests: XCTestCase {
@@ -156,6 +161,31 @@ final class LimitBudgetTests: XCTestCase {
                 }
             }
             XCTAssertTrue((1...3).contains(yes), "\(yes)")
+        }
+    }
+
+    /// Many spenders at once, each with its own verifier, against one cap: the
+    /// count allowed is exactly the cap, and the store's total says so too.
+    func testManySpendersAtOnceGetExactlyTheCap() throws {
+        let (credential, key, agent) = try budget(daily: "10")
+        let path = limitFile()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let memory = MemoryLimitStore()
+        for store in [{ memory as LimitStore }, { FileLimitStore(path) as LimitStore }] {
+            let lock = NSLock()
+            var yes = 0
+            var other: [String] = []
+            DispatchQueue.concurrentPerform(iterations: 48) { _ in
+                let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store())
+                let verdict = try? verifier.checkAndRecord("1", currency: "USD")
+                lock.lock()
+                defer { lock.unlock() }
+                if verdict?.allowed == true { yes += 1 } else { other += verdict?.reasons ?? ["threw"] }
+            }
+            XCTAssertEqual(yes, 10)
+            XCTAssertEqual(Set(other), ["over_daily"])
+            let after = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store())
+            XCTAssertEqual(try after.checkPayment("1", currency: "USD").reasons, ["over_daily"])
         }
     }
 

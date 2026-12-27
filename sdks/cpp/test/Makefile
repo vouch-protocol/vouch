@@ -37,6 +37,13 @@ guard: test_guard test_guard_memory test_guard_threads test_media
 test_limits: test_limits.cpp ../include/vouch_limits.hpp ../include/vouch_pacing.hpp ../include/vouch_reputation.hpp ../include/vouch_governor.hpp ../include/vouch_audit.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_limits.cpp -o test_limits $(LDFLAGS)
 
+# The limits again, with the checks for memory faults.
+test_limits_memory: test_limits.cpp ../include/vouch_limits.hpp ../include/vouch_pacing.hpp ../include/vouch_reputation.hpp ../include/vouch_governor.hpp ../include/vouch_audit.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread test_limits.cpp -o $@ $(LDFLAGS) -ldl
+
+limits_memory: test_limits_memory
+	LD_LIBRARY_PATH=../lib ./test_limits_memory
+
 test_trust: test_trust.cpp ../include/vouch_trust.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_trust.cpp -o test_trust $(LDFLAGS)
 
@@ -108,9 +115,9 @@ run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh 
 	LD_LIBRARY_PATH=../lib ./test_limits
 
 clean:
-	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits
+	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory
 
-.PHONY: run guard clean replica_cosign_webvh_memory
+.PHONY: run guard clean replica_cosign_webvh_memory limits_memory
 
 test_identity: test_identity.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_identity.cpp -o test_identity $(LDFLAGS)

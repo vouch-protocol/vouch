@@ -151,7 +151,12 @@ internal static class LimitRules
             ? double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture)
             : throw NoStep();
 
-    internal static long Whole(JsonNode? node) => checked((long)Number(node));
+    // Read from the digits, so a count or an epoch past 2^53 stays exact and 1.5 is no answer.
+    internal static long Whole(JsonNode? node)
+        => node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+            && long.TryParse(v.ToJsonString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long whole)
+            ? whole
+            : throw NoStep();
 
     internal static JsonObject Obj(JsonNode? node) => node as JsonObject ?? throw NoStep();
 

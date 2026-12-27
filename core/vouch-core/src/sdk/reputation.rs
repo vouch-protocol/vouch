@@ -676,8 +676,7 @@ mod tests {
                 Err("down".into())
             }
         }
-        let path = std::env::temp_dir().join(format!("vouch-score-{}", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = crate::sdk::limits::test_limit_file("score");
         let open = || ReputationEngine::new().store(FileLimitStore::new(&path));
         assert_eq!(
             open().record_failure("did:web:a.example").unwrap().score,
@@ -688,7 +687,7 @@ mod tests {
         let down = ReputationEngine::new().store(Down);
         assert!(down.get_score("did:web:a.example").is_err());
         assert!(down.record_success("did:web:a.example").is_err());
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

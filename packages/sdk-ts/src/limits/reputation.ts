@@ -675,6 +675,13 @@ export interface LedgerScore {
   leftOut: { index: number; reason: string }[];
 }
 
+/** How many receipts a score counted: the leaves under its evidence root. */
+function counted(score: LedgerScore): number {
+  const count = score.receiptCount;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error('the core gave no answer');
+  return count;
+}
+
 function issuerOf(text: string): string | null {
   try {
     const issuer = (JSON.parse(text) as { issuer?: unknown }).issuer;
@@ -766,13 +773,9 @@ export class ReputationLedger {
     });
   }
 
-  private counted(agent: string, score: LedgerScore): number {
-    return Math.max(0, (this.receipts.get(agent)?.length ?? 0) - score.leftOut.length);
-  }
-
   /** How many receipts count for the agent. */
   count(agent: string): number {
-    return this.counted(agent, this.score(agent));
+    return counted(this.score(agent));
   }
 
   /** The Merkle root over the receipts that count, or null when there are none. */
@@ -822,7 +825,7 @@ export class ReputationLedger {
       agent,
       score: score.score,
       evidenceRoot: score.evidenceRoot ?? undefined,
-      receiptCount: this.counted(agent, score),
+      receiptCount: counted(score),
       validSeconds: options.validSeconds,
       now: options.at,
     });

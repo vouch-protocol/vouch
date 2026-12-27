@@ -717,6 +717,9 @@ func PublishTo(tools ...*AuthorityEpochs) PublishEpoch {
 // EndWorkerAuthority is the worker's next authority state, at afterEpoch + 1,
 // signed by the governor. validSeconds 0 is 300 seconds.
 func EndWorkerAuthority(governor *Signer, workerDID string, afterEpoch int64, validSeconds int, now time.Time) (map[string]any, error) {
+	if afterEpoch < 0 {
+		return nil, errors.New("vouch: afterEpoch must be a whole number of zero or more")
+	}
 	if workerDID == "" {
 		return nil, errors.New("vouch: workerDID is required")
 	}
@@ -895,6 +898,8 @@ type epochStep struct {
 	Prepared     json.RawMessage `json:"prepared"`
 	SigningInput string          `json:"signingInput"`
 	Then         map[string]any  `json:"then"`
+	// Heard is the highest epoch the tools answered, once the rule took it.
+	Heard *int64 `json:"heard"`
 }
 
 // drive is the loop of governor.epoch.
@@ -924,6 +929,12 @@ func (e *IssuingEpochs) drive(op, worker string, unsure bool) (limitAnswer, erro
 		if err := limitsCall(request, &step); err != nil {
 			return nil, err
 		}
+		if step.Heard != nil {
+			// The rule took the tools' answer: remember the highest epoch.
+			e.mu.Lock()
+			e.seen[worker] = max(e.seen[worker], *step.Heard)
+			e.mu.Unlock()
+		}
 		switch {
 		case step.Next == "done":
 			return step.Answer, nil
@@ -940,7 +951,7 @@ func (e *IssuingEpochs) drive(op, worker string, unsure bool) (limitAnswer, erro
 			if err != nil {
 				return nil, err
 			}
-			published = e.told(worker, signed)
+			published = e.told(signed)
 			state, stored = step.State, nil
 		case step.Next == "swap":
 			stored = nil
@@ -969,8 +980,9 @@ func (e *IssuingEpochs) drive(op, worker string, unsure bool) (limitAnswer, erro
 	return nil, errNoCoreAnswer
 }
 
-// told publishes a state, and remembers the highest epoch a tool answered.
-func (e *IssuingEpochs) told(worker string, state map[string]any) (published map[string]any) {
+// told publishes a state. The rule checks what the tools answered and says
+// which epoch to remember (heard).
+func (e *IssuingEpochs) told(state map[string]any) (published map[string]any) {
 	failed := map[string]any{"failed": true}
 	defer func() {
 		if recover() != nil {
@@ -993,9 +1005,6 @@ func (e *IssuingEpochs) told(worker string, state map[string]any) (published map
 	if len(told) == 0 {
 		return map[string]any{"told": nil}
 	}
-	e.mu.Lock()
-	e.seen[worker] = max(e.seen[worker], slices.Max(told))
-	e.mu.Unlock()
 	return map[string]any{"told": told}
 }
 

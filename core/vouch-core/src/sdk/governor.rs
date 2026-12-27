@@ -807,6 +807,12 @@ impl<'a> IssuingEpochs<'a> {
                 }
             }
             let mut step = rule(&Value::Object(request))?;
+            if let Some(high) = step["heard"].as_u64() {
+                // The rule took the tools' answer: remember the highest epoch.
+                let mut seen = held(&self.seen);
+                let seen = seen.entry(worker.into()).or_default();
+                *seen = (*seen).max(high);
+            }
             match step["next"].as_str() {
                 Some("done") => return taken(step, "answer"),
                 Some("read") if stored.is_none() => match read_stored(&*self.store, &step["key"]) {
@@ -815,7 +821,7 @@ impl<'a> IssuingEpochs<'a> {
                 },
                 Some("publish") => {
                     let signed = attach(self.governor, &step)?;
-                    published = Some(self.told(worker, &signed));
+                    published = Some(self.told(&signed));
                     state = Some(step["state"].take());
                     stored = None;
                 }
@@ -844,17 +850,11 @@ impl<'a> IssuingEpochs<'a> {
         Err(refused(NO_ANSWER))
     }
 
-    /// Publish a state, and remember the highest epoch a tool answered.
-    fn told(&self, worker: &str, state: &Value) -> Value {
+    /// Publish a state. The rule checks what the tools answered and says
+    /// which epoch to remember (`heard`).
+    fn told(&self, state: &Value) -> Value {
         match guarded(|| (self.publish)(state)) {
-            Some(Ok(told)) => {
-                if let Some(high) = told.iter().max() {
-                    let mut seen = held(&self.seen);
-                    let seen = seen.entry(worker.into()).or_default();
-                    *seen = (*seen).max(*high);
-                }
-                json!({"told": Some(told).filter(|t| !t.is_empty())})
-            }
+            Some(Ok(told)) => json!({"told": Some(told).filter(|t| !t.is_empty())}),
             _ => json!({"failed": true}),
         }
     }
@@ -1201,6 +1201,33 @@ mod tests {
 
         let state = end_worker_authority(&governor, worker, 1, 300, None).unwrap();
         assert_eq!(tool.publish(&state.to_string()).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_wild_answer_is_refused_and_not_remembered() {
+        let governor = AgentIdentity::create().unwrap();
+        let worker = "did:web:worker.example";
+        let tool = Arc::new(AuthorityEpochs::new(&json!([governor.did()])).unwrap());
+        let wild = Arc::new(Mutex::new(false));
+        let honest = publish_to(vec![tool.clone()]);
+        let w = wild.clone();
+        let issuing = IssuingEpochs::new(&governor, move |state: &Value| {
+            let told = honest(state)?;
+            Ok(if *held(&w) {
+                vec![(1u64 << 53) - 1]
+            } else {
+                told
+            })
+        })
+        .store(Arc::new(MemoryLimitStore::new()));
+        assert_eq!(issuing.start(worker).unwrap(), 0);
+        *held(&wild) = true;
+        assert!(issuing.cancel(worker).is_err());
+        // The tool answers truly again: the wild number did not stick.
+        *held(&wild) = false;
+        let epoch = issuing.cancel(worker).unwrap();
+        assert!(epoch < 10, "epoch {epoch}");
+        assert_eq!(tool.epoch(worker), Some(epoch as i64));
     }
 
     #[test]

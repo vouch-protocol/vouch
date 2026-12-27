@@ -733,6 +733,12 @@ public sealed class IssuingEpochs
                 ("now", LimitRules.Now(null)),
                 ("seen", _seen.TryGetValue(worker, out long seen) ? JsonValue.Create(seen) : null),
                 ("state", state?.DeepClone()), ("published", published?.DeepClone()), ("stored", stored?.DeepClone())));
+            if (step["heard"] is JsonNode heard)
+            {
+                // The rule took the tools' answer: remember the highest epoch.
+                long high = LimitRules.Whole(heard);
+                _seen[worker] = _seen.TryGetValue(worker, out long before) ? Math.Max(before, high) : high;
+            }
             string? next = LimitRules.MaybeText(step["next"]);
             if (next == "done") return LimitRules.Obj(step["answer"]);
             if (next == "read" && stored is null)
@@ -742,7 +748,7 @@ public sealed class IssuingEpochs
             }
             else if (next == "publish")
             {
-                published = Told(worker, LimitRules.Json(LimitRules.Attach(_governor, step))!);
+                published = Told(LimitRules.Json(LimitRules.Attach(_governor, step))!);
                 state = step["state"];
                 stored = null;
             }
@@ -774,14 +780,14 @@ public sealed class IssuingEpochs
         throw LimitRules.NoStep();
     }
 
-    // Publish a state, and remember the highest epoch a tool answered.
-    private JsonObject Told(string worker, string state)
+    // Publish a state. The rule checks what the tools answered and says which
+    // epoch to remember (heard).
+    private JsonObject Told(string state)
     {
         try
         {
             IReadOnlyList<long>? told = _publish(state);
             if (told is null || told.Count == 0) return new JsonObject { ["told"] = null };
-            _seen[worker] = Math.Max(told.Max(), _seen.TryGetValue(worker, out long before) ? before : long.MinValue);
             return new JsonObject { ["told"] = new JsonArray(told.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray()) };
         }
         catch (Exception)

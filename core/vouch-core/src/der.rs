@@ -354,13 +354,13 @@ fn text_ok(value: &Tlv<'_>) -> bool {
         0x1a => c.iter().all(|b| (0x20..0x7f).contains(b)),
         // UniversalString: UTF-32, big end first
         0x1c => {
-            c.len() % 4 == 0
+            c.len().is_multiple_of(4)
                 && c.chunks(4)
                     .all(|q| char::from_u32(u32::from_be_bytes([q[0], q[1], q[2], q[3]])).is_some())
         }
         // BMPString: UTF-16, big end first
         0x1e => {
-            c.len() % 2 == 0
+            c.len().is_multiple_of(2)
                 && char::decode_utf16(c.chunks(2).map(|p| u16::from_be_bytes([p[0], p[1]])))
                     .all(|r| r.is_ok())
         }

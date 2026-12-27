@@ -96,7 +96,7 @@ public final class ReputationLedger {
 
     private int counted(String agent, Map<String, Object> score) {
         return Math.max(0, receipts.getOrDefault(agent, List.of()).size()
-                - LimitRules.list(score.get("leftOut")).size());
+                - LimitRules.array(score.get("leftOut")).size());
     }
 
     /**

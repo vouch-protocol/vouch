@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 
 /**
  * A {@link LimitStore} in this process's memory (new in the next release). The
@@ -22,25 +23,33 @@ public final class MemoryLimitStore implements LimitStore {
     /** The one that every limit in the process uses, unless it is given another. */
     private static final MemoryLimitStore SHARED = new MemoryLimitStore();
 
-    private static final class Held {
+    private final class Held {
         final String text;
         final Instant keepUntil;
-        final long wrote = System.currentTimeMillis();
+        // A time no later than when it was written, and System.nanoTime() then.
+        final long wrote;
         final long ran = System.nanoTime();
 
-        Held(String text, Instant keepUntil) {
+        /** A record that replaces {@code before}, or a new one when that is null. */
+        Held(String text, Instant keepUntil, Held before) {
             this.text = text;
             this.keepUntil = keepUntil;
+            // A rewrite carries the time on, so a clock set ahead since never ends it early.
+            this.wrote = before == null ? wall.getAsLong() : before.now();
+        }
+
+        /** The clock, but never later than the time it was written plus the time run since. */
+        long now() {
+            return Math.min(wall.getAsLong(), wrote + Math.max(0, (System.nanoTime() - ran) / 1_000_000));
         }
 
         boolean ended() {
-            long byRun = wrote + (System.nanoTime() - ran) / 1_000_000;
-            return keepUntil != null
-                    && keepUntil.isBefore(Instant.ofEpochMilli(Math.min(System.currentTimeMillis(), byRun)));
+            return keepUntil != null && keepUntil.isBefore(Instant.ofEpochMilli(now()));
         }
     }
 
     private final int capacity;
+    private final LongSupplier wall;
     private final Map<String, Held> records = new HashMap<>();
     private long chars;
 
@@ -55,10 +64,16 @@ public final class MemoryLimitStore implements LimitStore {
      * @param capacity the most records it holds at one time, at least 1
      */
     public MemoryLimitStore(int capacity) {
+        this(capacity, System::currentTimeMillis);
+    }
+
+    /** A store whose wall clock, in milliseconds since 1970, is {@code wall}. For tests. */
+    MemoryLimitStore(int capacity, LongSupplier wall) {
         if (capacity < 1) {
             throw new IllegalArgumentException("capacity must be at least 1");
         }
         this.capacity = capacity;
+        this.wall = Objects.requireNonNull(wall, "wall");
     }
 
     /**
@@ -95,7 +110,7 @@ public final class MemoryLimitStore implements LimitStore {
                 throw new IllegalStateException("the limit store is full");
             }
         }
-        records.put(key, new Held(next, keepUntil));
+        records.put(key, new Held(next, keepUntil, held));
         chars += growth;
         return true;
     }

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +102,29 @@ describe('budgets', () => {
     await expect(open().recordPayment('1')).rejects.toBeInstanceOf(LimitRefusedError);
     expect(() => new FileLimitStore('limits.json')).toThrow(/full path/);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a limit file in a folder other users may change, or one that is no file',
+    async () => {
+      const { credential, publicKey } = await budget('100');
+      const folder = mkdtempSync(join(tmpdir(), 'limits-'));
+      const path = join(folder, 'limits.json');
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+      expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+      // Another user could take the file away, and the total would start at zero.
+      chmodSync(folder, 0o777);
+      try {
+        expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['limit_store_unavailable']);
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/folder/);
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      // A pipe in its place would make every read wait for good.
+      const pipe = join(folder, 'pipe.json');
+      execFileSync('mkfifo', [pipe]);
+      expect(() => new FileLimitStore(pipe).read('k')).toThrow(/not a file/);
+    },
+  );
 
   it('refuses when the store throws or does not say true', async () => {
     const { credential, publicKey } = await budget('100');

@@ -317,7 +317,7 @@ inline TaskPlan compile_task(const RecordSigner& governor, const std::string& pa
     }
     plan.sources_json = out.at("sources").dump();
     plan.policy_hash = out.at("policyHash").as_text();
-    plan.valid_seconds = static_cast<int64_t>(out.at("validSeconds").as_number());
+    plan.valid_seconds = static_cast<int64_t>(limits_detail::whole(out.at("validSeconds")));
     return 0;
   });
   return plan;
@@ -715,8 +715,7 @@ class IssuingEpochs {
 
   static uint64_t epoch_of(const Json& answer) {
     limits_detail::must_allow(answer);
-    return limits_detail::checked(
-        [&] { return static_cast<uint64_t>(answer.at("numbers").at("epoch").as_number()); });
+    return limits_detail::whole(limits_detail::checked([&]() -> const Json& { return answer.at("numbers").at("epoch"); }));
   }
 
   // The loop of governor.epoch.
@@ -743,6 +742,13 @@ class IssuingEpochs {
       if (published) request.set("published", *published);
       if (stored) request.set("stored", *stored);
       const Json step = limits_detail::rule("governor.epoch", std::move(request));
+      if (const Json* heard = step.find("heard")) {
+        // The rule took the tools' answer: remember the highest epoch.
+        const uint64_t high = limits_detail::whole(*heard);
+        std::lock_guard<std::mutex> lock(mutex_);
+        uint64_t& seen = seen_[worker];
+        seen = std::max(seen, high);
+      }
       const std::string next = limits_detail::member_text(step, "next");
       if (next == "done") return limits_detail::at(step, "answer");
       if (next == "read" && !stored) {
@@ -750,7 +756,7 @@ class IssuingEpochs {
         if (!stored) return limits_detail::at(step, "ifFailed");
       } else if (next == "publish") {
         const Json signed_state = limits_detail::attach(governor_, step);
-        published = told(worker, signed_state.dump());
+        published = told(signed_state.dump());
         state = limits_detail::at(step, "state");
         stored.reset();
       } else if (next == "swap") {
@@ -772,8 +778,9 @@ class IssuingEpochs {
     throw VouchError(kNoAnswer);
   }
 
-  // Publish a state, and remember the highest epoch a tool answered.
-  Json told(const std::string& worker, const std::string& state_json) {
+  // Publish a state. The rule checks what the tools answered and says which
+  // epoch to remember (heard).
+  Json told(const std::string& state_json) {
     using namespace governor_detail;
     Json out = object();
     try {
@@ -781,9 +788,6 @@ class IssuingEpochs {
       Json list = Json::array();
       for (const uint64_t epoch : epochs) {
         list.push(Json::integer(static_cast<int64_t>(epoch)));
-        std::lock_guard<std::mutex> lock(mutex_);
-        uint64_t& seen = seen_[worker];
-        seen = std::max(seen, epoch);
       }
       out.set("told", epochs.empty() ? Json() : std::move(list));
     } catch (...) {

@@ -481,8 +481,7 @@ mod tests {
 
     #[test]
     fn the_stricter_pace_stays_after_a_restart() {
-        let path = std::env::temp_dir().join(format!("vouch-pace-{}", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = crate::sdk::limits::test_limit_file("pace");
         let (agents, policy, keys) = holders();
         let (_, old) = candidate(&agents[..2], 1, 0.1);
         let (_, strict) = candidate(&agents[..2], 2, 0.9);
@@ -501,7 +500,7 @@ mod tests {
         let forged = open().accept(&[&lone], None, None).unwrap();
         assert!(!forged.candidates[0].is_empty());
         assert_eq!(forged.stored_pace.unwrap()["epoch"], 2);
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

@@ -32,6 +32,8 @@ final class LimitRules {
 
         Pointer vouch_ed25519_sign(String seedB64, String messageB64, PointerByReference err);
 
+        Pointer vouch_grant_chain_rules(String request, PointerByReference err);
+
         void vouch_string_free(Pointer text);
     }
 
@@ -154,6 +156,7 @@ final class LimitRules {
 
     /** What the store holds, as the request's {@code stored} member, or null when it could not say. */
     static Map<String, Object> readStored(LimitStore store, Object key) {
+        if (!(key instanceof String)) return null;
         try {
             String k = (String) key;
             return Collections.singletonMap(k, store.read(k));
@@ -168,9 +171,10 @@ final class LimitRules {
         try {
             Object until = step.get("keepUntil");
             Instant keepUntil = until == null ? null : Instant.parse((String) until);
+            String key = (String) step.get("key");
             String next = (String) step.get("new");
-            if (next == null) return null;
-            return store.swap((String) step.get("key"), (String) step.get("old"), next, keepUntil);
+            if (key == null || next == null) return null;
+            return store.swap(key, (String) step.get("old"), next, keepUntil);
         } catch (DateTimeParseException | ClassCastException e) {
             return null;
         } catch (Throwable e) {
@@ -228,12 +232,29 @@ final class LimitRules {
 
     // -- times and amounts -----------------------------------------------------------
 
+    /** {@code at} as a rule takes it, or now when it is null. */
     static String time(Instant at) {
         return TrustNative.micros(at);
     }
 
+    /** {@code at} as a rule takes it, or null when it is not known. */
+    static String timeOrNull(Instant at) {
+        return at == null ? null : TrustNative.micros(at);
+    }
+
     static String amount(BigDecimal amount) {
         return amount == null ? null : amount.toPlainString();
+    }
+
+    /** The chain a worker signs under: the parent's grants, then {@code grant}, as the core checks them. */
+    static List<Object> grantChain(Object parent, Map<String, Object> grant) {
+        PointerByReference err = new PointerByReference();
+        Map<String, Object> answer = JsonReader.objectStrict(take(Loaded.LIB.vouch_grant_chain_rules(
+                GuardNative.write(map("fn", "grantChain", "parent", parent, "grant", grant)), err), err));
+        if (answer.get("error") != null || !(answer.get("ok") instanceof List)) {
+            throw new Vouch.VouchException(String.valueOf(answer.get("error")));
+        }
+        return array(answer.get("ok"));
     }
 
     // -- signing -----------------------------------------------------------------------
@@ -274,6 +295,11 @@ final class LimitRules {
 
     static List<Object> list(Object value) {
         if (value == null) return Collections.emptyList();
+        return array(value);
+    }
+
+    /** A member that must be a list. */
+    static List<Object> array(Object value) {
         if (!(value instanceof List)) throw noStep();
         return new ArrayList<Object>((List<?>) value);
     }

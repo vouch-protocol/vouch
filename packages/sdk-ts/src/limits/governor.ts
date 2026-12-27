@@ -18,7 +18,7 @@ import * as crypto from 'crypto';
 import type { AuditEntry, AuditTrail } from '../accountability';
 import { buildAuthorityState } from '../authority-state';
 import type { AuthorityEpochs } from '../authority-epochs';
-import { b64, ruleCall, unb64 } from '../core';
+import { b64, core, ruleCall, unb64 } from '../core';
 import { grantChain } from '../grant-chain';
 import {
   Call,
@@ -31,7 +31,7 @@ import {
   recordRefusal,
 } from '../guard/engine';
 import type { EpochSource } from '../guard/epochs';
-import { exactJsonText } from '../jcs';
+import { canonicalizeExact, exactJsonText } from '../jcs';
 import { parseStrictJson } from '../policy/strict-json';
 import { decode } from '../multikey';
 import { policyFromObject, Policy } from '../policy';
@@ -581,6 +581,18 @@ function answered(answer: unknown): Decision {
   return { allowed: false, reason: reason ?? REASON_DID_NOT_VERIFY, detail, note };
 }
 
+/**
+ * The arguments as the tool will get them. Throws when JavaScript cannot hold
+ * them as they are written (a whole number past 2^53), so a tool never runs
+ * with a number other than the one the worker signed and the core checked.
+ */
+function exactArguments(text: string): Json {
+  const value = parsed(text);
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
+  if (canonicalizeExact(value) !== core().canonicalize(text)) throw new Error('a number changed on reading');
+  return value as Json;
+}
+
 function unavailable(note: string): Decision {
   return { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_STORE_UNAVAILABLE, note };
 }
@@ -642,10 +654,12 @@ export class TaskGrantGuard {
   async check(credential: Json | string, tool: string, args: Json | string): Promise<TaskDecision> {
     let text: string;
     let argumentsText: string;
+    let given: Json;
     let first: Json;
     try {
       text = asText(credential);
       argumentsText = asText(args);
+      given = exactArguments(argumentsText);
       first = limitsCall<Json>({ fn: 'governor.task', tool, arguments: argumentsText });
     } catch {
       return recordRefusal(this.guard, { allowed: false, reason: REASON_MISMATCH }, { action: tool, resource: '' });
@@ -661,7 +675,7 @@ export class TaskGrantGuard {
         return refusal;
       },
     });
-    if (decision.allowed) decision.arguments = parsed(argumentsText) as Json;
+    if (decision.allowed) decision.arguments = given;
     return decision;
   }
 
@@ -715,7 +729,9 @@ export class TaskGrantGuard {
     const mark = async (slot: Slot): Promise<string> => {
       try {
         const at = now();
-        const until = slot.expiresAt * 1000;
+        // Rounded up by a millisecond, as every other replay mark is, so an
+        // entry is never dropped before its credential ends.
+        const until = Math.floor(slot.expiresAt * 1000) + 1;
         if (!(at <= until)) return 'ended';
         const first: unknown = await this.guard['store'].checkAndMark(slot.key, until, at);
         if (first === true) return 'first';
@@ -796,6 +812,9 @@ export function endWorkerAuthority(
   afterEpoch: number,
   options: { validSeconds?: number; now?: Date } = {},
 ): Promise<Json> {
+  if (!Number.isSafeInteger(afterEpoch) || afterEpoch < 0) {
+    throw new Error('afterEpoch must be a whole number of zero or more');
+  }
   if (!workerDid) throw new Error('workerDid is required');
   const state = buildAuthorityState({
     issuerDid: governor.getDid(),
@@ -949,20 +968,30 @@ export class IssuingEpochs {
         published,
         stored,
       });
+      if (Number.isSafeInteger(step.heard)) {
+        // The rule took the tools' answer: remember the highest epoch.
+        this.seen.set(worker, Math.max(this.seen.get(worker) ?? 0, step.heard));
+      }
       if (step.next === 'done') return step.answer;
       if (step.next === 'read' && stored === undefined) {
-        const found = await readStored(this.store, step.key);
-        if (found === undefined) return step.ifFailed;
-        stored = found;
+        try {
+          stored = await readStored(this.store, step.key);
+        } catch {
+          return step.ifFailed;
+        }
       } else if (step.next === 'publish') {
         const signed = await attach(this.governor, step as unknown as Unsigned);
-        published = await this.told(worker, signed);
+        published = await this.told(signed);
         state = step.state;
         stored = undefined;
       } else if (step.next === 'swap') {
         stored = undefined;
-        const wrote = await swapStored(this.store, step as Parameters<typeof swapStored>[1]);
-        if (wrote === undefined) return step.ifFailed;
+        let wrote: boolean;
+        try {
+          wrote = await swapStored(this.store, step as Parameters<typeof swapStored>[1]);
+        } catch {
+          return step.ifFailed;
+        }
         if (!wrote) {
           if (++swaps >= MAX_SWAPS) return step.ifBusy;
           await stepAside(swaps);
@@ -979,12 +1008,13 @@ export class IssuingEpochs {
     throw new Error('the core gave no answer');
   }
 
-  /** Publish a state, and remember the highest epoch a tool answered. */
-  private async told(worker: string, state: Json): Promise<Json> {
+  /** Publish a state. The rule checks what the tools answered and says which epoch to remember (`heard`). */
+  private async told(state: Json): Promise<Json> {
     try {
-      const told = await this.publish(state);
-      if (!told.length) return { told: null };
-      this.seen.set(worker, Math.max(this.seen.get(worker) ?? 0, ...told));
+      const told: unknown = await this.publish(state);
+      // Only whole epochs say what a tool holds; anything else says nothing.
+      const whole = (epoch: unknown): epoch is number => Number.isSafeInteger(epoch) && (epoch as number) >= 0;
+      if (!Array.isArray(told) || told.length === 0 || !told.every(whole)) return { told: null };
       return { told };
     } catch {
       return { failed: true };

@@ -110,7 +110,7 @@ class ReputationEngine {
       const Json& numbers = answer.at("numbers");
       ReputationScore out;
       out.score = numbers.at("score").as_number();
-      out.total_actions = static_cast<uint64_t>(numbers.at("totalActions").as_number());
+      out.total_actions = limits_detail::whole(numbers.at("totalActions"));
       out.success_rate = numbers.at("successRate").as_number();
       const Json& last = numbers.at("lastActionAt");
       if (!last.is_null()) out.last_action_at = static_cast<int64_t>(last.as_number());
@@ -378,7 +378,9 @@ class ReputationLedger {
     try {
       const Json receipt = Json::parse(receipt_json);
       const Json* issuer = receipt.find("issuer");
-      if (issuer != nullptr && issuer->is_text()) key = key_for(issuer->as_text());
+      // The issuer is its DID, or an object whose "id" is the DID.
+      if (issuer != nullptr && !issuer->is_text()) issuer = issuer->find("id");
+      if (issuer != nullptr && issuer->is_text() && !issuer->as_text().empty()) key = key_for(issuer->as_text());
     } catch (const JsonError&) {
       // The core refuses it below.
     }

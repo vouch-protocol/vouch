@@ -592,14 +592,18 @@ func (l *ReputationLedger) Score(agent string, at time.Time) (map[string]any, er
 	return out, err
 }
 
-func (l *ReputationLedger) counted(agent string, score map[string]any) (int, error) {
-	leftOut, ok := score["leftOut"].([]any)
+// counted is how many receipts the score counted: the leaves under its
+// evidence root, whatever arrived since.
+func counted(score map[string]any) (int, error) {
+	number, ok := score["receiptCount"].(json.Number)
 	if !ok {
-		return 0, errors.New("vouch: the core gave no answer")
+		return 0, errNoCoreAnswer
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return max(0, len(l.receipts[agent])-len(leftOut)), nil
+	count, err := number.Int64()
+	if err != nil || count < 0 {
+		return 0, errNoCoreAnswer
+	}
+	return int(count), nil
 }
 
 // Count is how many receipts count for the agent.
@@ -608,7 +612,7 @@ func (l *ReputationLedger) Count(agent string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return l.counted(agent, score)
+	return counted(score)
 }
 
 // Root is the Merkle root over the receipts that count, "" when there are
@@ -681,7 +685,7 @@ func (l *ReputationLedger) Snapshot(issuer *Signer, agent string, at time.Time, 
 	if err != nil {
 		return nil, err
 	}
-	count, err := l.counted(agent, score)
+	count, err := counted(score)
 	if err != nil {
 		return nil, err
 	}

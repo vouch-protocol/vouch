@@ -382,8 +382,7 @@ mod tests {
 
     #[test]
     fn a_total_survives_a_restart_in_a_file_and_a_broken_file_refuses() {
-        let path = std::env::temp_dir().join(format!("vouch-limits-{}", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = crate::sdk::limits::test_limit_file("limits");
         let (credential, key, agent) = budget("100");
         let open =
             || BudgetVerifier::new(&credential, &key, &agent).store(FileLimitStore::new(&path));
@@ -395,7 +394,7 @@ mod tests {
         std::fs::write(&path, "not a limit file").unwrap();
         let broken = open().check_and_record(&Payment::new("1", "USD")).unwrap();
         assert_eq!(broken.reasons, ["limit_store_unavailable"]);
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

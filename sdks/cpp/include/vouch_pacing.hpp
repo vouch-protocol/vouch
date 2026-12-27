@@ -99,7 +99,7 @@ class QuorumPolicy {
                                std::min<uint64_t>(minimum, std::numeric_limits<int64_t>::max()))));
     const Json checked = limits_detail::rule("pacing.pace.quorumPolicy", std::move(request));
     holders_ = limits_detail::strings_of(limits_detail::at(checked, "holders"));
-    minimum_ = static_cast<uint64_t>(pacing_detail::number_of(limits_detail::at(checked, "minimum")));
+    minimum_ = limits_detail::whole(limits_detail::at(checked, "minimum"));
   }
 
   const std::vector<std::string>& holders() const { return holders_; }

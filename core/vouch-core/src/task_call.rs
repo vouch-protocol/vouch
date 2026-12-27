@@ -67,6 +67,16 @@ const SLOT: &str = "tool-governor:use:";
 /// How far ahead of the governor's own record a tool's answer may be and
 /// still move it.
 const CATCH_UP: u64 = 1_000_000;
+
+/// A step that also carries `heard`: the highest epoch the tools answered,
+/// once this rule has taken it (not far ahead, not past the last epoch). The
+/// host remembers it as `seen`. An answer the rule refuses is never
+/// remembered, so one tool that answers a wild number cannot use up the
+/// worker's epochs for every later cancel.
+fn heard(mut step: Value, high: u64) -> Value {
+    step["heard"] = json!(high);
+    step
+}
 /// How many times one cancel or start publishes before it gives up.
 const ROUNDS: u64 = 3;
 
@@ -759,14 +769,15 @@ impl Epoch<'_> {
         if high != epoch && high <= held.epoch {
             // Every epoch the tools hold is one stored here. The record stays
             // as it is, and this cancel's epoch is published next.
-            return self.publish(epoch, deliver(epoch));
+            return Ok(heard(self.publish(epoch, deliver(epoch))?, high));
         }
         let higher = high.max(held.epoch) + 1;
         if higher > MAX_AUTHORITY_EPOCH as u64 {
             return Ok(self.done(USED_UP));
         }
         let seen = high.max(held.told.unwrap_or(0));
-        Ok(self.swap(Some(held), higher, false, Some(seen), Err(deliver(higher))))
+        let step = self.swap(Some(held), higher, false, Some(seen), Err(deliver(higher)));
+        Ok(heard(step, high))
     }
 
     /// Publish an epoch, and open it once the tools hold it.
@@ -809,10 +820,14 @@ impl Epoch<'_> {
             } else {
                 self.answer(None, Some(epoch))
             };
-            return Ok(if (open, seen) == (held.open, held.told) {
+            let step = if (open, seen) == (held.open, held.told) {
                 limit_record::done(answer)
             } else {
                 self.swap(Some(held), held.epoch, open, seen, Ok(answer))
+            };
+            return Ok(match told {
+                Some(_) => heard(step, high),
+                None => step,
             });
         }
         let higher = held.epoch.max(high) + 1;
@@ -826,7 +841,11 @@ impl Epoch<'_> {
         } else {
             Err(next)
         };
-        Ok(self.swap(Some(held), higher, false, seen, next))
+        let step = self.swap(Some(held), higher, false, seen, next);
+        Ok(match told {
+            Some(_) => heard(step, high),
+            None => step,
+        })
     }
 }
 
@@ -841,7 +860,9 @@ impl Epoch<'_> {
 /// other limits do, and `{"next": "publish", "epoch", "prepared",
 /// "signingInput", "state"}`: sign, `attach`, publish, and ask again with
 /// `state` and `published`. A `swap` with `then` and no `ifSwapped` means: when
-/// it wrote, ask again with `state` set to `then`.
+/// it wrote, ask again with `state` set to `then`. A step that carries
+/// `heard` (a whole number) took the tools' answer: the host keeps the highest
+/// `heard` per worker and sends it back as `seen` on its next start or cancel.
 pub(crate) fn epoch_json(request: &Value) -> Result<Value> {
     let m = object(
         request,

@@ -129,12 +129,12 @@ public final class IssuingEpochs {
         return epochOf(drive("read", workerDid, unsure(workerDid)));
     }
 
-    private static long epochOf(Map<String, Object> answer) {
+    static long epochOf(Map<String, Object> answer) {
         Object epoch = JsonReader.member(answer.get("numbers"), "epoch");
-        if (!LimitRules.allowed(answer) || !(epoch instanceof Number)) {
+        if (!LimitRules.allowed(answer) || !(epoch instanceof Long) || (Long) epoch < 0) {
             throw new EpochNotConfirmedException(LimitRules.reasons(answer));
         }
-        return ((Number) epoch).longValue();
+        return (Long) epoch;
     }
 
     // The loop of governor.epoch.
@@ -148,6 +148,12 @@ public final class IssuingEpochs {
                     "governor", governor.did(), "worker", worker, "cancelUnsure", cancelUnsure,
                     "validSeconds", validSeconds, "now", LimitRules.time(Instant.now()),
                     "seen", seen.get(worker), "state", state, "published", published, "stored", stored));
+            Object heard = step.get("heard");
+            if (heard != null) {
+                // The rule took the tools' answer: remember the highest epoch.
+                if (!(heard instanceof Long) || (Long) heard < 0) throw LimitRules.noStep();
+                seen.merge(worker, (Long) heard, Math::max);
+            }
             Object next = step.get("next");
             if ("done".equals(next)) {
                 return GuardNative.object(step.get("answer"));
@@ -155,7 +161,7 @@ public final class IssuingEpochs {
                 stored = LimitRules.readStored(store, step.get("key"));
                 if (stored == null) return GuardNative.object(step.get("ifFailed"));
             } else if ("publish".equals(next)) {
-                published = told(worker, GuardNative.write(LimitRules.attach(governor, step)));
+                published = told(GuardNative.write(LimitRules.attach(governor, step)));
                 state = step.get("state");
                 stored = null;
             } else if ("swap".equals(next)) {
@@ -178,15 +184,16 @@ public final class IssuingEpochs {
         throw LimitRules.noStep();
     }
 
-    // Publish a state, and remember the highest epoch a tool answered.
-    private Map<String, Object> told(String worker, String state) {
+    // Publish a state. The rule checks what the tools answered and says which
+    // epoch to remember (heard).
+    private Map<String, Object> told(String state) {
         try {
             List<Long> told = publish.apply(state);
             if (told == null || told.isEmpty()) {
                 return TrustNative.map("told", null);
             }
             for (Long one : told) {
-                seen.merge(worker, one, Math::max);
+                if (one == null) throw new IllegalArgumentException("an epoch is missing");
             }
             return TrustNative.map("told", told);
         } catch (RuntimeException e) {

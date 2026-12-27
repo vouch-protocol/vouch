@@ -43,7 +43,7 @@ public final class ReputationPolicy {
      * @param level the stakes
      * @return the policy
      */
-    public static ReputationPolicy forStakes(String level) {
+    static ReputationPolicy forStakes(String level) {
         return new ReputationPolicy(level, null);
     }
 

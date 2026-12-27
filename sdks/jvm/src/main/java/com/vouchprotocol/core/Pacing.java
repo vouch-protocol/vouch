@@ -5,6 +5,7 @@ import static com.vouchprotocol.core.TrustNative.map;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Pace epochs (new in the next release). A pace epoch says how fast permission
@@ -114,7 +115,7 @@ public final class Pacing {
             return this;
         }
 
-        /** When an epoch was last seen. */
+        /** When an epoch was last seen. Left out: not known, so the stale rate applies. */
         public LambdaOptions lastObserved(Instant lastObserved) {
             this.lastObserved = lastObserved;
             return this;
@@ -239,7 +240,7 @@ public final class Pacing {
         LambdaOptions o = options == null ? new LambdaOptions() : options;
         return LimitRules.number(ask(LimitRules.with(
                 LimitRules.request("fn", "pacing.pace.effectiveLambda", "consequenceClass", o.consequenceClass,
-                        "defaultLambda", o.defaultLambda, "lastObserved", LimitRules.time(o.lastObserved),
+                        "defaultLambda", o.defaultLambda, "lastObserved", LimitRules.timeOrNull(o.lastObserved),
                         "maxAgeSeconds", o.maxAgeSeconds, "staleLambda", o.staleLambda,
                         "at", LimitRules.time(o.at == null ? Instant.now() : o.at)),
                 "record", LimitRules.object(record, "record")), "lambda"));
@@ -256,7 +257,8 @@ public final class Pacing {
      */
     public static double effectiveStanding(Instant anchoredAt, double initialStanding, double paceLambda, Instant at) {
         return LimitRules.number(ask(GuardNative.write(map("fn", "pacing.pace.effectiveStanding",
-                "anchoredAt", LimitRules.time(anchoredAt), "initialStanding", initialStanding,
+                "anchoredAt", LimitRules.time(Objects.requireNonNull(anchoredAt, "anchoredAt")),
+                "initialStanding", initialStanding,
                 "paceLambda", paceLambda, "at", LimitRules.time(at == null ? Instant.now() : at))), "standing"));
     }
 

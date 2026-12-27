@@ -51,16 +51,23 @@ public final class MemoryLimitStore: LimitStore, @unchecked Sendable {
         let written: Date
         let uptime: TimeInterval
 
+        /// The clock, but never later than the time it was written plus the
+        /// time run since.
+        func clock(_ now: Date) -> Date {
+            min(now, written.addingTimeInterval(max(0, ProcessInfo.processInfo.systemUptime - uptime)))
+        }
+
         func ended(_ now: Date) -> Bool {
             guard let end = keepUntil else { return false }
-            let ran = written.addingTimeInterval(ProcessInfo.processInfo.systemUptime - uptime)
-            return end < min(now, ran)
+            return end < clock(now)
         }
     }
 
     private let capacity: Int
     private let lock = NSLock()
-    private var records: [String: Record] = [:]
+    /// By the bytes of the key. (Two Swift strings with different letters that
+    /// look the same are `==`, and they are two keys here.)
+    private var records: [[UInt8]: Record] = [:]
     private var bytes = 0
 
     /// - Parameter capacity: the most records it holds.
@@ -71,34 +78,38 @@ public final class MemoryLimitStore: LimitStore, @unchecked Sendable {
     public func read(_ key: String) throws -> String? {
         lock.lock()
         defer { lock.unlock() }
-        return records[key]?.text
+        return records[Array(key.utf8)]?.text
     }
 
     public func swap(_ key: String, old: String?, new: String, keepUntil: Date?) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let found = records[key]
+        let name = Array(key.utf8)
+        let found = records[name]
         switch (found?.text, old) {
         case (nil, nil): break
         case (let held?, let old?) where held.utf8.elementsEqual(old.utf8): break
         default: return false
         }
         let now = Date()
-        let before = found.map { key.utf8.count + $0.text.utf8.count } ?? 0
-        let after = key.utf8.count + new.utf8.count
+        let before = found.map { name.count + $0.text.utf8.count } ?? 0
+        let after = name.count + new.utf8.count
         func full() -> Bool {
             (found == nil && records.count >= capacity) || bytes - before + after > MemoryLimitStore.mostBytes
         }
         if full() {
-            for (other, record) in records where other != key && record.ended(now) {
-                bytes -= other.utf8.count + record.text.utf8.count
+            for (other, record) in records where other != name && record.ended(now) {
+                bytes -= other.count + record.text.utf8.count
                 records[other] = nil
             }
             if full() { throw LimitStoreError.full }
         }
         bytes += after - before
-        records[key] = Record(
-            text: new, keepUntil: keepUntil, written: now, uptime: ProcessInfo.processInfo.systemUptime)
+        // A rewrite carries the time on, so a clock set ahead since never ends
+        // it early.
+        records[name] = Record(
+            text: new, keepUntil: keepUntil, written: found?.clock(now) ?? now,
+            uptime: ProcessInfo.processInfo.systemUptime)
         return true
     }
 }
@@ -168,13 +179,18 @@ enum Limits {
         return try JsonReader.read(limitsRules(requestJson: request.text))
     }
 
-    /// Run a rule that keeps a record, and give its finished answer.
-    static func run(_ store: LimitStore, _ name: String, _ members: [(String, Json?)]) throws -> Json {
+    /// Run a rule that keeps a record, and give its finished answer. `core`
+    /// answers each round: the Rust core, unless a test stands in for it.
+    static func run(
+        _ store: LimitStore, _ name: String, _ members: [(String, Json?)],
+        core: (String) throws -> String = { try limitsRules(requestJson: $0) }
+    ) throws -> Json {
         let request = object(members)
         var stored: Json?
         var swaps = 0
         while true {
-            let step = try ask(name, request + object([("stored", stored)]))
+            let round = Json.object([Json.Member("fn", .string(name))] + request + object([("stored", stored)]))
+            let step = try JsonReader.read(core(round.text))
             switch step["next"]?.string {
             case "done":
                 return try need(step["answer"])
@@ -259,6 +275,8 @@ enum Limits {
     }
 
     static func int(_ value: Json?) throws -> Int {
+        // Digits are read exactly; a double would round past 2^53.
+        if case .number(let digits)? = value, let exact = Int(digits) { return exact }
         let number = try double(value)
         guard let whole = Int(exactly: number) else { throw noStep }
         return whole

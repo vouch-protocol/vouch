@@ -388,7 +388,7 @@ fn policy_document(policy: &Path) -> core::result::Result<(Option<String>, Strin
 // ---------------------------------------------------------------------------
 
 /// The folder of the file a link leads to.
-fn folder_of(file: &Path) -> PathBuf {
+pub(crate) fn folder_of(file: &Path) -> PathBuf {
     parent_of(&real_path(file))
 }
 

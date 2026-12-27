@@ -45,7 +45,18 @@ const (
 type heldRecord struct {
 	text      string
 	keepUntil time.Time
-	written   time.Time // holds the monotonic reading too
+	at        time.Time // a wall time no later than when it was written
+	ran       time.Time // time.Now() then, with its monotonic reading
+}
+
+// clock is the time now as far as the record can tell: the clock, but never
+// later than at plus the time run since. A clock set ahead never ends it.
+func (r heldRecord) clock() time.Time {
+	now := r.at.Add(max(0, time.Since(r.ran)))
+	if wall := time.Now().Round(0); wall.Before(now) {
+		now = wall
+	}
+	return now
 }
 
 // MemoryLimitStore keeps the records in this process, for one process only.
@@ -113,11 +124,7 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 			if k == key || r.keepUntil.IsZero() {
 				continue
 			}
-			now := r.written.Round(0).Add(time.Since(r.written))
-			if wall := time.Now().Round(0); wall.Before(now) {
-				now = wall
-			}
-			if r.keepUntil.Before(now) {
+			if r.keepUntil.Before(r.clock()) {
 				delete(s.records, k)
 				s.chars -= len(k) + len(r.text)
 			}
@@ -126,7 +133,14 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 			return false, errors.New("vouch: the limit store is full")
 		}
 	}
-	s.records[key] = heldRecord{text: newText, keepUntil: keepUntil, written: time.Now()}
+	// A rewrite carries the time on, so a clock set ahead since never ends it
+	// early.
+	now := time.Now()
+	at := now.Round(0)
+	if ok {
+		at = held.clock()
+	}
+	s.records[key] = heldRecord{text: newText, keepUntil: keepUntil, at: at, ran: now}
 	s.chars += growth
 	return true, nil
 }

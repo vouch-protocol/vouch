@@ -6615,10 +6615,6 @@
             {
               "signature": "public ReputationPolicy(double minComposite, Map<String, Double> minDimensions, Long maxAgeSeconds)",
               "summary": "Your own thresholds."
-            },
-            {
-              "signature": "public static ReputationPolicy forStakes(String level)",
-              "summary": "The usual policy for `high`, `medium` or `low` stakes. Another word is refused when the policy is used."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReputationPolicy.java",
@@ -9060,7 +9056,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 888,
+      "memberCount": 887,
       "undocumented": 98
     },
     {

@@ -183,14 +183,8 @@ public final class Governor {
         Map<String, String> grants = new LinkedHashMap<>();
         for (Map.Entry<String, Object> grant : GuardNative.object(out.get("grants")).entrySet()) {
             // The chain the worker signs under: the standing chain, then this grant.
-            List<Object> chain = new ArrayList<>();
-            if (standing instanceof List) {
-                chain.addAll((List<?>) standing);
-            } else {
-                chain.add(standing);
-            }
-            chain.add(LimitRules.attach(governor, GuardNative.object(grant.getValue())));
-            grants.put(grant.getKey(), GuardNative.write(chain));
+            Map<String, Object> signed = LimitRules.attach(governor, GuardNative.object(grant.getValue()));
+            grants.put(grant.getKey(), GuardNative.write(LimitRules.grantChain(standing, signed)));
         }
         return new TaskPlan(grants, LimitRules.json(out.get("sources")), LimitRules.text(out.get("policyHash")),
                 (long) LimitRules.number(out.get("validSeconds")));
