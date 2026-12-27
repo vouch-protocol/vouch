@@ -178,7 +178,7 @@ export {
   statusFor,
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
-  SESSION_VOUCHER_META_KEY,
+  LIVE_PASS_META_KEY,
   INTENT_META_KEY,
   checkResource,
   resourceProblem,
@@ -279,7 +279,7 @@ export type {
   PinnedKey,
   SigningPolicy,
   HeartbeatPolicy,
-  ValidatorPolicy,
+  VitalsPolicy,
   AuditPolicy,
 } from './policy/index';
 export {
@@ -768,21 +768,21 @@ export {
   AUTHORITY_STATE_DIGEST_MISMATCH,
   AUTHORITY_ISSUER_UNTRUSTED,
   MAX_AUTHORITY_STATE_BYTES,
-  VOUCHER_AUTHORITY_FIELDS,
+  LIVE_PASS_AUTHORITY_FIELDS,
   parseJsonNoDuplicates,
   authorityStateDigest,
   trustedAuthorityKeys,
   verifyAuthorityStateBound,
-  voucherAuthorityProblem,
-  voucherAuthority,
-  voucherAuthorityEpoch,
+  livePassAuthorityProblem,
+  livePassAuthority,
+  livePassAuthorityEpoch,
   checkAttachedAuthorityState,
   EMPTY_TRUSTED_AUTHORITIES,
 } from './authority-state';
 export type {
   AuthorityStatePassport,
   AuthorityBinding,
-  VoucherAuthority,
+  LivePassAuthority,
   AttachedAuthorityVerdict,
   AuthorityStateCredential,
   AuthorityStateCredentialSubject,
@@ -807,9 +807,9 @@ export {
 } from './lineage';
 export type { EquivocationVerdict, EquivocationKey } from './lineage';
 
-// SessionVoucher checks for a verifier: one validator or M of N, the window,
-// no self-issued voucher, and the decayed trust (run in the Rust core).
-export { verifySessionVoucher, evaluateTrust } from './session-voucher';
+// LivePass checks for a verifier: one vitals service or M of N, the window,
+// no self-issued live pass, and the decayed trust (run in the Rust core).
+export { verifyLivePass, evaluateTrust } from './live-pass';
 export {
   enableTelemetry,
   disableTelemetry,
@@ -836,11 +836,11 @@ export {
 } from './telemetry';
 export type { TelemetryTracer, TelemetrySpan, TelemetryOptions } from './telemetry';
 export type {
-  TrustedValidators,
-  VerifySessionVoucherOptions,
-  SessionVoucherVerdict,
+  TrustedVitals,
+  VerifyLivePassOptions,
+  LivePassVerdict,
   TrustEvaluation as SessionTrustEvaluation,
-} from './session-voucher';
+} from './live-pass';
 
 // The Rust core every rule runs in. In Node it loads itself; elsewhere call
 // initCore once with the .wasm bytes before using the SDK.

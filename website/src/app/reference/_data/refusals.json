@@ -167,24 +167,24 @@
         },
         {
           "reason": "no live session",
-          "meaning": "The call's tier needs a live session (requireSession), and no valid SessionVoucher came with it.",
-          "fix": "Keep a heartbeat session with a trusted validator and send its SessionVoucher in the Vouch-Session-Voucher header.",
-          "help": "This action needs a live session, and no valid session voucher came with the call. Keep the agent's heartbeat running, and send its newest session voucher with the call.",
+          "meaning": "The call's tier needs a live session (requireSession), and no valid LivePass came with it.",
+          "fix": "Keep a heartbeat session with a trusted vitals service and send its LivePass in the Vouch-Live-Pass header.",
+          "help": "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
           "code": null,
           "sources": [
             "vouch/guard/_engine.py",
-            "core/vouch-core/src/session_voucher.rs"
+            "core/vouch-core/src/live_pass.rs"
           ]
         },
         {
           "reason": "trust below threshold",
-          "meaning": "The session voucher's trust, after it decays with time, is below the tier's trustThreshold.",
-          "fix": "Send a fresher SessionVoucher, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it.",
-          "help": "The trust in the agent's session has dropped below what this action needs, usually because its session voucher is old. Send the newest session voucher with the call.",
+          "meaning": "The live pass's trust, after it decays with time, is below the tier's trustThreshold.",
+          "fix": "Send a fresher LivePass, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it.",
+          "help": "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call.",
           "code": null,
           "sources": [
             "vouch/guard/_engine.py",
-            "core/vouch-core/src/session_voucher.rs"
+            "core/vouch-core/src/live_pass.rs"
           ]
         },
         {
@@ -195,7 +195,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py",
-            "core/vouch-core/src/session_voucher.rs"
+            "core/vouch-core/src/live_pass.rs"
           ]
         },
         {
@@ -1349,108 +1349,116 @@
     },
     {
       "id": "session",
-      "title": "Session voucher",
-      "description": "The reason a SessionVoucher from a heartbeat validator is refused.",
+      "title": "Live pass",
+      "description": "The reason a LivePass from a heartbeat vitals service is refused.",
       "reasons": [
         {
-          "reason": "voucher_malformed:<value>",
-          "meaning": "The SessionVoucher cannot be read. The part after the colon says what is wrong.",
-          "fix": "Send the voucher exactly as the validator issued it.",
-          "help": "The session voucher cannot be read, and the part after the colon says why. Send the voucher exactly as the validator issued it.",
+          "reason": "live_pass_malformed:<value>",
+          "meaning": "The LivePass cannot be read. The part after the colon says what is wrong.",
+          "fix": "Send the live pass exactly as the vitals service issued it.",
+          "help": "The live pass cannot be read, and the part after the colon says why. Send the live pass exactly as the vitals service issued it.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_expired",
-          "meaning": "The SessionVoucher is past its validUntil.",
-          "fix": "Keep the heartbeat going and send the newest voucher.",
-          "help": "The session voucher has run out. Keep the heartbeat going and send the newest voucher.",
+          "reason": "live_pass_expired",
+          "meaning": "The LivePass is past its validUntil.",
+          "fix": "Keep the heartbeat going and send the newest live pass.",
+          "help": "The live pass has run out. Keep the heartbeat going and send the newest live pass.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_not_yet_valid",
-          "meaning": "The SessionVoucher starts later than now.",
-          "fix": "Check the clocks of the validator and the verifier.",
-          "help": "The session voucher starts later than now. Check the clocks of the validator and this machine.",
+          "reason": "live_pass_not_yet_valid",
+          "meaning": "The LivePass starts later than now.",
+          "fix": "Check the clocks of the vitals service and the verifier.",
+          "help": "The live pass starts later than now. Check the clocks of the vitals service and this machine.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_unverified:<value>",
-          "meaning": "The voucher's signature could not be checked: the part after the colon says why (no validator key, or a key of the wrong kind).",
-          "fix": "List the validator in heartbeat.trustedValidators, and pin its Ed25519 key in trust.keys if its DID does not resolve.",
-          "help": "The voucher's signature could not be checked, and the part after the colon says why. Get the voucher from a validator this server already trusts, or ask the owner of this server to decide whether to trust this validator.",
+          "reason": "live_pass_unverified:<value>",
+          "meaning": "The live pass's signature could not be checked: the part after the colon says why (no vitals service key, or a key of the wrong kind).",
+          "fix": "List the vitals service in heartbeat.vitals, and pin its Ed25519 key in trust.keys if its DID does not resolve.",
+          "help": "The live pass's signature could not be checked, and the part after the colon says why. Get the live pass from a vitals service this server already trusts, or ask the owner of this server to decide whether to trust this vitals service.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_signature_invalid",
-          "meaning": "The voucher's signature does not verify under the validator's key.",
-          "fix": "Send the voucher unchanged, issued by a trusted validator.",
-          "help": "The voucher's signature does not match it. Send the voucher unchanged, as a trusted validator issued it.",
+          "reason": "live_pass_signature_invalid",
+          "meaning": "The live pass's signature does not verify under the vitals service's key.",
+          "fix": "Send the live pass unchanged, issued by a trusted vitals service.",
+          "help": "The live pass's signature does not match it. Send the live pass unchanged, as a trusted vitals service issued it.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_self_issued",
-          "meaning": "The voucher was issued by the agent to itself.",
-          "fix": "Get vouchers from a separate validator.",
-          "help": "The agent issued this voucher to itself, which does not count. Get vouchers from a separate validator.",
+          "reason": "live_pass_self_issued",
+          "meaning": "The live pass was issued by the agent to itself.",
+          "fix": "Get live passes from a separate vitals service.",
+          "help": "The agent issued this live pass to itself, which does not count. Get live passes from a separate vitals service.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
-          "reason": "voucher_copies_differ",
-          "meaning": "In a quorum, the copies of the voucher from different validators do not say the same thing.",
-          "fix": "Send copies of one voucher from each quorum member.",
-          "help": "The copies of the voucher from different validators do not say the same thing. Send copies of one voucher from each validator.",
+          "reason": "live_pass_copies_differ",
+          "meaning": "In a quorum, the copies of the live pass from different vitals services do not say the same thing.",
+          "fix": "Send copies of one live pass from each quorum member.",
+          "help": "The copies of the live pass from different vitals services do not say the same thing. Send copies of one live pass from each vitals service.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "agent_equivocated",
-          "meaning": "The agent signed two different heartbeats for the same moment, and the voucher carries the proof.",
+          "meaning": "The agent signed two different heartbeats for the same moment, and the live pass carries the proof.",
           "fix": "Treat the agent as compromised: revoke its key and investigate.",
           "help": "The agent signed two different heartbeats for the same moment, which suggests its key was copied. Its owner should revoke the key and look into it before it is trusted again.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
+            "core/vouch-core/src/live_pass.rs"
           ]
         },
         {
           "reason": "equivocation_key_unknown",
-          "meaning": "The voucher names an equivocation by an agent whose key the verifier does not know.",
-          "fix": "Give the verifier the agent's key, or treat the voucher as refused.",
-          "help": "The voucher reports a double signing by an agent whose key this server does not know. Give the verifier that agent's key so it can check the report, or treat the voucher as refused.",
+          "meaning": "The live pass names an equivocation by an agent whose key the verifier does not know.",
+          "fix": "Give the verifier the agent's key, or treat the live pass as refused.",
+          "help": "The live pass reports a double signing by an agent whose key this server does not know. Give the verifier that agent's key so it can check the report, or treat the live pass as refused.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
+            "core/vouch-core/src/live_pass.rs"
           ]
         },
         {
-          "reason": "voucher_quorum_not_met:<value>",
-          "meaning": "Fewer trusted validators signed the voucher than heartbeat.quorum needs. The part after the colon gives the count and the need.",
-          "fix": "Send the voucher copies from enough trusted validators, or lower heartbeat.quorum.",
-          "help": "Fewer trusted validators signed the voucher than this server needs. Send copies of the voucher from enough trusted validators.",
+          "reason": "live_pass_quorum_not_met:<value>",
+          "meaning": "Fewer trusted vitals services signed the live pass than heartbeat.quorum needs. The part after the colon gives the count and the need.",
+          "fix": "Send the live pass copies from enough trusted vitals services, or lower heartbeat.quorum.",
+          "help": "Fewer trusted vitals services signed the live pass than this server needs. Send copies of the live pass from enough trusted vitals services.",
           "code": null,
           "sources": [
-            "core/vouch-core/src/session_voucher.rs"
-          ]
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
         }
       ]
     },

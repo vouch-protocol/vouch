@@ -8,7 +8,7 @@
  * that name the same predecessor but carry different session ids prove the
  * key is held twice. Two heartbeats of one session never are one (a resend, a
  * re-dated resend, a resend without its audience, or the next interval).
- * Shared vector: test-vectors/heartbeat-equivocation/. The validator's lineage
+ * Shared vector: test-vectors/heartbeat-equivocation/. The vitals service's lineage
  * registry and the agent's lineage store live in the reference only.
  */
 

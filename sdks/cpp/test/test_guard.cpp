@@ -516,7 +516,7 @@ static void test_requests() {
   }));
   for (const std::string& text : hostile()) {
     vouch::Call call(text, text);
-    call.target = call.tier = call.peer_spiffe_id = call.log_resource = call.session_voucher = text;
+    call.target = call.tier = call.peer_spiffe_id = call.log_resource = call.live_pass = text;
     call.resource_as_sent = text;
     call.amount = 0.5;
     gate.check(text, call);
@@ -541,10 +541,10 @@ static void test_requests() {
   gate.check("{}", empty);
   check(seen.at("call").at("target").as_text().empty() && seen.at("call").at("peerSpiffeId").as_text().empty(),
         "empty text that is set is not left out");
-  vouch::Call with_voucher("read", "r");
-  with_voucher.session_voucher = "[{\"type\":\"SessionVoucher\"}]";
-  gate.check("{}", with_voucher);
-  check(seen.at("call").at("sessionVoucher").as_list().size() == 1, "a voucher goes in as JSON");
+  vouch::Call with_live_pass("read", "r");
+  with_live_pass.live_pass = "[{\"type\":\"LivePass\"}]";
+  gate.check("{}", with_live_pass);
+  check(seen.at("call").at("livePass").as_list().size() == 1, "a live pass goes in as JSON");
 
   asked = 0;
   for (const std::string& text : broken()) {
@@ -1213,7 +1213,7 @@ static vouch::Decision check_case(const vouch::Guard& gate, const Json& given,
   out.resource_as_sent = optional_member(call, "resourceAsSent");
   out.resource_error = optional_member(call, "resourceError");
   out.peer_spiffe_id = optional_member(call, "peerSpiffeId");
-  if (const Json* voucher = call.find("sessionVoucher")) out.session_voucher = voucher->dump();
+  if (const Json* pass = call.find("livePass")) out.live_pass = pass->dump();
   if (const Json* consume = call.find("consume")) out.consume = consume->as_boolean();
   if (const Json* amount = call.find("amount")) out.amount = amount->as_number();
   if (const Json* binding = call.find("spiffeBinding")) {
@@ -1813,7 +1813,7 @@ static bool same_json(const Json& a, const Json& b) {
   return true;
 }
 
-// The spans of signing, checking a credential and checking a session voucher.
+// The spans of signing, checking a credential and checking a live pass.
 static void test_telemetry_vector(const Json& vector) {
   std::vector<std::string> spans;
   vouch::telemetry::enable([&](const std::string& span) { spans.push_back(span); });
@@ -1846,13 +1846,13 @@ static void test_telemetry_vector(const Json& vector) {
         decision = refused.dump();
       }
       vouch::detail::verified_span(decision, given.at("credential").as_text());
-    } else if (kind == "voucher.verify") {
+    } else if (kind == "live_pass.verify") {
       Json request = Json::object();
-      request.set("voucher", given.at("voucher"));
-      request.set("validators", given.at("validatorKey"));
+      request.set("livePass", given.at("livePass"));
+      request.set("vitals", given.at("vitalsKey"));
       request.set("now", given.at("now"));
       request.set("clockSkewSeconds", Json::integer(30));
-      vouch::verify_session_voucher(request.dump());
+      vouch::verify_live_pass(request.dump());
     } else {
       continue;  // guard spans are checked through the guard
     }
@@ -1867,7 +1867,7 @@ static void test_telemetry_vector(const Json& vector) {
   check(spans.size() == 2 && Json::parse(spans[0]).at("name").as_text() == "vouch.sign" &&
             Json::parse(spans[1]).at("name").as_text() == "vouch.verify",
         "sign and verify give a span each");
-  // A real grant and a real voucher check give one span each.
+  // A real grant and a real live pass check give one span each.
   const vouch::AgentIdentity helper = vouch::AgentIdentity::create();
   spans.clear();
   agent.delegate(helper.did(), "read", "files", "reports");
@@ -1875,14 +1875,14 @@ static void test_telemetry_vector(const Json& vector) {
   for (const Json& given : vector.at("spans").as_list()) {
     if (given.at("name").as_text() != "a session") continue;
     Json request = Json::object();
-    request.set("voucher", given.at("voucher"));
-    request.set("validators", given.at("validatorKey"));
+    request.set("livePass", given.at("livePass"));
+    request.set("vitals", given.at("vitalsKey"));
     request.set("now", given.at("now"));
     request.set("clockSkewSeconds", Json::integer(30));
     spans.clear();
-    vouch::verify_session_voucher(request.dump());
-    check(spans.size() == 1 && Json::parse(spans[0]).at("name").as_text() == "vouch.voucher.verify",
-          "a voucher check gives a span");
+    vouch::verify_live_pass(request.dump());
+    check(spans.size() == 1 && Json::parse(spans[0]).at("name").as_text() == "vouch.live_pass.verify",
+          "a live pass check gives a span");
   }
   spans.clear();
   vouch::telemetry::disable();

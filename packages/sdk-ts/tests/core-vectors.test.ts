@@ -1,7 +1,7 @@
 /**
  * The shared vectors the Rust core is held to, run in TypeScript through the
  * paths this SDK uses: the verifier decision (test-vectors/verify-decision),
- * issuance (test-vectors/issuance) and SessionVoucher trust decay
+ * issuance (test-vectors/issuance) and LivePass trust decay
  * (test-vectors/trust_entropy).
  *
  * Each decision case runs twice: through the core call the verifier makes,
@@ -25,7 +25,7 @@ import { Signer } from '../src/signer';
 import { INVALID_VALID_SECONDS } from '../src/lifetime';
 
 const CORE_INVALID_VALID_SECONDS = 'valid_seconds must be a whole number of seconds greater than zero';
-import { evaluateTrust } from '../src/session-voucher';
+import { evaluateTrust } from '../src/live-pass';
 import type { ReplayStore } from '../src/replay';
 
 const VECTORS = path.join(__dirname, '..', '..', '..', 'test-vectors');
@@ -358,7 +358,7 @@ describe('trust_entropy vector, through evaluateTrust', () => {
     test(c.name, () => {
       const at = (c.input.at_time as string | undefined) ?? v.pinned.now;
       const threshold = (c.input.threshold as number | undefined) ?? 0;
-      const got = evaluateTrust(c.input.session_voucher, threshold, at);
+      const got = evaluateTrust(c.input.live_pass, threshold, at);
       expect(got.trust).toBeCloseTo(c.expected.trust as number, 15);
       if (c.function === 'evaluate_trust') {
         expect(got.passed).toBe(c.expected.passed);
@@ -369,8 +369,8 @@ describe('trust_entropy vector, through evaluateTrust', () => {
       }
     });
   }
-  test('a voucher that is not a SessionVoucher is refused', () => {
-    expect(() => evaluateTrust({ type: ['VerifiableCredential'] }, 0.5, v.pinned.now)).toThrow(/SessionVoucher/);
+  test('a live pass that is not a LivePass is refused', () => {
+    expect(() => evaluateTrust({ type: ['VerifiableCredential'] }, 0.5, v.pinned.now)).toThrow(/LivePass/);
     expect(() => evaluateTrust({}, -1, v.pinned.now)).toThrow(/threshold/);
   });
 });

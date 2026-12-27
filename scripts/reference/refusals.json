@@ -80,12 +80,12 @@
     "fix": "Make the audit trail's folder writable for the server's user, or name another file with \"audit\": {\"file\": \"...\"}."
   },
   "no live session": {
-    "meaning": "The call's tier needs a live session (requireSession), and no valid SessionVoucher came with it.",
-    "fix": "Keep a heartbeat session with a trusted validator and send its SessionVoucher in the Vouch-Session-Voucher header."
+    "meaning": "The call's tier needs a live session (requireSession), and no valid LivePass came with it.",
+    "fix": "Keep a heartbeat session with a trusted vitals service and send its LivePass in the Vouch-Live-Pass header."
   },
   "trust below threshold": {
-    "meaning": "The session voucher's trust, after it decays with time, is below the tier's trustThreshold.",
-    "fix": "Send a fresher SessionVoucher, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
+    "meaning": "The live pass's trust, after it decays with time, is below the tier's trustThreshold.",
+    "fix": "Send a fresher LivePass, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
   },
   "authority not fresh": {
     "meaning": "The authority behind the credential is not fresh enough for the tier: an old authority epoch, or no live co-signature.",
@@ -451,45 +451,45 @@
     "meaning": "A replica grant appears before the end of a chain. A replica may act, and it cannot hand its authority on.",
     "fix": "Issue grants from the original identity, not from a replica."
   },
-  "voucher_malformed:<value>": {
-    "meaning": "The SessionVoucher cannot be read. The part after the colon says what is wrong.",
-    "fix": "Send the voucher exactly as the validator issued it."
+  "live_pass_malformed:<value>": {
+    "meaning": "The LivePass cannot be read. The part after the colon says what is wrong.",
+    "fix": "Send the live pass exactly as the vitals service issued it."
   },
-  "voucher_expired": {
-    "meaning": "The SessionVoucher is past its validUntil.",
-    "fix": "Keep the heartbeat going and send the newest voucher."
+  "live_pass_expired": {
+    "meaning": "The LivePass is past its validUntil.",
+    "fix": "Keep the heartbeat going and send the newest live pass."
   },
-  "voucher_not_yet_valid": {
-    "meaning": "The SessionVoucher starts later than now.",
-    "fix": "Check the clocks of the validator and the verifier."
+  "live_pass_not_yet_valid": {
+    "meaning": "The LivePass starts later than now.",
+    "fix": "Check the clocks of the vitals service and the verifier."
   },
-  "voucher_unverified:<value>": {
-    "meaning": "The voucher's signature could not be checked: the part after the colon says why (no validator key, or a key of the wrong kind).",
-    "fix": "List the validator in heartbeat.trustedValidators, and pin its Ed25519 key in trust.keys if its DID does not resolve."
+  "live_pass_unverified:<value>": {
+    "meaning": "The live pass's signature could not be checked: the part after the colon says why (no vitals service key, or a key of the wrong kind).",
+    "fix": "List the vitals service in heartbeat.vitals, and pin its Ed25519 key in trust.keys if its DID does not resolve."
   },
-  "voucher_signature_invalid": {
-    "meaning": "The voucher's signature does not verify under the validator's key.",
-    "fix": "Send the voucher unchanged, issued by a trusted validator."
+  "live_pass_signature_invalid": {
+    "meaning": "The live pass's signature does not verify under the vitals service's key.",
+    "fix": "Send the live pass unchanged, issued by a trusted vitals service."
   },
-  "voucher_self_issued": {
-    "meaning": "The voucher was issued by the agent to itself.",
-    "fix": "Get vouchers from a separate validator."
+  "live_pass_self_issued": {
+    "meaning": "The live pass was issued by the agent to itself.",
+    "fix": "Get live passes from a separate vitals service."
   },
-  "voucher_copies_differ": {
-    "meaning": "In a quorum, the copies of the voucher from different validators do not say the same thing.",
-    "fix": "Send copies of one voucher from each quorum member."
+  "live_pass_copies_differ": {
+    "meaning": "In a quorum, the copies of the live pass from different vitals services do not say the same thing.",
+    "fix": "Send copies of one live pass from each quorum member."
   },
-  "voucher_quorum_not_met:<value>": {
-    "meaning": "Fewer trusted validators signed the voucher than heartbeat.quorum needs. The part after the colon gives the count and the need.",
-    "fix": "Send the voucher copies from enough trusted validators, or lower heartbeat.quorum."
+  "live_pass_quorum_not_met:<value>": {
+    "meaning": "Fewer trusted vitals services signed the live pass than heartbeat.quorum needs. The part after the colon gives the count and the need.",
+    "fix": "Send the live pass copies from enough trusted vitals services, or lower heartbeat.quorum."
   },
   "agent_equivocated": {
-    "meaning": "The agent signed two different heartbeats for the same moment, and the voucher carries the proof.",
+    "meaning": "The agent signed two different heartbeats for the same moment, and the live pass carries the proof.",
     "fix": "Treat the agent as compromised: revoke its key and investigate."
   },
   "equivocation_key_unknown": {
-    "meaning": "The voucher names an equivocation by an agent whose key the verifier does not know.",
-    "fix": "Give the verifier the agent's key, or treat the voucher as refused."
+    "meaning": "The live pass names an equivocation by an agent whose key the verifier does not know.",
+    "fix": "Give the verifier the agent's key, or treat the live pass as refused."
   },
   "revoked": {
     "meaning": "The status list marks this credential as revoked.",

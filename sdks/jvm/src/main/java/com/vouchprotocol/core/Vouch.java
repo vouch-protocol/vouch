@@ -41,7 +41,7 @@ public final class Vouch {
         Pointer vouch_grant_digest(String grantJson, PointerByReference err);
         Pointer vouch_authority_state_digest(String credentialJson, PointerByReference err);
         Pointer vouch_verify_authority_state_bound(String credentialJson, String requestJson, PointerByReference err);
-        Pointer vouch_voucher_authority(String voucherJson, PointerByReference err);
+        Pointer vouch_live_pass_authority(String livePassJson, PointerByReference err);
         Pointer vouch_check_attached_authority_state(String stateJson, String requestJson, PointerByReference err);
         Pointer vouch_verify_equivocation_proof(String proofJson, String publicKey, PointerByReference err);
         Pointer vouch_parse_did_webvh(String did, PointerByReference err);
@@ -76,7 +76,7 @@ public final class Vouch {
         Pointer vouch_sign_authority_state(String requestJson, PointerByReference err);
         Pointer vouch_reasoning_rules(String requestJson, PointerByReference err);
         Pointer vouch_lineage_rules(String requestJson, PointerByReference err);
-        Pointer vouch_voucher_authority_problem(String subjectJson, PointerByReference err);
+        Pointer vouch_live_pass_authority_problem(String subjectJson, PointerByReference err);
         Pointer vouch_generate_mldsa44(PointerByReference err);
         Pointer vouch_mldsa44_sign(String secretB64, String publicB64, String messageB64, PointerByReference err);
         Pointer vouch_mldsa44_verify(String publicB64, String messageB64, String signatureB64, PointerByReference err);
@@ -231,7 +231,7 @@ public final class Vouch {
         return take(LIB.vouch_grant_digest(grantJson, err), err);
     }
 
-    /** The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused. */
+    /** The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a LivePass records. Text that names a key twice is refused. */
     public static String authorityStateDigest(String credentialJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_authority_state_digest(credentialJson, err), err);
@@ -243,13 +243,13 @@ public final class Vouch {
         return take(LIB.vouch_verify_authority_state_bound(credentialJson, requestJson, err), err);
     }
 
-    /** A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority. */
-    public static String voucherAuthority(String voucherJson) {
+    /** A LivePass's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority. */
+    public static String livePassAuthority(String livePassJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_voucher_authority(voucherJson, err), err);
+        return take(LIB.vouch_live_pass_authority(livePassJson, err), err);
     }
 
-    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
+    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
     public static String checkAttachedAuthorityState(String stateJson, String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_check_attached_authority_state(stateJson, requestJson, err), err);
@@ -604,7 +604,7 @@ public final class Vouch {
         return take(LIB.vouch_authority_state_rules(requestJson, err), err);
     }
 
-    /** Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}. */
+    /** Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}. */
     public static String evaluateAuthorityFreshness(String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_evaluate_authority_freshness(requestJson, err), err);
@@ -616,10 +616,10 @@ public final class Vouch {
         return take(LIB.vouch_sign_authority_state(requestJson, err), err);
     }
 
-    /** Why a voucher's authority fields are not well formed: {"problem"} (null when they are). */
-    public static String voucherAuthorityProblem(String requestJson) {
+    /** Why a live pass's authority fields are not well formed: {"problem"} (null when they are). */
+    public static String livePassAuthorityProblem(String requestJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_voucher_authority_problem(requestJson, err), err);
+        return take(LIB.vouch_live_pass_authority_problem(requestJson, err), err);
     }
 
     /** Heartbeat lineage rules, {"fn", ...} to {"ok"}. */

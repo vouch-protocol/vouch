@@ -115,7 +115,7 @@ the tool is one of the grant's actions, the credential commits to these
 exact arguments, it is within its window and the grant's (both with the
 policy's clock skew, 30 seconds unless <code>credential.clockSkew</code> says
 otherwise), nothing in the chain is revoked, it was not used before, and
-for a tier that asks for them a live session voucher, minted under the
+for a tier that asks for them a live live pass, minted under the
 worker's current authority epoch, and a fresh intent seal
 (<code><a href="#tool_policy">tool_policy()</a></code> sets these per tier). Then, before the credential
 is marked used: the last grant is a task grant from the governor of at
@@ -124,7 +124,7 @@ lifetime; the arguments meet its rules
 for the tool; the amount argument, when the grant or the tool names one,
 equals <code>intent.amount</code>; on a guard with an authority source (or given
 <code>epochs</code>), the grant records exactly the worker's current authority
-epoch, so a raised epoch ends it on every tier, whatever voucher the
+epoch, so a raised epoch ends it on every tier, whatever live pass the
 worker holds; and a call is left under the grant's <code>rate.limit</code>.</li>
 <li><strong>The tool does not check the justification.</strong> On a tier without an
 intent seal a call needs none, and its evidence anchors are never
@@ -226,7 +226,7 @@ replicas needs a shared one, as its replay check already does.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">validator_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -238,7 +238,7 @@ owner as root, require the full delegation chain, and give each tool in
 
 <ul>
 <li><code>routine</code>: the guard's checks and the task grant, nothing live;</li>
-<li><code>sensitive</code>: also a live session voucher from <code>validator_dids</code>,
+<li><code>sensitive</code>: also a live live pass from <code>vitals_dids</code>,
 minted under the worker's current authority epoch;</li>
 <li><code>critical</code>: also a fresh intent seal from the escrow, at most
 <code>seal_max_age</code> old.</li>
@@ -256,7 +256,7 @@ start without one. Other policy sections (<code>credential</code>, <code>network
 
 <ul>
 <li><strong>ValueError:</strong>  no tool, a tier that is not one of the three, or a
-sensitive or critical tool without validators.</li>
+sensitive or critical tool without vitals services.</li>
 </ul>
 </div>
 
@@ -375,7 +375,7 @@ module docs for exactly what it enforces).</p>
 <ul>
 <li><strong>guard:</strong>  the tool's guard. Its policy names the owner in
 <code>trust.roots</code>, and gives each tool its consequence tier; a tier
-whose freshness settings require a session voucher
+whose freshness settings require a live pass
 (<code>requireSession</code>) or an intent seal (<code>intentSealMaxAge</code>) then
 requires them here. Its <code>credential.clockSkew</code> is how long past
 its end a grant is still honoured.</li>
@@ -392,7 +392,7 @@ the guard's replay store, through
 refused unless its task grant records exactly the worker's current
 epoch (<code>issue_task_grant(worker_epoch=...)</code>), on every tier, so a
 raised epoch ends the worker's earlier grants for good, and its older
-vouchers too. A grant that records no epoch, a worker whose epoch
+live passes too. A grant that records no epoch, a worker whose epoch
 this tool has not seen, and a grant ahead of the tool's epoch are
 refused too (the governor publishes before it issues:
 <code>~<a href="../governor.html#IssuingEpochs">vouch.profiles.governor.IssuingEpochs</a></code>). When <code>guard</code> has
@@ -420,7 +420,7 @@ nothing live) checks grant epochs only when given <code>epochs</code>.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
+        <span class="name">check</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
 
         
     </div>

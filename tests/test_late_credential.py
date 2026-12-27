@@ -17,7 +17,7 @@ import pytest
 import vouch
 from _guard_kit import TARGET, allow_all, identity, policy
 from vouch import Signer, timefmt
-from vouch.credential import build_session_voucher, sign_session_voucher
+from vouch.credential import build_live_pass, sign_live_pass
 from vouch.crypto import data_integrity, multikey
 from vouch.delegation.grants import chain_links
 from vouch.guard import Call, Guard
@@ -378,7 +378,7 @@ def test_a_grant_or_a_proof_that_ends_during_the_check_is_refused():
 def test_a_session_that_ends_during_the_check_is_refused():
     clock = Clock()
     company = Company(clock, epoch=3)
-    validator_did, validator = identity()
+    vitals_did, vitals = identity()
     epoch = Slow(clock, 3)
 
     class Epochs:
@@ -389,13 +389,13 @@ def test_a_session_that_ends_during_the_check_is_refused():
         clock,
         company.trust,
         epochs=Epochs(),
-        heartbeat={"trustedValidators": [validator_did]},
+        heartbeat={"vitals": [vitals_did]},
         freshness={"tiers": {"sensitive": {"requireSession": True}}},
     )
-    voucher = sign_session_voucher(
-        build_session_voucher(
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=company.agent_did,
-            validator_dids=[validator_did],
+            vitals_dids=[vitals_did],
             decay_lambda=0.0,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -403,10 +403,10 @@ def test_a_session_that_ends_during_the_check_is_refused():
             valid_seconds=60,
             issued_at=clock.start,
         ),
-        validator,
+        vitals,
     )
     call = Call(
-        action="read_events", resource="calendar/work", tier="sensitive", session_voucher=voucher
+        action="read_events", resource="calendar/work", tier="sensitive", live_pass=live_pass
     )
     clock.at(10)
     assert g.check(company.call(clock), call).allowed
@@ -440,20 +440,20 @@ class SharedStore(NonceTrackerInterface):
 def test_a_session_that_ends_while_the_store_or_the_hook_answers_is_refused(slow):
     clock = Clock()
     did, agent = identity()
-    validator_did, validator = identity()
+    vitals_did, vitals = identity()
     store = SharedStore(clock)
     then = Slow(clock, lambda *a: None)
     g = the_guard(
         clock,
         {"issuers": [did]},
         replay_store=store,
-        heartbeat={"trustedValidators": [validator_did]},
+        heartbeat={"vitals": [vitals_did]},
         freshness={"tiers": {"sensitive": {"requireSession": True}}},
     )
-    voucher = sign_session_voucher(
-        build_session_voucher(
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=did,
-            validator_dids=[validator_did],
+            vitals_dids=[vitals_did],
             decay_lambda=0.0,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -461,10 +461,10 @@ def test_a_session_that_ends_while_the_store_or_the_hook_answers_is_refused(slow
             valid_seconds=60,
             issued_at=clock.start,
         ),
-        validator,
+        vitals,
     )
     call = Call(
-        action="read_events", resource="calendar/work", tier="sensitive", session_voucher=voucher
+        action="read_events", resource="calendar/work", tier="sensitive", live_pass=live_pass
     )
     moving = store.check_and_mark_sync if slow == "the store" else then
     clock.at(10)
@@ -1217,48 +1217,48 @@ def test_a_governed_call_that_ends_while_it_is_counted_is_refused():
 
 
 @pytest.mark.parametrize("kind", ["memory", "copies", "keeps"])
-def test_a_session_voucher_that_ends_while_it_is_asked_for_is_not_served(kind: str):
+def test_a_live_pass_that_ends_while_it_is_asked_for_is_not_served(kind: str):
     pytest.importorskip("fastapi", reason="fastapi not installed")
     from fastapi.testclient import TestClient
 
     from _heartbeat_keys import resolve, signed_session
-    from vouch.heartbeat.validator import HeartbeatValidator
-    from vouch.servers.validator.server import VoucherStore, create_validator_app
+    from vouch.heartbeat.vitals import HeartbeatVitals
+    from vouch.servers.vitals.server import LivePassStore, create_vitals_app
 
     clock = Clock()
-    did, validator = identity("validator.example.com")
+    did, vitals = identity("vitals.example.com")
     revoked = Slow(clock, False)
 
     class Registry:
         async def is_revoked(self, who: str) -> bool:
             return revoked(who)
 
-    class Copies(VoucherStore):
+    class Copies(LivePassStore):
         """Hands back a fresh copy on every read, as a store that keeps
-        vouchers as text does."""
+        live passes as text does."""
 
         def get(self, *args: Any, **kwargs: Any) -> Any:
             found = super().get(*args, **kwargs)
             return None if found is None else json.loads(json.dumps(found))
 
     class Keeps(Copies):
-        """Also never drops an ended voucher on its own."""
+        """Also never drops an ended live pass on its own."""
 
         def get(self, did: str, session_id: str, now: Any = None) -> Any:
             return super().get(did, session_id)
 
-    coordinator = HeartbeatValidator(key_resolver=resolve, validator_did=did, clock=clock)
-    vouchers = {"memory": VoucherStore, "copies": Copies, "keeps": Keeps}[kind]()
-    app = create_validator_app(
-        coordinator=coordinator, signer=validator, revocation=Registry(), voucher_store=vouchers
+    coordinator = HeartbeatVitals(key_resolver=resolve, vitals_did=did, clock=clock)
+    live_passes = {"memory": LivePassStore, "copies": Copies, "keeps": Keeps}[kind]()
+    app = create_vitals_app(
+        coordinator=coordinator, signer=vitals, revocation=Registry(), live_pass_store=live_passes
     )
     client = TestClient(app)
     agent = "did:web:agent.example.com"
     request = signed_session(agent).build_request().to_dict()
     answer = client.post("/heartbeat", json=request)
     assert answer.status_code == 200, answer.text
-    path = f"/vouchers/{agent}/{request['session_id']}"
-    end = seconds_to_the_end(clock, answer.json()["session_voucher"]["validUntil"]) - SKEW
+    path = f"/live-passes/{agent}/{request['session_id']}"
+    end = seconds_to_the_end(clock, answer.json()["live_pass"]["validUntil"]) - SKEW
 
     clock.at(end - 2)
     revoked.to = end - 1
@@ -1266,10 +1266,10 @@ def test_a_session_voucher_that_ends_while_it_is_asked_for_is_not_served(kind: s
     clock.at(end - 2)
     revoked.to = end + 1
     gone = client.get(path)
-    assert (gone.status_code, gone.json()) == (404, {"error": "no_voucher_for_session"})
+    assert (gone.status_code, gone.json()) == (404, {"error": "no_live_pass_for_session"})
     if kind != "keeps":
-        # The ended voucher is dropped from the store at once.
-        assert len(vouchers) == 0
+        # The ended live pass is dropped from the store at once.
+        assert len(live_passes) == 0
 
 
 def test_a_robot_request_that_ends_while_its_grant_status_is_read_is_refused():
@@ -1528,16 +1528,16 @@ def test_an_authority_state_that_ends_during_the_check_is_refused(slow):
     clock = Clock()
     did, agent = identity()
     authority_did, authority = identity()
-    validator_did, validator = identity()
+    vitals_did, vitals = identity()
     state = sign_authority_state(
         authority, 3, subject_did=did, valid_from=clock.start, valid_seconds=100
     )
-    # The voucher outlives the state it records, so only the state's own end
+    # The live pass outlives the state it records, so only the state's own end
     # can refuse the call.
-    voucher = sign_session_voucher(
-        build_session_voucher(
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=did,
-            validator_dids=[validator_did],
+            vitals_dids=[vitals_did],
             decay_lambda=0.0,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -1552,7 +1552,7 @@ def test_an_authority_state_that_ends_during_the_check_is_refused(slow):
                 "valid_until": clock.start + timedelta(seconds=600),
             },
         ),
-        validator,
+        vitals,
     )
     facts = AuthorityFacts(last_seen_epoch=3, state=state, trusted_authorities=[authority_did])
     store = SharedStore(clock)
@@ -1569,10 +1569,10 @@ def test_an_authority_state_that_ends_during_the_check_is_refused(slow):
         replay_store=store,
         authority_source=lambda *a: facts,
         revocation_registry=Registry(),
-        heartbeat={"trustedValidators": [validator_did]},
+        heartbeat={"vitals": [vitals_did]},
     )
     moving = store.check_and_mark_sync if slow == "the store" else Registry.asked
-    call = Call(action="read_events", resource="calendar/work", session_voucher=voucher)
+    call = Call(action="read_events", resource="calendar/work", live_pass=live_pass)
     clock.at(100 + SKEW - 1)
     assert g.check(signed(agent, clock), call).allowed
     moving.to, asked = 100 + SKEW + 5, moving.asked

@@ -542,7 +542,7 @@ func (h *handler) guardHost(next http.Handler) http.Handler {
 }
 
 // hostRefusal is why the sidecar does not answer a request with this Host
-// header, or "" when it does. The same rule as the validator's: a header (or
+// header, or "" when it does. The same rule as the vitals service's: a header (or
 // its host name) in network.allowedHosts is answered; otherwise a sidecar on a
 // loopback address answers only loopback names, and one elsewhere answers any
 // name unless network.allowedHosts lists some.

@@ -310,8 +310,8 @@ final class GuardExtrasTests: XCTestCase {
                 Telemetry.verified(
                     answer: valid ? answer : nil, reason: said["reason"]?.string,
                     credential: item["credential"]!.string!)
-            } else if kind == "voucher.verify" {
-                _ = try checkVoucher(item)
+            } else if kind == "live_pass.verify" {
+                _ = try checkLivePass(item)
             } else {
                 continue  // guard spans are checked through the guard
             }
@@ -334,14 +334,14 @@ final class GuardExtrasTests: XCTestCase {
             JsonReader.read(sharedVector("telemetry-span/vector.json"))["spans"]!.array
                 .first { $0["name"]?.string == "a session" })
         spans.value = []
-        XCTAssertTrue(try checkVoucher(session).ok)
+        XCTAssertTrue(try checkLivePass(session).ok)
         XCTAssertEqual(spans.value.count, 1)
-        XCTAssertEqual(try object(spans.value.first ?? "{}")["name"] as? String, "vouch.voucher.verify")
+        XCTAssertEqual(try object(spans.value.first ?? "{}")["name"] as? String, "vouch.live_pass.verify")
     }
 
-    private func checkVoucher(_ item: Json) throws -> SessionVoucher.Check {
-        try SessionVoucher.verify(
-            item["voucher"]!.text, validatorKey: item["validatorKey"]!.string!,
+    private func checkLivePass(_ item: Json) throws -> LivePass.Check {
+        try LivePass.verify(
+            item["livePass"]!.text, vitalsKey: item["vitalsKey"]!.string!,
             at: ProtocolTime.parseProtocolTime(item["now"]!.string!).date)
     }
 

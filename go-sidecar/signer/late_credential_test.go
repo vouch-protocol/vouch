@@ -287,11 +287,11 @@ func TestAFirstUseAndAPresentationThatEndDuringTheCheckAreRefused(t *testing.T) 
 
 func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 	c := newLateClock()
-	agent, validator := didKeySigner(t), didKeySigner(t)
-	voucher, err := validator.AttachProof(map[string]any{
+	agent, vitals := didKeySigner(t), didKeySigner(t)
+	livePass, err := vitals.AttachProof(map[string]any{
 		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
-		"type":       []any{"VerifiableCredential", "SessionVoucher"},
-		"issuer":     validator.DID(),
+		"type":       []any{"VerifiableCredential", "LivePass"},
+		"issuer":     vitals.DID(),
 		"validFrom":  c.start.Format(time.RFC3339),
 		"validUntil": c.start.Add(time.Minute).Format(time.RFC3339),
 		"credentialSubject": map[string]any{
@@ -302,11 +302,11 @@ func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := lateGuard(t, c, GuardPolicy{
-		Issuers: []string{agent.DID()}, TrustedValidators: []string{validator.DID()}, Rules: allowRules("sensitive"),
+		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
 		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
 	}, WithGuardPeerCheck(latePeer{c}))
 	call := lateCall()
-	call.SessionVoucher, call.PeerSpiffeID = voucher, "spiffe://example.org/a"
+	call.LivePass, call.PeerSpiffeID = livePass, "spiffe://example.org/a"
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}
@@ -319,11 +319,11 @@ func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 
 func TestASessionThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 	c := newLateClock()
-	agent, validator := didKeySigner(t), didKeySigner(t)
-	voucher, err := validator.AttachProof(map[string]any{
+	agent, vitals := didKeySigner(t), didKeySigner(t)
+	livePass, err := vitals.AttachProof(map[string]any{
 		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
-		"type":       []any{"VerifiableCredential", "SessionVoucher"},
-		"issuer":     validator.DID(),
+		"type":       []any{"VerifiableCredential", "LivePass"},
+		"issuer":     vitals.DID(),
 		"validFrom":  c.start.Format(time.RFC3339),
 		"validUntil": c.start.Add(time.Minute).Format(time.RFC3339),
 		"credentialSubject": map[string]any{
@@ -334,11 +334,11 @@ func TestASessionThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := lateGuard(t, c, GuardPolicy{
-		Issuers: []string{agent.DID()}, TrustedValidators: []string{validator.DID()}, Rules: allowRules("sensitive"),
+		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
 		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
 	}, WithGuardReplayStore(lateStore{c, NewMemoryReplayStore(10)}))
 	call := lateCall()
-	call.SessionVoucher = voucher
+	call.LivePass = livePass
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}

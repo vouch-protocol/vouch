@@ -269,14 +269,14 @@ impl NetworkPolicy {
     }
 }
 
-/// What a heartbeat validator accepts and gives out (`heartbeat.validator`).
+/// What a heartbeat vitals service accepts and gives out (`heartbeat.vitalsService`).
 #[derive(Debug, Clone)]
-pub struct ValidatorPolicy {
+pub struct VitalsPolicy {
     pub agents: Vec<String>,
     pub accept_any_did_key: bool,
     pub interval: u64,
     pub max_missed: u64,
-    pub voucher_validity: u64,
+    pub live_pass_validity: u64,
     pub require_audience: bool,
     pub quorum_members: Vec<String>,
     pub initial_trust: f64,
@@ -287,14 +287,14 @@ pub struct ValidatorPolicy {
     pub require_action_leaf_hashes: bool,
 }
 
-impl Default for ValidatorPolicy {
+impl Default for VitalsPolicy {
     fn default() -> Self {
-        ValidatorPolicy {
+        VitalsPolicy {
             agents: Vec::new(),
             accept_any_did_key: false,
             interval: 60,
             max_missed: 2,
-            voucher_validity: 120,
+            live_pass_validity: 120,
             require_audience: true,
             quorum_members: Vec::new(),
             initial_trust: 1.0,
@@ -307,25 +307,25 @@ impl Default for ValidatorPolicy {
     }
 }
 
-/// Which validators a guard trusts, and the two sides of the heartbeat
+/// Which vitals services a guard trusts, and the two sides of the heartbeat
 /// (`heartbeat`).
 #[derive(Debug, Clone)]
 pub struct HeartbeatPolicy {
-    pub trusted_validators: Vec<String>,
+    pub trusted_vitals: Vec<String>,
     pub quorum: u64,
-    pub client_validator: Option<String>,
+    pub client_vitals: Option<String>,
     pub client_interval: u64,
-    pub validator: Option<ValidatorPolicy>,
+    pub vitals_service: Option<VitalsPolicy>,
 }
 
 impl Default for HeartbeatPolicy {
     fn default() -> Self {
         HeartbeatPolicy {
-            trusted_validators: Vec::new(),
+            trusted_vitals: Vec::new(),
             quorum: 1,
-            client_validator: None,
+            client_vitals: None,
             client_interval: 60,
-            validator: None,
+            vitals_service: None,
         }
     }
 }
@@ -505,17 +505,17 @@ impl Policy {
         );
         let heartbeat = &self.heartbeat;
         let mut client = Map::new();
-        if let Some(url) = &heartbeat.client_validator {
-            client.insert("validator".into(), json!(url));
+        if let Some(url) = &heartbeat.client_vitals {
+            client.insert("vitals".into(), json!(url));
         }
         client.insert("interval".into(), json!(human(heartbeat.client_interval)));
         let mut section = json!({
-            "trustedValidators": heartbeat.trusted_validators,
+            "vitals": heartbeat.trusted_vitals,
             "quorum": heartbeat.quorum,
             "client": client,
         });
-        if let Some(validator) = &heartbeat.validator {
-            section["validator"] = validator.to_json();
+        if let Some(vitals_service) = &heartbeat.vitals_service {
+            section["vitalsService"] = vitals_service.to_json();
         }
         out.insert("heartbeat".into(), section);
         let signing = &self.signing;
@@ -603,14 +603,14 @@ impl TierPolicy {
     }
 }
 
-impl ValidatorPolicy {
+impl VitalsPolicy {
     fn to_json(&self) -> Value {
         json!({
             "agents": self.agents,
             "acceptAnyDidKey": self.accept_any_did_key,
             "interval": human(self.interval),
             "maxMissed": self.max_missed,
-            "voucherValidity": human(self.voucher_validity),
+            "livePassValidity": human(self.live_pass_validity),
             "requireAudience": self.require_audience,
             "quorumMembers": self.quorum_members,
             "initialTrust": self.initial_trust,
@@ -1140,10 +1140,10 @@ impl<'s> Reader<'s> {
                 "accepting delegates needs trust.roots",
             );
         }
-        if heartbeat.quorum > heartbeat.trusted_validators.len().max(1) as u64 {
+        if heartbeat.quorum > heartbeat.trusted_vitals.len().max(1) as u64 {
             self.err(
                 "/heartbeat/quorum",
-                "quorum is larger than the number of trusted validators",
+                "quorum is larger than the number of trusted vitals services",
             );
         }
         if !self.errors.is_empty() {
@@ -1518,39 +1518,35 @@ impl<'s> Reader<'s> {
 
     fn heartbeat(&mut self, value: Option<&Json>) -> HeartbeatPolicy {
         let at = "/heartbeat";
-        let s = self.obj(
-            value,
-            at,
-            &["trustedValidators", "quorum", "client", "validator"],
-        );
+        let s = self.obj(value, at, &["vitals", "quorum", "client", "vitalsService"]);
         let d = HeartbeatPolicy::default();
         let client_at = "/heartbeat/client";
-        let client = self.obj(member(s, "client"), client_at, &["validator", "interval"]);
-        let mut client_validator = self.string(client, "validator", client_at, 2048);
-        if client_validator
+        let client = self.obj(member(s, "client"), client_at, &["vitals", "interval"]);
+        let mut client_vitals = self.string(client, "vitals", client_at, 2048);
+        if client_vitals
             .as_ref()
             .is_some_and(|url| !url.starts_with("http://") && !url.starts_with("https://"))
         {
             self.err(
-                "/heartbeat/client/validator",
+                "/heartbeat/client/vitals",
                 "must be an http:// or https:// URL",
             );
-            client_validator = None;
+            client_vitals = None;
         }
         let client_interval =
             self.seconds(client, "interval", client_at, d.client_interval, (1, DAY));
-        let validator = member(s, "validator").map(|value| self.validator(value));
+        let vitals_service = member(s, "vitalsService").map(|value| self.vitals_service(value));
         HeartbeatPolicy {
-            trusted_validators: self.dids(s, "trustedValidators", at, false, 16),
+            trusted_vitals: self.dids(s, "vitals", at, false, 16),
             quorum: self.integer(s, "quorum", at, d.quorum, (1, 16)),
-            client_validator,
+            client_vitals,
             client_interval,
-            validator,
+            vitals_service,
         }
     }
 
-    fn validator(&mut self, value: &Json) -> ValidatorPolicy {
-        let at = "/heartbeat/validator";
+    fn vitals_service(&mut self, value: &Json) -> VitalsPolicy {
+        let at = "/heartbeat/vitalsService";
         let s = self.obj(
             Some(value),
             at,
@@ -1559,7 +1555,7 @@ impl<'s> Reader<'s> {
                 "acceptAnyDidKey",
                 "interval",
                 "maxMissed",
-                "voucherValidity",
+                "livePassValidity",
                 "requireAudience",
                 "quorumMembers",
                 "initialTrust",
@@ -1570,12 +1566,12 @@ impl<'s> Reader<'s> {
                 "requireActionLeafHashes",
             ],
         );
-        let d = ValidatorPolicy::default();
+        let d = VitalsPolicy::default();
         let quorum_members = self.dids(s, "quorumMembers", at, false, 16);
         if matches!(member(s, "quorumMembers"), Some(Json::List(items)) if items.len() == 1) {
             self.err(
-                "/heartbeat/validator/quorumMembers",
-                "must name no validators, or 2 to 16",
+                "/heartbeat/vitalsService/quorumMembers",
+                "must name no vitals services, or 2 to 16",
             );
         }
         let mut scope = Vec::new();
@@ -1583,26 +1579,34 @@ impl<'s> Reader<'s> {
             scope.extend(self.name(item, &format!("{at}/scope/{i}")));
         }
         if matches!(member(s, "scope"), Some(Json::List(items)) if items.is_empty()) {
-            self.err("/heartbeat/validator/scope", "must name at least one scope");
+            self.err(
+                "/heartbeat/vitalsService/scope",
+                "must name at least one scope",
+            );
         }
         if scope.is_empty() {
             scope = d.scope;
         }
         let interval = self.seconds(s, "interval", at, d.interval, (1, DAY));
-        let voucher_validity =
-            self.seconds(s, "voucherValidity", at, d.voucher_validity, (1, 30 * DAY));
-        if voucher_validity < interval {
+        let live_pass_validity = self.seconds(
+            s,
+            "livePassValidity",
+            at,
+            d.live_pass_validity,
+            (1, 30 * DAY),
+        );
+        if live_pass_validity < interval {
             self.err(
-                "/heartbeat/validator/voucherValidity",
-                "a voucher must last at least one interval",
+                "/heartbeat/vitalsService/livePassValidity",
+                "a live pass must last at least one interval",
             );
         }
-        ValidatorPolicy {
+        VitalsPolicy {
             agents: self.dids(s, "agents", at, false, 100_000),
             accept_any_did_key: self.boolean(s, "acceptAnyDidKey", at, d.accept_any_did_key),
             interval,
             max_missed: self.integer(s, "maxMissed", at, d.max_missed, (0, 1000)),
-            voucher_validity,
+            live_pass_validity,
             require_audience: self.boolean(s, "requireAudience", at, d.require_audience),
             quorum_members,
             initial_trust: self.number(s, "initialTrust", at, d.initial_trust, 1, false),

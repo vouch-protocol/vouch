@@ -6429,7 +6429,7 @@
    "name": "order: freshness before registry",
    "by": "freshness",
    "beats": "registry",
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000024\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zqyG8HUniupyYP4LTU4Nzn9UHyDUyT4ps2bzSeA3yVUjbhn34Xq4o7EgGiiiS1SwLtUKNFwQ3SZEAMPHWoRjCxug\"}}",
    "call": {
     "action": "read",
@@ -6452,8 +6452,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

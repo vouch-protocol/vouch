@@ -1,6 +1,6 @@
 /**
  * OpenTelemetry spans (telemetry.ts), checked with the SDK's in-memory
- * exporter: one span per sign, verify, delegate, guard decision and voucher
+ * exporter: one span per sign, verify, delegate, guard decision and livePass
  * check, with the same vouch.* attributes as the Python SDK, and never the
  * call's arguments, the resource, keys or proofs.
  */
@@ -23,7 +23,7 @@ import {
   policyFromObject,
   telemetryEnabled,
   verify,
-  verifySessionVoucher,
+  verifyLivePass,
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
 
@@ -197,26 +197,26 @@ describe('telemetry', () => {
     }
   });
 
-  test('voucher checks are spans', () => {
+  test('live pass checks are spans', () => {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
     const multikey = encodeEd25519Public(ed25519RawPublicKey(publicKey)!);
-    const validator = `did:key:${multikey}`;
+    const vitals = `did:key:${multikey}`;
     const subject = 'did:web:agent.example.com';
     const from = new Date(Date.now() - 1000);
     const doc: Record<string, unknown> = {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
-      type: ['VerifiableCredential', 'SessionVoucher'],
-      issuer: validator,
+      type: ['VerifiableCredential', 'LivePass'],
+      issuer: vitals,
       validFrom: from.toISOString().replace(/\.\d{3}Z$/, 'Z'),
       validUntil: new Date(from.getTime() + 300_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
       credentialSubject: { id: subject, initialTrust: 1.0, decayLambda: 0.0001, sessionId: 'urn:uuid:s1' },
     };
-    doc.proof = buildProof(doc, { privateKey, verificationMethod: `${validator}#key-1`, created: from });
-    expect(verifySessionVoucher(doc, validator).ok).toBe(true);
+    doc.proof = buildProof(doc, { privateKey, verificationMethod: `${vitals}#key-1`, created: from });
+    expect(verifyLivePass(doc, vitals).ok).toBe(true);
     const other = crypto.generateKeyPairSync('ed25519');
     const otherDid = `did:key:${encodeEd25519Public(ed25519RawPublicKey(other.publicKey)!)}`;
-    expect(verifySessionVoucher(doc, otherDid).ok).toBe(false);
-    const [good, refused] = named('vouch.voucher.verify');
+    expect(verifyLivePass(doc, otherDid).ok).toBe(false);
+    const [good, refused] = named('vouch.live_pass.verify');
     expect(good.attributes['vouch.decision']).toBe('allow');
     expect(good.attributes['vouch.did']).toBe(subject);
     expect(good.attributes['vouch.heartbeat.session_id']).toBe('urn:uuid:s1');
@@ -225,7 +225,7 @@ describe('telemetry', () => {
 
   test.each([
     ['this credential was already used', 'this credential was already used'],
-    ['voucher_unverified:no validator key supplied', 'voucher_unverified'],
+    ['live_pass_unverified:no vitals service key supplied', 'live_pass_unverified'],
     ["the chain's starting point is not trusted: run `vouch trust did:web:evil.example`", "the chain's starting point is not trusted: run `vouch trust <did>`"],
     ['the credential is malformed (validFrom)', 'the credential is malformed'],
     ['\u0000binary', 'refused'],
@@ -350,19 +350,19 @@ describe('a refused call puts no caller text on a span', () => {
     expect(guarded.attributes['vouch.credential.id']).toBe('<credential>');
 
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-    const validator = `did:key:${encodeEd25519Public(ed25519RawPublicKey(publicKey)!)}`;
+    const vitals = `did:key:${encodeEd25519Public(ed25519RawPublicKey(publicKey)!)}`;
     const from = new Date(Date.now() - 1000);
     const doc: Record<string, unknown> = {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
-      type: ['VerifiableCredential', 'SessionVoucher'],
-      issuer: validator,
+      type: ['VerifiableCredential', 'LivePass'],
+      issuer: vitals,
       validFrom: from.toISOString().replace(/\.\d{3}Z$/, 'Z'),
       validUntil: new Date(from.getTime() + 300_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
       credentialSubject: { id: 'did:web:agent.example.com', initialTrust: 1.0, decayLambda: 0.0001, sessionId: 'sess\nforged' + 'D'.repeat(300) },
     };
-    doc.proof = buildProof(doc, { privateKey, verificationMethod: `${validator}#key-1`, created: from });
-    expect(verifySessionVoucher(doc, validator).ok).toBe(true);
-    const [checked] = named('vouch.voucher.verify');
+    doc.proof = buildProof(doc, { privateKey, verificationMethod: `${vitals}#key-1`, created: from });
+    expect(verifyLivePass(doc, vitals).ok).toBe(true);
+    const [checked] = named('vouch.live_pass.verify');
     expect(checked.attributes['vouch.heartbeat.session_id']).toBe('<session>');
     expect(everything()).not.toContain('forged');
   });

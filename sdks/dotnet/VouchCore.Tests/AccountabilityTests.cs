@@ -48,7 +48,7 @@ public class AccountabilityTests
         var names = new Dictionary<string, string>
         {
             ["audit_trails"] = "auditTrails", ["audit_heads"] = "auditHeads", ["audit_head_key"] = "auditHeadKey",
-            ["flight_recorders"] = "flightRecorders", ["validator_dirs"] = "validatorDirs", ["log_public_key"] = "logPublicKey",
+            ["flight_recorders"] = "flightRecorders", ["vitals_dirs"] = "vitalsDirs", ["live_passes"] = "livePasses", ["log_public_key"] = "logPublicKey",
         };
         foreach (var item in vector["cases"]!.AsArray())
         {

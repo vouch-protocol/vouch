@@ -986,8 +986,8 @@
    }
   },
   {
-   "name": "a session voucher",
-   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":{\"type\":[\"SessionVoucher\"],\"n\":1}}}",
+   "name": "a live pass",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/live-pass\":{\"type\":[\"LivePass\"],\"n\":1}}}",
    "resource": null,
    "amount": null,
    "schemaDefaults": {},
@@ -996,9 +996,9 @@
     "call": {
      "action": "read",
      "resource": "{}",
-     "sessionVoucher": {
+     "livePass": {
       "type": [
-       "SessionVoucher"
+       "LivePass"
       ],
       "n": 1
      },
@@ -1009,8 +1009,8 @@
    }
   },
   {
-   "name": "a list of session vouchers",
-   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":[{\"n\":1},{\"n\":2}]}}",
+   "name": "a list of live passes",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/live-pass\":[{\"n\":1},{\"n\":2}]}}",
    "resource": null,
    "amount": null,
    "schemaDefaults": {},
@@ -1019,7 +1019,7 @@
     "call": {
      "action": "read",
      "resource": "{}",
-     "sessionVoucher": [
+     "livePass": [
       {
        "n": 1
       },
@@ -1034,8 +1034,8 @@
    }
   },
   {
-   "name": "a session voucher that is null is none",
-   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":null}}",
+   "name": "a live pass that is null is none",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/live-pass\":null}}",
    "resource": null,
    "amount": null,
    "schemaDefaults": {},
@@ -1051,8 +1051,8 @@
    }
   },
   {
-   "name": "a session voucher that is text goes on, to be refused",
-   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":\"live\"}}",
+   "name": "a live pass that is text goes on, to be refused",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/live-pass\":\"live\"}}",
    "resource": null,
    "amount": null,
    "schemaDefaults": {},
@@ -1061,7 +1061,7 @@
     "call": {
      "action": "read",
      "resource": "{}",
-     "sessionVoucher": "live",
+     "livePass": "live",
      "logResource": null,
      "logArgs": "args=sha256:44136fa355b3678a"
     },

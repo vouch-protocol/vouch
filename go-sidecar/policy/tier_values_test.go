@@ -7,7 +7,7 @@ import "testing"
 // written "0s" stays exactly zero all the way to the guard.
 func TestTierDefaultsAndExplicitZeros(t *testing.T) {
 	doc := `{"version":1,"target":"api.example","trust":{"issuers":["did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"]},
-"heartbeat":{"trustedValidators":["did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"]},
+"heartbeat":{"vitals":["did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"]},
 "credential":{"clockSkew":"0s"},
 "freshness":{"tiers":{"critical":{"requireSession":true,"statusMaxAge":"0s","intentSealMaxAge":"60s"},"sensitive":{"intentSealMaxAge":null}}}}`
 	p, err := Parse([]byte(doc), "test", func(string) string { return "" })

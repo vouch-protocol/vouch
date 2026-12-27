@@ -399,8 +399,8 @@ int main(int argc, char **argv) {
     ok("authority state digest refuses a key named twice", doubled == NULL && err != NULL);
     vouch_string_free(err);
     err = NULL;
-    char *lone = vouch_voucher_authority("{\"credentialSubject\":{\"authorityEpoch\":42}}", &err);
-    ok("a voucher's lone authorityEpoch counts as no authority",
+    char *lone = vouch_live_pass_authority("{\"credentialSubject\":{\"authorityEpoch\":42}}", &err);
+    ok("a live pass's lone authorityEpoch counts as no authority",
        lone && strcmp(lone, "{\"authority\":null,\"problem\":null}") == 0);
     vouch_string_free(lone);
     vouch_string_free(err);

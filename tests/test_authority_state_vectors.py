@@ -71,7 +71,7 @@ def test_freshness_cases_match():
             with pytest.raises(ValueError):
                 evaluate_authority_freshness(
                     tier=case["tier"],
-                    voucher_epoch=case["voucher_epoch"],
+                    live_pass_epoch=case["live_pass_epoch"],
                     last_seen_epoch=case["last_seen_epoch"],
                     current_status=case["current_status"],
                     live_cosign_ok=case["live_cosign_ok"],
@@ -79,7 +79,7 @@ def test_freshness_cases_match():
             continue
         verdict = evaluate_authority_freshness(
             tier=case["tier"],
-            voucher_epoch=case["voucher_epoch"],
+            live_pass_epoch=case["live_pass_epoch"],
             last_seen_epoch=case["last_seen_epoch"],
             current_status=case["current_status"],
             live_cosign_ok=case["live_cosign_ok"],

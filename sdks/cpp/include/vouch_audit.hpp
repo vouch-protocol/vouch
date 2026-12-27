@@ -144,7 +144,7 @@ inline std::string accountability_pointer(const std::string& params_json) {
   return detail::rule_call(vouch_accountability_rules, "accountabilityPointer", params_json);
 }
 
-// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "validatorDirs"?, "vouchers"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
+// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
 inline std::string build_history(const std::string& params_json) {
   return detail::rule_call(vouch_trail_file, "history", params_json);
 }

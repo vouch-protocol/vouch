@@ -24,9 +24,9 @@ The steps, in order. The first failure wins.
    older than the tier allows).
 7. Check the verified values again (steps 3 and 4), and ask the rules again
    with the verified issuer.
-8. The tier's freshness checks: session voucher, trust threshold, authority.
+8. The tier's freshness checks: live pass, trust threshold, authority.
 9. Read the clock again, since looking things up takes time: a credential,
-   grant, status list, session voucher, authority state, intent seal or
+   grant, status list, live pass, authority state, intent seal or
    workspace binding that ended meanwhile is refused.
    Mark the credential used, last: one atomic check-and-mark. Then read the
    clock once more, since the store takes time too.
@@ -258,7 +258,7 @@ class Call:
         published documents such as A2A cards).
       tier: the consequence tier; None means the allowing rule's, else the
         policy's default.
-      session_voucher: a SessionVoucher that came with the call.
+      live_pass: a LivePass that came with the call.
       log_resource: what the decision log line shows for what the call acts
         on. A refused line shows its digest. With ``log_args`` set, None
         means the line shows the arguments' digest alone.
@@ -304,7 +304,7 @@ class Call:
     transport: str = "function"
     consume: bool = True
     tier: Optional[str] = None
-    session_voucher: Optional[Any] = None
+    live_pass: Optional[Any] = None
     log_resource: Optional[str] = None
     resource_error: Optional[str] = None
     peer_spiffe_id: Optional[str] = None
@@ -494,7 +494,7 @@ class Guard:
         the ``authority_source`` serves epochs: it has an ``epoch`` method
         (used as ``epochs``), or the policy writes a tier that checks the
         epoch (then ``epochs`` is the ``last_seen_epoch`` the source gives
-        for a DID asked with no voucher). Otherwise it runs only when
+        for a DID asked with no live pass). Otherwise it runs only when
         ``epochs`` is given, so a guard that verifies offline with nothing
         live needs nothing.
       audit: where the guard records each decision (new in 4.5.0). By
@@ -602,7 +602,7 @@ class Guard:
                 "credentials it accepts"
             )
         self._store = replay_store
-        self._validator_keys = _validator_keys(policy)
+        self._vitals_keys = _vitals_keys(policy)
         # The agents and grants this server revoked for itself. A list that
         # cannot be used stops the start; later it refuses every call.
         self._revoked = RevokedList.of(policy)
@@ -1003,13 +1003,13 @@ class Guard:
         session = {
             "tier_name": tier,
             "tier": p.freshness.tier(tier),
-            "voucher": call.session_voucher,
+            "live_pass": call.live_pass,
             "issuer": passport.iss,
             "issuer_key": (
                 verified_key if verified_key is not None else self._issuer_key(passport.iss)
             ),
             "passport": passport,
-            "validator_keys": self._validator_keys,
+            "vitals_keys": self._vitals_keys,
             "quorum": p.heartbeat.quorum,
             "revoked_list": listed,
             "clock_skew": p.credential.clock_skew,
@@ -1019,8 +1019,8 @@ class Guard:
         facts: List[Any] = []
         counting = that_counts(self._authority_source, listed)
 
-        def record_authority(issuer: str, voucher: Any) -> Any:
-            facts.append(counting(issuer, voucher))
+        def record_authority(issuer: str, live_pass: Any) -> Any:
+            facts.append(counting(issuer, live_pass))
             return facts[-1]
 
         problem2 = freshness_refusal(
@@ -1115,7 +1115,7 @@ class Guard:
 
         def late() -> Optional[Decision]:
             """The look-ups take time, and so do the hook and the store: a
-            credential, grant, status list, session voucher, authority state,
+            credential, grant, status list, live pass, authority state,
             intent seal or workspace binding that ended meanwhile no longer
             counts. Nothing is fetched again."""
             ended = self._ended(credential)
@@ -1127,7 +1127,7 @@ class Guard:
             if stopped is not None:
                 return _with(_verify_refusal(stopped), note=NOTE_LIST_ENDED)
             problem5: Optional[Tuple[str, Optional[str]]] = None
-            if facts or call.session_voucher is not None:
+            if facts or call.live_pass is not None:
                 again = facts[0] if facts else None
                 problem5 = freshness_refusal(
                     **session,
@@ -1981,8 +1981,8 @@ class _ThatCounts:
     def _is_revoked(self, did: str) -> bool:
         return self._listed is not None and refused_by(self._listed, {"issuer": did}) is not None
 
-    def __call__(self, issuer: str, voucher: Any) -> Any:
-        return self._ask(self._source, issuer, voucher)
+    def __call__(self, issuer: str, live_pass: Any) -> Any:
+        return self._ask(self._source, issuer, live_pass)
 
     def epoch(self, did: str) -> Any:
         return self._ask(self._source.epoch, did)
@@ -2036,10 +2036,10 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
                 f'freshness tier "{tier}" checks authority state but this component has no '
                 "authority source"
             )
-    if not policy.heartbeat.trusted_validators:
+    if not policy.heartbeat.trusted_vitals:
         for tier in policy.freshness.needs_session():
             raise PolicyError(
-                f'freshness tier "{tier}" requires a session but heartbeat.trustedValidators is empty'
+                f'freshness tier "{tier}" requires a session but heartbeat.vitals is empty'
             )
 
 
@@ -2052,11 +2052,11 @@ def _checks_epochs(policy: Policy) -> bool:
     )
 
 
-def _validator_keys(policy: Policy) -> Dict[str, Any]:
-    """``{validator DID: key}`` for the trusted validators: a pinned key, or
+def _vitals_keys(policy: Policy) -> Dict[str, Any]:
+    """``{vitals DID: key}`` for the trusted vitals services: a pinned key, or
     the key a did:key carries."""
     keys: Dict[str, Any] = {}
-    for did in policy.heartbeat.trusted_validators:
+    for did in policy.heartbeat.trusted_vitals:
         pinned = policy.trust.keys.get(did)
         if pinned is not None:
             from vouch.crypto.ed25519_check import public_key_from_bytes
@@ -2068,14 +2068,10 @@ def _validator_keys(policy: Policy) -> Dict[str, Any]:
 
             key = _resolve_did_key(did)
             if key is None:
-                raise PolicyError(
-                    f"heartbeat.trustedValidators: {did[:80]} is not a usable did:key"
-                )
+                raise PolicyError(f"heartbeat.vitals: {did[:80]} is not a usable did:key")
             keys[did] = key
         else:
-            raise PolicyError(
-                f"heartbeat.trustedValidators: {did[:80]} has no key; pin it in trust.keys"
-            )
+            raise PolicyError(f"heartbeat.vitals: {did[:80]} has no key; pin it in trust.keys")
     return keys
 
 

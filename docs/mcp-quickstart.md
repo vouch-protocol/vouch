@@ -109,7 +109,7 @@ You'll see its tools. These are the ones most people use:
 - **decode_did** - Decode a DID key / Multikey and report its algorithm
 - **delegate** - Issue a narrowed sub-delegation grant to a worker agent (pass `parent` and `to` to hand on a grant you hold; it returns the grant chain to give the worker)
 - **check_action** - Decide whether a DID may take one action on one resource under the policy's rules
-- **check_trust** - Recompute a session voucher's decayed trust vs a threshold
+- **check_trust** - Recompute a live pass's decayed trust vs a threshold
 - **disclose_ai_origin** - Sign a disclosure that content is AI-generated
 - **reputation** - Compute an agent's reputation from its outcome history
 - **attribute** - Attribute authorship from a signed attribution manifest

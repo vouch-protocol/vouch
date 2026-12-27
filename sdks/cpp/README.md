@@ -89,7 +89,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 
 `vouch::RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `vouch::RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
 
-`vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and session voucher check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
+`vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and live pass check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
 ## Stop an agent from code (new in 4.5.0)
 

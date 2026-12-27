@@ -287,14 +287,14 @@ def main() -> None:
     signed = dict(unsigned)
     signed["proof"] = proof
 
-    # The collapse rule. Each case is (tier, voucher_epoch, last_seen_epoch,
+    # The collapse rule. Each case is (tier, live_pass_epoch, last_seen_epoch,
     # current_status, live_cosign_ok) -> (allow, reason). A verifier in any
     # language must reach the same verdict.
     freshness_cases = [
         {
             "name": "routine_ignores_stale_epoch",
             "tier": "routine",
-            "voucher_epoch": 5,
+            "live_pass_epoch": 5,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": None,
@@ -303,7 +303,7 @@ def main() -> None:
         {
             "name": "sensitive_allows_current_epoch",
             "tier": "sensitive",
-            "voucher_epoch": 9,
+            "live_pass_epoch": 9,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": None,
@@ -312,17 +312,17 @@ def main() -> None:
         {
             "name": "sensitive_rejects_stale_epoch",
             "tier": "sensitive",
-            "voucher_epoch": 5,
+            "live_pass_epoch": 5,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": None,
             "expected_allow": False,
-            "expected_reason": "authority_epoch_stale:seen=9,voucher=5",
+            "expected_reason": "authority_epoch_stale:seen=9,live_pass=5",
         },
         {
             "name": "suspended_status_fails_closed",
             "tier": "sensitive",
-            "voucher_epoch": 9,
+            "live_pass_epoch": 9,
             "last_seen_epoch": 9,
             "current_status": "suspended",
             "live_cosign_ok": None,
@@ -332,29 +332,29 @@ def main() -> None:
         {
             # An absent epoch renders as "?" in every language, so this reason
             # code is byte-identical across Python, Rust, TypeScript, and Go.
-            "name": "sensitive_rejects_unknown_voucher_epoch",
+            "name": "sensitive_rejects_unknown_live_pass_epoch",
             "tier": "sensitive",
-            "voucher_epoch": None,
+            "live_pass_epoch": None,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": None,
             "expected_allow": False,
-            "expected_reason": "authority_epoch_unknown:voucher=?,seen=9",
+            "expected_reason": "authority_epoch_unknown:live_pass=?,seen=9",
         },
         {
             "name": "sensitive_rejects_unknown_last_seen_epoch",
             "tier": "sensitive",
-            "voucher_epoch": 5,
+            "live_pass_epoch": 5,
             "last_seen_epoch": None,
             "current_status": None,
             "live_cosign_ok": None,
             "expected_allow": False,
-            "expected_reason": "authority_epoch_unknown:voucher=5,seen=?",
+            "expected_reason": "authority_epoch_unknown:live_pass=5,seen=?",
         },
         {
             "name": "critical_requires_live_cosign",
             "tier": "critical",
-            "voucher_epoch": 9,
+            "live_pass_epoch": 9,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": None,
@@ -364,7 +364,7 @@ def main() -> None:
         {
             "name": "critical_allows_with_live_cosign",
             "tier": "critical",
-            "voucher_epoch": 9,
+            "live_pass_epoch": 9,
             "last_seen_epoch": 9,
             "current_status": None,
             "live_cosign_ok": True,
@@ -378,16 +378,16 @@ def main() -> None:
     # WASM bindings refuse them in their own tests.
     from vouch.status.authority import evaluate_authority_freshness
 
-    for name, tier, voucher, seen in [
-        ("voucher_epoch_negative", "sensitive", -1, 5),
+    for name, tier, live_pass, seen in [
+        ("live_pass_epoch_negative", "sensitive", -1, 5),
         ("last_seen_epoch_negative", "sensitive", 5, -1),
-        ("voucher_epoch_two_pow_53", "sensitive", 9007199254740992, 5),
+        ("live_pass_epoch_two_pow_53", "sensitive", 9007199254740992, 5),
         ("last_seen_epoch_two_pow_53", "critical", 5, 9007199254740992),
-        ("routine_voucher_epoch_negative", "routine", -1, 5),
+        ("routine_live_pass_epoch_negative", "routine", -1, 5),
         ("routine_last_seen_epoch_two_pow_53", "routine", 5, 9007199254740992),
     ]:
         try:
-            evaluate_authority_freshness(tier=tier, voucher_epoch=voucher, last_seen_epoch=seen)
+            evaluate_authority_freshness(tier=tier, live_pass_epoch=live_pass, last_seen_epoch=seen)
         except ValueError:
             pass
         else:
@@ -396,7 +396,7 @@ def main() -> None:
             {
                 "name": f"out_of_range_{name}",
                 "tier": tier,
-                "voucher_epoch": voucher,
+                "live_pass_epoch": live_pass,
                 "last_seen_epoch": seen,
                 "current_status": None,
                 "live_cosign_ok": None,
@@ -467,7 +467,7 @@ def main() -> None:
         },
         "freshness": {
             "description": (
-                "evaluate_authority_freshness(tier, voucher_epoch, "
+                "evaluate_authority_freshness(tier, live_pass_epoch, "
                 "last_seen_epoch, current_status, live_cosign_ok) -> "
                 "(allow, reason); a case with expected_error true must be refused "
                 "with an error, not given a verdict"

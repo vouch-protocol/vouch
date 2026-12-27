@@ -136,41 +136,41 @@ final class TrustTests: XCTestCase {
         XCTAssertEqual(try other.encode(), try text(shared, "expected_encoded_list"))
     }
 
-    func testVouchersMatchTheReference() throws {
-        let v = try at(load("trust-wrappers"), "voucher")
+    func testLivePassesMatchTheReference() throws {
+        let v = try at(load("trust-wrappers"), "livePass")
         for c in try list(v, "cases") {
             let key = try text(c, "key")
-            let got = try SessionVoucher.verify(
-                at(c, "voucher").text, validatorKey: key.isEmpty ? nil : key,
+            let got = try LivePass.verify(
+                at(c, "livePass").text, vitalsKey: key.isEmpty ? nil : key,
                 at: ProtocolTime.parseProtocolTime(text(c, "now")).date)
             guard case .bool(let ok) = try at(c, "ok") else { return XCTFail() }
             let name = try text(c, "name")
-            XCTAssertEqual(got, SessionVoucher.Check(ok: ok, reason: try text(c, "reason")), name)
+            XCTAssertEqual(got, LivePass.Check(ok: ok, reason: try text(c, "reason")), name)
         }
         let q = try at(v, "quorum")
-        let dids = try XCTUnwrap(at(q, "validators").strings)
-        let voucher = try at(q, "voucher").text
+        let dids = try XCTUnwrap(at(q, "vitals").strings)
+        let livePass = try at(q, "livePass").text
         let now = try ProtocolTime.parseProtocolTime(text(q, "now")).date
         XCTAssertEqual(
-            try SessionVoucher.verifyQuorum(voucher, validators: dids, threshold: 2, at: now),
-            SessionVoucher.Check(ok: false, reason: try text(q, "reason")))
-        XCTAssertTrue(try SessionVoucher.verifyQuorum(voucher, validators: dids, threshold: 1, at: now).ok)
+            try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 2, at: now),
+            LivePass.Check(ok: false, reason: try text(q, "reason")))
+        XCTAssertTrue(try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 1, at: now).ok)
         refuses("threshold must be a whole number from 1 to 2") {
-            _ = try SessionVoucher.verifyQuorum(voucher, validators: dids, threshold: 3)
+            _ = try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 3)
         }
         XCTAssertEqual(
-            try SessionVoucher.verify("{", validatorKey: dids[0]).reason, "voucher_malformed:not plain JSON")
+            try LivePass.verify("{", vitalsKey: dids[0]).reason, "live_pass_malformed:not plain JSON")
 
         let t = try at(v, "trust")
-        let trust = try SessionVoucher.evaluateTrust(
-            at(t, "voucher").text, threshold: 0.5, at: ProtocolTime.parseProtocolTime(text(t, "now")).date)
+        let trust = try LivePass.evaluateTrust(
+            at(t, "livePass").text, threshold: 0.5, at: ProtocolTime.parseProtocolTime(text(t, "now")).date)
         guard case .number(let want) = try at(t, "trust"), case .bool(let passed) = try at(t, "passed") else {
             return XCTFail()
         }
         XCTAssertEqual(trust.trust, try XCTUnwrap(Double(want)), accuracy: 1e-12)
         XCTAssertEqual(trust.passed, passed)
-        XCTAssertThrowsError(try SessionVoucher.evaluateTrust("{}", threshold: 0.5))
-        XCTAssertThrowsError(try SessionVoucher.evaluateTrust(at(t, "voucher").text, threshold: -1))
+        XCTAssertThrowsError(try LivePass.evaluateTrust("{}", threshold: 0.5))
+        XCTAssertThrowsError(try LivePass.evaluateTrust(at(t, "livePass").text, threshold: -1))
     }
 
     func testNarrowingGivesTheSharedVerdicts() throws {

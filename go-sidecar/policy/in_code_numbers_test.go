@@ -20,8 +20,8 @@ func TestANumberAFileCannotHoldIsRefusedInADocumentBuiltInCode(t *testing.T) {
 	tier := func(v float64) map[string]interface{} {
 		return map[string]interface{}{"tiers": map[string]interface{}{"sensitive": map[string]interface{}{"trustThreshold": v}}}
 	}
-	validator := func(key string, v float64) map[string]interface{} {
-		return map[string]interface{}{"validator": map[string]interface{}{key: v}}
+	vitals := func(key string, v float64) map[string]interface{} {
+		return map[string]interface{}{"vitalsService": map[string]interface{}{key: v}}
 	}
 	cases := []struct {
 		name, key string
@@ -31,10 +31,10 @@ func TestANumberAFileCannotHoldIsRefusedInADocumentBuiltInCode(t *testing.T) {
 		{"trustThreshold NaN", "freshness", tier(math.NaN()), "/freshness/tiers/sensitive/trustThreshold: must be a number"},
 		{"trustThreshold +Inf", "freshness", tier(math.Inf(1)), "/freshness/tiers/sensitive/trustThreshold: must be between"},
 		{"trustThreshold -Inf", "freshness", tier(math.Inf(-1)), "/freshness/tiers/sensitive/trustThreshold: must be between"},
-		{"initialTrust NaN", "heartbeat", validator("initialTrust", math.NaN()), "/heartbeat/validator/initialTrust: must be a number"},
-		{"decayLambda NaN", "heartbeat", validator("decayLambda", math.NaN()), "/heartbeat/validator/decayLambda: must be a number"},
-		{"maxMissed NaN", "heartbeat", validator("maxMissed", math.NaN()), "/heartbeat/validator/maxMissed: must be an integer"},
-		{"maxMissed +Inf", "heartbeat", validator("maxMissed", math.Inf(1)), "/heartbeat/validator/maxMissed: must be an integer"},
+		{"initialTrust NaN", "heartbeat", vitals("initialTrust", math.NaN()), "/heartbeat/vitalsService/initialTrust: must be a number"},
+		{"decayLambda NaN", "heartbeat", vitals("decayLambda", math.NaN()), "/heartbeat/vitalsService/decayLambda: must be a number"},
+		{"maxMissed NaN", "heartbeat", vitals("maxMissed", math.NaN()), "/heartbeat/vitalsService/maxMissed: must be an integer"},
+		{"maxMissed +Inf", "heartbeat", vitals("maxMissed", math.Inf(1)), "/heartbeat/vitalsService/maxMissed: must be an integer"},
 		{"maxBytes NaN", "credential", map[string]interface{}{"maxBytes": math.NaN()}, "/credential/maxBytes: must be an integer"},
 	}
 	for _, c := range cases {

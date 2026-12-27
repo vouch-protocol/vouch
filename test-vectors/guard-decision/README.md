@@ -29,7 +29,7 @@ Each entry of `cases` stands alone.
 | `languages`, `why` | The languages the case is for, and why not the others. Without them it is for every language. Report a case you leave out, with its `why`. |
 | `policy` | The policy file's text. |
 | `credential` | The credential as it was received: text, or null when none came. |
-| `call` | The call: `action`, `resource`, and when given `target`, `tier`, `amount`, `consume` (true when left out), `sessionVoucher`, `resourceAsSent`, `resourceError`, `peerSpiffeId`. `resource` is null when it could not be made: `resourceError` says why. |
+| `call` | The call: `action`, `resource`, and when given `target`, `tier`, `amount`, `consume` (true when left out), `livePass`, `resourceAsSent`, `resourceError`, `peerSpiffeId`. `resource` is null when it could not be made: `resourceError` says why. |
 | `now` | The time. |
 | `revokedList` | The text of this server's own revoked list. Null: there is none. Empty: it cannot be read. |
 | `can` | What this host can be asked for. A thing it cannot be asked for counts as one that could not be fetched. |
@@ -52,7 +52,7 @@ Each entry of `cases` stands alone.
 | `logs` | DID | `{"text": the did:webvh log, "seen": version}`. `seen` is the newest version of this DID that the host has accepted before, or null |
 | `statusLists` | URL | the signed status list, or `{"kept": true, "list": the list}` for one the host had kept from before |
 | `freshStatusLists` | URL | a kept list, fetched again. It is asked for when the kept one cannot be used, and `can` does not name it |
-| `authority` | DID | the authority facts: `lastSeenEpoch`, `currentStatus`, `liveCosignOk`, `state`, `trustedAuthorities`, `voucherEpoch`, `equivocations`, `equivocationKeys`. `lastSeenEpoch` is a number, or `{"by": {...}}` as in `epochs` |
+| `authority` | DID | the authority facts: `lastSeenEpoch`, `currentStatus`, `liveCosignOk`, `state`, `trustedAuthorities`, `livePassEpoch`, `equivocations`, `equivocationKeys`. `lastSeenEpoch` is a number, or `{"by": {...}}` as in `epochs` |
 | `lastPulse` | DID | `{"at": time}`, and `{"at": null}` when there was no pulse |
 | `epochs` | DID | `{"by": {authority DID: number}}`: what each authority said. The highest one counts, without those from an authority on this server's own revoked list. A host that names no authority says `{"epoch": number}`, and `{"epoch": null}` when it knows none |
 

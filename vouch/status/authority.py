@@ -4,9 +4,9 @@ Authority Freshness: state change as a first-class input to trust freshness.
 Time-decay trust (`vouch.heartbeat.trust`, Specification §11.5) answers the
 question "how long ago was this trust established". That is necessary but not
 sufficient for a high-consequence agent. A treasury or trading agent can hold a
-SessionVoucher whose decayed trust is still comfortably above threshold at the
+LivePass whose decayed trust is still comfortably above threshold at the
 instant its mandate is suspended for fraud. Pure elapsed-time freshness keeps
-accepting that voucher until it decays or its ~5 minute revocation cache
+accepting that live pass until it decays or its ~5 minute revocation cache
 refreshes. Authority Freshness closes that window.
 
 The freshness of an action is treated as a function of three inputs, not one:
@@ -29,7 +29,7 @@ This module ships four pieces:
    `verify_authority_state`. It carries `authorityEpoch` and `status`, signed by
    the authority's DID.
 2. The collapse rule: `evaluate_authority_freshness`. For a consequence tier
-   that requires state-freshness, a voucher minted under an epoch older than the
+   that requires state-freshness, a live pass minted under an epoch older than the
    highest epoch the verifier has seen for that authority is REJECTED, even when
    its time-decay trust still passes. The window has collapsed to now.
 3. The zero-tolerance tier: for `critical` actions the verifier does not trust
@@ -112,7 +112,7 @@ DEFAULT_COSIGN_MAX_AGE_SECONDS = 30
 AUTHORITY_STATE_MISSING = "authority_state_missing"
 AUTHORITY_STATE_DIGEST_MISMATCH = "authority_state_digest_mismatch"
 AUTHORITY_ISSUER_UNTRUSTED = "authority_issuer_untrusted"
-# The largest AuthorityState a heartbeat carries or a validator takes (JCS
+# The largest AuthorityState a heartbeat carries or a vitals service takes (JCS
 # bytes).
 MAX_AUTHORITY_STATE_BYTES = 8192
 
@@ -306,7 +306,7 @@ def parse_authority_state_text(text: Union[str, bytes]) -> Any:
 
 def authority_state_digest(credential: Union[Dict[str, Any], str]) -> str:
     """The content digest of an AuthorityState: what a heartbeat signs as
-    `authorityStateDigest` and a SessionVoucher records.
+    `authorityStateDigest` and a LivePass records.
 
     ``"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))`` over the
     credential without its `proof`, the same encoding as
@@ -488,7 +488,7 @@ class FreshnessRule:
     """How a consequence tier treats authority state.
 
     Attributes:
-      enforce_epoch: Reject a voucher minted under an epoch older than the
+      enforce_epoch: Reject a live pass minted under an epoch older than the
         highest epoch the verifier has verified for the authority.
       require_live_cosign: Do not trust any cached epoch; require a live M-of-N
         co-sign read at action time.
@@ -521,7 +521,7 @@ class AuthorityFreshnessVerdict:
       tier: The consequence tier evaluated against (unknown tiers coerce to
         `critical`).
       reason: A structured, stable reason code, suitable for an audit log
-        (e.g., "authority_epoch_stale:seen=7,voucher=5").
+        (e.g., "authority_epoch_stale:seen=7,live_pass=5").
     """
 
     allow: bool
@@ -532,7 +532,7 @@ class AuthorityFreshnessVerdict:
 def evaluate_authority_freshness(
     *,
     tier: str,
-    voucher_epoch: Optional[int],
+    live_pass_epoch: Optional[int],
     last_seen_epoch: Optional[int],
     current_status: Optional[str] = None,
     live_cosign_ok: Optional[bool] = None,
@@ -544,8 +544,8 @@ def evaluate_authority_freshness(
     Args:
       tier: One of `routine`, `sensitive`, `critical`. An unknown tier coerces
         to `critical` (fail-closed).
-      voucher_epoch: The `authorityEpoch` the caller's SessionVoucher (or
-        heartbeat) was minted under, or None if the voucher carries no epoch.
+      live_pass_epoch: The `authorityEpoch` the caller's LivePass (or
+        heartbeat) was minted under, or None if the live pass carries no epoch.
       last_seen_epoch: The highest epoch the verifier has verified for this
         authority, from a verified AuthorityState (`verify_authority_state`).
         None if the verifier has never seen an epoch for this authority.
@@ -559,9 +559,9 @@ def evaluate_authority_freshness(
         AUTHORITY_FRESHNESS_POLICY.
 
     Raises:
-      ValueError: `voucher_epoch` or `last_seen_epoch` is given but is not a
+      ValueError: `live_pass_epoch` or `last_seen_epoch` is given but is not a
         whole number from 0 to 2^53 - 1 (the same range every binding takes).
-        The guard (vouch.guard) never passes an out-of-range voucher
+        The guard (vouch.guard) never passes an out-of-range live pass
         epoch on: it refuses the call with `authority_epoch_unknown` instead.
         An out-of-range `last_seen_epoch` is the verifier's own record, so it
         raises there too.
@@ -571,18 +571,18 @@ def evaluate_authority_freshness(
         tier == routine                               -> ALLOW (time-decay only)
         current_status known and not active           -> DENY  authority_status_not_active
         require_live_cosign and not live_cosign_ok    -> DENY  live_cosign_required
-        enforce_epoch, voucher_epoch < last_seen      -> DENY  authority_epoch_stale
+        enforce_epoch, live_pass_epoch < last_seen      -> DENY  authority_epoch_stale
         enforce_epoch, epoch unavailable              -> DENY  authority_epoch_unknown
         otherwise                                     -> ALLOW
     """
     from vouch._corecall import CoreError, call, message
 
-    for name, value in (("voucher_epoch", voucher_epoch), ("last_seen_epoch", last_seen_epoch)):
+    for name, value in (("live_pass_epoch", live_pass_epoch), ("last_seen_epoch", last_seen_epoch)):
         if value is not None and not _is_epoch(value):
             raise ValueError(f"{name} must be a whole number from 0 to 2^53 - 1")
     request: Dict[str, Any] = {
         "tier": tier,
-        "voucherEpoch": voucher_epoch,
+        "livePassEpoch": live_pass_epoch,
         "lastSeenEpoch": last_seen_epoch,
         "currentStatus": current_status,
         "liveCosignOk": live_cosign_ok,
@@ -820,7 +820,7 @@ class AuthorityEpochs:
 
     Give it to a guard as its authority source
     (``Guard(policy, authority_source=epochs)``). The guard's tiers then
-    compare a session voucher's epoch with the highest one here, and its
+    compare a live pass's epoch with the highest one here, and its
     grant-epoch check compares each grant's ``intent.delegateeEpoch`` with
     :meth:`epoch` (strict equality). To end a delegate's grants, the
     authority signs the delegate's next state (:func:`sign_authority_state`)
@@ -878,13 +878,13 @@ class AuthorityEpochs:
         counts = [e for by, e in said.items() if left_out is None or not left_out(by)]
         return max(counts, default=None)
 
-    def __call__(self, issuer: str, voucher: Any) -> Any:
+    def __call__(self, issuer: str, live_pass: Any) -> Any:
         """The guard's authority facts for ``issuer``: its highest epoch, the
-        state the voucher records (by ``authorityStateDigest``), and the
+        state the live pass records (by ``authorityStateDigest``), and the
         trusted authorities."""
         from vouch.guard._freshness import AuthorityFacts
 
-        subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
+        subject = live_pass.get("credentialSubject") if isinstance(live_pass, dict) else None
         digest = subject.get("authorityStateDigest") if isinstance(subject, dict) else None
         with self._lock:
             state = self._states.get(digest) if isinstance(digest, str) else None

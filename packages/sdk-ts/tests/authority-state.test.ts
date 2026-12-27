@@ -36,7 +36,7 @@ import { buildProof } from '../src/data-integrity';
 interface FreshnessCase {
   name: string;
   tier: string;
-  voucher_epoch: number | null;
+  live_pass_epoch: number | null;
   last_seen_epoch: number | null;
   current_status: string | null;
   live_cosign_ok: boolean | null;
@@ -174,7 +174,7 @@ describe('AuthorityState interop vector', () => {
       const run = () =>
         evaluateAuthorityFreshness(
           c.tier,
-          c.voucher_epoch,
+          c.live_pass_epoch,
           c.last_seen_epoch,
           c.current_status,
           c.live_cosign_ok
@@ -243,7 +243,7 @@ describe('AuthorityState unit behavior', () => {
   it('sensitive tier rejects a stale epoch', () => {
     const v = evaluateAuthorityFreshness(CONSEQUENCE_SENSITIVE, 5, 7, null, null);
     expect(v.allow).toBe(false);
-    expect(v.reason).toBe('authority_epoch_stale:seen=7,voucher=5');
+    expect(v.reason).toBe('authority_epoch_stale:seen=7,live_pass=5');
   });
 
   it('sensitive tier allows a current epoch', () => {

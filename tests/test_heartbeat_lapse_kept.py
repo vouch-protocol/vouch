@@ -5,9 +5,9 @@ until an operator resets it, for every agent.
 A session lapses by the clock: once it has been quiet for too long, whether
 or not a late heartbeat came. Someone who holds the key of a lapsed agent
 must not get a new session for it without that reset: not by staying quiet,
-not by waiting for the validator to forget, not across a restart, not by
-filling the validator's room with other agents, and not through another
-validator that shares its store or lineage. Interval numbers alone never
+not by waiting for the vitals service to forget, not across a restart, not by
+filling the vitals service's room with other agents, and not through another
+vitals service that shares its store or lineage. Interval numbers alone never
 lapse a session, so they cannot fill the room. Listed agents keep working.
 """
 
@@ -24,8 +24,8 @@ from vouch import Signer, generate_identity
 from vouch.crypto import multikey
 from vouch.heartbeat.lineage import LineageRegistry
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import (
-    HeartbeatValidator,
+from vouch.heartbeat.vitals import (
+    HeartbeatVitals,
     MemoryHeartbeatStore,
     session_key,
 )
@@ -72,14 +72,14 @@ class Keys:
         return self.keys.get(did)
 
 
-def validator(
+def vitals(
     clock: Clock,
     *,
     store: Optional[MemoryHeartbeatStore] = None,
     lineage: Optional[LineageRegistry] = None,
     requires_reset: bool = True,
     keys: Optional[Keys] = None,
-) -> HeartbeatValidator:
+) -> HeartbeatVitals:
     kw: dict = {}
     if store is not None:
         kw["store"] = store
@@ -87,8 +87,8 @@ def validator(
         kw["lineage"] = lineage
     if keys is not None:
         kw["key_resolver"] = keys
-    return HeartbeatValidator(
-        validator_did="did:web:v.example",
+    return HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         session_lineage="enforce",
         lapse_requires_reset=requires_reset,
@@ -100,7 +100,7 @@ def opening(session: HeartbeatSession, clock: Clock) -> dict:
     return session.build_request(now=clock()).to_dict()
 
 
-def open_and_lapse(v: HeartbeatValidator, session: HeartbeatSession, clock: Clock) -> None:
+def open_and_lapse(v: HeartbeatVitals, session: HeartbeatSession, clock: Clock) -> None:
     """Open a session, then send its next heartbeat too late: it lapses."""
     assert v.validate(opening(session, clock)).ok
     clock.advance(300)
@@ -108,14 +108,14 @@ def open_and_lapse(v: HeartbeatValidator, session: HeartbeatSession, clock: Cloc
     assert late.reasons and late.reasons[0].startswith("missed_heartbeats"), late.reasons
 
 
-def follow(v: HeartbeatValidator, session: HeartbeatSession, clock: Clock) -> List[str]:
+def follow(v: HeartbeatVitals, session: HeartbeatSession, clock: Clock) -> List[str]:
     """Start the agent's next session after its current one; the reasons."""
     session.start_new_session()
     clock.advance(1)
     return v.validate(opening(session, clock)).reasons
 
 
-def lapsed_target(v: HeartbeatValidator, clock: Clock):
+def lapsed_target(v: HeartbeatVitals, clock: Clock):
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     open_and_lapse(v, session, clock)
@@ -137,7 +137,7 @@ def assert_needs_reset(v, agent, session, lapsed, clock) -> None:
 
 def test_a_quiet_session_needs_a_reset_without_a_late_heartbeat():
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -148,7 +148,7 @@ def test_a_quiet_session_needs_a_reset_without_a_late_heartbeat():
 
 def test_a_session_still_beating_may_be_followed():
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -158,7 +158,7 @@ def test_a_session_still_beating_may_be_followed():
 
 def test_a_forgotten_session_needs_a_reset():
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -177,10 +177,10 @@ def test_a_forgotten_session_needs_a_reset():
 def test_a_restart_never_clears_a_lapse(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
-    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    v = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     agent, session, lapsed = lapsed_target(v, clock)
-    # The validator restarts: its session store is gone, its lineage file is not.
-    again = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    # The vitals service restarts: its session store is gone, its lineage file is not.
+    again = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     assert follow(again, session, clock) == ["predecessor_lapsed"]
     again.reset_session(agent.did, lapsed)
     clock.advance(1)
@@ -190,19 +190,19 @@ def test_a_restart_never_clears_a_lapse(tmp_path):
 def test_a_restart_lets_a_young_session_go_on(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
-    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    v = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
     clock.advance(60)
-    again = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    again = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     assert again.validate(session.build_request(now=clock()).to_dict()).ok
 
 
 @pytest.mark.parametrize("days", [1, 3, 30])
 def test_waiting_never_clears_a_lapse(days):
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     agent, session, lapsed = lapsed_target(v, clock)
     clock.advance(days * DAY + 1)
     assert_needs_reset(v, agent, session, lapsed, clock)
@@ -216,7 +216,7 @@ def test_waiting_never_clears_a_lapse(days):
 def test_a_jump_in_interval_numbers_is_refused_and_lapses_nothing():
     clock = Clock()
     store = MemoryHeartbeatStore(max_unlisted_latched=2)
-    v = validator(clock, store=store)
+    v = vitals(clock, store=store)
     for _ in range(4):
         other = did_key_signer()
         s = HeartbeatSession(subject_did=other.did, signer=other)
@@ -234,7 +234,7 @@ def test_a_jump_in_interval_numbers_is_refused_and_lapses_nothing():
 
 def test_a_session_quiet_for_real_still_lapses():
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     agent, _, lapsed = lapsed_target(v, clock)
     assert v.session_state(agent.did, lapsed)["lapsed"] is True
 
@@ -247,7 +247,7 @@ def test_a_session_quiet_for_real_still_lapses():
 def test_throwaway_agents_cannot_push_out_a_lapse():
     clock = Clock()
     store = MemoryHeartbeatStore(max_unlisted_latched=2)
-    v = validator(clock, store=store)
+    v = vitals(clock, store=store)
     agent, session, lapsed = lapsed_target(v, clock)
     for _ in range(4):
         other = did_key_signer()
@@ -260,7 +260,7 @@ def test_throwaway_agents_cannot_push_out_a_lapse():
 def test_many_agents_never_push_out_a_lapsed_head():
     clock = Clock()
     lineage = LineageRegistry(max_heads=3)
-    v = validator(clock, lineage=lineage)
+    v = vitals(clock, lineage=lineage)
     agent, session, lapsed = lapsed_target(v, clock)
     for _ in range(8):
         other = did_key_signer()
@@ -276,7 +276,7 @@ def test_a_full_lineage_refuses_new_unlisted_agents_until_a_reset():
     keys = Keys()
     listed = keys.add(named_signer("did:web:listed.example"))
     lineage = LineageRegistry(max_heads=2, exempt=[listed.did])
-    v = validator(clock, lineage=lineage, keys=keys)
+    v = vitals(clock, lineage=lineage, keys=keys)
     first, _, first_lapsed = lapsed_target(v, clock)
     lapsed_target(v, clock)
     stranger = did_key_signer()
@@ -292,7 +292,7 @@ def test_a_full_lineage_refuses_new_unlisted_agents_until_a_reset():
 def test_agents_still_beating_make_room():
     clock = Clock()
     lineage = LineageRegistry(max_heads=2)
-    v = validator(clock, lineage=lineage)
+    v = vitals(clock, lineage=lineage)
     for _ in range(5):
         other = did_key_signer()
         s = HeartbeatSession(subject_did=other.did, signer=other)
@@ -302,7 +302,7 @@ def test_agents_still_beating_make_room():
 def test_own_sessions_never_push_out_the_lapsed_head():
     clock = Clock()
     store = MemoryHeartbeatStore(max_sessions_per_agent=2)
-    v = validator(clock, store=store)
+    v = vitals(clock, store=store)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -315,16 +315,16 @@ def test_own_sessions_never_push_out_the_lapsed_head():
 
 
 # ---------------------------------------------------------------------------
-# Validators that share a store or a lineage
+# Vitals services that share a store or a lineage
 # ---------------------------------------------------------------------------
 
 
 def test_a_shared_store_with_another_setting_changes_nothing():
     clock = Clock()
     store = MemoryHeartbeatStore(max_unlisted_latched=1, unlisted_latch_seconds=60)
-    strict = validator(clock, store=store)
+    strict = vitals(clock, store=store)
     agent, session, lapsed = lapsed_target(strict, clock)
-    loose = validator(clock, store=store, requires_reset=False)
+    loose = vitals(clock, store=store, requires_reset=False)
     other = did_key_signer()
     s = HeartbeatSession(subject_did=other.did, signer=other)
     open_and_lapse(loose, s, clock)
@@ -333,12 +333,12 @@ def test_a_shared_store_with_another_setting_changes_nothing():
     assert_needs_reset(strict, agent, session, lapsed, clock)
 
 
-def test_a_shared_lineage_keeps_the_heads_either_validator_needs():
+def test_a_shared_lineage_keeps_the_heads_either_vitals_service_needs():
     clock = Clock()
     lineage = LineageRegistry(max_heads=3)
-    strict = validator(clock, lineage=lineage)
+    strict = vitals(clock, lineage=lineage)
     agent, session, lapsed = lapsed_target(strict, clock)
-    loose = validator(clock, lineage=lineage, requires_reset=False)
+    loose = vitals(clock, lineage=lineage, requires_reset=False)
     for _ in range(6):
         other = did_key_signer()
         s = HeartbeatSession(subject_did=other.did, signer=other)
@@ -350,7 +350,7 @@ def test_a_shared_lineage_keeps_the_heads_either_validator_needs():
 def test_keeping_heads_is_never_switched_off_for_a_registry():
     clock = Clock()
     lineage = LineageRegistry(max_heads=3)
-    strict = validator(clock, lineage=lineage)
+    strict = vitals(clock, lineage=lineage)
     agent, session, lapsed = lapsed_target(strict, clock)
     strict.lapse_requires_reset = False
     strict.validate({})
@@ -363,7 +363,7 @@ def test_keeping_heads_is_never_switched_off_for_a_registry():
 
 def test_a_lineage_given_later_keeps_heads_too():
     clock = Clock()
-    v = validator(clock)
+    v = vitals(clock)
     v.lineage = LineageRegistry(max_heads=2)
     agent, session, lapsed = lapsed_target(v, clock)
     for _ in range(4):
@@ -380,7 +380,7 @@ def test_a_lineage_given_later_keeps_heads_too():
 
 def test_without_the_setting_a_quiet_session_may_be_followed():
     clock = Clock()
-    v = validator(clock, requires_reset=False)
+    v = vitals(clock, requires_reset=False)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -390,8 +390,8 @@ def test_without_the_setting_a_quiet_session_may_be_followed():
 
 def test_report_mode_keeps_the_usual_rules():
     clock = Clock()
-    v = HeartbeatValidator(
-        validator_did="did:web:v.example",
+    v = HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         session_lineage="report",
         lapse_requires_reset=True,
@@ -408,11 +408,11 @@ def test_report_mode_keeps_the_usual_rules():
 # ---------------------------------------------------------------------------
 
 
-def restarted(v: HeartbeatValidator, clock: Clock, path: str, keys: Optional[Keys] = None):
-    """The same validator after a restart: a new session store, the same
+def restarted(v: HeartbeatVitals, clock: Clock, path: str, keys: Optional[Keys] = None):
+    """The same vitals service after a restart: a new session store, the same
     lineage file."""
     store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
-    return validator(
+    return vitals(
         clock,
         store=store,
         lineage=LineageRegistry(path=path, background_compaction=False),
@@ -428,7 +428,7 @@ def test_a_restart_keeps_a_long_healthy_session_going(tmp_path, listed):
     agent = keys.add(named_signer("did:web:a.example")) if keys else did_key_signer()
     store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
     lineage = LineageRegistry(path=path, background_compaction=False)
-    v = validator(clock, store=store, lineage=lineage, keys=keys)
+    v = vitals(clock, store=store, lineage=lineage, keys=keys)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
     for _ in range(20):
@@ -443,7 +443,7 @@ def test_a_restart_keeps_a_long_healthy_session_going(tmp_path, listed):
 def test_a_session_that_had_lapsed_before_a_restart_stays_lapsed(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
-    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    v = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -467,7 +467,7 @@ def test_turning_the_setting_on_keeps_beating_agents_going(tmp_path, listed):
     agent = keys.add(named_signer("did:web:a.example")) if keys else did_key_signer()
     store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
     lineage = LineageRegistry(path=path, background_compaction=False)
-    v = validator(clock, store=store, lineage=lineage, keys=keys, requires_reset=False)
+    v = vitals(clock, store=store, lineage=lineage, keys=keys, requires_reset=False)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
     for _ in range(20):
@@ -483,7 +483,7 @@ def test_after_turning_the_setting_on_a_quiet_session_still_lapses(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
     lineage = LineageRegistry(path=path, background_compaction=False)
-    v = validator(clock, lineage=lineage, requires_reset=False)
+    v = vitals(clock, lineage=lineage, requires_reset=False)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -495,7 +495,7 @@ def test_after_turning_the_setting_on_a_quiet_session_still_lapses(tmp_path):
 def test_after_a_restart_a_quiet_session_lapses_a_lapse_time_later(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
-    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    v = vitals(clock, lineage=LineageRegistry(path=path, background_compaction=False))
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(opening(session, clock)).ok
@@ -510,7 +510,7 @@ def test_after_a_restart_a_quiet_session_lapses_a_lapse_time_later(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def fill_with_lapsed(v: HeartbeatValidator, clock: Clock, n: int) -> None:
+def fill_with_lapsed(v: HeartbeatVitals, clock: Clock, n: int) -> None:
     for _ in range(n):
         other = did_key_signer()
         assert v.validate(opening(HeartbeatSession(subject_did=other.did, signer=other), clock)).ok
@@ -522,7 +522,7 @@ def test_a_listed_agent_is_never_turned_away_by_a_full_room():
     keys = Keys()
     listed = keys.add(named_signer("did:web:listed.example"))
     # Listed to the session store only: the lineage was not told.
-    v = validator(
+    v = vitals(
         clock,
         store=MemoryHeartbeatStore(exempt=[listed.did]),
         lineage=LineageRegistry(max_heads=3),
@@ -543,7 +543,7 @@ def test_one_reset_clears_every_unlisted_lapse_and_nothing_else():
     keys = Keys()
     listed = keys.add(named_signer("did:web:listed.example"))
     lineage = LineageRegistry(max_heads=3, exempt=[listed.did])
-    v = validator(clock, lineage=lineage, keys=keys)
+    v = vitals(clock, lineage=lineage, keys=keys)
     mine = HeartbeatSession(subject_did=listed.did, signer=listed)
     assert v.validate(opening(mine, clock)).ok
     fill_with_lapsed(v, clock, 2)
@@ -564,7 +564,7 @@ def test_one_reset_clears_every_unlisted_lapse_and_nothing_else():
 
 def test_a_full_room_takes_new_agents_again_after_the_bulk_reset():
     clock = Clock()
-    v = validator(clock, lineage=LineageRegistry(max_heads=2))
+    v = vitals(clock, lineage=LineageRegistry(max_heads=2))
     fill_with_lapsed(v, clock, 2)
     stranger = did_key_signer()
     s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
@@ -576,7 +576,7 @@ def test_a_full_room_takes_new_agents_again_after_the_bulk_reset():
 
 def test_the_bulk_reset_does_nothing_without_the_setting():
     clock = Clock()
-    v = validator(clock, requires_reset=False)
+    v = vitals(clock, requires_reset=False)
     lapsed_target(v, clock)
     assert v.reset_unlisted_lapsed() == []
 
@@ -588,12 +588,12 @@ def test_the_bulk_reset_does_nothing_without_the_setting():
 TOKEN = "test-only-operator-token"  # test value, not a secret
 
 
-def http_validator(tmp_path, monkeypatch, *flags):
+def http_vitals(tmp_path, monkeypatch, *flags):
     from fastapi.testclient import TestClient
 
-    from _validator_args import parse_validator_args
+    from _vitals_args import parse_vitals_args
     from vouch.keys import KeyManager
-    from vouch.servers.validator import server as validator_server
+    from vouch.servers.vitals import server as vitals_server
 
     keys_dir = tmp_path / "keys"
     keys_dir.mkdir()
@@ -606,16 +606,16 @@ def http_validator(tmp_path, monkeypatch, *flags):
         "VOUCH_PRIVATE_KEY",
         "VOUCH_KEY_PASSPHRASE",
         "VOUCH_DID",
-        validator_server.VALIDATOR_HOST_ENV,
-        validator_server.VALIDATOR_DATA_DIR_ENV,
+        vitals_server.VITALS_HOST_ENV,
+        vitals_server.VITALS_DATA_DIR_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, TOKEN)
-    args = parse_validator_args(
-        validator_server.add_arguments,
+    monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, TOKEN)
+    args = parse_vitals_args(
+        vitals_server.add_arguments,
         ["--dev", "--did", "did:web:v.example", "--data-dir", str(tmp_path / "data"), *flags],
     )
-    app, _ = validator_server.build_validator(args)
+    app, _ = vitals_server.build_vitals(args)
     clock = Clock()
     app.state.coordinator.clock = clock
     return TestClient(app, base_url="http://127.0.0.1:8088"), app, clock
@@ -624,8 +624,8 @@ def http_validator(tmp_path, monkeypatch, *flags):
 def test_the_bulk_reset_over_http(tmp_path, monkeypatch, caplog):
     import logging
 
-    caplog.set_level(logging.WARNING, logger="vouch.validator")
-    client, app, clock = http_validator(
+    caplog.set_level(logging.WARNING, logger="vouch.vitals")
+    client, app, clock = http_vitals(
         tmp_path, monkeypatch, "--session-lineage", "enforce", "--lapse-requires-reset"
     )
     assert "list the agents you trust" in caplog.text

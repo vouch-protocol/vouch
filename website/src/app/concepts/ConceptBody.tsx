@@ -52,6 +52,37 @@ function renderBlock(block: string, key: string): React.ReactNode {
     );
   }
 
+  const rows = block.split('\n');
+  if (rows.length >= 3 && rows.every((r) => r.trim().startsWith('|')) && /^\|[\s|:-]+\|$/.test(rows[1].trim())) {
+    // A markdown table: a header row, a |---| row, then the body rows.
+    const cells = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    const head = cells(rows[0]);
+    return (
+      <div key={key} className="overflow-x-auto my-4">
+        <table className="w-full text-left text-[0.95rem] border-collapse">
+          <thead>
+            <tr className="border-b border-rule">
+              {head.map((c, i) => (
+                <th key={i} className="py-2 pr-4 font-semibold text-ink">{renderInline(c)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(2).map((r, ri) => (
+              <tr key={ri} className="border-b border-rule-light align-top">
+                {cells(r).map((c, ci) => (
+                  <td key={ci} className={`py-2 pr-4 leading-relaxed ${ci === 0 ? 'text-ink font-semibold' : 'text-ink-soft'}`}>
+                    {renderInline(c)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   const list = /^([-*]|\d+\.)\s/.test(block) ? block.replace(/\n[ \t]+(?=\S)/g, ' ') : block;
   const lines = list.split('\n');
 

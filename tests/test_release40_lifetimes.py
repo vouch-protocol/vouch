@@ -1,6 +1,6 @@
 """Every signed object refuses a lifetime of zero or less, or a non-integer.
 
-A credential, grant, status list, voucher or lease with no lifetime at all is
+A credential, grant, status list, live_pass or lease with no lifetime at all is
 born expired. Signing one is a caller mistake, so the builders refuse it
 before anything is signed.
 """
@@ -36,7 +36,7 @@ BUILDERS = {
         _SIGNER, subject_did=_KEY.did, currency="USD", daily=1.0, valid_seconds=v
     ),
     "vc.credential": lambda v: vc.build_vouch_credential(_KEY.did, _INTENT, valid_seconds=v),
-    "vc.session_voucher": lambda v: vc.build_session_voucher(
+    "vc.live_pass": lambda v: vc.build_live_pass(
         _KEY.did,
         [_KEY.did],
         decay_lambda=0.1,

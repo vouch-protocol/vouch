@@ -243,7 +243,7 @@ def facts_of(did: str, given: Dict[str, Any]) -> Any:
         "liveCosignOk": "live_cosign_ok",
         "state": "state",
         "trustedAuthorities": "trusted_authorities",
-        "voucherEpoch": "voucher_epoch",
+        "livePassEpoch": "live_pass_epoch",
         "equivocations": "equivocations",
         "equivocationKeys": "equivocation_keys",
     }
@@ -264,7 +264,9 @@ def guard_for(case: Dict[str, Any], host: Host) -> Any:
 
     options: Dict[str, Any] = {}
     if "authority" in host.can:
-        options["authority_source"] = lambda did, voucher: facts_of(did, host.get("authority", did))
+        options["authority_source"] = lambda did, live_pass: facts_of(
+            did, host.get("authority", did)
+        )
     if "epochs" in host.can:
         options["epochs"] = EpochSource(host)
     if "lastPulse" in host.can:
@@ -305,7 +307,7 @@ def call_for(given: Dict[str, Any]) -> Any:
         "tier": "tier",
         "amount": "amount",
         "consume": "consume",
-        "sessionVoucher": "session_voucher",
+        "livePass": "live_pass",
         "peerSpiffeId": "peer_spiffe_id",
         "spiffeBinding": "spiffe_binding",
     }
@@ -459,7 +461,7 @@ def asked_together(case: Dict[str, Any], answers: Dict[str, Any], host: Host) ->
                 seen.setdefault(kind, {})[name] = {
                     "authority": {
                         "lastSeenEpoch": epoch or 1,
-                        "voucherEpoch": epoch or 1,
+                        "livePassEpoch": epoch or 1,
                         "liveCosignOk": True,
                     },
                     "lastPulse": {"at": None},
@@ -643,7 +645,7 @@ def entry(url: str, purpose: str = "revocation") -> Dict[str, Any]:
     }
 
 
-def voucher(
+def live_pass(
     party: Party,
     subject: str,
     *,
@@ -652,11 +654,11 @@ def voucher(
     issuers: Any = None,
     **more: Any,
 ) -> Dict[str, Any]:
-    """A session voucher from a heartbeat validator, or from several."""
+    """A live pass from a heartbeat vitals service, or from several."""
     return party.sign(
         {
             "@context": CONTEXTS[:1],
-            "type": ["VerifiableCredential", "SessionVoucher"],
+            "type": ["VerifiableCredential", "LivePass"],
             "issuer": party.did if issuers is None else [each.did for each in issuers],
             "validFrom": at(start),
             "validUntil": at(start + seconds),
@@ -1885,69 +1887,69 @@ def build_cases() -> List[Dict[str, Any]]:
         )
 
     # -- 8: freshness ------------------------------------------------------------------
-    watcher, second, third = Party(20), Party(21), Party(22)
+    vitals, second, third = Party(20), Party(21), Party(22)
     plain = {"action": "read", "resource": "reports/q3"}
 
-    def fresh(tier: Dict[str, Any], who: Iterable[Party] = (watcher,), quorum: int = 1, **more):
+    def fresh(tier: Dict[str, Any], who: Iterable[Party] = (vitals,), quorum: int = 1, **more):
         return policy(
             {"issuers": [agent.did, company.did]},
             freshness={"tiers": {"routine": tier}},
-            heartbeat={"trustedValidators": [p.did for p in who], "quorum": quorum},
+            heartbeat={"vitals": [p.did for p in who], "quorum": quorum},
             **more,
         )
 
     live = fresh({"requireSession": True})
-    seen = voucher(watcher, agent.did)
-    faded = voucher(watcher, agent.did, start=-3600, seconds=7200, decayLambda=0.01)
+    seen = live_pass(vitals, agent.did)
+    faded = live_pass(vitals, agent.did, start=-3600, seconds=7200, decayLambda=0.01)
     add("session: none came", 8, live, good)
-    add("session: a live one", 10, live, good, dict(plain, sessionVoucher=seen))
-    add("session: a list with one", 10, live, good, dict(plain, sessionVoucher=[seen]))
+    add("session: a live one", 10, live, good, dict(plain, livePass=seen))
+    add("session: a list with one", 10, live, good, dict(plain, livePass=[seen]))
     for name, shown in (
-        ("about another agent", voucher(watcher, helper.did)),
-        ("from a validator the policy does not name", voucher(second, agent.did)),
-        ("made by the agent itself", voucher(agent, agent.did)),
-        ("that has ended", voucher(watcher, agent.did, start=-900, seconds=600)),
+        ("about another agent", live_pass(vitals, helper.did)),
+        ("from a vitals service the policy does not name", live_pass(second, agent.did)),
+        ("made by the agent itself", live_pass(agent, agent.did)),
+        ("that has ended", live_pass(vitals, agent.did, start=-900, seconds=600)),
         ("changed", dict(seen, validUntil=at(86400))),
         ("with no proof", {key: value for key, value in seen.items() if key != "proof"}),
         ("that is text", "live"),
         ("that is an empty object", {}),
         ("that is an empty list", []),
     ):
-        add(f"session: one {name}", 8, live, good, dict(plain, sessionVoucher=shown))
-    add("session: the trust has faded", 8, live, good, dict(plain, sessionVoucher=faded))
+        add(f"session: one {name}", 8, live, good, dict(plain, livePass=shown))
+    add("session: the trust has faded", 8, live, good, dict(plain, livePass=faded))
     add(
         "session: the trust has faded, and the tier asks for less",
         10,
         fresh({"requireSession": True, "trustThreshold": 0}),
         good,
-        dict(plain, sessionVoucher=faded),
+        dict(plain, livePass=faded),
     )
     add(
         "session: none is needed, and a bad one came",
         8,
         fresh({}),
         good,
-        dict(plain, sessionVoucher=voucher(second, agent.did)),
+        dict(plain, livePass=live_pass(second, agent.did)),
     )
-    two = fresh({"requireSession": True}, (watcher, second, third), 2)
-    each = [voucher(party, agent.did, issuers=(watcher, second)) for party in (watcher, second)]
+    two = fresh({"requireSession": True}, (vitals, second, third), 2)
+    each = [live_pass(party, agent.did, issuers=(vitals, second)) for party in (vitals, second)]
     together = dict(each[0], proof=[one["proof"] for one in each])
     for name, shown, step in (
-        ("one validator where two are needed", seen, 8),
-        ("two validators, on one voucher", together, 10),
-        ("two validators, on a copy each", each, 10),
-        ("two validators named, and one signed", each[0], 8),
-        ("the same validator twice", [each[0], each[0]], 8),
-        ("two vouchers that are not the same", [seen, voucher(second, agent.did)], 8),
+        ("one vitals service where two are needed", seen, 8),
+        ("two vitals services, on one live pass", together, 10),
+        ("two vitals services, on a copy each", each, 10),
+        ("two vitals services named, and one signed", each[0], 8),
+        ("the same vitals service twice", [each[0], each[0]], 8),
+        ("two live passes that are not the same", [seen, live_pass(second, agent.did)], 8),
     ):
-        add(f"session: {name}", step, two, good, dict(plain, sessionVoucher=shown))
+        add(f"session: {name}", step, two, good, dict(plain, livePass=shown))
     add(
-        "session: from a validator this server revoked",
+        "session: from a vitals service this server revoked",
         8,
         live,
         good,
-        dict(plain, sessionVoucher=seen),
-        revokedList=revoked({"did": watcher.did}),
+        dict(plain, livePass=seen),
+        revokedList=revoked({"did": vitals.did}),
     )
 
     # -- which tier counts
@@ -1963,7 +1965,7 @@ def build_cases() -> List[Dict[str, Any]]:
             }
         ],
         freshness={"defaultTier": "sensitive", "tiers": {"critical": {"requireSession": True}}},
-        heartbeat={"trustedValidators": [watcher.did]},
+        heartbeat={"vitals": [vitals.did]},
     )
     secret = {"action": "read", "resource": "reports/x"}
     by_secret = credential(agent, intent(resource="reports/x"))
@@ -1991,24 +1993,24 @@ def build_cases() -> List[Dict[str, Any]]:
     for name, tier, facts, step in (
         ("nothing is known, for a routine call", "routine", {}, 10),
         ("nothing is known, for a sensitive call", "sensitive", {}, 8),
-        ("the epoch is the current one", "sensitive", {"lastSeenEpoch": 4, "voucherEpoch": 4}, 10),
-        ("the epoch is an old one", "sensitive", {"lastSeenEpoch": 5, "voucherEpoch": 4}, 8),
+        ("the epoch is the current one", "sensitive", {"lastSeenEpoch": 4, "livePassEpoch": 4}, 10),
+        ("the epoch is an old one", "sensitive", {"lastSeenEpoch": 5, "livePassEpoch": 4}, 8),
         (
             "a critical call with no live co-signature",
             "critical",
-            {"lastSeenEpoch": 4, "voucherEpoch": 4},
+            {"lastSeenEpoch": 4, "livePassEpoch": 4},
             8,
         ),
         (
             "a critical call with a live co-signature",
             "critical",
-            {"lastSeenEpoch": 4, "voucherEpoch": 4, "liveCosignOk": True},
+            {"lastSeenEpoch": 4, "livePassEpoch": 4, "liveCosignOk": True},
             10,
         ),
         (
             "the authority was suspended",
             "sensitive",
-            {"lastSeenEpoch": 4, "voucherEpoch": 4, "currentStatus": "suspended"},
+            {"lastSeenEpoch": 4, "livePassEpoch": 4, "currentStatus": "suspended"},
             8,
         ),
     ):
@@ -2220,7 +2222,7 @@ def build_cases() -> List[Dict[str, Any]]:
             only_agent,
             good,
             dict(plain, tier="sensitive"),
-            **authority({"lastSeenEpoch": said(*by), "voucherEpoch": 4}),
+            **authority({"lastSeenEpoch": said(*by), "livePassEpoch": 4}),
             **list_of,
         )
     add("epoch: a call under no grant is not asked about", 10, only_agent, good, can=counting)
@@ -2351,12 +2353,12 @@ def build_cases() -> List[Dict[str, Any]]:
         8,
         8,
         dict(policy_text=sealed_live, shown=good, **with_key),
-        dict(call=dict(plain, sessionVoucher=seen)),
+        dict(call=dict(plain, livePass=seen)),
     )
     sensitive = policy(
         {"issuers": [agent.did]},
         freshness={"defaultTier": "sensitive", "tiers": {"sensitive": {"requireSession": True}}},
-        heartbeat={"trustedValidators": [watcher.did]},
+        heartbeat={"vitals": [vitals.did]},
     )
     first(
         "no session, so the authority is not asked",
@@ -2369,7 +2371,7 @@ def build_cases() -> List[Dict[str, Any]]:
             languages=NOT_GO,
             why=NO_AUTHORITY_IN_GO,
         ),
-        dict(call=dict(plain, sessionVoucher=seen), answers={"authority": {agent.did: {}}}),
+        dict(call=dict(plain, livePass=seen), answers={"authority": {agent.did: {}}}),
     )
     seal_and_roots = policy(
         {"roots": [company.did]}, freshness={"tiers": {"routine": {"intentSealMaxAge": "60s"}}}
@@ -2399,7 +2401,7 @@ def build_cases() -> List[Dict[str, Any]]:
         8,
         9,
         dict(policy_text=live, shown=good, store="used"),
-        dict(call=dict(plain, sessionVoucher=seen)),
+        dict(call=dict(plain, livePass=seen)),
     )
     first(
         "a workspace nobody checks, for a credential used before",
@@ -2431,7 +2433,7 @@ def build_cases() -> List[Dict[str, Any]]:
 
 
 def build_start() -> List[Dict[str, Any]]:
-    agent, watcher = Party(2), Party(20)
+    agent, vitals = Party(2), Party(20)
     trust = {"issuers": [agent.did]}
     session = {"freshness": {"tiers": {"critical": {"requireSession": True}}}}
     epoch = {"freshness": {"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}}}
@@ -2455,13 +2457,13 @@ def build_start() -> List[Dict[str, Any]]:
         ),
         ("a tier asks for a session, and nobody gives one", policy(trust, **session), FETCHES),
         (
-            "a tier asks for a session, and a validator gives one",
-            policy(trust, **session, heartbeat={"trustedValidators": [watcher.did]}),
+            "a tier asks for a session, and a vitals service gives one",
+            policy(trust, **session, heartbeat={"vitals": [vitals.did]}),
             FETCHES,
         ),
         (
-            "a validator has no key",
-            policy(trust, heartbeat={"trustedValidators": ["did:web:watcher.example"]}),
+            "a vitals service has no key",
+            policy(trust, heartbeat={"vitals": ["did:web:vitals.example"]}),
             FETCHES,
         ),
         ("a tier asks an authority, and nothing here can ask one", policy(trust, **epoch), FETCHES),

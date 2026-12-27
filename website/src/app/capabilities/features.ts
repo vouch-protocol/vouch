@@ -28,13 +28,13 @@ export const FEATURES: Feature[] = [
   {
     num: 'v.',
     title: 'Continuous Trust via Heartbeat',
-    body: 'Long-running agents renew SessionVoucher credentials on a periodic schedule. The trust model inverts from "trusted until revoked" to "untrusted until renewed."',
+    body: 'Long-running agents renew LivePass credentials on a periodic schedule. The trust model inverts from "trusted until revoked" to "untrusted until renewed."',
     spec: '§11 Heartbeat Protocol',
   },
   {
     num: 'vi.',
     title: 'Authority Freshness',
-    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a session voucher minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action. A grant can carry the counter too, so one new number ends every grant an agent holds.',
+    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a live pass minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action. A grant can carry the counter too, so one new number ends every grant an agent holds.',
     spec: 'Authority Freshness',
   },
   {
@@ -84,7 +84,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xiv.',
     title: 'One Guard, One Policy File',
-    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do, which parts stay closed, how long a grant may last and how fresh its trust must be, and it is read by the guards, the MCP signer, the validator, the sidecar and the media server. vouch policy check validates it before anything runs. A refused call says why, and often what to do next.',
+    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do, which parts stay closed, how long a grant may last and how fresh its trust must be, and it is read by the guards, the MCP signer, the vitals service, the sidecar and the media server. vouch policy check validates it before anything runs. A refused call says why, and often what to do next.',
     spec: 'Guards & policy',
     href: '/faq/#shield',
   },

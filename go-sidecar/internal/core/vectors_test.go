@@ -3,7 +3,7 @@ package core
 // The shared vectors the Rust core is held to, run from Go through the same
 // C ABI calls the Go SDK makes: the verifier decision
 // (test-vectors/verify-decision), issuance (test-vectors/issuance) and
-// SessionVoucher trust decay (test-vectors/trust_entropy).
+// LivePass trust decay (test-vectors/trust_entropy).
 
 import (
 	"bytes"
@@ -249,7 +249,7 @@ func TestTrustEntropyVector(t *testing.T) {
 			if th, ok := c.Input["threshold"]; ok {
 				threshold = th
 			}
-			answer, err := EvaluateTrust(map[string]any{"voucher": c.Input["session_voucher"], "threshold": threshold, "now": at})
+			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["live_pass"], "threshold": threshold, "now": at})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -284,8 +284,8 @@ func TestTrustEntropyVector(t *testing.T) {
 	if ran < 8 {
 		t.Fatalf("only %d trust cases", ran)
 	}
-	if _, err := EvaluateTrust(map[string]any{"voucher": map[string]any{"type": []any{"VerifiableCredential"}}, "threshold": 0.5, "now": v.Pinned.Now}); err == nil || !strings.Contains(err.Error(), "SessionVoucher") {
-		t.Fatalf("a voucher that is not a SessionVoucher: %v", err)
+	if _, err := EvaluateTrust(map[string]any{"livePass": map[string]any{"type": []any{"VerifiableCredential"}}, "threshold": 0.5, "now": v.Pinned.Now}); err == nil || !strings.Contains(err.Error(), "LivePass") {
+		t.Fatalf("a live pass that is not a LivePass: %v", err)
 	}
 }
 

@@ -1138,7 +1138,7 @@ def test_the_repos_own_code_has_no_phrase():
     for name in (
         "vouch/tools/ratelimit.py",
         "vouch/keys/__init__.py",
-        "vouch/servers/validator/server.py",
+        "vouch/servers/vitals/server.py",
         "vouch/accountability/outcomes.py",
     ):
         path = ROOT / name

@@ -165,16 +165,16 @@ def test_heartbeat_manifest_meets_the_restricted_pod_security_standard(quorum):
         "--policy",
         "/etc/vouch/vouch-policy.json",
     ]
-    from vouch.policy import Policy, check_validator
+    from vouch.policy import Policy, check_vitals
 
     policy = Policy.from_dict(json.loads(config["data"]["vouch-policy.json"]))
-    assert check_validator(policy).agents == (DID,)
+    assert check_vitals(policy).agents == (DID,)
 
 
 def test_regulated_manifest_asks_verifiers_for_a_quorum_they_can_check():
     text = onboard._heartbeat_manifest(DID, 3)
     assert "at least 2 of the 3" in text
-    assert "vouch.heartbeat.voucher.verify_session_voucher" in text and "GET /healthz" in text
+    assert "vouch.heartbeat.live_pass.verify_live_pass" in text and "GET /healthz" in text
     assert "every one of" not in text
     assert "Regulated tier" not in onboard._heartbeat_manifest(DID, 1)
 

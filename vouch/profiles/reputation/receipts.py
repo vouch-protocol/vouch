@@ -238,7 +238,7 @@ def build_penalty_receipt(
     valid_from: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """
-    Issue a PenaltyReceipt signed by a validator or authority. `kind` is a label
+    Issue a PenaltyReceipt signed by a vitals service or authority. `kind` is a label
     (revocation, slash, heartbeat-lapse, kill-switch, policy-violation);
     `severity` in [0, 1] sets the magnitude of the negative signal.
     """

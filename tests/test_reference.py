@@ -162,7 +162,9 @@ def test_every_loader_error_vector_is_documented_on_its_key():
 def test_policy_defaults_are_the_loaders():
     from vouch.policy import Policy
 
-    effective = Policy.from_dict({"version": 1, "heartbeat": {"validator": {}}}, env={}).to_dict()
+    effective = Policy.from_dict(
+        {"version": 1, "heartbeat": {"vitalsService": {}}}, env={}
+    ).to_dict()
     for key in _data("policy.json")["keys"]:
         if "default" not in key or key["default"] is None:
             continue

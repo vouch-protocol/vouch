@@ -59,7 +59,7 @@ export {
   Guard,
   PolicyError,
   REASON_NOT_PROTECTED,
-  SESSION_VOUCHER_META_KEY,
+  LIVE_PASS_META_KEY,
   VouchRefusedError,
   credentialInstructions,
 } from './core.js';

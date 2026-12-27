@@ -56,7 +56,7 @@
                                 <a class="variable" href="#HeartbeatScheduler.learn_audience">learn_audience</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatScheduler.voucher_key_resolver">voucher_key_resolver</a>
+                                <a class="variable" href="#HeartbeatScheduler.live_pass_key_resolver">live_pass_key_resolver</a>
                         </li>
                         <li>
                                 <a class="variable" href="#HeartbeatScheduler.quorum_threshold">quorum_threshold</a>
@@ -68,10 +68,10 @@
                                 <a class="variable" href="#HeartbeatScheduler.restart_on_broken_chain">restart_on_broken_chain</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatScheduler.latest_voucher">latest_voucher</a>
+                                <a class="variable" href="#HeartbeatScheduler.latest_live_pass">latest_live_pass</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatScheduler.latest_vouchers">latest_vouchers</a>
+                                <a class="variable" href="#HeartbeatScheduler.latest_live_passes">latest_live_passes</a>
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatScheduler.start">start</a>
@@ -102,12 +102,12 @@
                     <h1 class="modulename">
 <a href="./../../vouch.html">vouch</a><wbr>.<a href="./../heartbeat.html">heartbeat</a><wbr>.scheduler    </h1>
 
-                        <div class="docstring"><p>HeartbeatScheduler: runs an agent's heartbeat session against one validator or a
-quorum of validators, on a timer (Specification section 11).</p>
+                        <div class="docstring"><p>HeartbeatScheduler: runs an agent's heartbeat session against one vitals service or a
+quorum of vitals services, on a timer (Specification section 11).</p>
 
 <p>The request format, the errors and HeartbeatSession are in
-<code><a href="session.html">vouch.heartbeat.session</a></code>; the validator side is in
-<code><a href="validator.html">vouch.heartbeat.validator</a></code>.</p>
+<code><a href="session.html">vouch.heartbeat.session</a></code>; the vitals service side is in
+<code><a href="vitals.html">vouch.heartbeat.vitals</a></code>.</p>
 </div>
 
                 
@@ -130,75 +130,75 @@ quorum of validators, on a timer (Specification section 11).</p>
 
 <p>The scheduler does NOT itself transport the request; it invokes the
 callback so the caller can perform the HTTP submission. The callback
-returns the validator's answer: the response body
-({"ok": true, "session_voucher": {...}, "reasons": []}) or the voucher.
-The scheduler keeps the latest voucher in <code><a href="#HeartbeatScheduler.latest_voucher">latest_voucher</a></code>.</p>
+returns the vitals service's answer: the response body
+({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+The scheduler keeps the latest live pass in <code><a href="#HeartbeatScheduler.latest_live_pass">latest_live_pass</a></code>.</p>
 
 <p>A send counts as failed when the callback raises (for example
-<code>raise_for_status()</code> on the validator's 4xx/5xx answer) or returns a
+<code>raise_for_status()</code> on the vitals service's 4xx/5xx answer) or returns a
 body with "ok": false. After a failed send the scheduler resends the
 same heartbeat (<code>HeartbeatSession.retry_request</code>) at the next tick
 instead of building a new one, so one lost heartbeat never breaks the
 canary chain.</p>
 
-<p>Quorum (validators run apart): the callback sends the same heartbeat to
-every validator and returns a list with one answer per validator, in the
-same order every time, where an exception stands for a validator that
+<p>Quorum (vitals_services run apart): the callback sends the same heartbeat to
+every vitals service and returns a list with one answer per vitals service, in the
+same order every time, where an exception stands for a vitals service that
 could not be reached (<code>asyncio.gather(..., return_exceptions=True)</code> gives
-exactly that). An HTTP error that carries the validator's answer
+exactly that). An HTTP error that carries the vitals service's answer
 (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
-as that validator's answer, so its refusal reasons count. In a list, an
-answer counts as accepted only when it is a SessionVoucher or a body with
-"ok": true and a "session_voucher"; a body with "ok": false is a refusal,
+as that vitals service's answer, so its refusal reasons count. In a list, an
+answer counts as accepted only when it is a LivePass or a body with
+"ok": true and a "live_pass"; a body with "ok": false is a refusal,
 and anything else (None, an error page's JSON) is no answer from that
-validator. The scheduler moves on to a new heartbeat when at least one
-validator accepted, and resends only when none did. When fewer than
+vitals service. The scheduler moves on to a new heartbeat when at least one
+vitals service accepted, and resends only when none did. When fewer than
 <code><a href="#HeartbeatScheduler.quorum_threshold">quorum_threshold</a></code> accepted, <code><a href="#HeartbeatScheduler.beat_once">beat_once</a></code> raises HeartbeatQuorumNotMet. A
-validator that missed a heartbeat catches up at the next one: it checks
+vitals service that missed a heartbeat catches up at the next one: it checks
 the chain with the earlier reveals the heartbeat carries and counts what
 it missed.</p>
 
 <p>A new session (<code>HeartbeatSession.start_new_session</code>), opened at every
-validator by the next heartbeat, starts on its own only when a validator
+vitals service by the next heartbeat, starts on its own only when a vitals service
 answers that the session lapsed there (<code>session_lapsed</code>,
 <code>missed_heartbeats:...</code> or <code>missed_heartbeats_unverifiable</code>), or when one
 member of a quorum has refused more than <code><a href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a></code>
 heartbeats in a row (<code>canary_chain_broken</code> and <code>stale_interval_index</code> are
-not counted). A lapse counts for one validator too, so an agent recovers
+not counted). A lapse counts for one vitals service too, so an agent recovers
 by itself after its computer slept: the scheduler starts a new session
-that follows the lapsed one. Only a validator that keeps the session
+that follows the lapsed one. Only a vitals service that keeps the session
 answers that it lapsed, so it took the session's first heartbeat, and
 the new session links to it.</p>
 
-<p>A validator that takes only heartbeats that name it (<code>audience_missing</code>)
+<p>A vitals service that takes only heartbeats that name it (<code>audience_missing</code>)
 gets an error that says what to do: set <code>audience</code> on the session.</p>
 
 <p>A broken canary chain (<code>canary_chain_broken</code>) never starts one by
 default. It means a second copy of the agent's key is sending heartbeats
 in this session, which someone has to look at, so the scheduler reports
-it. A validator that holds the chain broken shows the heartbeats that
+it. A vitals service that holds the chain broken shows the heartbeats that
 broke it. When one of them verifies under the agent's own key and is not
 a heartbeat this session signed, <code><a href="#HeartbeatScheduler.beat_once">beat_once</a></code> raises HeartbeatChainBroken
 at once (and <code><a href="#HeartbeatScheduler.on_failure">on_failure</a></code> is called). An answer it cannot check that way
-raises a plain HeartbeatError naming the validator, when the same
-validator answers so on two heartbeats in a row, or at once when the
-validators still accepting are fewer than <code><a href="#HeartbeatScheduler.quorum_threshold">quorum_threshold</a></code>. A
-validator that answers <code>stale_interval_index</code> on two heartbeats in a row
+raises a plain HeartbeatError naming the vitals service, when the same
+vitals service answers so on two heartbeats in a row, or at once when the
+vitals services still accepting are fewer than <code><a href="#HeartbeatScheduler.quorum_threshold">quorum_threshold</a></code>. A
+vitals service that answers <code>stale_interval_index</code> on two heartbeats in a row
 holds a later heartbeat of this session than the one sent, so another
 copy of the key is ahead of this one (or this copy was restored from an
 older snapshot): that raises a plain HeartbeatError naming it too. A
-validator that gave no answer in between keeps what it said last.
+vitals service that gave no answer in between keeps what it said last.
 <code>restart_on_broken_chain=True</code> starts a new session in all these cases
-instead. <code><a href="#HeartbeatScheduler.latest_vouchers">latest_vouchers</a></code> holds the copies from the latest accepted
+instead. <code><a href="#HeartbeatScheduler.latest_live_passes">latest_live_passes</a></code> holds the copies from the latest accepted
 heartbeat.</p>
 
 <h6 id="example">Example:</h6>
 
 <blockquote>
   <p>async def submit(req):
-    resp = await http.post(validator_url, json=req.to_dict())
+    resp = await http.post(vitals_url, json=req.to_dict())
     resp.raise_for_status()
-    return resp.json()  # {"ok": true, "session_voucher": {...}, ...}</p>
+    return resp.json()  # {"ok": true, "live_pass": {...}, ...}</p>
   
   <p>scheduler = HeartbeatScheduler(
     session=session,
@@ -209,7 +209,7 @@ heartbeat.</p>
   
   <h1 id="-1">...</h1>
   
-  <p>voucher = scheduler.latest_voucher
+  <p>live_pass = scheduler.latest_live_pass
   await scheduler.stop()</p>
 </blockquote>
 
@@ -218,35 +218,35 @@ heartbeat.</p>
 <ul>
 <li><strong>session:</strong>  The HeartbeatSession that produces requests.</li>
 <li><strong>interval_seconds:</strong>  Seconds between heartbeats. SHOULD be less than
-the SessionVoucher half-life so renewal stays ahead of decay.</li>
+the LivePass half-life so renewal stays ahead of decay.</li>
 <li><strong>submit_callback:</strong>  Async callable invoked with each HeartbeatRequest.</li>
 <li><strong>on_failure:</strong>  Optional async callable invoked on submission error;
 receives the exception. Defaults to logging via the standard
 library <code>logging</code> module.</li>
 <li><strong>clock:</strong>  The clock heartbeats are dated with (default: the system
 clock). Injectable for tests and simulations.</li>
-<li><strong>learn_audience:</strong>  When the session names no audience, name the validator
+<li><strong>learn_audience:</strong>  When the session names no audience, name the vitals service
 that answered in every heartbeat built after that answer, so a copy
-of a later heartbeat cannot buy a voucher from another validator. It
-is learned only from a voucher that names this agent and whose proof
-verifies under its one issuer's key: a did:key validator is learned
-from its first answer, any other validator only with
-<code><a href="#HeartbeatScheduler.voucher_key_resolver">voucher_key_resolver</a></code>. If that validator later refuses a heartbeat
+of a later heartbeat cannot buy a live pass from another vitals service. It
+is learned only from a live pass that names this agent and whose proof
+verifies under its one issuer's key: a did:key vitals service is learned
+from its first answer, any other vitals service only with
+<code><a href="#HeartbeatScheduler.live_pass_key_resolver">live_pass_key_resolver</a></code>. If that vitals service later refuses a heartbeat
 with <code>audience_mismatch</code>, the learned audience is dropped, and the
 same heartbeat (same interval, same canary values) is signed again
 without an audience and resent at the next tick. On by default. A
 quorum sets <code>HeartbeatSession.audience</code> itself.</li>
-<li><strong>voucher_key_resolver:</strong>  <code>validator DID -&gt; key</code> for a validator that is
-not a did:key (a did:key validator's key is read from its DID), so
-<code><a href="#HeartbeatScheduler.learn_audience">learn_audience</a></code> can check its voucher. Without it, only a did:key
-validator is learned.</li>
-<li><strong>quorum_threshold:</strong>  Quorum: how many validators must accept each
+<li><strong>live_pass_key_resolver:</strong>  <code>vitals DID -&gt; key</code> for a vitals service that is
+not a did:key (a did:key vitals service's key is read from its DID), so
+<code><a href="#HeartbeatScheduler.learn_audience">learn_audience</a></code> can check its live pass. Without it, only a did:key
+vitals service is learned.</li>
+<li><strong>quorum_threshold:</strong>  Quorum: how many vitals services must accept each
 heartbeat (set it to the threshold your verifiers ask for). Default:
 a majority of the answers (2 of 3).</li>
-<li><strong>max_missed_intervals:</strong>  Quorum: a validator that refuses more than this
-many heartbeats in a row starts a new session (the validators'
+<li><strong>max_missed_intervals:</strong>  Quorum: a vitals service that refuses more than this
+many heartbeats in a row starts a new session (the vitals services'
 <code>--max-missed</code>, default 2).</li>
-<li><strong>restart_on_broken_chain:</strong>  Quorum: start a new session when a validator
+<li><strong>restart_on_broken_chain:</strong>  Quorum: start a new session when a vitals service
 answers <code>canary_chain_broken</code>, or answers <code>stale_interval_index</code> on
 two heartbeats in a row, instead of reporting it. Off by default.</li>
 </ul>
@@ -263,7 +263,7 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
 <span class="n">sent</span> <span class="o">=</span> <span class="p">[]</span>
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">submit</span><span class="p">(</span><span class="n">request</span><span class="p">):</span>
-    <span class="n">sent</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>  <span class="c1"># send it to your validator here</span>
+    <span class="n">sent</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>  <span class="c1"># send it to your vitals service here</span>
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
     <span class="n">scheduler</span> <span class="o">=</span> <span class="n">HeartbeatScheduler</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span> <span class="n">submit_callback</span><span class="o">=</span><span class="n">submit</span><span class="p">)</span>
@@ -282,7 +282,7 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
                             <div id="HeartbeatScheduler.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatScheduler</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#HeartbeatSession">vouch.HeartbeatSession</a></span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">submit_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="session.html#HeartbeatRequest">vouch.heartbeat.session.HeartbeatRequest</a></span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">on_failure</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">learn_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">voucher_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">quorum_threshold</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">restart_on_broken_chain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">HeartbeatScheduler</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#HeartbeatSession">vouch.HeartbeatSession</a></span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">submit_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="session.html#HeartbeatRequest">vouch.heartbeat.session.HeartbeatRequest</a></span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">on_failure</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">learn_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">live_pass_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">quorum_threshold</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">restart_on_broken_chain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -360,14 +360,14 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
     
 
                             </div>
-                            <div id="HeartbeatScheduler.voucher_key_resolver" class="classattr">
+                            <div id="HeartbeatScheduler.live_pass_key_resolver" class="classattr">
                                 <div class="attr variable">
-            <span class="name">voucher_key_resolver</span><span class="annotation">: Optional[Callable[[str], Any]]</span>        =
+            <span class="name">live_pass_key_resolver</span><span class="annotation">: Optional[Callable[[str], Any]]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatScheduler.voucher_key_resolver"></a>
+    <a class="headerlink" href="#HeartbeatScheduler.live_pass_key_resolver"></a>
     
     
 
@@ -408,30 +408,30 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
     
 
                             </div>
-                            <div id="HeartbeatScheduler.latest_voucher" class="classattr">
+                            <div id="HeartbeatScheduler.latest_live_pass" class="classattr">
                                 <div class="attr variable">
-            <span class="name">latest_voucher</span><span class="annotation">: Optional[Dict[str, Any]]</span>
+            <span class="name">latest_live_pass</span><span class="annotation">: Optional[Dict[str, Any]]</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatScheduler.latest_voucher"></a>
+    <a class="headerlink" href="#HeartbeatScheduler.latest_live_pass"></a>
     
-            <div class="docstring"><p>The SessionVoucher from the latest accepted heartbeat, or None (for
+            <div class="docstring"><p>The LivePass from the latest accepted heartbeat, or None (for
 a quorum, the first copy).</p>
 </div>
 
 
                             </div>
-                            <div id="HeartbeatScheduler.latest_vouchers" class="classattr">
+                            <div id="HeartbeatScheduler.latest_live_passes" class="classattr">
                                 <div class="attr variable">
-            <span class="name">latest_vouchers</span><span class="annotation">: List[Dict[str, Any]]</span>
+            <span class="name">latest_live_passes</span><span class="annotation">: List[Dict[str, Any]]</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatScheduler.latest_vouchers"></a>
+    <a class="headerlink" href="#HeartbeatScheduler.latest_live_passes"></a>
     
-            <div class="docstring"><p>Every voucher copy from the latest accepted heartbeat (one per
-validator that answered with one).</p>
+            <div class="docstring"><p>Every live pass copy from the latest accepted heartbeat (one per
+vitals service that answered with one).</p>
 </div>
 
 
@@ -478,11 +478,11 @@ validator that answered with one).</p>
     
             <div class="docstring"><p>Send one heartbeat now (or resend the last one after a failure).</p>
 
-<p>Returns the voucher it got, if any (for a quorum, the first copy;
-<code><a href="#HeartbeatScheduler.latest_vouchers">latest_vouchers</a></code> has them all). Raises whatever the callback raised,
-or HeartbeatError when the validator refused it; either way the next
+<p>Returns the live pass it got, if any (for a quorum, the first copy;
+<code><a href="#HeartbeatScheduler.latest_live_passes">latest_live_passes</a></code> has them all). Raises whatever the callback raised,
+or HeartbeatError when the vitals service refused it; either way the next
 call resends the same heartbeat. A broken canary chain raises
-HeartbeatChainBroken when the validator shows a heartbeat signed with
+HeartbeatChainBroken when the vitals service shows a heartbeat signed with
 this agent's key that this session never signed (also when the
 callback raised an HTTP error that carries that answer), and a plain
 HeartbeatError when it cannot be checked. <code>audience_mismatch</code> from a

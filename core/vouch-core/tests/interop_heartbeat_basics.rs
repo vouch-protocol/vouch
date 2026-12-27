@@ -94,7 +94,7 @@ fn canary_vectors() {
         }
     }
 
-    // The validator's side, with the state carried between calls.
+    // The vitals service's side, with the state carried between calls.
     let c = case(&v, "canary_verifier_intact_then_broken");
     let mut state = Value::Null;
     let mut results = Vec::new();

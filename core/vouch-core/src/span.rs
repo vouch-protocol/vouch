@@ -139,12 +139,12 @@ const GUARD_DETAILS: &[&str] = &[
 ///   not a DID of plain text is an error for every call, so ask for one span
 ///   when tracing is turned on.
 /// - `verify`: `decision` (`valid`, `reason`, `passport`) and `credential`.
-/// - `voucher.verify`: `decision` (`ok`, `reason`) and `voucher`.
+/// - `live_pass.verify`: `decision` (`ok`, `reason`) and `live_pass`.
 /// - `sign` or `delegate`: `did` (the signer), `intent`, and `credential`
 ///   once there is one. The intent says which of the two it is: with a
 ///   delegatee it is `delegate`.
 ///
-/// `credential` and `voucher` are JSON objects or their text. They are read
+/// `credential` and `live_pass` are JSON objects or their text. They are read
 /// only when the check passed.
 ///
 /// An error means there is no span. It must never change a decision.
@@ -153,9 +153,9 @@ pub fn span_json(request: &Value) -> Result<Value> {
     match request.get("kind").and_then(Value::as_str) {
         Some("guard") => guard_span(request),
         Some("verify") => verify_span(request),
-        Some("voucher.verify") => voucher_span(request),
+        Some("live_pass.verify") => live_pass_span(request),
         Some("sign" | "delegate") => sign_span(request),
-        _ => refuse("kind must be one of: sign, delegate, verify, guard, voucher.verify"),
+        _ => refuse("kind must be one of: sign, delegate, verify, guard, live_pass.verify"),
     }
 }
 
@@ -222,17 +222,17 @@ fn verify_span(request: &Value) -> Result<Value> {
     Ok(span.finish())
 }
 
-fn voucher_span(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "kind", "decision", "voucher"])?;
+fn live_pass_span(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "kind", "decision", "livePass"])?;
     let decision = members.get("decision").unwrap_or(&Value::Null);
-    let mut span = Span::new("voucher.verify");
+    let mut span = Span::new("live_pass.verify");
     if !verdict(decision, "ok")? {
         span.decided(Some((reason_of(decision), None)));
         return Ok(span.finish());
     }
     span.decided(None);
-    if let Some(voucher) = document(members, "voucher") {
-        let subject = voucher.get("credentialSubject");
+    if let Some(live_pass) = document(members, "livePass") {
+        let subject = live_pass.get("credentialSubject");
         let member = |name: &str| subject.and_then(|s| s.get(name)).filter(|v| v.is_string());
         span.set(DID, plain(member("id"), DID_STAND_IN));
         span.set(SESSION_ID, plain(member("sessionId"), "<session>"));
@@ -411,8 +411,8 @@ fn guard_detail(decision: &Value) -> Option<String> {
 /// A verifier's reason as it may go on a span.
 ///
 /// Every DID in it becomes `<did>`. Text in brackets is left out, and so is
-/// what follows the colon of a reason code: `voucher_unverified:no key` is
-/// `voucher_unverified`. A reason that is still not plain printable text of
+/// what follows the colon of a reason code: `live_pass_unverified:no key` is
+/// `live_pass_unverified`. A reason that is still not plain printable text of
 /// at most 160 characters becomes `refused`.
 pub fn fixed_reason(reason: &str) -> String {
     let text = without_dids(reason);

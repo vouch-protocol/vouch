@@ -424,7 +424,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
+          "description": "The Host header names a server answers to (the vitals service, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
           "examples": [
             [
               "signer.internal.acme.com"
@@ -483,17 +483,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "trustedValidators": {
+        "vitals": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/did"
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "The DIDs of validators whose SessionVouchers a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+          "description": "The DIDs of vitals services whose LivePasses a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
           "examples": [
             [
-              "did:web:validator.acme.com"
+              "did:web:vitals.acme.com"
             ]
           ]
         },
@@ -501,7 +501,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 16,
-          "description": "How many trusted validators must have signed a session voucher. At most the number of trusted validators.",
+          "description": "How many trusted vitals services must have signed a live pass. At most the number of trusted vitals services.",
           "examples": [
             1
           ]
@@ -510,12 +510,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "validator": {
+            "vitals": {
               "type": "string",
               "pattern": "^https?://",
-              "description": "The validator's URL, which the agent sends heartbeats to.",
+              "description": "The vitals service's URL, which the agent sends heartbeats to.",
               "examples": [
-                "https://validator.acme.com"
+                "https://vitals.acme.com"
               ]
             },
             "interval": {
@@ -528,7 +528,7 @@
           },
           "description": "The agent side: where the agent sends its heartbeats and how often."
         },
-        "validator": {
+        "vitalsService": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -539,7 +539,7 @@
               },
               "uniqueItems": true,
               "maxItems": 100000,
-              "description": "The agent DIDs this validator accepts heartbeats from.",
+              "description": "The agent DIDs this vitals service accepts heartbeats from.",
               "examples": [
                 [
                   "did:web:agents.acme.com:nightly"
@@ -548,7 +548,7 @@
             },
             "acceptAnyDidKey": {
               "type": "boolean",
-              "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open validators.",
+              "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open vitals services.",
               "examples": [
                 true
               ]
@@ -569,16 +569,16 @@
                 3
               ]
             },
-            "voucherValidity": {
+            "livePassValidity": {
               "$ref": "#/$defs/duration",
-              "description": "How long a SessionVoucher the validator issues lasts. At least one interval.",
+              "description": "How long a LivePass the vitals service issues lasts. At least one interval.",
               "examples": [
                 "5m"
               ]
             },
             "requireAudience": {
               "type": "boolean",
-              "description": "Heartbeats must name this validator as their audience, so a heartbeat sent to one validator cannot be replayed to another.",
+              "description": "Heartbeats must name this vitals service as their audience, so a heartbeat sent to one vitals service cannot be replayed to another.",
               "examples": [
                 false
               ]
@@ -598,7 +598,7 @@
                   "maxItems": 16
                 }
               ],
-              "description": "The other validators in a quorum with this one: none, or 2 to 16 DIDs.",
+              "description": "The other vitals services in a quorum with this one: none, or 2 to 16 DIDs.",
               "examples": [
                 [
                   "did:web:v1.acme.com",
@@ -638,7 +638,7 @@
               },
               "minItems": 1,
               "maxItems": 64,
-              "description": "The scopes a SessionVoucher from this validator covers.",
+              "description": "The scopes a LivePass from this vitals service covers.",
               "examples": [
                 [
                   "agent_actions",
@@ -655,16 +655,16 @@
             },
             "requireActionLeafHashes": {
               "type": "boolean",
-              "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the validator can check them later.",
+              "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the vitals service can check them later.",
               "examples": [
                 false
               ]
             }
           },
-          "description": "The validator side, read by vouch validator: which agents it serves and how it scores them."
+          "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them."
         }
       },
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides."
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides."
     },
     "signing": {
       "type": "object",
@@ -847,7 +847,7 @@
         },
         "requireSession": {
           "type": "boolean",
-          "description": "A call in this tier must come with a valid SessionVoucher, which shows the caller has a live session with a trusted validator.",
+          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
           "examples": [
             true
           ]
@@ -856,7 +856,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "The lowest trust score, from the session voucher after decay, a call in this tier accepts. From 0 to 1.",
+          "description": "The lowest trust score, from the live pass after decay, a call in this tier accepts. From 0 to 1.",
           "examples": [
             0.8
           ]

@@ -3347,7 +3347,7 @@ def _shown(value: str) -> str:
 
 def _guard_only(tier: Any) -> bool:
     """True when a freshness tier checks what only a guard sees: a session
-    voucher, an intent seal, or the authority state (a written rule)."""
+    live_pass, an intent seal, or the authority state (a written rule)."""
     authority = getattr(tier, "authority", None)
     return bool(
         getattr(tier, "require_session", False)

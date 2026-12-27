@@ -48,7 +48,7 @@ under Article 6(2). L2 may be sufficient for limited-risk systems.
 ## Deployment checklist
 
 - [ ] Deploy at conformance Level 3 if the AI system is high-risk (Annex III)
-- [ ] Configure validator quorum across at least three role-specialised validators
+- [ ] Configure vitals service quorum across at least three role-specialised vitals services
 - [ ] Set heartbeat interval to ≤ 60 seconds for high-risk deployments
 - [ ] Enable the dual-proof post-quantum profile (the AI Act's "cybersecurity" requirement implies long-term integrity guarantees)
 - [ ] Retain credentials for the duration mandated by Article 12 of the AI Act, in the deployment's chosen storage

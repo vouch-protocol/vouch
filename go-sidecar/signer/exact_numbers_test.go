@@ -332,30 +332,30 @@ func TestAFloatReadStatusListCountsAsNotFetched(t *testing.T) {
 	})
 }
 
-// The answer on a voucher's authority fields reads only those fields, so a
+// The answer on a live pass's authority fields reads only those fields, so a
 // wide float elsewhere in the subject does not hide their problem. The
-// record itself is still not read from such a voucher.
+// record itself is still not read from such a live pass.
 func TestAWideFloatDoesNotHideAnAuthorityProblem(t *testing.T) {
 	const problem = "the authority fields must be all present or all absent"
 	// Three of the four fields.
 	subject := map[string]any{"authorityEpoch": 1.0, "authorityStatus": "active", "authorityIssuer": "did:web:x"}
-	if got := VoucherAuthorityProblem(subject); got != problem {
+	if got := LivePassAuthorityProblem(subject); got != problem {
 		t.Fatalf("without the float: %q", got)
 	}
 	subject["other"] = 1e21
-	if got := VoucherAuthorityProblem(subject); got != problem {
+	if got := LivePassAuthorityProblem(subject); got != problem {
 		t.Fatalf("with the float: %q", got)
 	}
 	good := fullAuthority("uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA")
 	good["other"] = 1e21
-	if got := VoucherAuthorityProblem(good); got != "" {
+	if got := LivePassAuthorityProblem(good); got != "" {
 		t.Fatalf("well formed: %q", got)
 	}
-	if a := VoucherAuthorityOf(map[string]any{"credentialSubject": good}); a != nil {
-		t.Fatalf("a record read from a voucher with no exact reading: %+v", a)
+	if a := LivePassAuthorityOf(map[string]any{"credentialSubject": good}); a != nil {
+		t.Fatalf("a record read from a live pass with no exact reading: %+v", a)
 	}
 	delete(good, "other")
-	if a := VoucherAuthorityOf(map[string]any{"credentialSubject": good}); a == nil || a.Epoch != 5 {
+	if a := LivePassAuthorityOf(map[string]any{"credentialSubject": good}); a == nil || a.Epoch != 5 {
 		t.Fatalf("the record: %+v", a)
 	}
 }

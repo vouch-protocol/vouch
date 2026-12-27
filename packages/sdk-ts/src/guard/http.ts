@@ -128,7 +128,7 @@ export interface CheckRequestOptions {
    */
   amount?: string;
   header?: string;
-  voucherHeader?: string;
+  livePassHeader?: string;
   /** Read the SPIFFE ID of the mTLS peer for a guard built with `spiffe`. Off unless given. */
   peerCertificate?: PeerCertificateOptions;
 }
@@ -642,13 +642,13 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
     return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE });
   }
-  let voucher: unknown;
-  const voucherText = request.headers.get(options.voucherHeader ?? 'Vouch-Session-Voucher');
-  if (voucherText && voucherText.length <= limit) {
+  let livePass: unknown;
+  const livePassText = request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass');
+  if (livePassText && livePassText.length <= limit) {
     try {
-      voucher = JSON.parse(voucherText);
+      livePass = JSON.parse(livePassText);
     } catch {
-      voucher = undefined;
+      livePass = undefined;
     }
   }
   let resource = '';
@@ -708,7 +708,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     action: options.action,
     resource,
     transport: 'http',
-    sessionVoucher: voucher,
+    livePass: livePass,
     logResource: `${request.method} ${path}`,
     resourceError,
     amount,

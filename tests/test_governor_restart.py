@@ -696,25 +696,25 @@ def test_a_fork_marks_the_memory_store_in_both_processes():
 
 
 # ---------------------------------------------------------------------------
-# publish_to: every tool first, then the validator
+# publish_to: every tool first, then the vitals service
 # ---------------------------------------------------------------------------
 
 
 class Validated(World):
-    """A world whose publish is ``gv.publish_to``, with a real validator."""
+    """A world whose publish is ``gv.publish_to``, with a real vitals service."""
 
     def __init__(self):
         super().__init__()
-        from vouch.heartbeat.validator import HeartbeatValidator
+        from vouch.heartbeat.vitals import HeartbeatVitals
 
-        self.validator = HeartbeatValidator(
-            validator_did=_signer().did,
+        self.vitals = HeartbeatVitals(
+            vitals_did=_signer().did,
             trusted_authorities={self.governor.did: self.governor.get_public_key_multikey()},
         )
-        self.publish = gv.publish_to(self.tools, self.validator)
+        self.publish = gv.publish_to(self.tools, self.vitals)
 
-    def validator_epoch(self):
-        return self.validator.lineage.authority_record(self.governor.did, self.worker)["epoch"]
+    def vitals_epoch(self):
+        return self.vitals.lineage.authority_record(self.governor.did, self.worker)["epoch"]
 
 
 @pytest.fixture
@@ -724,10 +724,10 @@ def validated():
 
 def test_the_guide_uses_publish_to():
     with open(os.path.join(ROOT, "docs", "integrations", "tool-governor.md")) as guide:
-        assert "gv.publish_to(every_tool, validator)" in guide.read()
+        assert "gv.publish_to(every_tool, vitals)" in guide.read()
 
 
-def test_a_lost_store_goes_on_above_the_tools_with_a_validator(validated):
+def test_a_lost_store_goes_on_above_the_tools_with_a_vitals(validated):
     issuing = validated.issuing(store=MemoryLimitStore())
     issuing.start(validated.worker)
     for _ in range(5):
@@ -735,21 +735,21 @@ def test_a_lost_store_goes_on_above_the_tools_with_a_validator(validated):
     again = validated.issuing(store=MemoryLimitStore())  # the store is gone
     assert again.start(validated.worker) == 6 == again.epoch(validated.worker)
     assert again.cancel(validated.worker) == 7
-    assert validated.held() == [7, 7] and validated.validator_epoch() == 7
+    assert validated.held() == [7, 7] and validated.vitals_epoch() == 7
 
 
-def test_a_restart_in_the_same_second_starts_with_a_validator(validated, tmp_path):
+def test_a_restart_in_the_same_second_starts_with_a_vitals(validated, tmp_path):
     path = tmp_path / "governor.db"
     first = validated.issuing(store=FileLimitStore(path))
     assert first.start(validated.worker) == 0 and first.cancel(validated.worker) == 1
-    # The validator holds this epoch from the same second and says so.
+    # The vitals service holds this epoch from the same second and says so.
     for _ in range(3):
         again = validated.issuing(store=FileLimitStore(path))
         assert again.start(validated.worker) == 1 == again.epoch(validated.worker)
-    assert validated.validator_epoch() == 1 and validated.held() == [1, 1]
+    assert validated.vitals_epoch() == 1 and validated.held() == [1, 1]
 
 
-def test_cancels_at_the_same_moment_all_get_through_with_a_validator(validated):
+def test_cancels_at_the_same_moment_all_get_through_with_a_vitals(validated):
     governors = [validated.issuing() for _ in range(12)]
     governors[0].start(validated.worker)
     epochs, failures = [], []
@@ -766,7 +766,7 @@ def test_cancels_at_the_same_moment_all_get_through_with_a_validator(validated):
     for thread in threads:
         thread.join()
     assert not failures and sorted(epochs) == list(range(1, 13))
-    assert validated.held() == [12, 12] and validated.validator_epoch() == 12
+    assert validated.held() == [12, 12] and validated.vitals_epoch() == 12
 
 
 def test_publish_to_reaches_every_other_tool_when_one_fails(validated):
@@ -774,39 +774,39 @@ def test_publish_to_reaches_every_other_tool_when_one_fails(validated):
         def publish(self, state):
             raise ConnectionError("this tool is away")
 
-    publish = gv.publish_to([Away(), *validated.tools, Away()], validated.validator)
+    publish = gv.publish_to([Away(), *validated.tools, Away()], validated.vitals)
     issuing = validated.issuing()
     issuing.start(validated.worker)
     issuing._publish = publish
     with pytest.raises(ConnectionError, match="away"):
         issuing.cancel(validated.worker)
     # The cancel is not done, and it still reached every tool that answers.
-    assert validated.held() == [1, 1] and validated.validator_epoch() == 1
+    assert validated.held() == [1, 1] and validated.vitals_epoch() == 1
     with pytest.raises(ValueError, match="issuing epoch"):
         issuing.epoch(validated.worker)
     issuing._publish = validated.publish
     assert issuing.cancel(validated.worker) == 2
 
 
-def test_publish_to_raises_when_the_validator_does_not_keep_the_state(world):
-    from vouch.heartbeat.validator import HeartbeatValidator
+def test_publish_to_raises_when_the_vitals_does_not_keep_the_state(world):
+    from vouch.heartbeat.vitals import HeartbeatVitals
 
     stranger = _signer()
-    validator = HeartbeatValidator(
-        validator_did=_signer().did,
+    vitals = HeartbeatVitals(
+        vitals_did=_signer().did,
         trusted_authorities={stranger.did: stranger.get_public_key_multikey()},
     )
-    issuing = world.issuing(gv.publish_to(world.tools, validator))
-    with pytest.raises(gv.EpochNotConfirmed, match="validator"):
+    issuing = world.issuing(gv.publish_to(world.tools, vitals))
+    with pytest.raises(gv.EpochNotConfirmed, match="vitals"):
         issuing.start(world.worker)
     with pytest.raises(ValueError, match="issuing epoch"):
         issuing.epoch(world.worker)
 
     class Broken:
         def push_authority_state(self, state):
-            raise ConnectionError("the validator is away")
+            raise ConnectionError("the vitals service is away")
 
-    with pytest.raises(ConnectionError, match="validator"):
+    with pytest.raises(ConnectionError, match="vitals"):
         world.issuing(gv.publish_to(world.tools, Broken())).cancel(world.worker)
     assert world.held() == [1, 1]  # the tools still got each state
 

@@ -179,11 +179,11 @@
     "logs",
     "statusLists"
    ],
-   "error": "freshness tier \"critical\" requires a session but heartbeat.trustedValidators is empty"
+   "error": "freshness tier \"critical\" requires a session but heartbeat.vitals is empty"
   },
   {
-   "name": "a tier asks for a session, and a validator gives one",
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "name": "a tier asks for a session, and a vitals service gives one",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "can": [
     "documents",
     "logs",
@@ -192,14 +192,14 @@
    "error": null
   },
   {
-   "name": "a validator has no key",
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"heartbeat\":{\"trustedValidators\":[\"did:web:watcher.example\"]}}",
+   "name": "a vitals service has no key",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"heartbeat\":{\"vitals\":[\"did:web:vitals.example\"]}}",
    "can": [
     "documents",
     "logs",
     "statusLists"
    ],
-   "error": "heartbeat.trustedValidators: did:web:watcher.example has no key; pin it in trust.keys"
+   "error": "heartbeat.vitals: did:web:vitals.example has no key; pin it in trust.keys"
   },
   {
    "name": "a tier asks an authority, and nothing here can ask one",
@@ -12207,7 +12207,7 @@
   {
    "name": "session: none came",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -12229,8 +12229,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12255,18 +12255,18 @@
   {
    "name": "session: a live one",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12285,7 +12285,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+      "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
      }
     }
    },
@@ -12334,19 +12334,19 @@
   {
    "name": "session: a list with one",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": [
+    "livePass": [
      {
       "@context": [
        "https://www.w3.org/ns/credentials/v2"
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "validFrom": "2026-12-01T10:00:00Z",
@@ -12365,7 +12365,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+       "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
       }
      }
     ]
@@ -12415,18 +12415,18 @@
   {
    "name": "session: one about another agent",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12445,7 +12445,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z29Xss91KdDoxPjP7UEWuLpqRZAeFzUjRjHmuTQtUUr7zyhNQET73DX35dPmgq929JTE3oVZynuP9nzaGg8nradFr"
+      "proofValue": "zNF6LzTWfSuUbnNkzPdqg1zp8DsVo3qie8PHWT9D1JreW3tSAJXJS8ZD8fjZNiyPRz7mM3stQdy9yx1TEnUJUjPx"
      }
     }
    },
@@ -12465,8 +12465,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_subject_mismatch",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_subject_mismatch]",
+    "note": "live_pass_subject_mismatch",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_subject_mismatch]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12489,20 +12489,20 @@
    "asked": {}
   },
   {
-   "name": "session: one from a validator the policy does not name",
+   "name": "session: one from a vitals service the policy does not name",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12521,7 +12521,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs#z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2xbWx3yY6xWNdFij5UMtPVReVfLLHrFrybvPQJsXQDXdG4TnqtXYFqPXgFusY3nDoxnkihdPKZPYRvJcNggb95VY"
+      "proofValue": "z4M6TYZ1g7vzZsVMpzTdjx6mGRT6M38FvKzRFqCm15wGi2GrvNagEzxUD6oS9CU5Shv8SKw4yhF5vcVQWgnBdPsZF"
      }
     }
    },
@@ -12541,8 +12541,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
+    "note": "live_pass_signature_invalid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12567,18 +12567,18 @@
   {
    "name": "session: one made by the agent itself",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12597,7 +12597,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2tNcmtMVXpxze3abT2JHutoAXEmwV2v7TRBaHoYAazqktF1vHJX7rjMpZpTEgA9pbckeoWoL3MMSrdgnAtFNNGwX"
+      "proofValue": "z3GCLwyobxbsrt75ZVXwMPNPychXSQDAebBAcFozqtiDwUdRnRumMs68g3wX34JxJLETFyZErjWNuENkJx4ZXCuSw"
      }
     }
    },
@@ -12617,8 +12617,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
+    "note": "live_pass_signature_invalid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12643,18 +12643,18 @@
   {
    "name": "session: one that has ended",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T09:46:00Z",
@@ -12673,7 +12673,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z4tNC5D4Ey4mrP5YP1mZGSsXJKQxJgkQ4XoJNEgYJtYcbvH9qXSfrXispBkWK9kxQyBVxhDiRWzFZrEjW4K3qrYbK"
+      "proofValue": "zinQo6Jkw6ds4Fkwn5SdJ7fPuETDSSE9VA4N6W3RpbFk6Qm1R7iFdUEuCdcpU3tmGyHMBEQMLHCAhqi5jstwNPbz"
      }
     }
    },
@@ -12693,8 +12693,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_expired",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_expired]",
+    "note": "live_pass_expired",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_expired]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12719,18 +12719,18 @@
   {
    "name": "session: one changed",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12749,7 +12749,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+      "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
      }
     }
    },
@@ -12769,8 +12769,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
+    "note": "live_pass_signature_invalid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12795,18 +12795,18 @@
   {
    "name": "session: one with no proof",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -12834,8 +12834,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
+    "note": "live_pass_signature_invalid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12860,12 +12860,12 @@
   {
    "name": "session: one that is text",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": "live"
+    "livePass": "live"
    },
    "now": "2026-12-01T10:01:00Z",
    "revokedList": null,
@@ -12883,8 +12883,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_malformed:not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:7ea2f34019caa424]",
+    "note": "live_pass_malformed:not an object",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:7ea2f34019caa424]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12909,12 +12909,12 @@
   {
    "name": "session: one that is an empty object",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {}
+    "livePass": {}
    },
    "now": "2026-12-01T10:01:00Z",
    "revokedList": null,
@@ -12932,8 +12932,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_malformed:credential type must include SessionVoucher, got []",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:adaade1ee7c8698b]",
+    "note": "live_pass_malformed:credential type must include LivePass, got []",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:c8b17d3d59ebd5fc]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12958,12 +12958,12 @@
   {
    "name": "session: one that is an empty list",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": []
+    "livePass": []
    },
    "now": "2026-12-01T10:01:00Z",
    "revokedList": null,
@@ -12981,8 +12981,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_malformed:not an object or a list of copies",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:4d021be80b78285e]",
+    "note": "live_pass_malformed:not an object or a list of copies",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:4d021be80b78285e]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13007,18 +13007,18 @@
   {
    "name": "session: the trust has faded",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T09:01:00Z",
@@ -13037,7 +13037,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2Vnqhz6QdUpBZjtfKhDKA2EaXWMXDcQcU4CzWzVCK3cvrF3NM7vAbDdU6a7ZebnviRLBzTqMD69b4ftTmnGry1t6"
+      "proofValue": "z3AuMUdC2zHYFgyZuW9YUMxiVUqUJuaRNQJCiTgYGUcLxpWum5mFzb2nuN5yXZKufjto6K1eLfCAtbrJZnsGhXAPu"
      }
     }
    },
@@ -13083,18 +13083,18 @@
   {
    "name": "session: the trust has faded, and the tier asks for less",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true,\"trustThreshold\":0}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true,\"trustThreshold\":0}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T09:01:00Z",
@@ -13113,7 +13113,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2Vnqhz6QdUpBZjtfKhDKA2EaXWMXDcQcU4CzWzVCK3cvrF3NM7vAbDdU6a7ZebnviRLBzTqMD69b4ftTmnGry1t6"
+      "proofValue": "z3AuMUdC2zHYFgyZuW9YUMxiVUqUJuaRNQJCiTgYGUcLxpWum5mFzb2nuN5yXZKufjto6K1eLfCAtbrJZnsGhXAPu"
      }
     }
    },
@@ -13162,18 +13162,18 @@
   {
    "name": "session: none is needed, and a bad one came",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -13192,7 +13192,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs#z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2xbWx3yY6xWNdFij5UMtPVReVfLLHrFrybvPQJsXQDXdG4TnqtXYFqPXgFusY3nDoxnkihdPKZPYRvJcNggb95VY"
+      "proofValue": "z4M6TYZ1g7vzZsVMpzTdjx6mGRT6M38FvKzRFqCm15wGi2GrvNagEzxUD6oS9CU5Shv8SKw4yhF5vcVQWgnBdPsZF"
      }
     }
    },
@@ -13212,8 +13212,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
+    "note": "live_pass_signature_invalid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13236,20 +13236,20 @@
    "asked": {}
   },
   {
-   "name": "session: one validator where two are needed",
+   "name": "session: one vitals service where two are needed",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -13268,7 +13268,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+      "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
      }
     }
    },
@@ -13288,8 +13288,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
+    "note": "live_pass_quorum_not_met:1<2",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13312,20 +13312,20 @@
    "asked": {}
   },
   {
-   "name": "session: two validators, on one voucher",
+   "name": "session: two vitals services, on one live pass",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": [
       "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13348,7 +13348,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z53UWEUdWQrchWcmVLwPSoRiUWWA25FYgWcBAcgRpt5cKn75y7DSgxPxrS2RVJXw3fdJ5JyRri2x4zhaBEyqj2T5p"
+       "proofValue": "zcZfpW5HgsZUK5kpoEBpf9wi4TkqHLqSQBS32JYKXYKiCPkRJNAGDXG7jKUj2Uh4hCM69GRPDuWD1hpvkojbvXrN"
       },
       {
        "@context": [
@@ -13359,7 +13359,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs#z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z5KxyMVBAscinGqTv8X3UXZF5z4MBgHKEnDhncbMQJq9veJbAYzavdwderhVP7TDKA9LGTTSerLDBiLHmpKQAbRnt"
+       "proofValue": "z4DSGckTYSCMj5o9JUSWG5eeEiTYqjd8yCnQC4JpipN7mQFgNgtTLpn1TdcQzAmm8rLwMpwjGzuRftEStJn6y5ooi"
       }
      ]
     }
@@ -13407,21 +13407,21 @@
    "asked": {}
   },
   {
-   "name": "session: two validators, on a copy each",
+   "name": "session: two vitals services, on a copy each",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": [
+    "livePass": [
      {
       "@context": [
        "https://www.w3.org/ns/credentials/v2"
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": [
        "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13443,7 +13443,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z53UWEUdWQrchWcmVLwPSoRiUWWA25FYgWcBAcgRpt5cKn75y7DSgxPxrS2RVJXw3fdJ5JyRri2x4zhaBEyqj2T5p"
+       "proofValue": "zcZfpW5HgsZUK5kpoEBpf9wi4TkqHLqSQBS32JYKXYKiCPkRJNAGDXG7jKUj2Uh4hCM69GRPDuWD1hpvkojbvXrN"
       }
      },
      {
@@ -13452,7 +13452,7 @@
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": [
        "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13474,7 +13474,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs#z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z5KxyMVBAscinGqTv8X3UXZF5z4MBgHKEnDhncbMQJq9veJbAYzavdwderhVP7TDKA9LGTTSerLDBiLHmpKQAbRnt"
+       "proofValue": "z4DSGckTYSCMj5o9JUSWG5eeEiTYqjd8yCnQC4JpipN7mQFgNgtTLpn1TdcQzAmm8rLwMpwjGzuRftEStJn6y5ooi"
       }
      }
     ]
@@ -13522,20 +13522,20 @@
    "asked": {}
   },
   {
-   "name": "session: two validators named, and one signed",
+   "name": "session: two vitals services named, and one signed",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": [
       "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13557,7 +13557,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z53UWEUdWQrchWcmVLwPSoRiUWWA25FYgWcBAcgRpt5cKn75y7DSgxPxrS2RVJXw3fdJ5JyRri2x4zhaBEyqj2T5p"
+      "proofValue": "zcZfpW5HgsZUK5kpoEBpf9wi4TkqHLqSQBS32JYKXYKiCPkRJNAGDXG7jKUj2Uh4hCM69GRPDuWD1hpvkojbvXrN"
      }
     }
    },
@@ -13577,8 +13577,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
+    "note": "live_pass_quorum_not_met:1<2",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13601,21 +13601,21 @@
    "asked": {}
   },
   {
-   "name": "session: the same validator twice",
+   "name": "session: the same vitals service twice",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": [
+    "livePass": [
      {
       "@context": [
        "https://www.w3.org/ns/credentials/v2"
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": [
        "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13637,7 +13637,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z53UWEUdWQrchWcmVLwPSoRiUWWA25FYgWcBAcgRpt5cKn75y7DSgxPxrS2RVJXw3fdJ5JyRri2x4zhaBEyqj2T5p"
+       "proofValue": "zcZfpW5HgsZUK5kpoEBpf9wi4TkqHLqSQBS32JYKXYKiCPkRJNAGDXG7jKUj2Uh4hCM69GRPDuWD1hpvkojbvXrN"
       }
      },
      {
@@ -13646,7 +13646,7 @@
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": [
        "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
@@ -13668,7 +13668,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z53UWEUdWQrchWcmVLwPSoRiUWWA25FYgWcBAcgRpt5cKn75y7DSgxPxrS2RVJXw3fdJ5JyRri2x4zhaBEyqj2T5p"
+       "proofValue": "zcZfpW5HgsZUK5kpoEBpf9wi4TkqHLqSQBS32JYKXYKiCPkRJNAGDXG7jKUj2Uh4hCM69GRPDuWD1hpvkojbvXrN"
       }
      }
     ]
@@ -13689,8 +13689,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
+    "note": "live_pass_quorum_not_met:1<2",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13713,21 +13713,21 @@
    "asked": {}
   },
   {
-   "name": "session: two vouchers that are not the same",
+   "name": "session: two live passes that are not the same",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\",\"did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs\",\"did:key:z6Mkjut1mue4XRWDrNkvEuxc2MLuB9cN8LpXa5LfK87W5JKb\"],\"quorum\":2}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": [
+    "livePass": [
      {
       "@context": [
        "https://www.w3.org/ns/credentials/v2"
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "validFrom": "2026-12-01T10:00:00Z",
@@ -13746,7 +13746,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+       "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
       }
      },
      {
@@ -13755,7 +13755,7 @@
       ],
       "type": [
        "VerifiableCredential",
-       "SessionVoucher"
+       "LivePass"
       ],
       "issuer": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
       "validFrom": "2026-12-01T10:00:00Z",
@@ -13774,7 +13774,7 @@
        "created": "2026-12-01T10:01:00Z",
        "verificationMethod": "did:key:z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs#z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
        "proofPurpose": "assertionMethod",
-       "proofValue": "z2xbWx3yY6xWNdFij5UMtPVReVfLLHrFrybvPQJsXQDXdG4TnqtXYFqPXgFusY3nDoxnkihdPKZPYRvJcNggb95VY"
+       "proofValue": "z4M6TYZ1g7vzZsVMpzTdjx6mGRT6M38FvKzRFqCm15wGi2GrvNagEzxUD6oS9CU5Shv8SKw4yhF5vcVQWgnBdPsZF"
       }
      }
     ]
@@ -13795,8 +13795,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_copies_differ",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_copies_differ]",
+    "note": "live_pass_copies_differ",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_copies_differ]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13819,20 +13819,20 @@
    "asked": {}
   },
   {
-   "name": "session: from a validator this server revoked",
+   "name": "session: from a vitals service this server revoked",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
-    "sessionVoucher": {
+    "livePass": {
      "@context": [
       "https://www.w3.org/ns/credentials/v2"
      ],
      "type": [
       "VerifiableCredential",
-      "SessionVoucher"
+      "LivePass"
      ],
      "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "validFrom": "2026-12-01T10:00:00Z",
@@ -13851,7 +13851,7 @@
       "created": "2026-12-01T10:01:00Z",
       "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+      "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
      }
     }
    },
@@ -13871,8 +13871,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_unverified:no validator key supplied",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_unverified:sha256:7db440578a8eda34]",
+    "note": "live_pass_unverified:no vitals service key supplied",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_unverified:sha256:3e95b9419f5a15d3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13897,7 +13897,7 @@
   {
    "name": "tier: the policy's own for every call",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -13948,7 +13948,7 @@
   {
    "name": "tier: the rule's",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000080\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/x\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2gn7925SkirXJQVNE4Q7vqD7iRgGAma8wJ745hNPNVpMTijN1GCzn5udyjJ3YMxp1AYooAhb4xcwE4u9ENgSCGM3\"}}",
    "call": {
     "action": "read",
@@ -13970,8 +13970,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "critical",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:263af2e798692e26  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:263af2e798692e26  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13996,7 +13996,7 @@
   {
    "name": "tier: the call's, over the rule's",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000080\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/x\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2gn7925SkirXJQVNE4Q7vqD7iRgGAma8wJ745hNPNVpMTijN1GCzn5udyjJ3YMxp1AYooAhb4xcwE4u9ENgSCGM3\"}}",
    "call": {
     "action": "read",
@@ -14048,7 +14048,7 @@
   {
    "name": "tier: the call's, over the policy's",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -14071,8 +14071,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "critical",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14097,7 +14097,7 @@
   {
    "name": "tier: a name nobody knows is the strictest",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -14120,8 +14120,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "low",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14255,8 +14255,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
-    "note": "authority_epoch_unknown:voucher=?,seen=?",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:voucher=?,seen=?]",
+    "note": "authority_epoch_unknown:live_pass=?,seen=?",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:sha256:109ae72df1f17575]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14314,7 +14314,7 @@
     "authority": {
      "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
       "lastSeenEpoch": 4,
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -14388,7 +14388,7 @@
     "authority": {
      "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
       "lastSeenEpoch": 5,
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -14400,8 +14400,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
-    "note": "authority_epoch_stale:seen=5,voucher=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:seen=5,voucher=4]",
+    "note": "authority_epoch_stale:seen=5,live_pass=4",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:sha256:cbaee4d21d581c76]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14459,7 +14459,7 @@
     "authority": {
      "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
       "lastSeenEpoch": 4,
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -14530,7 +14530,7 @@
     "authority": {
      "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
       "lastSeenEpoch": 4,
-      "voucherEpoch": 4,
+      "livePassEpoch": 4,
       "liveCosignOk": true
      }
     }
@@ -14605,7 +14605,7 @@
     "authority": {
      "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
       "lastSeenEpoch": 4,
-      "voucherEpoch": 4,
+      "livePassEpoch": 4,
       "currentStatus": "suspended"
      }
     }
@@ -16571,7 +16571,7 @@
         "did:key:z6MkwJFpvJVFe15ygGgYLTYuiPwfhkkDRkMG4eKQFT8g65yE": 9
        }
       },
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -16583,8 +16583,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
-    "note": "authority_epoch_stale:seen=9,voucher=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:seen=9,voucher=4]",
+    "note": "authority_epoch_stale:seen=9,live_pass=4",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:sha256:e36aeed4d4c082b1]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16647,7 +16647,7 @@
         "did:key:z6MkwJFpvJVFe15ygGgYLTYuiPwfhkkDRkMG4eKQFT8g65yE": 9
        }
       },
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -16725,7 +16725,7 @@
         "did:key:z6MkwJFpvJVFe15ygGgYLTYuiPwfhkkDRkMG4eKQFT8g65yE": 4
        }
       },
-      "voucherEpoch": 4
+      "livePassEpoch": 4
      }
     }
    },
@@ -16737,8 +16737,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
-    "note": "authority_epoch_unknown:voucher=4,seen=?",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:voucher=4,seen=?]",
+    "note": "authority_epoch_unknown:live_pass=4,seen=?",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:sha256:4eb962046cd0b22e]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17892,7 +17892,7 @@
   {
    "name": "order: the rules refuse a call that has no session",
    "step": 5,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"plans/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"plans/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -17941,7 +17941,7 @@
   {
    "name": "order: a revoked credential with no session",
    "step": 6,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000077\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"credentialStatus\":{\"id\":\"https://company.example/status/agents#0\",\"type\":\"BitstringStatusListEntry\",\"statusPurpose\":\"revocation\",\"statusListIndex\":\"0\",\"statusListCredential\":\"https://company.example/status/agents\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z64Ewf3ucHgRe1cJ9fF45gybYUjUpjZBpdJ5Whs35LBB1oGZqtQkYDPefbU5UnzbNX5CCv6ua4wBNKGaJsj5qfuSX\"}}",
    "call": {
     "action": "read",
@@ -18013,7 +18013,7 @@
   {
    "name": "order: no session, and no seal",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true,\"intentSealMaxAge\":\"60s\"}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true,\"intentSealMaxAge\":\"60s\"}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -18037,8 +18037,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18073,7 +18073,7 @@
     "swift"
    ],
    "why": "The Go guard has no authority source, so it refuses such a policy at the start.",
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"sensitive\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"sensitive\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -18097,8 +18097,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18266,7 +18266,7 @@
   {
    "name": "order: no session, for a credential used before",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"trustedValidators\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -18289,8 +18289,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
+    "note": "live_pass_missing",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

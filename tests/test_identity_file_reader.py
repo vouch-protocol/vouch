@@ -162,9 +162,9 @@ def test_server_key_file_is_the_multikey_format_only(tmp_path):
             server_common.resolve_identity(key_path=str(path), did=DID, environ={})
 
 
-def test_validator_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
+def test_vitals_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
-    from vouch.servers.validator import server as validator_server
+    from vouch.servers.vitals import server as vitals_server
 
     for name in (
         server_common.SEED_ENV,
@@ -177,7 +177,7 @@ def test_validator_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch)
     keys = generate_identity("agent.example.com")
     path = _kubernetes_secret(tmp_path, "key.json", keyfile.dumps(keyfile.from_key_pair(keys)))
     args = types.SimpleNamespace(key=str(path), dev=False, did=None, create_identity=False)
-    did, private_jwk, created = validator_server._validator_identity(args)
+    did, private_jwk, created = vitals_server._vitals_identity(args)
     assert did == DID and created is None
     assert json.loads(private_jwk)["d"] == json.loads(keys.private_key_jwk)["d"]
 

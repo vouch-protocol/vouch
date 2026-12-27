@@ -184,9 +184,9 @@ type Policy struct {
 	// DefaultTier and Tiers are the freshness section.
 	DefaultTier string
 	Tiers       map[string]Tier
-	// TrustedValidators and Quorum are the heartbeat section.
-	TrustedValidators []string
-	Quorum            int64
+	// TrustedVitals and Quorum are the heartbeat section.
+	TrustedVitals []string
+	Quorum        int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -460,8 +460,8 @@ var limits = map[string][2]int64{
 	"intentSealMaxAge":        {1, day},
 	"fetchBudget":             {1, 300},
 	"clientInterval":          {1, day},
-	"validatorInterval":       {1, day},
-	"voucherValidity":         {1, 30 * day},
+	"vitalsInterval":          {1, day},
+	"livePassValidity":        {1, 30 * day},
 	"maxTtl":                  {1, 30 * day},
 	"maxRequestAge":           {1, day},
 	"defaultValidity":         {1, lifetimeMax},
@@ -1125,17 +1125,17 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 
 	// heartbeat
-	h := r.obj(d["heartbeat"], "/heartbeat", "trustedValidators", "quorum", "client", "validator")
-	cl := r.obj(h["client"], "/heartbeat/client", "validator", "interval")
-	if url, has := r.str(cl, "validator", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
-		r.err("/heartbeat/client/validator", "must be an http:// or https:// URL")
+	h := r.obj(d["heartbeat"], "/heartbeat", "vitals", "quorum", "client", "vitalsService")
+	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
+	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
+		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
 	}
 	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
-	validators := r.dids(h, "trustedValidators", "/heartbeat", false, 16)
+	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
-	p.TrustedValidators, p.Quorum = validators, quorum
-	if _, has := h["validator"]; has {
-		r.validator(h["validator"])
+	p.TrustedVitals, p.Quorum = vitalsServices, quorum
+	if _, has := h["vitalsService"]; has {
+		r.vitalsService(h["vitalsService"])
 	}
 
 	// signing
@@ -1171,12 +1171,12 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	if acceptTrue && len(p.Roots) == 0 {
 		r.err("/trust/acceptDelegates", "accepting delegates needs trust.roots")
 	}
-	most := int64(len(validators))
+	most := int64(len(vitalsServices))
 	if most < 1 {
 		most = 1
 	}
 	if quorum > most {
-		r.err("/heartbeat/quorum", "quorum is larger than the number of trusted validators")
+		r.err("/heartbeat/quorum", "quorum is larger than the number of trusted vitals services")
 	}
 	if len(r.errors) > 0 {
 		return nil, &Error{Lines: r.errors}
@@ -1224,12 +1224,12 @@ func hasControlOrDelete(s string) bool {
 	return false
 }
 
-func (r *reader) validator(v interface{}) {
-	p := "/heartbeat/validator"
-	s := r.obj(v, p, "agents", "acceptAnyDidKey", "interval", "maxMissed", "voucherValidity", "requireAudience", "quorumMembers", "initialTrust", "decayLambda", "maxTtl", "scope", "maxRequestAge", "requireActionLeafHashes")
+func (r *reader) vitalsService(v interface{}) {
+	p := "/heartbeat/vitalsService"
+	s := r.obj(v, p, "agents", "acceptAnyDidKey", "interval", "maxMissed", "livePassValidity", "requireAudience", "quorumMembers", "initialTrust", "decayLambda", "maxTtl", "scope", "maxRequestAge", "requireActionLeafHashes")
 	r.dids(s, "quorumMembers", p, false, 16)
 	if l, isList := s["quorumMembers"].([]interface{}); isList && len(l) == 1 {
-		r.err(p+"/quorumMembers", "must name no validators, or 2 to 16")
+		r.err(p+"/quorumMembers", "must name no vitals services, or 2 to 16")
 	}
 	if _, has := s["scope"]; has {
 		items := r.listOf(s, "scope", p, 64)
@@ -1240,10 +1240,10 @@ func (r *reader) validator(v interface{}) {
 			r.name(item, fmt.Sprintf("%s/scope/%d", p, i))
 		}
 	}
-	interval := r.seconds(s, "interval", p, 60, "validatorInterval")
-	voucher := r.seconds(s, "voucherValidity", p, 120, "voucherValidity")
-	if voucher < interval {
-		r.err(p+"/voucherValidity", "a voucher must last at least one interval")
+	interval := r.seconds(s, "interval", p, 60, "vitalsInterval")
+	livePass := r.seconds(s, "livePassValidity", p, 120, "livePassValidity")
+	if livePass < interval {
+		r.err(p+"/livePassValidity", "a live pass must last at least one interval")
 	}
 	r.dids(s, "agents", p, false, 100000)
 	r.boolean(s, "acceptAnyDidKey", p, false)

@@ -14,8 +14,8 @@
       "shown": "ValueError"
     },
     {
-      "note": "voucher_malformed:KeyError",
-      "shown": "voucher_malformed:KeyError"
+      "note": "live_pass_malformed:KeyError",
+      "shown": "live_pass_malformed:KeyError"
     },
     {
       "note": "grant_epoch_stale:link=1,grant=3,current=4",
@@ -78,8 +78,8 @@
       "shown": "revoked_list:sha256:9358e9d83fbf2290"
     },
     {
-      "note": "voucher_unverified:CALLME",
-      "shown": "voucher_unverified:sha256:df5386ec49bb543e"
+      "note": "live_pass_unverified:CALLME",
+      "shown": "live_pass_unverified:sha256:df5386ec49bb543e"
     },
     {
       "note": "did:web:stranger.example",

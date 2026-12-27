@@ -4361,8 +4361,10 @@ def cmd_history(args: argparse.Namespace) -> int:
             keys[did] = key
     audit = list(args.audit_trail or [])
     flights = list(args.flight_recorder or [])
-    validators = list(args.validator_dir or [])
-    if not (audit or flights or args.transparency or args.grants or validators or args.vouchers):
+    vitals_services = list(args.vitals_dir or [])
+    if not (
+        audit or flights or args.transparency or args.grants or vitals_services or args.live_passes
+    ):
         # Nothing named: the places this machine keeps them by default.
         default_flight = os.path.join(
             os.path.expanduser("~"), ".vouch", "logs", "flight_recorder.log"
@@ -4372,22 +4374,22 @@ def cmd_history(args: argparse.Namespace) -> int:
         try:
             from vouch.keys import KEYS_DIR
 
-            # Where `vouch validator` keeps its data by default: next to the keystore.
-            default_validator = os.path.join(os.path.dirname(path_as_found(KEYS_DIR)), "validator")
+            # Where `vouch vitals` keeps its data by default: next to the keystore.
+            default_vitals = os.path.join(os.path.dirname(path_as_found(KEYS_DIR)), "vitals")
         except Exception:  # noqa: BLE001 - no key directory configured
-            default_validator = None
-        if default_validator and os.path.isdir(default_validator):
-            validators.append(default_validator)
+            default_vitals = None
+        if default_vitals and os.path.isdir(default_vitals):
+            vitals_services.append(default_vitals)
         # The trail a guard here writes by default: next to the policy a
         # server would load (VOUCH_POLICY or ./vouch-policy.json), else in
         # this folder.
         trail = _default_audit_trail()
         if trail is not None and os.path.isfile(trail):
             audit.append(trail)
-        if not flights and not validators and not audit:
+        if not flights and not vitals_services and not audit:
             print(
                 "Error: name at least one source: --audit-trail, --flight-recorder, "
-                "--transparency, --grants, --validator-dir or --vouchers",
+                "--transparency, --grants, --vitals-dir or --live-passes",
                 file=sys.stderr,
             )
             return 2
@@ -4401,8 +4403,8 @@ def cmd_history(args: argparse.Namespace) -> int:
             flight_recorders=flights,
             transparency=args.transparency or [],
             grants=args.grants or [],
-            validator_dirs=validators,
-            vouchers=args.vouchers or [],
+            vitals_dirs=vitals_services,
+            live_passes=args.live_passes or [],
             keys=keys,
             log_public_key=args.log_key,
             mldsa44_keys=mldsa44_keys,
@@ -6345,9 +6347,9 @@ def _guided_start() -> "list[str] | None":
         print("  Please enter 1, 2, 3, or 4.")
 
 
-def _add_validator_arguments(parser: argparse.ArgumentParser) -> None:
-    """The flags of `vouch validator`, defined without importing FastAPI."""
-    from vouch.servers.validator.flags import add_arguments
+def _add_vitals_arguments(parser: argparse.ArgumentParser) -> None:
+    """The flags of `vouch vitals`, defined without importing FastAPI."""
+    from vouch.servers.vitals.flags import add_arguments
 
     add_arguments(parser)
 
@@ -6911,8 +6913,8 @@ def _run_command(argv: "list[str] | None") -> int:
         help="Show one agent's history from local records, each one checked",
         description="Merge everything kept locally about one agent DID into one timeline: "
         "the audit trail, the flight recorder, transparency log receipts, delegation grants "
-        "it issued or received, and a heartbeat validator's revocations, sessions and "
-        "equivocation proofs, plus session vouchers. Each record is checked (signature, hash "
+        "it issued or received, and a heartbeat vitals service's revocations, sessions and "
+        "equivocation proofs, plus live passes. Each record is checked (signature, hash "
         "chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. "
         "A record is verified only against a key you give (--key, --audit-head-key) or the "
         "agent's own did:key. History cannot tell that a post-quantum proof was expected "
@@ -6923,7 +6925,8 @@ def _run_command(argv: "list[str] | None") -> int:
         "FAILED. With no source "
         "named it reads the audit trail a guard writes here by default (vouch-audit.jsonl "
         "next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and "
-        "the default validator data directory when they exist. Exit status 1 when any record failed its check.",
+        "the default vitals service data directory when they exist. Exit status 1 when any "
+        "record failed its check.",
     )
     p_history.add_argument("did", help="The agent's DID")
     p_history.add_argument(
@@ -6968,16 +6971,16 @@ def _run_command(argv: "list[str] | None") -> int:
         help="A grant file or a folder of them; repeatable",
     )
     p_history.add_argument(
-        "--validator-dir",
+        "--vitals-dir",
         action="append",
         metavar="DIR",
-        help="A heartbeat validator data directory; repeatable",
+        help="A heartbeat vitals service data directory; repeatable",
     )
     p_history.add_argument(
-        "--vouchers",
+        "--live-passes",
         action="append",
         metavar="PATH",
-        help="A session voucher file or folder; repeatable",
+        help="A live pass file or folder; repeatable",
     )
     p_history.add_argument(
         "--key",
@@ -7728,22 +7731,22 @@ def _run_command(argv: "list[str] | None") -> int:
         "vouch sidecar --key keyring:<did> (needs the keyring package)",
     )
 
-    p_validator = subparsers.add_parser(
-        "validator",
-        help="Run a heartbeat validator: it checks an agent's signed heartbeats and issues "
-        "short-lived SessionVouchers",
-        description="Run a heartbeat validator: it checks an agent's signed heartbeats and "
-        "issues short-lived SessionVouchers. It speaks plain HTTP, so put a TLS proxy in "
+    p_vitals = subparsers.add_parser(
+        "vitals",
+        help="Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back "
+        "short-lived live passes",
+        description="Run a heartbeat vitals service: it checks an agent's signed heartbeats and "
+        "gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in "
         "front of it whenever agents reach it over a network. GET /sessions and GET "
-        "/vouchers answer anyone who can reach it. Revocations made with POST /revoke are "
-        "kept in --data-dir and survive a restart; each validator needs a data directory of "
+        "/live-passes answer anyone who can reach it. Revocations made with POST /revoke are "
+        "kept in --data-dir and survive a restart; each vitals service needs a data directory of "
         "its own, and replicas do not share revocations. A lapsed session or a broken canary "
         "chain stays refused until POST /reset clears it (same credential as /revoke). "
         "To run it as one member of a quorum, list the members in the policy file's "
-        "heartbeat.validator.quorumMembers. For a local trial: --dev "
+        "heartbeat.vitalsService.quorumMembers. For a local trial: --dev "
         "--did did:web:localhost (--dev needs --did).",
     )
-    _add_validator_arguments(p_validator)
+    _add_vitals_arguments(p_vitals)
 
     p_onboard = subparsers.add_parser(
         "onboard",
@@ -7928,21 +7931,21 @@ def _run_command(argv: "list[str] | None") -> int:
             return cmd_keys_convert(args)
         p_keys.print_help()
         return 0
-    elif args.command == "validator":
-        # Loaded only here: the validator needs the [validator] extra (FastAPI),
+    elif args.command == "vitals":
+        # Loaded only here: the vitals service needs the [vitals] extra (FastAPI),
         # and every other command must work without it.
         try:
-            from vouch.servers.validator import server as validator_mod
+            from vouch.servers.vitals import server as vitals_mod
         except ImportError as e:
             if (e.name or "").split(".")[0] not in ("fastapi", "starlette", "uvicorn"):
                 raise
             print(
-                'vouch validator needs the server packages: pip install "vouch-protocol[validator]"',
+                'vouch vitals needs the server packages: pip install "vouch-protocol[vitals]"',
                 file=sys.stderr,
             )
             return 1
 
-        return validator_mod.run(args)
+        return vitals_mod.run(args)
     elif args.command == "onboard":
         from vouch.tools import onboard as onboard_mod
 

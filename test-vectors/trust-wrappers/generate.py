@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from vouch.crypto import data_integrity, multikey
 from vouch.did.key import did_key_from_ed25519_public
 from vouch.heartbeat.trust import evaluate_trust
-from vouch.heartbeat.voucher import verify_session_voucher, verify_session_voucher_quorum
+from vouch.heartbeat.live_pass import verify_live_pass, verify_live_pass_quorum
 from vouch.status.list import (
     StatusList,
     build_status_list_credential,
@@ -49,12 +49,12 @@ def refused(run):
     raise SystemExit("expected a refusal")
 
 
-def voucher(validator, subject, *, valid_until="2026-07-01T01:00:00Z"):
-    private, _, _, did = validator
+def live_pass(vitals, subject, *, valid_until="2026-07-01T01:00:00Z"):
+    private, _, _, did = vitals
     unsigned = {
         "@context": ["https://www.w3.org/ns/credentials/v2"],
         "id": "urn:uuid:44444444-4444-4444-4444-444444444444",
-        "type": ["VerifiableCredential", "SessionVoucher"],
+        "type": ["VerifiableCredential", "LivePass"],
         "issuer": did,
         "validFrom": "2026-07-01T00:00:00Z",
         "validUntil": valid_until,
@@ -68,7 +68,7 @@ def voucher(validator, subject, *, valid_until="2026-07-01T01:00:00Z"):
 
 def main():
     _, _, ed_public, ed_did = keys(1)
-    validator, second, agent = keys(2), keys(4), keys(3)
+    vitals, second, agent = keys(2), keys(4), keys(3)
     ml_public = bytes(range(256)) * 5 + bytes(32)
     slh_public = bytes(range(32))
 
@@ -138,47 +138,47 @@ def main():
         },
     }
 
-    good = voucher(validator, agent[3])
+    good = live_pass(vitals, agent[3])
     tampered = json.loads(json.dumps(good))
     tampered["credentialSubject"]["initialTrust"] = 9.0
-    own = voucher(validator, validator[3])
+    own = live_pass(vitals, vitals[3])
     at = datetime(2026, 7, 1, 0, 10, tzinfo=timezone.utc)
     late = datetime(2026, 7, 1, 2, tzinfo=timezone.utc)
     cases = []
     for name, v, key, when in [
-        ("ok", good, validator[3], at),
-        ("expired", good, validator[3], late),
-        ("tampered", tampered, validator[3], at),
+        ("ok", good, vitals[3], at),
+        ("expired", good, vitals[3], late),
+        ("tampered", tampered, vitals[3], at),
         ("wrong key", good, second[3], at),
-        ("self issued", own, validator[3], at),
+        ("self issued", own, vitals[3], at),
         ("no key", good, None, at),
-        ("not a voucher", {"a": 1}, validator[3], at),
+        ("not a live pass", {"a": 1}, vitals[3], at),
     ]:
-        ok, reason = verify_session_voucher(v, key, at_time=when)
+        ok, reason = verify_live_pass(v, key, at_time=when)
         cases.append(
             {
                 "name": name,
-                "voucher": v,
+                "livePass": v,
                 "key": key or "",
                 "now": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "ok": ok,
                 "reason": reason,
             }
         )
-    ok, reason = verify_session_voucher_quorum(good, [validator[3], second[3]], 2, at_time=at)
+    ok, reason = verify_live_pass_quorum(good, [vitals[3], second[3]], 2, at_time=at)
     trust = evaluate_trust(good, 0.5, at)
-    out["voucher"] = {
+    out["livePass"] = {
         "cases": cases,
         "quorum": {
-            "voucher": good,
-            "validators": [validator[3], second[3]],
+            "livePass": good,
+            "vitals": [vitals[3], second[3]],
             "threshold": 2,
             "now": "2026-07-01T00:10:00Z",
             "ok": ok,
             "reason": reason,
         },
         "trust": {
-            "voucher": good,
+            "livePass": good,
             "now": "2026-07-01T00:10:00Z",
             "threshold": 0.5,
             "trust": trust.trust,

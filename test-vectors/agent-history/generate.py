@@ -70,8 +70,8 @@ def main() -> None:
             "flight_recorders": everything["flight_recorders"],
             "transparency": everything["transparency"],
             "grants": everything["grants"],
-            "validator_dirs": everything["validator_dirs"],
-            "vouchers": everything["vouchers"],
+            "vitals_dirs": everything["vitals_dirs"],
+            "live_passes": everything["live_passes"],
         },
         "damaged": {
             "audit_trails": [edited, everything["audit_trails"][0], "files/missing.jsonl"],

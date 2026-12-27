@@ -39,7 +39,7 @@ the binary from a `sidecar-v*` release on GitHub (one per platform, with a
 
 The post-quantum proof set is `POST /sign/hybrid`, and `signing.hybrid` in the
 policy turns it on for the sidecar. Each sidecar process signs as one DID.
-Heartbeat session validation runs in a separate service, `vouch validator`.
+Heartbeat session validation runs in a separate service, `vouch vitals`.
 
 ## The HTTP API
 
@@ -136,7 +136,7 @@ in the list.
 ### When it triggers
 
 The skill watches for phrases like `vouch-protocol`, `did:web`,
-`eddsa-jcs-2022`, `BitstringStatusList`, `SessionVoucher`. When any of
+`eddsa-jcs-2022`, `BitstringStatusList`, `LivePass`. When any of
 those (or natural-language variants) appear in your prompt, Claude
 opens the matching `reference/*.md` file before answering.
 

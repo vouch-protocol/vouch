@@ -65,8 +65,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "session_voucher"
-path = "fuzz_targets/session_voucher.rs"
+name = "live_pass"
+path = "fuzz_targets/live_pass.rs"
 test = false
 doc = false
 bench = false

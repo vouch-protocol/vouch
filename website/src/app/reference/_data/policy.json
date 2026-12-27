@@ -29,7 +29,7 @@
     },
     {
       "name": "heartbeat",
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides."
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides."
     },
     {
       "name": "signing",
@@ -1271,7 +1271,7 @@
       "key": "freshness.tiers.<tier>.requireSession",
       "pointer": "/freshness/tiers/<tier>/requireSession",
       "section": "freshness",
-      "description": "A call in this tier must come with a valid SessionVoucher, which shows the caller has a live session with a trusted validator.",
+      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
       "type": "boolean",
       "allowed": "true or false",
       "defaults": {
@@ -1301,7 +1301,7 @@
       "key": "freshness.tiers.<tier>.trustThreshold",
       "pointer": "/freshness/tiers/<tier>/trustThreshold",
       "section": "freshness",
-      "description": "The lowest trust score, from the session voucher after decay, a call in this tier accepts. From 0 to 1.",
+      "description": "The lowest trust score, from the live pass after decay, a call in this tier accepts. From 0 to 1.",
       "type": "number",
       "allowed": "0 to 1",
       "defaults": {
@@ -1569,7 +1569,7 @@
       "key": "network.allowedHosts",
       "pointer": "/network/allowedHosts",
       "section": "network",
-      "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
+      "description": "The Host header names a server answers to (the vitals service, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
       "type": "list of host names",
       "allowed": "at most 1,000 items; no repeats; A host name, optionally with a port, such as api.acme.com or localhost:8443.",
       "default": [],
@@ -1711,27 +1711,27 @@
       "key": "heartbeat",
       "pointer": "/heartbeat",
       "section": "heartbeat",
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides.",
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides.",
       "type": "object",
       "allowed": "",
       "refusals": []
     },
     {
-      "key": "heartbeat.trustedValidators",
-      "pointer": "/heartbeat/trustedValidators",
+      "key": "heartbeat.vitals",
+      "pointer": "/heartbeat/vitals",
       "section": "heartbeat",
-      "description": "The DIDs of validators whose SessionVouchers a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+      "description": "The DIDs of vitals services whose LivePasses a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
       "type": "list of DIDs",
       "allowed": "at most 16 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
       "example": [
-        "did:web:validator.acme.com"
+        "did:web:vitals.acme.com"
       ],
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "trustedValidators": [
-            "did:web:validator.acme.com"
+          "vitals": [
+            "did:web:vitals.acme.com"
           ]
         }
       },
@@ -1746,13 +1746,14 @@
           ],
           "message": "is not a DID"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "heartbeat.quorum",
       "pointer": "/heartbeat/quorum",
       "section": "heartbeat",
-      "description": "How many trusted validators must have signed a session voucher. At most the number of trusted validators.",
+      "description": "How many trusted vitals services must have signed a live pass. At most the number of trusted vitals services.",
       "type": "integer",
       "allowed": "1 to 16",
       "default": 1,
@@ -1761,8 +1762,8 @@
         "version": 1,
         "heartbeat": {
           "quorum": 1,
-          "trustedValidators": [
-            "did:web:validator.acme.com"
+          "vitals": [
+            "did:web:vitals.acme.com"
           ]
         }
       },
@@ -1777,7 +1778,7 @@
         },
         {
           "value": null,
-          "message": "quorum is larger than the number of trusted validators"
+          "message": "quorum is larger than the number of trusted vitals services"
         }
       ]
     },
@@ -1791,18 +1792,18 @@
       "refusals": []
     },
     {
-      "key": "heartbeat.client.validator",
-      "pointer": "/heartbeat/client/validator",
+      "key": "heartbeat.client.vitals",
+      "pointer": "/heartbeat/client/vitals",
       "section": "heartbeat",
-      "description": "The validator's URL, which the agent sends heartbeats to.",
+      "description": "The vitals service's URL, which the agent sends heartbeats to.",
       "type": "string",
       "allowed": "an http:// or https:// URL",
-      "example": "https://validator.acme.com",
+      "example": "https://vitals.acme.com",
       "snippet": {
         "version": 1,
         "heartbeat": {
           "client": {
-            "validator": "https://validator.acme.com"
+            "vitals": "https://vitals.acme.com"
           }
         }
       },
@@ -1811,7 +1812,8 @@
           "value": "ftp://example",
           "message": "must be an http:// or https:// URL"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "heartbeat.client.interval",
@@ -1842,19 +1844,20 @@
       ]
     },
     {
-      "key": "heartbeat.validator",
-      "pointer": "/heartbeat/validator",
+      "key": "heartbeat.vitalsService",
+      "pointer": "/heartbeat/vitalsService",
       "section": "heartbeat",
-      "description": "The validator side, read by vouch validator: which agents it serves and how it scores them.",
+      "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them.",
       "type": "object",
       "allowed": "",
-      "refusals": []
+      "refusals": [],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.agents",
-      "pointer": "/heartbeat/validator/agents",
+      "key": "heartbeat.vitalsService.agents",
+      "pointer": "/heartbeat/vitalsService/agents",
       "section": "heartbeat",
-      "description": "The agent DIDs this validator accepts heartbeats from.",
+      "description": "The agent DIDs this vitals service accepts heartbeats from.",
       "type": "list of DIDs",
       "allowed": "at most 100,000 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
@@ -1864,7 +1867,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "agents": [
               "did:web:agents.acme.com:nightly"
             ]
@@ -1882,13 +1885,14 @@
           ],
           "message": "is not a DID"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.acceptAnyDidKey",
-      "pointer": "/heartbeat/validator/acceptAnyDidKey",
+      "key": "heartbeat.vitalsService.acceptAnyDidKey",
+      "pointer": "/heartbeat/vitalsService/acceptAnyDidKey",
       "section": "heartbeat",
-      "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open validators.",
+      "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open vitals services.",
       "type": "boolean",
       "allowed": "true or false",
       "default": false,
@@ -1896,7 +1900,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "acceptAnyDidKey": true
           }
         }
@@ -1906,11 +1910,12 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.interval",
-      "pointer": "/heartbeat/validator/interval",
+      "key": "heartbeat.vitalsService.interval",
+      "pointer": "/heartbeat/vitalsService/interval",
       "section": "heartbeat",
       "description": "How often agents are expected to send a heartbeat.",
       "type": "duration",
@@ -1920,9 +1925,9 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "interval": "30s",
-            "voucherValidity": "5m"
+            "livePassValidity": "5m"
           }
         }
       },
@@ -1935,11 +1940,12 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxMissed",
-      "pointer": "/heartbeat/validator/maxMissed",
+      "key": "heartbeat.vitalsService.maxMissed",
+      "pointer": "/heartbeat/vitalsService/maxMissed",
       "section": "heartbeat",
       "description": "How many heartbeats in a row an agent may miss before its session ends.",
       "type": "integer",
@@ -1949,7 +1955,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxMissed": 3
           }
         }
@@ -1963,13 +1969,14 @@
           "value": -1,
           "message": "must be between 0 and 1000"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.voucherValidity",
-      "pointer": "/heartbeat/validator/voucherValidity",
+      "key": "heartbeat.vitalsService.livePassValidity",
+      "pointer": "/heartbeat/vitalsService/livePassValidity",
       "section": "heartbeat",
-      "description": "How long a SessionVoucher the validator issues lasts. At least one interval.",
+      "description": "How long a LivePass the vitals service issues lasts. At least one interval.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "2m",
@@ -1977,8 +1984,8 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
-            "voucherValidity": "5m",
+          "vitalsService": {
+            "livePassValidity": "5m",
             "interval": "1m"
           }
         }
@@ -1994,15 +2001,16 @@
         },
         {
           "value": null,
-          "message": "a voucher must last at least one interval"
+          "message": "a live pass must last at least one interval"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.requireAudience",
-      "pointer": "/heartbeat/validator/requireAudience",
+      "key": "heartbeat.vitalsService.requireAudience",
+      "pointer": "/heartbeat/vitalsService/requireAudience",
       "section": "heartbeat",
-      "description": "Heartbeats must name this validator as their audience, so a heartbeat sent to one validator cannot be replayed to another.",
+      "description": "Heartbeats must name this vitals service as their audience, so a heartbeat sent to one vitals service cannot be replayed to another.",
       "type": "boolean",
       "allowed": "true or false",
       "default": true,
@@ -2010,7 +2018,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "requireAudience": false
           }
         }
@@ -2020,13 +2028,14 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.quorumMembers",
-      "pointer": "/heartbeat/validator/quorumMembers",
+      "key": "heartbeat.vitalsService.quorumMembers",
+      "pointer": "/heartbeat/vitalsService/quorumMembers",
       "section": "heartbeat",
-      "description": "The other validators in a quorum with this one: none, or 2 to 16 DIDs.",
+      "description": "The other vitals services in a quorum with this one: none, or 2 to 16 DIDs.",
       "type": "list of DIDs",
       "allowed": "none, or 2 to 16 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
@@ -2037,7 +2046,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "quorumMembers": [
               "did:web:v1.acme.com",
               "did:web:v2.acme.com"
@@ -2060,13 +2069,14 @@
           "value": [
             "agents.acme.com"
           ],
-          "message": "must name no validators, or 2 to 16"
+          "message": "must name no vitals services, or 2 to 16"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.initialTrust",
-      "pointer": "/heartbeat/validator/initialTrust",
+      "key": "heartbeat.vitalsService.initialTrust",
+      "pointer": "/heartbeat/vitalsService/initialTrust",
       "section": "heartbeat",
       "description": "The trust score a new session starts with, from 0 to 1.",
       "type": "number",
@@ -2076,7 +2086,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "initialTrust": 0.8
           }
         }
@@ -2090,11 +2100,12 @@
           "value": 2,
           "message": "must be between 0 and 1"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.decayLambda",
-      "pointer": "/heartbeat/validator/decayLambda",
+      "key": "heartbeat.vitalsService.decayLambda",
+      "pointer": "/heartbeat/vitalsService/decayLambda",
       "section": "heartbeat",
       "description": "How fast trust decays between heartbeats. A larger number decays faster.",
       "type": "number",
@@ -2104,7 +2115,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "decayLambda": 0.05
           }
         }
@@ -2118,11 +2129,12 @@
           "value": 11,
           "message": "must be between more than 0 and 10"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxTtl",
-      "pointer": "/heartbeat/validator/maxTtl",
+      "key": "heartbeat.vitalsService.maxTtl",
+      "pointer": "/heartbeat/vitalsService/maxTtl",
       "section": "heartbeat",
       "description": "The longest a session may live before the agent must start a new one.",
       "type": "duration",
@@ -2132,7 +2144,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxTtl": "8h"
           }
         }
@@ -2146,13 +2158,14 @@
           "value": "999999999d",
           "message": "must be between 1s and 30d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.scope",
-      "pointer": "/heartbeat/validator/scope",
+      "key": "heartbeat.vitalsService.scope",
+      "pointer": "/heartbeat/vitalsService/scope",
       "section": "heartbeat",
-      "description": "The scopes a SessionVoucher from this validator covers.",
+      "description": "The scopes a LivePass from this vitals service covers.",
       "type": "list of names",
       "allowed": "1 to 64 items; A short name: 1 to 256 characters, no control characters.",
       "default": [
@@ -2165,7 +2178,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "scope": [
               "agent_actions",
               "payments"
@@ -2188,11 +2201,12 @@
           "value": null,
           "message": "must name at least one scope"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxRequestAge",
-      "pointer": "/heartbeat/validator/maxRequestAge",
+      "key": "heartbeat.vitalsService.maxRequestAge",
+      "pointer": "/heartbeat/vitalsService/maxRequestAge",
       "section": "heartbeat",
       "description": "The oldest heartbeat request accepted, by the time it was signed.",
       "type": "duration",
@@ -2202,7 +2216,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxRequestAge": "1m"
           }
         }
@@ -2216,13 +2230,14 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.requireActionLeafHashes",
-      "pointer": "/heartbeat/validator/requireActionLeafHashes",
+      "key": "heartbeat.vitalsService.requireActionLeafHashes",
+      "pointer": "/heartbeat/vitalsService/requireActionLeafHashes",
       "section": "heartbeat",
-      "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the validator can check them later.",
+      "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the vitals service can check them later.",
       "type": "boolean",
       "allowed": "true or false",
       "default": true,
@@ -2230,7 +2245,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "requireActionLeafHashes": false
           }
         }
@@ -2240,7 +2255,8 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "signing",

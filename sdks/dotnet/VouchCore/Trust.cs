@@ -1,5 +1,5 @@
 // Trust data: lists of cancelled credentials, narrowing checks, session
-// vouchers, the root of trust, did:key, multikey and protocol times. Every rule
+// live passes, the root of trust, did:key, multikey and protocol times. Every rule
 // runs in the Rust core, so the answers are the ones every other SDK gives.
 
 using System;
@@ -22,7 +22,7 @@ internal static class TrustNative
     [DllImport(Lib)] private static extern IntPtr vouch_proof_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_root_of_trust_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_validate_delegation_chain([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_verify_session_voucher([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_live_pass([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_evaluate_trust([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_json_no_duplicates([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string text, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_decision([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
@@ -47,7 +47,7 @@ internal static class TrustNative
     internal static string Proof(string r) => Take(vouch_proof_rules(r, out IntPtr e), e);
     internal static string Root(string r) => Take(vouch_root_of_trust_rules(r, out IntPtr e), e);
     internal static string Delegation(string r) => Take(vouch_validate_delegation_chain(r, out IntPtr e), e);
-    internal static string Voucher(string r) => Take(vouch_verify_session_voucher(r, out IntPtr e), e);
+    internal static string LivePass(string r) => Take(vouch_verify_live_pass(r, out IntPtr e), e);
     internal static string Trust(string r) => Take(vouch_evaluate_trust(r, out IntPtr e), e);
     internal static string Decision(string r) => Take(vouch_verify_decision(r, out IntPtr e), e);
 
@@ -460,61 +460,61 @@ public static class Attenuation
     }
 }
 
-/// <summary>A voucher or a threshold is not usable.</summary>
+/// <summary>A live pass or a threshold is not usable.</summary>
 public sealed class TrustEntropyException : Exception
 {
     public TrustEntropyException(string message) : base(message) { }
 }
 
-/// <summary>Verify session vouchers and work out how much trust is left in them.</summary>
-public static class SessionVoucher
+/// <summary>Verify live passes and work out how much trust is left in them.</summary>
+public static class LivePass
 {
-    /// <summary><see cref="Reason"/> is "voucher_ok" when <see cref="Ok"/>.</summary>
+    /// <summary><see cref="Reason"/> is "live_pass_ok" when <see cref="Ok"/>.</summary>
     public sealed record Check(bool Ok, string Reason);
 
     public sealed record TrustEvaluation(
         double Trust, double Threshold, bool Passed, double ElapsedSeconds, double InitialTrust, double DecayLambda);
 
     /// <summary>
-    /// Check that a voucher is authentic and inside its window. The validator key
+    /// Check that a live pass is authentic and inside its window. The vitals service key
     /// is a did:key, a Multikey or a JWK; null means none was given.
     /// </summary>
     public static Check Verify(
-        string voucherJson, string? validatorKey, DateTimeOffset? at = null, long clockSkewSeconds = 30,
+        string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30,
         bool allowSelfIssued = false, string? subjectPublicKey = null)
     {
-        var request = new JsonObject { ["validators"] = validatorKey ?? "", ["allowSelfIssued"] = allowSelfIssued };
-        Check check = Ask(request, voucherJson, at, clockSkewSeconds, subjectPublicKey);
-        return validatorKey is null && check.Reason.StartsWith("voucher_unverified:", StringComparison.Ordinal)
-            ? new Check(false, "voucher_unverified:no validator key supplied")
+        var request = new JsonObject { ["vitals"] = vitalsKey ?? "", ["allowSelfIssued"] = allowSelfIssued };
+        Check check = Ask(request, livePassJson, at, clockSkewSeconds, subjectPublicKey);
+        return vitalsKey is null && check.Reason.StartsWith("live_pass_unverified:", StringComparison.Ordinal)
+            ? new Check(false, "live_pass_unverified:no vitals service key supplied")
             : check;
     }
 
-    /// <summary>At least <paramref name="threshold"/> of the validators (did:key DIDs) signed the voucher.</summary>
+    /// <summary>At least <paramref name="threshold"/> of the vitals services (did:key DIDs) signed the live pass.</summary>
     public static Check VerifyQuorum(
-        string voucherJson, IReadOnlyList<string> validators, long threshold, DateTimeOffset? at = null,
+        string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null,
         long clockSkewSeconds = 30, string? subjectPublicKey = null)
-        => Quorum(voucherJson, TrustNative.TextList(validators), validators.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        => Quorum(livePassJson, TrustNative.TextList(vitalsServices), vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
 
-    /// <summary>The same with a key for each validator DID.</summary>
+    /// <summary>The same with a key for each vitals service DID.</summary>
     public static Check VerifyQuorum(
-        string voucherJson, IReadOnlyDictionary<string, string> validators, long threshold, DateTimeOffset? at = null,
+        string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null,
         long clockSkewSeconds = 30, string? subjectPublicKey = null)
     {
         var keys = new JsonObject();
-        foreach (var entry in validators) keys[entry.Key] = entry.Value;
-        return Quorum(voucherJson, keys, validators.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        foreach (var entry in vitalsServices) keys[entry.Key] = entry.Value;
+        return Quorum(livePassJson, keys, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
     }
 
-    /// <summary>How much trust is left in a voucher, against a threshold.</summary>
-    public static TrustEvaluation EvaluateTrust(string voucherJson, double threshold, DateTimeOffset? at = null)
+    /// <summary>How much trust is left in a live pass, against a threshold.</summary>
+    public static TrustEvaluation EvaluateTrust(string livePassJson, double threshold, DateTimeOffset? at = null)
     {
         if (!double.IsFinite(threshold)) throw new TrustEntropyException("the threshold is not a finite number");
-        JsonNode voucher = TrustNative.Read(voucherJson) as JsonObject
-            ?? throw new TrustEntropyException("session_voucher must be a dict");
+        JsonNode livePass = TrustNative.Read(livePassJson) as JsonObject
+            ?? throw new TrustEntropyException("live_pass must be a dict");
         JsonObject answer = TrustNative.Ask(
             TrustNative.Trust,
-            new JsonObject { ["voucher"] = voucher, ["threshold"] = threshold, ["now"] = Now(at) },
+            new JsonObject { ["livePass"] = livePass, ["threshold"] = threshold, ["now"] = Now(at) },
             m => new TrustEntropyException(m));
         double Number(string name) => answer[name]!.GetValue<double>();
         return new TrustEvaluation(
@@ -526,38 +526,38 @@ public static class SessionVoucher
         => (at ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
 
     private static Check Quorum(
-        string voucherJson, JsonNode validators, int count, long threshold, DateTimeOffset? at, long skew, string? subject)
+        string livePassJson, JsonNode vitalsServices, int count, long threshold, DateTimeOffset? at, long skew, string? subject)
     {
         if (threshold < 1 || threshold > count)
             throw new VouchException($"threshold must be a whole number from 1 to {count}");
-        return Ask(new JsonObject { ["validators"] = validators, ["threshold"] = threshold }, voucherJson, at, skew, subject);
+        return Ask(new JsonObject { ["vitals"] = vitalsServices, ["threshold"] = threshold }, livePassJson, at, skew, subject);
     }
 
-    private static Check Ask(JsonObject request, string voucherJson, DateTimeOffset? at, long skew, string? subject)
+    private static Check Ask(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)
     {
-        Check check = Judge(request, voucherJson, at, skew, subject);
-        Telemetry.VoucherChecked(check.Ok, check.Reason, voucherJson);
+        Check check = Judge(request, livePassJson, at, skew, subject);
+        Telemetry.LivePassChecked(check.Ok, check.Reason, livePassJson);
         return check;
     }
 
-    private static Check Judge(JsonObject request, string voucherJson, DateTimeOffset? at, long skew, string? subject)
+    private static Check Judge(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)
     {
         ProtocolTime.CheckClockSkew(skew);
-        var malformed = new Check(false, "voucher_malformed:not plain JSON");
-        JsonNode? voucher = TrustNative.Read(voucherJson);
-        if (voucher is null) return malformed;
-        request["voucher"] = voucher;
+        var malformed = new Check(false, "live_pass_malformed:not plain JSON");
+        JsonNode? livePass = TrustNative.Read(livePassJson);
+        if (livePass is null) return malformed;
+        request["livePass"] = livePass;
         if (subject is not null) request["subjectKey"] = subject;
         request["now"] = Now(at);
         request["clockSkewSeconds"] = skew;
         try
         {
-            JsonObject answer = JsonNode.Parse(TrustNative.Voucher(request.ToJsonString(TrustNative.Writing)))!.AsObject();
+            JsonObject answer = JsonNode.Parse(TrustNative.LivePass(request.ToJsonString(TrustNative.Writing)))!.AsObject();
             return new Check(answer["ok"]!.GetValue<bool>(), answer["reason"]!.GetValue<string>());
         }
         catch (VouchException e) when (e.Message.StartsWith("json:", StringComparison.Ordinal))
         {
-            // A voucher the core cannot read is a refusal, never an exception.
+            // A live pass the core cannot read is a refusal, never an exception.
             return malformed;
         }
     }

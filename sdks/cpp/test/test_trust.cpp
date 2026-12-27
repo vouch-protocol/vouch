@@ -130,28 +130,28 @@ static void status_lists(const Json& vectors) {
   CHECK(shared.encode() == old.at("expected_encoded_list").as_text());
 }
 
-static void vouchers(const Json& vectors) {
-  const Json& v = vectors.at("voucher");
+static void live_passes(const Json& vectors) {
+  const Json& v = vectors.at("livePass");
   for (const Json& c : v.at("cases").as_list()) {
-    const auto got = vouch::SessionVoucher::verify(c.at("voucher").dump(), c.at("key").as_text(), c.at("now").as_text());
+    const auto got = vouch::LivePass::verify(c.at("livePass").dump(), c.at("key").as_text(), c.at("now").as_text());
     CHECK(got.ok == c.at("ok").as_boolean());
     CHECK(got.reason == c.at("reason").as_text());
   }
   const Json& q = v.at("quorum");
   std::vector<std::string> dids;
-  for (const Json& d : q.at("validators").as_list()) dids.push_back(d.as_text());
-  const auto got = vouch::SessionVoucher::verify_quorum(q.at("voucher").dump(), dids, 2, q.at("now").as_text());
+  for (const Json& d : q.at("vitals").as_list()) dids.push_back(d.as_text());
+  const auto got = vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 2, q.at("now").as_text());
   CHECK(!got.ok && got.reason == q.at("reason").as_text());
-  CHECK(vouch::SessionVoucher::verify_quorum(q.at("voucher").dump(), dids, 1, q.at("now").as_text()).ok);
-  CHECK(refusal([&] { vouch::SessionVoucher::verify_quorum(q.at("voucher").dump(), dids, 3); }) ==
+  CHECK(vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text()).ok);
+  CHECK(refusal([&] { vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 3); }) ==
         "threshold must be a whole number from 1 to 2");
-  CHECK(vouch::SessionVoucher::verify("{", dids[0]).reason == "voucher_malformed:not plain JSON");
+  CHECK(vouch::LivePass::verify("{", dids[0]).reason == "live_pass_malformed:not plain JSON");
 
   const Json& t = v.at("trust");
-  const auto trust = vouch::SessionVoucher::evaluate_trust(t.at("voucher").dump(), 0.5, t.at("now").as_text());
+  const auto trust = vouch::LivePass::evaluate_trust(t.at("livePass").dump(), 0.5, t.at("now").as_text());
   CHECK(std::fabs(trust.trust - t.at("trust").as_number()) < 1e-12 && trust.passed == t.at("passed").as_boolean());
-  CHECK(refusal([&] { vouch::SessionVoucher::evaluate_trust("{}", 0.5); }) != "(no refusal)");
-  CHECK(refusal([&] { vouch::SessionVoucher::evaluate_trust(t.at("voucher").dump(), -1); }) != "(no refusal)");
+  CHECK(refusal([&] { vouch::LivePass::evaluate_trust("{}", 0.5); }) != "(no refusal)");
+  CHECK(refusal([&] { vouch::LivePass::evaluate_trust(t.at("livePass").dump(), -1); }) != "(no refusal)");
 }
 
 static void narrowing() {
@@ -235,7 +235,7 @@ int main() {
   const Json vectors = load("trust-wrappers/vector.json");
   keys_and_times(vectors);
   status_lists(vectors);
-  vouchers(vectors);
+  live_passes(vectors);
   narrowing();
   fleets();
   roots();

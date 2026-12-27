@@ -1,8 +1,8 @@
 """
-Trust Entropy decay computation for SessionVoucher consumption.
+Trust Entropy decay computation for LivePass consumption.
 
 Implements the verifier-side computation of time-decaying trust per
-Specification §11.5. A SessionVoucher carries `initialTrust` and
+Specification §11.5. A LivePass carries `initialTrust` and
 `decayLambda` parameters; verifiers compute the current trust at the
 moment of verification and compare against operation-specific
 thresholds.
@@ -11,7 +11,7 @@ Formula (Specification §11.5):
 
   trust(t) = initialTrust * exp(-decayLambda * (t - issuedAt))
 
-where t is the verification time, issuedAt is the SessionVoucher's
+where t is the verification time, issuedAt is the LivePass's
 `validFrom`, and elapsed time is measured in seconds.
 
 Typical threshold profile for a regulated-sector deployment:
@@ -19,7 +19,7 @@ Typical threshold profile for a regulated-sector deployment:
 - Medium-stakes operations (e.g., PHI reads): trust >= 0.75
 - Low-stakes operations (e.g., status queries): trust >= 0.5
 
-A SessionVoucher whose computed trust falls below the operation
+A LivePass whose computed trust falls below the operation
 threshold MUST be rejected, even if the credential's `validUntil` has
 not yet passed. This is the "untrusted until renewed" half of the
 Heartbeat Protocol contract.
@@ -40,7 +40,7 @@ TRUST_THRESHOLD_HIGH_STAKES = 0.9
 TRUST_THRESHOLD_MEDIUM_STAKES = 0.75
 TRUST_THRESHOLD_LOW_STAKES = 0.5
 
-SESSION_VOUCHER_TYPE = "SessionVoucher"
+LIVE_PASS_TYPE = "LivePass"
 
 
 class TrustEntropyError(Exception):
@@ -50,15 +50,15 @@ class TrustEntropyError(Exception):
 @dataclass
 class TrustEvaluation:
     """
-    Result of evaluating a SessionVoucher's current trust value.
+    Result of evaluating a LivePass's current trust value.
 
     Attributes:
       trust: Computed trust value in [0, initialTrust].
       threshold: Threshold the caller compared against.
       passed: True if trust >= threshold.
-      elapsed_seconds: Seconds since the voucher's validFrom.
-      initial_trust: The voucher's initialTrust parameter.
-      decay_lambda: The voucher's decayLambda parameter.
+      elapsed_seconds: Seconds since the live pass's validFrom.
+      initial_trust: The live pass's initialTrust parameter.
+      decay_lambda: The live pass's decayLambda parameter.
       evaluated_at: UTC datetime of the evaluation.
     """
 
@@ -82,29 +82,29 @@ class TrustEvaluation:
         }
 
 
-def _evaluate(session_voucher: Any, threshold: float, at_time: datetime) -> Dict[str, Any]:
-    """The core's trust evaluation (vouch._core): the voucher must be a
-    SessionVoucher whose credentialSubject carries non-negative numeric
+def _evaluate(live_pass: Any, threshold: float, at_time: datetime) -> Dict[str, Any]:
+    """The core's trust evaluation (vouch._core): the live pass must be a
+    LivePass whose credentialSubject carries non-negative numeric
     initialTrust and decayLambda, and whose validFrom is a protocol time.
 
     Raises:
-      TrustEntropyError: the voucher or the threshold is not usable (the
+      TrustEntropyError: the live pass or the threshold is not usable (the
         core's text).
     """
     from vouch._corecall import CoreError, call, message
 
-    if not isinstance(session_voucher, dict):
-        raise TrustEntropyError("session_voucher must be a dict")
+    if not isinstance(live_pass, dict):
+        raise TrustEntropyError("live_pass must be a dict")
     if isinstance(threshold, float) and not math.isfinite(threshold):
-        # Named here, so the refusal blames the threshold and not the voucher.
+        # Named here, so the refusal blames the threshold and not the live pass.
         raise TrustEntropyError("the threshold is not a finite number")
-    request = {"voucher": session_voucher, "threshold": threshold, "now": _micro(at_time)}
+    request = {"livePass": live_pass, "threshold": threshold, "now": _micro(at_time)}
     try:
         found = call("evaluate_trust", request)
     except CoreError as e:
         raise TrustEntropyError(message(e)) from None
     except (TypeError, ValueError, RecursionError) as e:
-        raise TrustEntropyError(f"the voucher is not plain JSON ({type(e).__name__})") from None
+        raise TrustEntropyError(f"the live pass is not plain JSON ({type(e).__name__})") from None
     for name in ("trust", "elapsedSeconds", "initialTrust", "decayLambda"):
         value = found.get(name)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -115,16 +115,16 @@ def _evaluate(session_voucher: Any, threshold: float, at_time: datetime) -> Dict
 
 
 def compute_trust_at(
-    session_voucher: Dict[str, Any],
+    live_pass: Dict[str, Any],
     at_time: Optional[datetime] = None,
 ) -> float:
     """
-    Compute the current trust value of `session_voucher` at `at_time`:
+    Compute the current trust value of `live_pass` at `at_time`:
     ``initialTrust * exp(-decayLambda * elapsed)``, elapsed being the seconds
     since validFrom (none before it), computed in the Rust core.
 
     Args:
-      session_voucher: A signed or unsigned SessionVoucher VC dict.
+      live_pass: A signed or unsigned LivePass VC dict.
         MUST have credentialSubject.initialTrust, credentialSubject.decayLambda,
         and the top-level validFrom field.
       at_time: Evaluation moment. Defaults to current UTC.
@@ -133,14 +133,14 @@ def compute_trust_at(
       Trust value in [0, initialTrust].
 
     Raises:
-      TrustEntropyError: if the voucher is malformed or required fields are missing.
+      TrustEntropyError: if the live pass is malformed or required fields are missing.
     """
     at_time = timefmt.resolve_now(at_time, "at_time")
-    return float(_evaluate(session_voucher, 0.0, at_time)["trust"])
+    return float(_evaluate(live_pass, 0.0, at_time)["trust"])
 
 
 def evaluate_trust(
-    session_voucher: Dict[str, Any],
+    live_pass: Dict[str, Any],
     threshold: float,
     at_time: Optional[datetime] = None,
 ) -> TrustEvaluation:
@@ -153,20 +153,20 @@ def evaluate_trust(
 
     Example:
       ```python
-      from vouch import AgentIdentity, evaluate_trust, HeartbeatSession, HeartbeatValidator
-      from vouch.credential import sign_session_voucher
+      from vouch import AgentIdentity, evaluate_trust, HeartbeatSession, HeartbeatVitals
+      from vouch.credential import sign_live_pass
 
       agent = AgentIdentity(persist=False)
-      validator_identity = AgentIdentity(persist=False)
+      vitals_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
-      validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
-      result = validator.validate(session.build_request().to_dict())
-      voucher = sign_session_voucher(result.session_voucher, validator_identity.signer)
-      print(evaluate_trust(voucher, threshold=0.5).passed)  # True
+      vitals = HeartbeatVitals(vitals_did=vitals_identity.did, interval_seconds=60)
+      result = vitals.validate(session.build_request().to_dict())
+      live_pass = sign_live_pass(result.live_pass, vitals_identity.signer)
+      print(evaluate_trust(live_pass, threshold=0.5).passed)  # True
       ```
     """
     eval_time = timefmt.resolve_now(at_time, "at_time")
-    found = _evaluate(session_voucher, threshold, eval_time)
+    found = _evaluate(live_pass, threshold, eval_time)
     return TrustEvaluation(
         trust=float(found["trust"]),
         threshold=threshold,
@@ -179,21 +179,21 @@ def evaluate_trust(
 
 
 def check_trust_threshold(
-    session_voucher: Dict[str, Any],
+    live_pass: Dict[str, Any],
     threshold: float,
     at_time: Optional[datetime] = None,
 ) -> bool:
     """
-    Return True if the SessionVoucher's current trust >= threshold.
+    Return True if the LivePass's current trust >= threshold.
 
     Shorthand for `evaluate_trust(...).passed`.
     """
-    return evaluate_trust(session_voucher, threshold, at_time).passed
+    return evaluate_trust(live_pass, threshold, at_time).passed
 
 
 def half_life_seconds(decay_lambda: float) -> float:
     """
-    Return the half-life (in seconds) of a SessionVoucher with the given decayLambda.
+    Return the half-life (in seconds) of a LivePass with the given decayLambda.
 
     Useful for operators sizing heartbeat intervals: the heartbeat interval
     SHOULD be < half-life so renewal happens before trust degrades below
@@ -209,12 +209,12 @@ def half_life_seconds(decay_lambda: float) -> float:
 
 
 def time_until_threshold(
-    session_voucher: Dict[str, Any],
+    live_pass: Dict[str, Any],
     threshold: float,
     from_time: Optional[datetime] = None,
 ) -> Optional[timedelta]:
     """
-    Return the timedelta until the SessionVoucher's trust decays to `threshold`.
+    Return the timedelta until the LivePass's trust decays to `threshold`.
 
     Solves: threshold = initialTrust * exp(-decayLambda * t)
     -> t = ln(initialTrust / threshold) / decayLambda
@@ -223,10 +223,10 @@ def time_until_threshold(
     is above initialTrust, or decayLambda is 0). Returns a zero timedelta
     if the threshold has already been crossed.
     """
-    if not isinstance(session_voucher, dict):
-        raise TrustEntropyError("session_voucher must be a dict")
+    if not isinstance(live_pass, dict):
+        raise TrustEntropyError("live_pass must be a dict")
 
-    subject = session_voucher.get("credentialSubject") or {}
+    subject = live_pass.get("credentialSubject") or {}
     try:
         initial_trust = float(subject["initialTrust"])
         decay_lambda = float(subject["decayLambda"])
@@ -246,7 +246,7 @@ def time_until_threshold(
 
     from_time = timefmt.resolve_now(from_time, "from_time")
 
-    issued_at = _parse_iso_utc(session_voucher["validFrom"])
+    issued_at = _parse_iso_utc(live_pass["validFrom"])
     elapsed = max(0.0, (from_time - issued_at).total_seconds())
     remaining = seconds_to_threshold - elapsed
     if remaining <= 0:
@@ -269,7 +269,7 @@ __all__ = [
     "TRUST_THRESHOLD_HIGH_STAKES",
     "TRUST_THRESHOLD_MEDIUM_STAKES",
     "TRUST_THRESHOLD_LOW_STAKES",
-    "SESSION_VOUCHER_TYPE",
+    "LIVE_PASS_TYPE",
     "TrustEntropyError",
     "TrustEvaluation",
     "compute_trust_at",

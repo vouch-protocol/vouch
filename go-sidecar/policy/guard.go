@@ -21,7 +21,7 @@ func (p *Policy) PinnedKeys() map[string]signer.GuardKey {
 
 // GuardPolicy is what a signer.Guard decides by, from this policy: trust,
 // credential limits, the chain rule, revocation, freshness tiers, heartbeat
-// validators, the hosts it may fetch from and the rules.
+// vitals services, the hosts it may fetch from and the rules.
 func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	keys := p.PinnedKeys()
 	tiers := map[string]signer.GuardTier{}
@@ -64,7 +64,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		MaxBytes:                p.MaxBytes,
 		DefaultTier:             p.DefaultTier,
 		Tiers:                   tiers,
-		TrustedValidators:       append([]string(nil), p.TrustedValidators...),
+		TrustedVitals:           append([]string(nil), p.TrustedVitals...),
 		Quorum:                  p.Quorum,
 		Rules: func(did, action, target, resource string) (bool, string, string, string) {
 			if rules == nil {

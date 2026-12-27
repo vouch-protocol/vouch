@@ -74,16 +74,16 @@ describe('valid files', () => {
   it('reads worked example B with its meaning', () => {
     const p = loadPolicy(EXAMPLE_B, { env: {} });
     expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa44).toBeDefined();
-    expect(p.heartbeat.validator?.interval).toBe(30);
-    expect(p.heartbeat.validator?.voucherValidity).toBe(45);
-    expect(p.heartbeat.validator?.requireAudience).toBe(true);
-    expect(p.network.allowedHosts).toEqual(['validator.example.org']);
+    expect(p.heartbeat.vitalsService?.interval).toBe(30);
+    expect(p.heartbeat.vitalsService?.livePassValidity).toBe(45);
+    expect(p.heartbeat.vitalsService?.requireAudience).toBe(true);
+    expect(p.network.allowedHosts).toEqual(['vitals.example.org']);
   });
 
   it('fills defaults for the smallest policy', () => {
     const p = policyFromObject({ version: 1 }, { env: {} });
     expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: false, consent: 'never', allowAnyAction: false, allowGrants: false });
-    expect(p.heartbeat.validator).toBeUndefined();
+    expect(p.heartbeat.vitalsService).toBeUndefined();
     expect(Object.isFrozen(p)).toBe(true);
   });
 
@@ -196,14 +196,14 @@ describe('reading the file', () => {
   });
 
   it('names duplicate keys and infinite numbers by pointer', () => {
-    const body = '{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"validator": {"initialTrust": 1e999}}}';
+    const body = '{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"vitalsService": {"initialTrust": 1e999}}}';
     try {
       loadPolicy(write('p.json', body), { env: {} });
       throw new Error('expected a PolicyError');
     } catch (error) {
       const text = (error as Error).message;
       expect(text).toContain(': /trust: duplicate key "issuers"');
-      expect(text).toContain(': /heartbeat/validator/initialTrust: NaN and Infinity are not allowed');
+      expect(text).toContain(': /heartbeat/vitalsService/initialTrust: NaN and Infinity are not allowed');
     }
   });
 
@@ -247,16 +247,16 @@ describe('the document', () => {
     [{ network: { fetchHosts: ['https://a.example'] } }, '/network/fetchHosts/0: is not a host name'],
     [{ network: { allowedOrigins: ['app.example.com'] } }, '/network/allowedOrigins/0: is not an origin'],
     [{ freshness: { tiers: { routine: { trustThreshold: 1.5 } } } }, '/freshness/tiers/routine/trustThreshold: must be between 0 and 1'],
-    [{ heartbeat: { validator: { decayLambda: 0 } } }, '/heartbeat/validator/decayLambda: must be between more than 0 and 10'],
-    [{ heartbeat: { client: { validator: 'ftp://v' } } }, '/heartbeat/client/validator: must be an http:// or https:// URL'],
+    [{ heartbeat: { vitalsService: { decayLambda: 0 } } }, '/heartbeat/vitalsService/decayLambda: must be between more than 0 and 10'],
+    [{ heartbeat: { client: { vitals: 'ftp://v' } } }, '/heartbeat/client/vitals: must be an http:// or https:// URL'],
     [{ signing: { consent: 'sometimes' } }, '/signing/consent: must be "never", "first-use" or "always"'],
     [{ signing: { maxValidity: '13h' } }, '/signing/maxValidity: must be between 1s and 12h'],
     [{ trust: { issuers: [AGENT, AGENT] } }, `/trust/issuers/1: "${AGENT}" is listed twice`],
     [{ checks: { chain: 'required' } }, '/checks/chain: a chain is required but trust.roots is empty'],
     [{ trust: { issuers: [AGENT], acceptDelegates: true } }, '/trust/acceptDelegates: accepting delegates needs trust.roots'],
-    [{ heartbeat: { quorum: 2 } }, '/heartbeat/quorum: quorum is larger than the number of trusted validators'],
-    [{ heartbeat: { validator: { interval: '60s', voucherValidity: '30s' } } }, '/heartbeat/validator/voucherValidity: a voucher must last at least one interval'],
-    [{ heartbeat: { validator: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/validator/quorumMembers: must name no validators, or 2 to 16'],
+    [{ heartbeat: { quorum: 2 } }, '/heartbeat/quorum: quorum is larger than the number of trusted vitals services'],
+    [{ heartbeat: { vitalsService: { interval: '60s', livePassValidity: '30s' } } }, '/heartbeat/vitalsService/livePassValidity: a live pass must last at least one interval'],
+    [{ heartbeat: { vitalsService: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/vitalsService/quorumMembers: must name no vitals services, or 2 to 16'],
     [{ signing: { defaultValidity: '2h', maxValidity: '1h' } }, '/signing/defaultValidity: default validity is longer than the maximum'],
     [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a "." or ".." part'],
     [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'https://h:x/**' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number'],
@@ -272,9 +272,9 @@ describe('the document', () => {
   it.each([
     [{ freshness: { tiers: { sensitive: { trustThreshold: NaN } } } }, '/freshness/tiers/sensitive/trustThreshold: must be a number'],
     [{ freshness: { tiers: { sensitive: { trustThreshold: Infinity } } } }, '/freshness/tiers/sensitive/trustThreshold: must be between'],
-    [{ heartbeat: { validator: { initialTrust: NaN } } }, '/heartbeat/validator/initialTrust: must be a number'],
-    [{ heartbeat: { validator: { decayLambda: NaN } } }, '/heartbeat/validator/decayLambda: must be a number'],
-    [{ heartbeat: { validator: { maxMissed: NaN } } }, '/heartbeat/validator/maxMissed: must be an integer'],
+    [{ heartbeat: { vitalsService: { initialTrust: NaN } } }, '/heartbeat/vitalsService/initialTrust: must be a number'],
+    [{ heartbeat: { vitalsService: { decayLambda: NaN } } }, '/heartbeat/vitalsService/decayLambda: must be a number'],
+    [{ heartbeat: { vitalsService: { maxMissed: NaN } } }, '/heartbeat/vitalsService/maxMissed: must be an integer'],
     [{ credential: { maxBytes: Infinity } }, '/credential/maxBytes: must be an integer'],
   ])('refuses a number a file cannot hold in a policy built in code (%#)', (sections, expected) => {
     const lines = errorsOf(base(sections as Record<string, unknown>));
@@ -288,8 +288,8 @@ describe('the document', () => {
   });
 
   it('agrees with the Python loader on the effective defaults', () => {
-    const p = policyFromObject(base({ heartbeat: { validator: {} } }), { env: {} });
-    expect(p.heartbeat.validator).toMatchObject({ interval: 60, voucherValidity: 120, maxMissed: 2, requireAudience: true, scope: ['agent_actions'] });
+    const p = policyFromObject(base({ heartbeat: { vitalsService: {} } }), { env: {} });
+    expect(p.heartbeat.vitalsService).toMatchObject({ interval: 60, livePassValidity: 120, maxMissed: 2, requireAudience: true, scope: ['agent_actions'] });
     expect(p.freshness.tiers.get('sensitive')?.intentSealMaxAge).toBeUndefined();
   });
 });

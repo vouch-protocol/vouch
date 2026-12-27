@@ -150,7 +150,7 @@ pip install "vouch-protocol[langchain,mcp]"
 |---|---|
 | प्रोफ़ाइल | `robotics`, `pacing`, `budgets`, `reasoning`, `reputation`, `media`, `transport` |
 | Guard adapters | `mcp`, `fastapi`, `hasura` |
-| सर्वर | `mcp-signer`, `validator`, `media-server` |
+| सर्वर | `mcp-signer`, `vitals`, `media-server` |
 | नीति और संचालन | `yaml` (YAML में लिखी गई नीति फ़ाइलें), `redis` (replicas के बीच साझा replay store), `metrics`, `tracing` (OpenTelemetry spans), `spiffe` (SPIFFE bridge) |
 | फ़्रेमवर्क | `langchain`, `langgraph`, `crewai`, `autogen`, `openai`, `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`, `a2a`, `goose`, `mlflow`, `safetensors`, `n8n`, `adk`, `vertex`, `streamlit` |
 | क्लाउड कुंजियाँ | `aws`, `gcp` |

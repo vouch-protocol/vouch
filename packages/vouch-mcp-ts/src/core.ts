@@ -15,7 +15,7 @@ import { z } from 'zod';
 import {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
-  SESSION_VOUCHER_META_KEY,
+  LIVE_PASS_META_KEY,
   Guard,
   PolicyError,
   argsDigest,
@@ -40,7 +40,7 @@ import {
   type TlsSocketLike,
 } from '@vouch-protocol-official/sdk';
 
-export { CREDENTIAL_ARG, CREDENTIAL_META_KEY, SESSION_VOUCHER_META_KEY, Guard, PolicyError };
+export { CREDENTIAL_ARG, CREDENTIAL_META_KEY, LIVE_PASS_META_KEY, Guard, PolicyError };
 export type { Decision, Policy };
 
 /** The refusal for a tool whose body was put in place without this server's check. */
@@ -649,7 +649,7 @@ async function decide(
     resourceAsSent,
     target,
     transport: 'mcp',
-    sessionVoucher: asObj(meta)?.[SESSION_VOUCHER_META_KEY],
+    livePass: asObj(meta)?.[LIVE_PASS_META_KEY],
     logResource: shown,
     logArgs: argsDigest(payload),
     resourceError,

@@ -44,8 +44,8 @@ def _load_generator() -> Any:
 
 gen = _load_generator()
 
-VALIDATOR_FILES = ["heartbeat-validator/vector.json", "heartbeat-validator/random.json"]
-FILES = VALIDATOR_FILES + [
+VITALS_FILES = ["heartbeat-vitals/vector.json", "heartbeat-vitals/random.json"]
+FILES = VITALS_FILES + [
     "heartbeat-files/vector.json",
     "heartbeat-store/cases.json",
     "heartbeat-routes/vector.json",
@@ -79,28 +79,28 @@ def no_network(monkeypatch: Any) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
-# -- the validator ------------------------------------------------------------
+# -- the vitals service ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path,name", _each(*VALIDATOR_FILES))
-def test_the_validator_answers_as_the_vector_says(path: str, name: str) -> None:
+@pytest.mark.parametrize("path,name", _each(*VITALS_FILES))
+def test_the_vitals_answers_as_the_vector_says(path: str, name: str) -> None:
     case = _cases(path)[name]
-    with gen.pinned(), gen.validator_of(case) as (validator, _):
+    with gen.pinned(), gen.vitals_of(case) as (vitals, _):
         for number, step in enumerate(case["steps"]):
             gen.CLOCK.now = parse_protocol_time(step["now"])
-            got = _plain(gen._run_event(validator, step["event"]))
+            got = _plain(gen._run_event(vitals, step["event"]))
             want = {k: step[k] for k in ("expect", "session", "lineage") if k in step}
             assert got == want, f"{name}, step {number}"
 
 
 def test_a_full_store_of_live_sessions_refuses_a_newcomer() -> None:
-    cases = _cases(VALIDATOR_FILES[0])
+    cases = _cases(VITALS_FILES[0])
     steps = cases["full_store_of_live_sessions"]["steps"]
     assert [s["expect"]["reasons"] for s in steps][-1] == ["too_many_sessions"]
 
 
-# Every reason the Python validator gives, by the part before its first ":".
-VALIDATOR_REASONS = {
+# Every reason the Python vitals service gives, by the part before its first ":".
+VITALS_REASONS = {
     "agent_not_accepted", "schema_invalid", "canary_chain_error", "signature_missing",
     "signature_invalid", "signature_key_unresolved", "audience_missing", "audience_mismatch",
     "issued_at_too_old", "issued_at_in_future", "action_leaf_hashes_missing",
@@ -120,9 +120,9 @@ def _reason_kind(reason: str) -> str:
     return reason.split(":", 1)[0]
 
 
-def test_every_validator_reason_has_a_case() -> None:
+def test_every_vitals_reason_has_a_case() -> None:
     seen = set()
-    for path in VALIDATOR_FILES:
+    for path in VITALS_FILES:
         for case in DATA[path]["cases"]:
             for step in case["steps"]:
                 expect = step["expect"]
@@ -130,11 +130,11 @@ def test_every_validator_reason_has_a_case() -> None:
                     seen.add(_reason_kind(reason))
                 if "reason" in expect:
                     seen.add(expect["reason"])
-    assert VALIDATOR_REASONS - seen == set()
+    assert VITALS_REASONS - seen == set()
 
 
 def test_each_check_is_answered_before_the_one_after_it() -> None:
-    ordered = [c for c in DATA[VALIDATOR_FILES[0]]["cases"] if c.get("beats")]
+    ordered = [c for c in DATA[VITALS_FILES[0]]["cases"] if c.get("beats")]
     assert len(ordered) >= 10
     for case in ordered:
         last = [s for s in case["steps"] if s["event"]["type"] == "heartbeat"][-1]
@@ -153,7 +153,7 @@ def test_the_files_read_and_write_as_the_vector_says(path: str, name: str) -> No
     case = _cases(path)[name]
     kind = case["kind"]
     if kind == "journalWritten":
-        script = _cases(VALIDATOR_FILES[0])[case["script"]]
+        script = _cases(VITALS_FILES[0])[case["script"]]
         with gen.pinned():
             assert gen.journal_of(script) == case["text"]
     elif kind == "journal":
@@ -265,7 +265,7 @@ def test_every_route_has_a_case() -> None:
         ("GET", "/healthz"),
         ("POST", "/heartbeat"),
         ("GET", "/sessions"),
-        ("GET", "/vouchers"),
+        ("GET", "/live-passes"),
         ("POST", "/revoke"),
         ("POST", "/reset"),
         ("POST", "/authority-state"),

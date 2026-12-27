@@ -1,5 +1,5 @@
 // Trust data: lists of cancelled credentials, narrowing checks, session
-// vouchers, the root of trust, did:key, multikey, protocol times and the rules
+// live passes, the root of trust, did:key, multikey, protocol times and the rules
 // asked alone. Every rule runs in the Rust core, so the answers are the ones
 // every other Vouch Protocol SDK gives.
 
@@ -26,7 +26,7 @@ public struct StatusListError: Error, LocalizedError, CustomStringConvertible {
     public var errorDescription: String? { message }
 }
 
-/// A voucher or a threshold is not usable.
+/// A live pass or a threshold is not usable.
 public struct TrustEntropyError: Error, LocalizedError, CustomStringConvertible {
     public let message: String
     public var description: String { message }
@@ -482,11 +482,11 @@ public enum Attenuation {
     }
 }
 
-// MARK: - Session vouchers
+// MARK: - Live passes
 
-/// Verify session vouchers and work out how much trust is left in them.
-public enum SessionVoucher {
-    /// `reason` is "voucher_ok" when `ok`.
+/// Verify live passes and work out how much trust is left in them.
+public enum LivePass {
+    /// `reason` is "live_pass_ok" when `ok`.
     public struct Check: Equatable, Sendable {
         public let ok: Bool
         public let reason: String
@@ -501,51 +501,51 @@ public enum SessionVoucher {
         public let decayLambda: Double
     }
 
-    private static let malformed = Check(ok: false, reason: "voucher_malformed:not plain JSON")
+    private static let malformed = Check(ok: false, reason: "live_pass_malformed:not plain JSON")
 
-    /// Check that a voucher is authentic and inside its window. The validator
+    /// Check that a live pass is authentic and inside its window. The vitals service
     /// key is a did:key, a Multikey or a JWK; nil means none was given.
     public static func verify(
-        _ voucherJson: String, validatorKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30,
+        _ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30,
         allowSelfIssued: Bool = false, subjectPublicKey: String? = nil
     ) throws -> Check {
         let check = try ask(
-            [("validators", .string(validatorKey ?? "")), ("allowSelfIssued", .bool(allowSelfIssued))],
-            voucherJson, at, clockSkewSeconds, subjectPublicKey)
-        if validatorKey == nil, check.reason.hasPrefix("voucher_unverified:") {
-            return Check(ok: false, reason: "voucher_unverified:no validator key supplied")
+            [("vitals", .string(vitalsKey ?? "")), ("allowSelfIssued", .bool(allowSelfIssued))],
+            livePassJson, at, clockSkewSeconds, subjectPublicKey)
+        if vitalsKey == nil, check.reason.hasPrefix("live_pass_unverified:") {
+            return Check(ok: false, reason: "live_pass_unverified:no vitals service key supplied")
         }
         return check
     }
 
-    /// At least `threshold` of the validators (did:key DIDs) signed the voucher.
+    /// At least `threshold` of the vitals services (did:key DIDs) signed the live pass.
     public static func verifyQuorum(
-        _ voucherJson: String, validators: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30,
+        _ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30,
         subjectPublicKey: String? = nil
     ) throws -> Check {
         try quorum(
-            voucherJson, texts(validators), validators.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+            livePassJson, texts(vitalsServices), vitalsServices.count, threshold, at, clockSkewSeconds, subjectPublicKey)
     }
 
-    /// The same with a key for each validator DID.
+    /// The same with a key for each vitals service DID.
     public static func verifyQuorum(
-        _ voucherJson: String, validatorKeys: [String: String], threshold: Int, at: Date? = nil,
+        _ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil,
         clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil
     ) throws -> Check {
-        let keys = object(validatorKeys.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })
-        return try quorum(voucherJson, keys, validatorKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+        let keys = object(vitalsKeys.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })
+        return try quorum(livePassJson, keys, vitalsKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey)
     }
 
-    /// How much trust is left in a voucher, against a threshold.
-    public static func evaluateTrust(_ voucherJson: String, threshold: Double, at: Date? = nil) throws
+    /// How much trust is left in a live pass, against a threshold.
+    public static func evaluateTrust(_ livePassJson: String, threshold: Double, at: Date? = nil) throws
         -> TrustEvaluation
     {
         guard threshold.isFinite else { throw TrustEntropyError(message: "the threshold is not a finite number") }
-        guard let voucher = readValue(voucherJson), voucher.members != nil else {
-            throw TrustEntropyError(message: "session_voucher must be a dict")
+        guard let livePass = readValue(livePassJson), livePass.members != nil else {
+            throw TrustEntropyError(message: "live_pass must be a dict")
         }
         let request = object([
-            ("voucher", voucher), ("threshold", .number(String(threshold))), ("now", .string(micros(at ?? Date()))),
+            ("livePass", livePass), ("threshold", .number(String(threshold))), ("now", .string(micros(at ?? Date()))),
         ])
         let answer: Json
         do {
@@ -561,39 +561,39 @@ public enum SessionVoucher {
     }
 
     private static func quorum(
-        _ voucherJson: String, _ validators: Json, _ count: Int, _ threshold: Int, _ at: Date?, _ skew: Int64,
+        _ livePassJson: String, _ vitalsServices: Json, _ count: Int, _ threshold: Int, _ at: Date?, _ skew: Int64,
         _ subject: String?
     ) throws -> Check {
         guard threshold >= 1, threshold <= count else {
             throw TrustError(message: "threshold must be a whole number from 1 to \(count)")
         }
         return try ask(
-            [("validators", validators), ("threshold", .number(String(threshold)))], voucherJson, at, skew, subject)
+            [("vitals", vitalsServices), ("threshold", .number(String(threshold)))], livePassJson, at, skew, subject)
     }
 
     private static func ask(
-        _ head: [(String, Json)], _ voucherJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
+        _ head: [(String, Json)], _ livePassJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
     ) throws -> Check {
-        let check = try judge(head, voucherJson, at, skew, subject)
-        Telemetry.voucherChecked(ok: check.ok, reason: check.reason, voucher: voucherJson)
+        let check = try judge(head, livePassJson, at, skew, subject)
+        Telemetry.livePassChecked(ok: check.ok, reason: check.reason, livePass: livePassJson)
         return check
     }
 
     private static func judge(
-        _ head: [(String, Json)], _ voucherJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
+        _ head: [(String, Json)], _ livePassJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
     ) throws -> Check {
         try ProtocolTime.checkClockSkew(skew)
-        guard let voucher = readValue(voucherJson) else { return malformed }
+        guard let livePass = readValue(livePassJson) else { return malformed }
         var pairs = head
-        pairs.append(("voucher", voucher))
+        pairs.append(("livePass", livePass))
         if let subject = subject { pairs.append(("subjectKey", .string(subject))) }
         pairs.append(("now", .string(micros(at ?? Date()))))
         pairs.append(("clockSkewSeconds", .number(String(skew))))
         do {
-            let answer = try askCore({ try VouchCore.verifySessionVoucher(requestJson: $0) }, object(pairs))
+            let answer = try askCore({ try VouchCore.verifyLivePass(requestJson: $0) }, object(pairs))
             return Check(ok: answer["ok"]?.bool == true, reason: answer["reason"]?.string ?? "")
         } catch {
-            // A voucher the core cannot read is a refusal, never an error.
+            // A live pass the core cannot read is a refusal, never an error.
             if coreMessage(error).hasPrefix("json:") { return malformed }
             throw TrustError(message: words(error))
         }

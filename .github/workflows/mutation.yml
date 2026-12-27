@@ -24,7 +24,7 @@ env:
     --file src/decision.rs --file src/data_integrity.rs --file src/hybrid.rs
     --file src/keys.rs --file src/multikey.rs --file src/delegation.rs
     --file src/grant_chain.rs --file src/attenuation.rs --file src/authority_state.rs
-    --file src/session_voucher.rs --file src/lineage.rs --file src/status_list.rs
+    --file src/live_pass.rs --file src/lineage.rs --file src/status_list.rs
     --file src/did_document.rs --file src/did_web.rs --file src/credentials.rs
     --file src/issuance.rs --file src/jcs.rs --file src/mldsa_check.rs
     --file src/slh.rs --file src/time.rs

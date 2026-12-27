@@ -4,7 +4,7 @@ A task grant ends at its ``validUntil``, or when its calls are used up. To
 end the worker's authority sooner (its task completed, or the owner
 cancelled it), the governor publishes a new AuthorityState for the worker
 with a higher ``authorityEpoch`` (:func:`end_worker_authority`). A tier
-that checks the epoch then refuses a session voucher minted under an older
+that checks the epoch then refuses a live pass minted under an older
 epoch, so the worker's next call on that tier is refused although its grant
 has not ended. The tool learns the epochs from the states the governor
 publishes, through :class:`WorkerEpochs`, its guard's authority source.
@@ -21,8 +21,8 @@ Wiring it:
 - On those tiers a worker whose epoch the tool has never seen is refused
   (``authority_epoch_unknown``). So at setup the governor signs an epoch 0
   state for each worker (:func:`vouch.status.authority.sign_authority_state`)
-  and publishes it to every tool and to the heartbeat validator
-  (``push_authority_state``), which records it in the vouchers it mints for
+  and publishes it to every tool and to the heartbeat vitals service
+  (``push_authority_state``), which records it in the live passes it mints for
   that worker.
 
 Why no live co-sign: the epoch reaches each tool when the governor
@@ -33,15 +33,15 @@ wrap this source and set ``requireLiveCosign`` on its critical tier.
 
 An epoch belongs to the worker, not to a task. Raising it ends all of that
 worker's live tasks: it is the cancel lever, while a task grant's ``rate``
-is the per-task limit. The tiers check the epoch a session voucher was
+is the per-task limit. The tiers check the epoch a live pass was
 minted under, so on their own they act only on tiers that check the epoch
-(``routine`` does not), and only until the worker holds a voucher minted
+(``routine`` does not), and only until the worker holds a live pass minted
 under the new epoch; from then on its grants that are still live would work
 again. To end those grants for good, issue each with the worker's epoch
 (``compile_task(..., worker_epoch=...)``) and give the tool's
 :class:`~vouch.profiles.governor.TaskGrantGuard` the same source
 (``epochs=``, the default on a guard with an authority source): it then
-refuses a grant issued under an older epoch, on every tier, whatever voucher
+refuses a grant issued under an older epoch, on every tier, whatever live pass
 the worker holds. It also refuses a grant ahead of the epoch it knows, so
 the governor publishes a new state to every tool before issuing grants
 under it; :class:`IssuingEpochs` keeps that order, and stores each epoch
@@ -68,7 +68,7 @@ def end_worker_authority(
 ) -> Dict[str, Any]:
     """The worker's next AuthorityState, at epoch ``after_epoch + 1``,
     signed by the governor. Publish it to every tool's
-    :class:`WorkerEpochs`; a voucher the worker holds from an earlier epoch
+    :class:`WorkerEpochs`; a live pass the worker holds from an earlier epoch
     is then refused on every tier that checks the epoch.
 
     Raises:
@@ -85,7 +85,7 @@ def end_worker_authority(
 
 
 class EpochNotConfirmed(VouchError):
-    """The tools, or the heartbeat validator, did not say that they hold the
+    """The tools, or the heartbeat vitals service, did not say that they hold the
     worker's new epoch, so the worker's older grants may still work at a
     tool."""
 
@@ -99,34 +99,32 @@ _RETURN_THEM = (
     "WorkerEpochs answered: [tool.publish(state) for tool in tools]"
 )
 
-_VALIDATOR_HAS_IT = "authority_state_stale"
-"""What the heartbeat validator answers when it already holds this state, or a
+_VITALS_HAS_IT = "authority_state_stale"
+"""What the heartbeat vitals service answers when it already holds this state, or a
 later one for the same worker."""
 
 
-def publish_to(
-    tools: Iterable[Any], validator: Any = None
-) -> Callable[[Dict[str, Any]], List[Any]]:
+def publish_to(tools: Iterable[Any], vitals: Any = None) -> Callable[[Dict[str, Any]], List[Any]]:
     """The ``publish`` function of an :class:`IssuingEpochs`, for tools and a
-    heartbeat validator that this program can call.
+    heartbeat vitals service that this program can call.
 
     It gives the state to every tool first (``tool.publish(state)``, as
     :class:`WorkerEpochs` has it) and returns the epoch each one answered, in
-    the order of ``tools``. Then it gives the state to the validator
-    (``validator.push_authority_state(state)``). A validator that already holds
+    the order of ``tools``. Then it gives the state to the vitals service
+    (``vitals.push_authority_state(state)``). A vitals service that already holds
     this state, or a later one, counts as having it.
 
-    When a tool or the validator did not take the state, all the others still
+    When a tool or the vitals service did not take the state, all the others still
     get it, and then the first failure is raised. So a cancel reaches every
     tool that can be reached.
 
     For tools on other computers, pass objects with the same ``publish``
     method, or write your own function in this order: every tool first, then
-    the validator, and return what the tools answered.
+    the vitals service, and return what the tools answered.
 
     Example::
 
-        issuing = IssuingEpochs(governor, publish_to(every_tool, validator))
+        issuing = IssuingEpochs(governor, publish_to(every_tool, vitals))
 
     Raises:
       ValueError: ``tools`` is empty.
@@ -143,12 +141,12 @@ def publish_to(
                 held.append(tool.publish(state))
             except Exception as e:  # noqa: BLE001 - the others still get it; raised below
                 failure = failure or e
-        if validator is not None:
+        if vitals is not None:
             try:
-                kept, reason = validator.push_authority_state(state)
-                if not kept and reason != _VALIDATOR_HAS_IT:
+                kept, reason = vitals.push_authority_state(state)
+                if not kept and reason != _VITALS_HAS_IT:
                     raise EpochNotConfirmed(
-                        f"the heartbeat validator did not keep the state: {reason}"
+                        f"the heartbeat vitals service did not keep the state: {reason}"
                     )
             except Exception as e:  # noqa: BLE001 - raised below
                 failure = failure or e
@@ -189,7 +187,7 @@ class IssuingEpochs:
     task grants under, published before it is used.
 
     ``publish(state)`` delivers a signed AuthorityState to every tool (its
-    :class:`WorkerEpochs`) and to the heartbeat validator, and
+    :class:`WorkerEpochs`) and to the heartbeat vitals service, and
     :func:`publish_to` makes one. It asks every tool first and returns what
     each tool's :class:`WorkerEpochs` answered: one epoch, or a list with one
     for each tool. It raises when a tool did not take the state. A worker's
@@ -230,7 +228,7 @@ class IssuingEpochs:
 
     Example::
 
-        issuing = IssuingEpochs(governor, publish_to(every_tool, validator),
+        issuing = IssuingEpochs(governor, publish_to(every_tool, vitals),
                                 store=FileLimitStore("/var/lib/governor/epochs.db"))
         issuing.start(worker_did)                     # epoch 0, once published
         plan = compile_task(..., worker_epoch=issuing.epoch(worker_did))
@@ -620,7 +618,7 @@ def _epochs_told(answer: Any) -> Optional[List[int]]:
 #: (:class:`vouch.status.authority.AuthorityEpochs`). It keeps the highest
 #: epoch verified for each worker, from the AuthorityStates its trusted
 #: authorities (the governor) publish, and each state by digest, so the guard
-#: can check the state a session voucher records. Because it answers
+#: can check the state a live pass records. Because it answers
 #: ``epoch(did)``, a guard given it as its authority source also checks the
 #: epoch each grant records, on every tier.
 WorkerEpochs = AuthorityEpochs

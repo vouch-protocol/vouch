@@ -21,7 +21,7 @@ cryptographic pipeline is the only thing on display.
 4. A bank verifies the credential and enforces the exact intent binding.
 5. A replayed credential aimed at a different account is rejected.
 6. The same flow runs under the post-quantum profile.
-7. A trust-decaying session voucher (Heartbeat Protocol) is issued.
+7. A trust-decaying live pass (Heartbeat Protocol) is issued.
 
 ## The point: where the code lives
 

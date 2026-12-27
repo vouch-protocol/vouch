@@ -149,30 +149,30 @@ chain rule.
 
 A verified result also carries `issuerKey`, the key the proof checked against.
 
-## Session vouchers
+## Live passes
 
-A heartbeat validator gives a live agent a short-lived SessionVoucher: a signed
+A heartbeat vitals service gives a live agent a short-lived LivePass: a signed
 note that says "this agent checked in just now". To check one yourself, name the
-validators you trust and, for a quorum, how many must have signed:
+vitals services you trust and, for a quorum, how many must have signed:
 
 ```ts
-import { verifySessionVoucher, evaluateTrust } from '@vouch-protocol-official/sdk';
+import { verifyLivePass, evaluateTrust } from '@vouch-protocol-official/sdk';
 
-const verdict = verifySessionVoucher(voucher, ['did:key:z6Mk...validator'], {
+const verdict = verifyLivePass(live_pass, ['did:key:z6Mk...vitals'], {
     threshold: 1,
     subjectKey: agentMultikey, // the key the agent's credential verified under
 });
 
 if (verdict.ok) {
-    // Trust decays from the moment the voucher was issued.
-    const trust = evaluateTrust(voucher, 0.5);
+    // Trust decays from the moment the live pass was issued.
+    const trust = evaluateTrust(live_pass, 0.5);
     console.log(trust.trust, trust.passed);
 } else {
-    console.log('Refused', verdict.reason); // e.g. voucher_expired
+    console.log('Refused', verdict.reason); // e.g. live_pass_expired
 }
 ```
 
-The validators can also be a map of `{DID: key}` (a Multikey, a JWK, or `null`
+The vitals services can also be a map of `{DID: key}` (a Multikey, a JWK, or `null`
 for a did:key).
 
 The guard runs these checks itself for every tier that asks for a session, along
@@ -474,7 +474,7 @@ const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource
 Use this to see signing and checking in your tracing tool.
 
 `enableTelemetry(tracer, options?)` turns on spans for `sign`, `delegate`,
-`verify`, `guard` and `voucher.verify`. It uses the same span and attribute names
+`verify`, `guard` and `livePass.verify`. It uses the same span and attribute names
 as Python and the Go sidecar. The SDK imports nothing from OpenTelemetry. It uses
 the tracer you hand it.
 
@@ -525,7 +525,7 @@ the same. An issuer your policy names is shown as written.
 | `multikey` | Multikey encode / decode |
 | `jcs` | RFC 8785 canonicalization |
 | `status-list` | BitstringStatusList (issuer + verifier) |
-| `session-voucher` | `verifySessionVoucher`, `evaluateTrust` |
+| `live-pass` | `verifyLivePass`, `evaluateTrust` |
 | `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
 | `policy` | The policy file reader and rule matcher |
 | `vouch-client` | `SidecarClient`, the client for the sidecar |

@@ -111,8 +111,8 @@
    "shown": "this credential was already used"
   },
   {
-   "reason": "voucher_unverified:no validator key supplied",
-   "shown": "voucher_unverified"
+   "reason": "live_pass_unverified:no vitals service key supplied",
+   "shown": "live_pass_unverified"
   },
   {
    "reason": "schema_invalid:a message from did:web:agent.example",
@@ -1521,7 +1521,7 @@
     "reason": "no live session",
     "detail": null,
     "code": null,
-    "note": "voucher_expired by did:web:a.example",
+    "note": "live_pass_expired by did:web:a.example",
     "issuer": null,
     "ruleId": null,
     "tier": null,
@@ -2358,14 +2358,14 @@
   },
   {
    "name": "a session",
-   "kind": "voucher.verify",
-   "voucher": {
+   "kind": "live_pass.verify",
+   "livePass": {
     "@context": [
      "https://www.w3.org/ns/credentials/v2"
     ],
     "type": [
      "VerifiableCredential",
-     "SessionVoucher"
+     "LivePass"
     ],
     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
     "validFrom": "2026-12-01T10:00:00Z",
@@ -2385,17 +2385,17 @@
      "created": "2026-12-01T10:01:00Z",
      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2ZWjzyNftZMwJnBWGNyEFeKP389p6MdjC4iQrPwT2XQAkRMyuYuS3ytzwzDmByDgQjHE76sq8viYDUjgQyRP7zAr"
+     "proofValue": "z2FGeWYd3yCyN1oE6qidJkh3gufGn991jq86rpkunmXtFKWkxL9MA1svCqjCwTAUbCbbTY8FmPGWntGwDPYWnMmcP"
     }
    },
-   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "vitalsKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
-   "reason": "voucher_ok",
+   "reason": "live_pass_ok",
    "span": {
-    "name": "vouch.voucher.verify",
+    "name": "vouch.live_pass.verify",
     "attributes": {
-     "vouch.operation": "voucher.verify",
+     "vouch.operation": "live_pass.verify",
      "vouch.decision": "allow",
      "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "vouch.heartbeat.session_id": "urn:uuid:00000000-0000-4000-9000-000000000001"
@@ -2412,14 +2412,14 @@
   },
   {
    "name": "a session with no id",
-   "kind": "voucher.verify",
-   "voucher": {
+   "kind": "live_pass.verify",
+   "livePass": {
     "@context": [
      "https://www.w3.org/ns/credentials/v2"
     ],
     "type": [
      "VerifiableCredential",
-     "SessionVoucher"
+     "LivePass"
     ],
     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
     "validFrom": "2026-12-01T10:00:00Z",
@@ -2438,17 +2438,17 @@
      "created": "2026-12-01T10:01:00Z",
      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z3DZodguMaynsNTkuvn5rHKEnmUDQRv7wJhzR3Y4pHShX864UoVCQhzwAVT6nmSVLBAncGTt27e43HhfUfMGnTi5P"
+     "proofValue": "z5E8Rfabv69sqhe2f7dv7wocLPtCN1w4rhiDBPRN9sobbtqrUCkEFTCsfXopHrK6A7eHNX8B9axfRBCMxxskFaLGB"
     }
    },
-   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "vitalsKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
-   "reason": "voucher_ok",
+   "reason": "live_pass_ok",
    "span": {
-    "name": "vouch.voucher.verify",
+    "name": "vouch.live_pass.verify",
     "attributes": {
-     "vouch.operation": "voucher.verify",
+     "vouch.operation": "live_pass.verify",
      "vouch.decision": "allow",
      "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
     },
@@ -2464,14 +2464,14 @@
   },
   {
    "name": "a session id with a new line",
-   "kind": "voucher.verify",
-   "voucher": {
+   "kind": "live_pass.verify",
+   "livePass": {
     "@context": [
      "https://www.w3.org/ns/credentials/v2"
     ],
     "type": [
      "VerifiableCredential",
-     "SessionVoucher"
+     "LivePass"
     ],
     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
     "validFrom": "2026-12-01T10:00:00Z",
@@ -2491,17 +2491,17 @@
      "created": "2026-12-01T10:01:00Z",
      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z4Lbkeu1XRkQMW8hdARrFggrBNKTpaNmN5J5eGFcDz1KXahSp5kJJcLj8R3JHP5MRBUz1vskM6A8nnUofYd5D3GXJ"
+     "proofValue": "z5iQJjfShee3HNPba18hfV8uHiB3ZKb4XDNYFVTqqVacSdKJDTYRQ6pvoyk6a66HufTmbAYETgPtDBBndrYYnJQMg"
     }
    },
-   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "vitalsKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
-   "reason": "voucher_ok",
+   "reason": "live_pass_ok",
    "span": {
-    "name": "vouch.voucher.verify",
+    "name": "vouch.live_pass.verify",
     "attributes": {
-     "vouch.operation": "voucher.verify",
+     "vouch.operation": "live_pass.verify",
      "vouch.decision": "allow",
      "vouch.did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "vouch.heartbeat.session_id": "<session>"
@@ -2518,14 +2518,14 @@
   },
   {
    "name": "a session that has ended",
-   "kind": "voucher.verify",
-   "voucher": {
+   "kind": "live_pass.verify",
+   "livePass": {
     "@context": [
      "https://www.w3.org/ns/credentials/v2"
     ],
     "type": [
      "VerifiableCredential",
-     "SessionVoucher"
+     "LivePass"
     ],
     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
     "validFrom": "2026-12-01T07:31:00Z",
@@ -2545,41 +2545,41 @@
      "created": "2026-12-01T10:01:00Z",
      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z4ULJrM3qmCPRuWz5Z7wqa52eTXAYonNUMxHuDFK8XNHRHuGdP5H4HQPqFivWmFMikzUgJ6rkRZaAfVVJsnmwJgbE"
+     "proofValue": "z4RJQLXb5kBy5zv6NCPZt6tLhNqxyECuT4eLkreV7HtmfFexWfAhePXqqF7ebL6TTXkhejSttv8L2r1gViUjHCprQ"
     }
    },
-   "validatorKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+   "vitalsKey": "z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
-   "reason": "voucher_expired",
+   "reason": "live_pass_expired",
    "span": {
-    "name": "vouch.voucher.verify",
+    "name": "vouch.live_pass.verify",
     "attributes": {
-     "vouch.operation": "voucher.verify",
+     "vouch.operation": "live_pass.verify",
      "vouch.decision": "refuse",
-     "vouch.refusal.reason": "voucher_expired"
+     "vouch.refusal.reason": "live_pass_expired"
     },
     "events": [
      {
       "name": "vouch.decision",
       "attributes": {
        "vouch.decision": "refuse",
-       "vouch.refusal.reason": "voucher_expired"
+       "vouch.refusal.reason": "live_pass_expired"
       }
      }
     ]
    }
   },
   {
-   "name": "a session from another validator",
-   "kind": "voucher.verify",
-   "voucher": {
+   "name": "a session from another vitals service",
+   "kind": "live_pass.verify",
+   "livePass": {
     "@context": [
      "https://www.w3.org/ns/credentials/v2"
     ],
     "type": [
      "VerifiableCredential",
-     "SessionVoucher"
+     "LivePass"
     ],
     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
     "validFrom": "2026-12-01T10:00:00Z",
@@ -2599,26 +2599,26 @@
      "created": "2026-12-01T10:01:00Z",
      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2ZWjzyNftZMwJnBWGNyEFeKP389p6MdjC4iQrPwT2XQAkRMyuYuS3ytzwzDmByDgQjHE76sq8viYDUjgQyRP7zAr"
+     "proofValue": "z2FGeWYd3yCyN1oE6qidJkh3gufGn991jq86rpkunmXtFKWkxL9MA1svCqjCwTAUbCbbTY8FmPGWntGwDPYWnMmcP"
     }
    },
-   "validatorKey": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+   "vitalsKey": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
-   "reason": "voucher_signature_invalid",
+   "reason": "live_pass_signature_invalid",
    "span": {
-    "name": "vouch.voucher.verify",
+    "name": "vouch.live_pass.verify",
     "attributes": {
-     "vouch.operation": "voucher.verify",
+     "vouch.operation": "live_pass.verify",
      "vouch.decision": "refuse",
-     "vouch.refusal.reason": "voucher_signature_invalid"
+     "vouch.refusal.reason": "live_pass_signature_invalid"
     },
     "events": [
      {
       "name": "vouch.decision",
       "attributes": {
        "vouch.decision": "refuse",
-       "vouch.refusal.reason": "voucher_signature_invalid"
+       "vouch.refusal.reason": "live_pass_signature_invalid"
       }
      }
     ]

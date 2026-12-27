@@ -87,15 +87,15 @@ def test_delegation_chain_attached():
     assert cred["credentialSubject"]["delegationChain"] == chain
 
 
-def test_session_voucher_shape():
-    voucher = vc.build_session_voucher(
+def test_live_pass_shape():
+    live_pass = vc.build_live_pass(
         subject_did="did:key:z6MkAgent",
-        validator_dids=["did:web:val-a", "did:web:val-b", "did:web:val-c"],
+        vitals_dids=["did:web:val-a", "did:web:val-b", "did:web:val-c"],
         decay_lambda=0.05,
         initial_trust=1.0,
         max_ttl_seconds=60,
         scope=["api:read", "api:write"],
     )
-    assert voucher["type"] == ["VerifiableCredential", "SessionVoucher"]
-    assert voucher["issuer"] == ["did:web:val-a", "did:web:val-b", "did:web:val-c"]
-    assert voucher["credentialSubject"]["scope"] == ["api:read", "api:write"]
+    assert live_pass["type"] == ["VerifiableCredential", "LivePass"]
+    assert live_pass["issuer"] == ["did:web:val-a", "did:web:val-b", "did:web:val-c"]
+    assert live_pass["credentialSubject"]["scope"] == ["api:read", "api:write"]

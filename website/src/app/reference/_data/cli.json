@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -794,8 +794,8 @@
     {
       "path": "history",
       "summary": "Show one agent's history from local records, each one checked",
-      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat validator's revocations, sessions and equivocation proofs, plus session vouchers. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. History cannot tell that a post-quantum proof was expected unless you give the signer's ML-DSA-44 key (--key DID=mldsa44:MULTIKEY): without it, a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 proof reads as a plain signed record. With it, the proof set is checked whole and a grant, log entry or session opening from that signer with no post-quantum proof is FAILED. With no source named it reads the audit trail a guard writes here by default (vouch-audit.jsonl next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and the default validator data directory when they exist. Exit status 1 when any record failed its check.",
-      "usage": "vouch history [-h] [--audit-trail FILE] [--audit-head FILE] [--audit-head-key KEY] [--audit-head-signer DID] [--flight-recorder FILE] [--transparency FILE] [--grants PATH] [--validator-dir DIR] [--vouchers PATH] [--key DID=KEY] [--log-key KEY] [--json] did",
+      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat vitals service's revocations, sessions and equivocation proofs, plus live passes. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. History cannot tell that a post-quantum proof was expected unless you give the signer's ML-DSA-44 key (--key DID=mldsa44:MULTIKEY): without it, a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 proof reads as a plain signed record. With it, the proof set is checked whole and a grant, log entry or session opening from that signer with no post-quantum proof is FAILED. With no source named it reads the audit trail a guard writes here by default (vouch-audit.jsonl next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and the default vitals service data directory when they exist. Exit status 1 when any record failed its check.",
+      "usage": "vouch history [-h] [--audit-trail FILE] [--audit-head FILE] [--audit-head-key KEY] [--audit-head-signer DID] [--flight-recorder FILE] [--transparency FILE] [--grants PATH] [--vitals-dir DIR] [--live-passes PATH] [--key DID=KEY] [--log-key KEY] [--json] did",
       "group": false,
       "source": "python",
       "options": [
@@ -893,28 +893,30 @@
           "useWhen": "Use it when you want to see who delegated what in the story. Point at a grant file, or a folder of them. Repeat for more."
         },
         {
-          "name": "--validator-dir DIR",
+          "name": "--vitals-dir DIR",
           "flags": [
-            "--validator-dir"
+            "--vitals-dir"
           ],
           "positional": false,
-          "help": "A heartbeat validator data directory; repeatable",
+          "help": "A heartbeat vitals service data directory; repeatable",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when you run a heartbeat validator and want its record in the story. Point at its data directory. Repeat for several validators."
+          "useWhen": "Use it when you run a heartbeat vitals service and want its record in the story. Point at its data directory. Repeat for several vitals services.",
+          "newIn": "4.5.0"
         },
         {
-          "name": "--vouchers PATH",
+          "name": "--live-passes PATH",
           "flags": [
-            "--vouchers"
+            "--live-passes"
           ],
           "positional": false,
-          "help": "A session voucher file or folder; repeatable",
+          "help": "A live pass file or folder; repeatable",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when you want to see which sessions a validator vouched for. Point at a voucher file, or a folder of them. Repeat for more."
+          "useWhen": "Use it when you want to see which sessions a vitals service vouched for. Point at a live pass file, or a folder of them. Repeat for more.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--key DID=KEY",
@@ -926,7 +928,7 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
+          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a vitals service's live passes, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
         },
         {
           "name": "--log-key KEY",
@@ -956,7 +958,7 @@
       "examples": [
         {
           "command": "vouch history did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-          "says": "Show one agent's timeline from this machine's flight recorder and validator data.",
+          "says": "Show one agent's timeline from this machine's flight recorder and vitals service data.",
           "runs": false
         },
         {
@@ -3562,10 +3564,10 @@
       ]
     },
     {
-      "path": "validator",
-      "summary": "Run a heartbeat validator: it checks an agent's signed heartbeats and issues short-lived SessionVouchers",
-      "description": "Run a heartbeat validator: it checks an agent's signed heartbeats and issues short-lived SessionVouchers. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /vouchers answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each validator needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.validator.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch validator [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
+      "path": "vitals",
+      "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
+      "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -3575,11 +3577,11 @@
             "--did"
           ],
           "positional": false,
-          "help": "The validator's own DID, from the keystore. Optional when the keystore holds exactly one identity",
+          "help": "The vitals service's own DID, from the keystore. Optional when the keystore holds exactly one identity",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the key store holds several identities and the validator must run as one of them. With one identity you can leave it off."
+          "useWhen": "Use it when the key store holds several identities and the vitals service must run as one of them. With one identity you can leave it off."
         },
         {
           "name": "--key KEY",
@@ -3587,11 +3589,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "Path to the validator's key file, in place of the keystore",
+          "help": "Path to the vitals service's key file, in place of the keystore",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the validator's key is a file, for example one mounted into a container, and not in the key store."
+          "useWhen": "Use it when the vitals service's key is a file, for example one mounted into a container, and not in the key store."
         },
         {
           "name": "--dev",
@@ -3599,11 +3601,11 @@
             "--dev"
           ],
           "positional": false,
-          "help": "Use a random validator key for this run only. Needs --did, for example --dev --did did:web:localhost",
+          "help": "Use a random vitals service key for this run only. Needs --did, for example --dev --did did:web:localhost",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it for a quick local try-out. It uses a random key that is gone when the run ends, so vouchers it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost."
+          "useWhen": "Use it for a quick local try-out. It uses a random key that is gone when the run ends, so live passes it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost."
         },
         {
           "name": "--create-identity",
@@ -3623,11 +3625,11 @@
             "--policy"
           ],
           "positional": false,
-          "help": "The policy file (default: VOUCH_POLICY, else ./vouch-policy.json). Its heartbeat.validator section says which agents are accepted, how often they beat, how long vouchers last and whether heartbeats must name this validator; network.allowedHosts says which Host names it answers to",
+          "help": "The policy file (default: VOUCH_POLICY, else ./vouch-policy.json). Its heartbeat.vitalsService section says which agents are accepted, how often they beat, how long live passes last and whether heartbeats must name this vitals service; network.allowedHosts says which Host names it answers to",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to say which agents the validator accepts, how often they must beat and how long vouchers last. It reads the heartbeat.validator section and network.allowedHosts."
+          "useWhen": "Use it to say which agents the vitals service accepts, how often they must beat and how long live passes last. It reads the heartbeat.vitalsService section and network.allowedHosts."
         },
         {
           "name": "--host HOST",
@@ -3635,12 +3637,12 @@
             "--host"
           ],
           "positional": false,
-          "help": "Address to listen on (or set VOUCH_VALIDATOR_HOST). Agents on other machines need 0.0.0.0. The validator speaks plain HTTP: put a TLS proxy in front of it for any network use. On this machine only (the default), it answers only requests whose Host names this machine",
+          "help": "Address to listen on (or set VOUCH_VITALS_HOST). Agents on other machines need 0.0.0.0. The vitals service speaks plain HTTP: put a TLS proxy in front of it for any network use. On this machine only (the default), it answers only requests whose Host names this machine",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "default": "127.0.0.1",
-          "useWhen": "Use it when agents on other machines must reach the validator: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use."
+          "useWhen": "Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use."
         },
         {
           "name": "--port PORT",
@@ -3648,12 +3650,12 @@
             "--port"
           ],
           "positional": false,
-          "help": "HTTP port (or set VOUCH_VALIDATOR_PORT)",
+          "help": "HTTP port (or set VOUCH_VITALS_PORT)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "default": 8088,
-          "useWhen": "Use it when the default port is taken, or when you run several validators on one machine."
+          "useWhen": "Use it when the default port is taken, or when you run several vitals services on one machine."
         },
         {
           "name": "--trusted-authority TRUSTED_AUTHORITIES",
@@ -3661,11 +3663,11 @@
             "--trusted-authority"
           ],
           "positional": false,
-          "help": "An authority whose AuthorityState this validator takes, as DID=KEY (a Multikey), or a did:key DID alone (repeat for several). A state counts only when it verifies under the key of the DID it names as its issuer; its digest, epoch, status and issuer then go into the voucher. Give every quorum member the same list",
+          "help": "An authority whose AuthorityState this vitals service takes, as DID=KEY (a Multikey), or a did:key DID alone (repeat for several). A state counts only when it verifies under the key of the DID it names as its issuer; its digest, epoch, status and issuer then go into the live pass. Give every quorum member the same list",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list."
+          "useWhen": "Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list."
         },
         {
           "name": "--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS",
@@ -3673,7 +3675,7 @@
             "--max-authority-state-seconds"
           ],
           "positional": false,
-          "help": "The longest lifetime (validUntil minus validFrom) of an AuthorityState this validator takes",
+          "help": "The longest lifetime (validUntil minus validFrom) of an AuthorityState this vitals service takes",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -3704,11 +3706,11 @@
             "--lapse-requires-reset"
           ],
           "positional": false,
-          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy). Works with --session-lineage enforce. A session quiet for too long counts as lapsed, also after a restart. When the room for agents you did not list is full of lapsed sessions, new agents you did not list are turned away (listed agents never are): clear them all with POST /reset {\"unlisted_lapsed\": true}, or list the agents you trust in heartbeat.validator.agents",
+          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy). Works with --session-lineage enforce. A session quiet for too long counts as lapsed, also after a restart. When the room for agents you did not list is full of lapsed sessions, new agents you did not list are turned away (listed agents never are): clear them all with POST /reset {\"unlisted_lapsed\": true}, or list the agents you trust in heartbeat.vitalsService.agents",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {\"unlisted_lapsed\": true}, or list your agents in heartbeat.validator.agents."
+          "useWhen": "Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {\"unlisted_lapsed\": true}, or list your agents in heartbeat.vitalsService.agents."
         },
         {
           "name": "--data-dir DATA_DIR",
@@ -3716,25 +3718,26 @@
             "--data-dir"
           ],
           "positional": false,
-          "help": "Folder where revocations made with POST /revoke, session lineage (chain heads and freezes) and authority records are kept, so a restart keeps them (default: ~/.vouch/validator). Each validator needs its own, and replicas do not share revocations: a folder another running validator holds, one other users can change, or one this user cannot write to is refused. Keep it on a local disk (or set VOUCH_VALIDATOR_DATA_DIR)",
+          "help": "Folder where revocations made with POST /revoke, session lineage (chain heads and freezes) and authority records are kept, so a restart keeps them (default: ~/.vouch/vitals). Each vitals service needs its own, and replicas do not share revocations: a folder another running vitals service holds, one other users can change, or one this user cannot write to is refused. Keep it on a local disk (or set VOUCH_VITALS_DATA_DIR)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations."
+          "useWhen": "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a mounted volume that survives restarts. Give each vitals service its own folder on a local disk: replicas do not share revocations."
         }
       ],
       "examples": [
         {
-          "command": "vouch validator --dev --did did:web:localhost",
-          "says": "Run a heartbeat validator with a throwaway key, for a local trial.",
+          "command": "vouch vitals --dev --did did:web:localhost",
+          "says": "Run a heartbeat vitals service with a throwaway key, for a local trial.",
           "runs": false
         },
         {
-          "command": "vouch validator --policy vouch-policy.json --host 0.0.0.0 --port 8090",
-          "says": "Run a validator for agents on other machines, behind a TLS proxy.",
+          "command": "vouch vitals --policy vouch-policy.json --host 0.0.0.0 --port 8090",
+          "says": "Run a vitals service for agents on other machines, behind a TLS proxy.",
           "runs": false
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "path": "onboard",

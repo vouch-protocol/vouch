@@ -149,12 +149,12 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         wheel=$(ls "$RUNNER_TEMP"/built/dist/*.whl)
-        # The validator and fastapi extras (FastAPI, uvicorn) let the validator
+        # The vitals service and fastapi extras (FastAPI, uvicorn) let the vitals service
         # and API suites run instead of skipping; tests/test_cli_without_server_extra.py
         # still checks the CLI with them hidden. The MCP SDK needs Python 3.10:
         # 3.10 gets mcp 1.x, and 3.11 and later get mcp 2.x. The tracing extra
         # (OpenTelemetry, also Python 3.10 and later) lets the trace tests run.
-        pip install "$wheel[dev,validator,fastapi]"
+        pip install "$wheel[dev,vitals,fastapi]"
         if python -c "import sys; sys.exit(sys.version_info < (3, 10))"; then
           pip install "$wheel[mcp,mcp-signer,tracing]"
         fi
@@ -348,7 +348,7 @@ jobs:
         # The MCP guard adapter (mcp) and the MCP signer server (mcp-signer),
         # with the framework integration tests that moved in from packages/.
         wheel=$(ls "$RUNNER_TEMP"/built/dist/*.whl)
-        pip install "$wheel[dev,validator,fastapi,mcp,mcp-signer]" "${{ matrix.sdk }}"
+        pip install "$wheel[dev,vitals,fastapi,mcp,mcp-signer]" "${{ matrix.sdk }}"
         bash .github/scripts/use-built-core.sh "$RUNNER_TEMP/built"
         python -c "import importlib.metadata as m; print('mcp', m.version('mcp'))"
 

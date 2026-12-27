@@ -30,10 +30,10 @@
       "isDefinedBy": "https://vouch-protocol.com/ns/v1"
     },
     {
-      "id": "vouch:SessionVoucher",
+      "id": "vouch:LivePass",
       "type": "rdfs:Class",
-      "label": "SessionVoucher",
-      "comment": "A short-lived Verifiable Credential issued by a validator quorum after a heartbeat is validated. Specification section 11.4.",
+      "label": "LivePass",
+      "comment": "A short-lived Verifiable Credential a vitals service issues after it checks a heartbeat: the agent was alive, and still itself, a moment ago. Specification section 11.4.",
       "isDefinedBy": "https://vouch-protocol.com/ns/v1"
     },
     {
@@ -145,7 +145,7 @@
       "id": "vouch:scope",
       "type": "rdf:Property",
       "label": "scope",
-      "comment": "What a credential covers: the operations a Session Voucher permits, or what a root of trust anchors. Specification sections 11.4 and 18.1.1.",
+      "comment": "What a credential covers: the operations a live pass permits, or what a root of trust anchors. Specification sections 11.4 and 18.1.1.",
       "isDefinedBy": "https://vouch-protocol.com/ns/v1"
     },
     {

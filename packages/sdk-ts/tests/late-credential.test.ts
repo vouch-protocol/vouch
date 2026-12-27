@@ -303,26 +303,26 @@ describe('the guard', () => {
 
   test('a session that ends during the check is refused', async () => {
     const { root, agent, credential } = company({ delegateeEpoch: 3 });
-    const validator = newKey();
-    const voucher: Obj = {
+    const vitals = newKey();
+    const livePass: Obj = {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
-      type: ['VerifiableCredential', 'SessionVoucher'],
-      issuer: validator.did,
+      type: ['VerifiableCredential', 'LivePass'],
+      issuer: vitals.did,
       validFrom: iso(at(0)),
       validUntil: iso(at(60)),
       credentialSubject: { id: agent.did, initialTrust: 1, decayLambda: 0 },
     };
-    voucher.proof = buildProof(voucher, { privateKey: validator.priv, verificationMethod: validator.method, created: at(0) });
+    livePass.proof = buildProof(livePass, { privateKey: vitals.priv, verificationMethod: vitals.method, created: at(0) });
     const epoch = slow(() => 3);
     const g = guard(
       { roots: [root.did], acceptDelegates: true },
       { epochs: { epoch: async () => epoch() } },
       {
-        heartbeat: { trustedValidators: [validator.did] },
+        heartbeat: { vitals: [vitals.did] },
         freshness: { tiers: { sensitive: { requireSession: true } } },
       },
     );
-    const call = { ...CALL, tier: 'sensitive', sessionVoucher: voucher };
+    const call = { ...CALL, tier: 'sensitive', livePass: livePass };
     vi.setSystemTime(at(60 + SKEW - 1));
     epoch.to = 60 + SKEW + 1;
     const d = await g.check(credential, call);
@@ -334,16 +334,16 @@ describe('the guard', () => {
 
   test('a session that ends while the store answers is refused', async () => {
     const agent = newKey();
-    const validator = newKey();
-    const voucher: Obj = {
+    const vitals = newKey();
+    const livePass: Obj = {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
-      type: ['VerifiableCredential', 'SessionVoucher'],
-      issuer: validator.did,
+      type: ['VerifiableCredential', 'LivePass'],
+      issuer: vitals.did,
       validFrom: iso(at(0)),
       validUntil: iso(at(60)),
       credentialSubject: { id: agent.did, initialTrust: 1, decayLambda: 0 },
     };
-    voucher.proof = buildProof(voucher, { privateKey: validator.priv, verificationMethod: validator.method, created: at(0) });
+    livePass.proof = buildProof(livePass, { privateKey: vitals.priv, verificationMethod: vitals.method, created: at(0) });
     const inner = new MemoryReplayStore();
     const mark = slow((key: string, until: number) => inner.checkAndMark(key, until, Date.now()));
     const store: ReplayStore = { checkAndMark: async (key, until) => mark(key, until) };
@@ -351,11 +351,11 @@ describe('the guard', () => {
       { issuers: [agent.did] },
       { replayStore: store },
       {
-        heartbeat: { trustedValidators: [validator.did] },
+        heartbeat: { vitals: [vitals.did] },
         freshness: { tiers: { sensitive: { requireSession: true } } },
       },
     );
-    const call = { ...CALL, tier: 'sensitive', sessionVoucher: voucher };
+    const call = { ...CALL, tier: 'sensitive', livePass: livePass };
     vi.setSystemTime(at(60 + SKEW - 1));
     mark.to = 60 + SKEW + 1;
     const d = await g.check(signed(agent), call);
@@ -885,7 +885,7 @@ describe('a status list or an authority state that stops counting during the che
 
   test('an authority state that ends while the store answers is refused', async () => {
     const agent = newKey();
-    const validator = newKey();
+    const vitals = newKey();
     const authority = newKey();
     const state = signAuthorityState(
       {
@@ -899,12 +899,12 @@ describe('a status list or an authority state that stops counting during the che
       },
       { privateKey: authority.priv, verificationMethod: authority.method },
     );
-    // The voucher outlives the state it records, so only the state's own end
+    // The live pass outlives the state it records, so only the state's own end
     // can refuse the call.
-    const voucher: Obj = {
+    const livePass: Obj = {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
-      type: ['VerifiableCredential', 'SessionVoucher'],
-      issuer: validator.did,
+      type: ['VerifiableCredential', 'LivePass'],
+      issuer: vitals.did,
       validFrom: iso(at(0)),
       validUntil: iso(at(600)),
       credentialSubject: {
@@ -917,15 +917,15 @@ describe('a status list or an authority state that stops counting during the che
         authorityIssuer: authority.did,
       },
     };
-    voucher.proof = buildProof(voucher, { privateKey: validator.priv, verificationMethod: validator.method, created: at(0) });
+    livePass.proof = buildProof(livePass, { privateKey: vitals.priv, verificationMethod: vitals.method, created: at(0) });
     const { store, mark } = slowStore();
     const facts = { state, trustedAuthorities: [authority.did], lastSeenEpoch: 3 };
     const g = guard(
       { issuers: [agent.did] },
       { replayStore: store, authoritySource: () => facts as never },
-      { heartbeat: { trustedValidators: [validator.did] } },
+      { heartbeat: { vitals: [vitals.did] } },
     );
-    const call = { ...CALL, sessionVoucher: voucher };
+    const call = { ...CALL, livePass: livePass };
     vi.setSystemTime(at(100 + SKEW - 1));
     expect((await g.check(signed(agent), call)).allowed).toBe(true);
     mark.to = 100 + SKEW + 5;

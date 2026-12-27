@@ -84,7 +84,7 @@
             },
             {
               "signature": "public static string BuildHistory(string paramsJson)",
-              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"vitalsDirs\"?, \"livePasses\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
             },
             {
               "signature": "public static string RenderTable(string paramsJson)",
@@ -268,8 +268,8 @@
               "summary": "Whether a yes uses the credential up. False only for a document that is shown many times, such as an agent card."
             },
             {
-              "signature": "public string? SessionVoucher",
-              "summary": "The session voucher that came with the call, as JSON."
+              "signature": "public string? LivePass",
+              "summary": "The live pass that came with the call, as JSON."
             },
             {
               "signature": "public string? PeerSpiffeId",
@@ -384,7 +384,7 @@
             },
             {
               "signature": "public Func<string, string?, string?>? AuthoritySource",
-              "summary": "Gives what you know about the authority of a DID, as a JSON object, for a tier that checks it. It is handed the DID, and the session voucher that came with the call as JSON, or null when none came. Say who said an epoch: {\"lastSeenEpoch\":{\"by\":{\"did:web:authority.example\":3}}}. What an authority on this server's own revoked list said does not count."
+              "summary": "Gives what you know about the authority of a DID, as a JSON object, for a tier that checks it. It is handed the DID, and the live pass that came with the call as JSON, or null when none came. Say who said an epoch: {\"lastSeenEpoch\":{\"by\":{\"did:web:authority.example\":3}}}. What an authority on this server's own revoked list said does not count."
             },
             {
               "signature": "public Func<string, DateTimeOffset?>? LastPulse",
@@ -1132,7 +1132,7 @@
           "members": [
             {
               "signature": "public static void Enable(Action<string> onSpan)",
-              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to onSpan, as JSON: name, attributes and events. A span never changes a result."
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `LivePass` check, in this process to onSpan, as JSON: name, attributes and events. A span never changes a result."
             },
             {
               "signature": "public static void Disable()",
@@ -1348,7 +1348,7 @@
         {
           "name": "TrustEntropyException",
           "kind": "class",
-          "summary": "A voucher or a threshold is not usable.",
+          "summary": "A live pass or a threshold is not usable.",
           "members": [
             {
               "signature": "public TrustEntropyException(string message) : base(message)",
@@ -1359,25 +1359,25 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "SessionVoucher",
+          "name": "LivePass",
           "kind": "class",
-          "summary": "Verify session vouchers and work out how much trust is left in them.",
+          "summary": "Verify live passes and work out how much trust is left in them.",
           "members": [
             {
-              "signature": "public static Check Verify(string voucherJson, string? validatorKey, DateTimeOffset? at = null, long clockSkewSeconds = 30, bool allowSelfIssued = false, string? subjectPublicKey = null)",
-              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; null means none was given."
+              "signature": "public static Check Verify(string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30, bool allowSelfIssued = false, string? subjectPublicKey = null)",
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given."
             },
             {
-              "signature": "public static Check VerifyQuorum(string voucherJson, IReadOnlyList<string> validators, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
-              "summary": "At least threshold of the validators (did:key DIDs) signed the voucher."
+              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
+              "summary": "At least threshold of the vitals services (did:key DIDs) signed the live pass."
             },
             {
-              "signature": "public static Check VerifyQuorum(string voucherJson, IReadOnlyDictionary<string, string> validators, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
-              "summary": "The same with a key for each validator DID."
+              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
+              "summary": "The same with a key for each vitals service DID."
             },
             {
-              "signature": "public static TrustEvaluation EvaluateTrust(string voucherJson, double threshold, DateTimeOffset? at = null)",
-              "summary": "How much trust is left in a voucher, against a threshold."
+              "signature": "public static TrustEvaluation EvaluateTrust(string livePassJson, double threshold, DateTimeOffset? at = null)",
+              "summary": "How much trust is left in a live pass, against a threshold."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Trust.cs",
@@ -1578,19 +1578,20 @@
             },
             {
               "signature": "public static string AuthorityStateDigest(string credentialJson)",
-              "summary": "The content digest of an AuthorityState: \"u\" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused."
+              "summary": "The content digest of an AuthorityState: \"u\" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a LivePass records. Text that names a key twice is refused."
             },
             {
               "signature": "public static string VerifyAuthorityStateBound(string credentialJson, string requestJson)",
               "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}."
             },
             {
-              "signature": "public static string VoucherAuthority(string voucherJson)",
-              "summary": "A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority."
+              "signature": "public static string LivePassAuthority(string livePassJson)",
+              "summary": "A LivePass's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)",
-              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
+              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
             },
             {
               "signature": "public static string VerifyEquivocationProof(string proofJson, string publicKey)",
@@ -1748,15 +1749,16 @@
             },
             {
               "signature": "public static string EvaluateAuthorityFreshness(string requestJson)",
-              "summary": "Authority Freshness: {\"tier\", \"voucherEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\", \"policy\"?} to {\"allow\", \"tier\", \"reason\"}."
+              "summary": "Authority Freshness: {\"tier\", \"livePassEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\", \"policy\"?} to {\"allow\", \"tier\", \"reason\"}."
             },
             {
               "signature": "public static string SignAuthorityState(string requestJson)",
               "summary": "Build and sign an AuthorityState ({\"issuerDid\", \"credentialId\", \"authorityEpoch\", \"status\", \"validFrom\", \"validUntil\", \"subjectDid\"?, \"seed\" (base64), \"verificationMethod\", \"created\"})."
             },
             {
-              "signature": "public static string VoucherAuthorityProblem(string subjectJson)",
-              "summary": "Why a voucher's authority fields are not well formed: {\"problem\"} (null when they are)."
+              "signature": "public static string LivePassAuthorityProblem(string subjectJson)",
+              "summary": "Why a live pass's authority fields are not well formed: {\"problem\"} (null when they are).",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string LineageRules(string requestJson)",
@@ -3611,7 +3613,7 @@
             },
             {
               "signature": "public static String buildHistory(String paramsJson)",
-              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"vitalsDirs\"?, \"livePasses\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
             },
             {
               "signature": "public static String renderTable(String paramsJson)",
@@ -3816,8 +3818,8 @@
               "summary": "Whether the credential is used up by this call. It is, unless you say false here, which is only for a published document that is shown again and again, such as an agent card."
             },
             {
-              "signature": "public Call sessionVoucher(String voucherJson)",
-              "summary": "The session voucher that came with the call."
+              "signature": "public Call livePass(String livePassJson)",
+              "summary": "The live pass that came with the call."
             },
             {
               "signature": "public Call peerSpiffeId(String id)",
@@ -4237,6 +4239,51 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/LiveCosign.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "LivePass",
+          "kind": "class",
+          "summary": "Verify live passes and work out how much trust is left in them.",
+          "members": [
+            {
+              "signature": "public static final class Check",
+              "summary": "`reason` is \"live_pass_ok\" when `ok`."
+            },
+            {
+              "signature": "public static final class TrustEvaluation",
+              "summary": ""
+            },
+            {
+              "signature": "public static final class TrustEntropyException extends RuntimeException",
+              "summary": "A live pass or a threshold is not usable."
+            },
+            {
+              "signature": "public static final class Options",
+              "summary": "What a live pass is checked with besides the vitals service's key."
+            },
+            {
+              "signature": "public static Check verify(String livePassJson, String vitalsKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Check verify(String livePassJson, String vitalsKey, Options options)",
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given."
+            },
+            {
+              "signature": "public static Check verifyQuorum(String livePassJson, List<String> vitalsServices, long threshold, Options options)",
+              "summary": "At least `threshold` of the vitals services (did:key DIDs) signed the live pass."
+            },
+            {
+              "signature": "public static Check verifyQuorum(String livePassJson, Map<String, String> vitalsServices, long threshold, Options options)",
+              "summary": "The same with a key for each vitals service DID."
+            },
+            {
+              "signature": "public static TrustEvaluation evaluateTrust(String livePassJson, double threshold, Instant at)",
+              "summary": "How much trust is left in a live pass, against a threshold. A null time is now."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/LivePass.java",
           "newIn": "4.5.0"
         },
         {
@@ -4804,51 +4851,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "SessionVoucher",
-          "kind": "class",
-          "summary": "Verify session vouchers and work out how much trust is left in them.",
-          "members": [
-            {
-              "signature": "public static final class Check",
-              "summary": "`reason` is \"voucher_ok\" when `ok`."
-            },
-            {
-              "signature": "public static final class TrustEvaluation",
-              "summary": ""
-            },
-            {
-              "signature": "public static final class TrustEntropyException extends RuntimeException",
-              "summary": "A voucher or a threshold is not usable."
-            },
-            {
-              "signature": "public static final class Options",
-              "summary": "What a voucher is checked with besides the validator's key."
-            },
-            {
-              "signature": "public static Check verify(String voucherJson, String validatorKey)",
-              "summary": ""
-            },
-            {
-              "signature": "public static Check verify(String voucherJson, String validatorKey, Options options)",
-              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; null means none was given."
-            },
-            {
-              "signature": "public static Check verifyQuorum(String voucherJson, List<String> validators, long threshold, Options options)",
-              "summary": "At least `threshold` of the validators (did:key DIDs) signed the voucher."
-            },
-            {
-              "signature": "public static Check verifyQuorum(String voucherJson, Map<String, String> validators, long threshold, Options options)",
-              "summary": "The same with a key for each validator DID."
-            },
-            {
-              "signature": "public static TrustEvaluation evaluateTrust(String voucherJson, double threshold, Instant at)",
-              "summary": "How much trust is left in a voucher, against a threshold. A null time is now."
-            }
-          ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SessionVoucher.java",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "SidecarClient",
           "kind": "class",
           "summary": "Asks the signing sidecar to sign, so the key stays out of this program. A token goes over https to any host, and over plain http only to a nearby sidecar: this machine, a private or link-local address, or a one-word name whose addresses are all filtered to those. No proxy is used and no redirect is followed.",
@@ -5060,7 +5062,7 @@
           "members": [
             {
               "signature": "public static void enable(Consumer<Map<String, Object>> onSpan)",
-              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to `onSpan`: `name`, `attributes` and `events`. A span never changes a result."
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `LivePass` check, in this process to `onSpan`: `name`, `attributes` and `events`. A span never changes a result."
             },
             {
               "signature": "public static void disable()",
@@ -5194,19 +5196,20 @@
             },
             {
               "signature": "public static String authorityStateDigest(String credentialJson)",
-              "summary": "The content digest of an AuthorityState: \"u\" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused."
+              "summary": "The content digest of an AuthorityState: \"u\" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a LivePass records. Text that names a key twice is refused."
             },
             {
               "signature": "public static String verifyAuthorityStateBound(String credentialJson, String requestJson)",
               "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}."
             },
             {
-              "signature": "public static String voucherAuthority(String voucherJson)",
-              "summary": "A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority."
+              "signature": "public static String livePassAuthority(String livePassJson)",
+              "summary": "A LivePass's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String checkAttachedAuthorityState(String stateJson, String requestJson)",
-              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
+              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
             },
             {
               "signature": "public static String verifyEquivocationProof(String proofJson, String publicKey)",
@@ -5368,15 +5371,16 @@
             },
             {
               "signature": "public static String evaluateAuthorityFreshness(String requestJson)",
-              "summary": "Authority Freshness: {\"tier\", \"voucherEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\"} to {\"allow\", \"tier\", \"reason\"}."
+              "summary": "Authority Freshness: {\"tier\", \"livePassEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\"} to {\"allow\", \"tier\", \"reason\"}."
             },
             {
               "signature": "public static String signAuthorityState(String requestJson)",
               "summary": "Build and sign an AuthorityState (seed base64)."
             },
             {
-              "signature": "public static String voucherAuthorityProblem(String requestJson)",
-              "summary": "Why a voucher's authority fields are not well formed: {\"problem\"} (null when they are)."
+              "signature": "public static String livePassAuthorityProblem(String requestJson)",
+              "summary": "Why a live pass's authority fields are not well formed: {\"problem\"} (null when they are).",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String lineageRules(String requestJson)",
@@ -7050,7 +7054,7 @@
             },
             {
               "signature": "public static func buildHistory(_ paramsJson: String) throws -> String",
-              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"vitalsDirs\"?, \"livePasses\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
             },
             {
               "signature": "public static func renderTable(_ paramsJson: String) throws -> String",
@@ -7201,8 +7205,8 @@
               "summary": "What the call really spends. The credential must state the same amount."
             },
             {
-              "signature": "public var sessionVoucher: String?",
-              "summary": "The session voucher that came with the call, or a list of them, as JSON."
+              "signature": "public var livePass: String?",
+              "summary": "The live pass that came with the call, or a list of them, as JSON."
             },
             {
               "signature": "public var consume: Bool",
@@ -7217,7 +7221,7 @@
               "summary": "A `VouchSpiffeBinding` that came with the call, as JSON."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, sessionVoucher: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil)",
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil)",
               "summary": ""
             }
           ],
@@ -8195,7 +8199,7 @@
           "members": [
             {
               "signature": "public static func enable(_ onSpan: @escaping @Sendable (String) throws -> Void)",
-              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `SessionVoucher` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never changes a result."
+              "summary": "Give each span of a `VouchAgent` sign, delegate or verify, and of a `LivePass` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never changes a result."
             },
             {
               "signature": "public static func disable()",
@@ -8271,7 +8275,7 @@
         {
           "name": "TrustEntropyError",
           "kind": "struct",
-          "summary": "A voucher or a threshold is not usable.",
+          "summary": "A live pass or a threshold is not usable.",
           "members": [
             {
               "signature": "public let message: String",
@@ -8476,25 +8480,25 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "SessionVoucher",
+          "name": "LivePass",
           "kind": "enum",
-          "summary": "Verify session vouchers and work out how much trust is left in them.",
+          "summary": "Verify live passes and work out how much trust is left in them.",
           "members": [
             {
-              "signature": "public static func verify(_ voucherJson: String, validatorKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30, allowSelfIssued: Bool = false, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; nil means none was given."
+              "signature": "public static func verify(_ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30, allowSelfIssued: Bool = false, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; nil means none was given."
             },
             {
-              "signature": "public static func verifyQuorum(_ voucherJson: String, validators: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "At least `threshold` of the validators (did:key DIDs) signed the voucher."
+              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "At least `threshold` of the vitals services (did:key DIDs) signed the live pass."
             },
             {
-              "signature": "public static func verifyQuorum(_ voucherJson: String, validatorKeys: [String: String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "The same with a key for each validator DID."
+              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "The same with a key for each vitals service DID."
             },
             {
-              "signature": "public static func evaluateTrust(_ voucherJson: String, threshold: Double, at: Date? = nil) throws -> TrustEvaluation",
-              "summary": "How much trust is left in a voucher, against a threshold."
+              "signature": "public static func evaluateTrust(_ livePassJson: String, threshold: Double, at: Date? = nil) throws -> TrustEvaluation",
+              "summary": "How much trust is left in a live pass, against a threshold."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Trust.swift",
@@ -8803,15 +8807,16 @@
             },
             {
               "signature": "public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String",
-              "summary": "Authority Freshness: {\"tier\", \"voucherEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\"}."
+              "summary": "Authority Freshness: {\"tier\", \"livePassEpoch\", \"lastSeenEpoch\", \"currentStatus\", \"liveCosignOk\"}."
             },
             {
               "signature": "public static func signAuthorityState(_ requestJson: String) throws -> String",
               "summary": "Build and sign an AuthorityState (the seed in the request is base64)."
             },
             {
-              "signature": "public static func voucherAuthorityProblem(_ subjectJson: String) throws -> String?",
-              "summary": "Why a voucher's authority fields are not well formed, or nil."
+              "signature": "public static func livePassAuthorityProblem(_ subjectJson: String) throws -> String?",
+              "summary": "Why a live pass's authority fields are not well formed, or nil.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func reasoningRules(_ requestJson: String) throws -> String",

@@ -32,8 +32,8 @@ import (
 const (
 	// CredentialMetaKey holds the call's credential.
 	CredentialMetaKey = "com.vouch-protocol/credential"
-	// SessionVoucherMetaKey holds a session voucher.
-	SessionVoucherMetaKey = "com.vouch-protocol/session-voucher"
+	// LivePassMetaKey holds a live pass.
+	LivePassMetaKey = "com.vouch-protocol/live-pass"
 	// credentialArgument is the argument that carries the credential for a
 	// client that cannot send _meta. It is never part of what is signed.
 	credentialArgument = "credential"
@@ -108,7 +108,7 @@ type ToolCallDecision struct {
 func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision {
 	read, problem := readToolCall(params)
 	call := opts.Call
-	call.Action, call.Resource, call.Amount, call.SessionVoucher = read.name, "", nil, read.voucher
+	call.Action, call.Resource, call.Amount, call.LivePass = read.name, "", nil, read.livePass
 	if problem != "" {
 		decision := g.concluded(call, "-", nil, func() GuardDecision {
 			d := guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
@@ -393,7 +393,7 @@ func argumentsDigest(args callArguments) string {
 type toolCall struct {
 	name       string
 	credential any            // nil when none was sent
-	voucher    any            // nil when none was sent
+	livePass   any            // nil when none was sent
 	arguments  map[string]any // without the credential
 	bothPlaces bool           // a credential came in _meta, and an argument of that name too
 	laterRound bool           // it answers a question the tool asked
@@ -439,8 +439,8 @@ func readToolCall(params any) (toolCall, string) {
 	} else {
 		out.bothPlaces = argument != nil
 	}
-	if voucher := meta[SessionVoucherMetaKey]; sentValue(voucher) != nil {
-		out.voucher = voucher
+	if livePass := meta[LivePassMetaKey]; sentValue(livePass) != nil {
+		out.livePass = livePass
 	}
 	out.laterRound = isGiven(fields["inputResponses"]) || isGiven(fields["requestState"])
 	if out.problem != nil {

@@ -100,7 +100,7 @@ OTHER = b.Party(5)
 PQ_WEB = b.Party(6, did="did:web:pq.example", ml=b.mldsa44_pair(1))
 AUTH_A = b.Party(8, did="did:web:authority-a.example")
 AUTH_B = b.Party(9, did="did:web:authority-b.example")
-VALIDATORS = [b.Party(10 + i) for i in range(3)]
+VITALS = [b.Party(10 + i) for i in range(3)]
 
 MARK = "INJECTED-MARK-7f3a"
 # The Ed25519 group order L.
@@ -642,8 +642,8 @@ def build_cases() -> List[Dict[str, Any]]:
     sign_case("sign.did_key_other_key", did=OTHER.did)
     sign_case("sign.nan_in_intent", nanField="amount")
 
-    # -- Session vouchers, trust, authority ---------------------------------------
-    _voucher_cases(add)
+    # -- Live passes, trust, authority ---------------------------------------
+    _live_pass_cases(add)
     for i, text in enumerate(['{"a":1,"a":2}', '{"a":1,"\\u0061":2}', '{"x":{"k":[1],"k":[2]}}']):
         add({"id": f"dupkeys.{i}", "op": "json_no_duplicates", "input": {"text": text}})
     add(
@@ -659,68 +659,68 @@ def build_cases() -> List[Dict[str, Any]]:
     return cases
 
 
-def _voucher_cases(add) -> None:
+def _live_pass_cases(add) -> None:
     from vouch import timefmt
-    from vouch.credential import build_session_voucher, sign_session_voucher
+    from vouch.credential import build_live_pass, sign_live_pass
     from vouch.signer import Signer
 
     issued = timefmt.parse_protocol_time("2026-05-01T11:59:30Z")
-    vdids = [v.did for v in VALIDATORS]
+    vdids = [v.did for v in VITALS]
 
     def signer(p):
         return Signer(private_key=xlang._jwk(p.seed_hex), did=p.did)
 
-    def voucher(validators, signed_by, **kw):
-        v = build_session_voucher(
+    def live_pass(vitals_services, signed_by, **kw):
+        v = build_live_pass(
             AGENT.did,
-            [p.did for p in validators],
+            [p.did for p in vitals_services],
             decay_lambda=kw.pop("decay_lambda", 0.001),
             initial_trust=kw.pop("initial_trust", 1.0),
             max_ttl_seconds=300,
             scope=["x"],
             valid_seconds=300,
             issued_at=issued,
-            voucher_id=kw.pop("voucher_id", "urn:uuid:00000000-0000-4000-8000-0000000000v1"),
+            live_pass_id=kw.pop("live_pass_id", "urn:uuid:00000000-0000-4000-8000-0000000000v1"),
             **kw,
         )
         for i, p in enumerate(signed_by):
-            v = sign_session_voucher(v, signer(p), co_sign=i > 0)
+            v = sign_live_pass(v, signer(p), co_sign=i > 0)
         return v
 
-    one = voucher(VALIDATORS[:1], VALIDATORS[:1])
-    three_one_signed = voucher(VALIDATORS, VALIDATORS[:1])
-    three_two_signed = voucher(VALIDATORS, VALIDATORS[:2])
+    one = live_pass(VITALS[:1], VITALS[:1])
+    three_one_signed = live_pass(VITALS, VITALS[:1])
+    three_two_signed = live_pass(VITALS, VITALS[:2])
 
-    def sv(cid, v, validators, threshold=1, now=b.NOW, **extra):
+    def sv(cid, v, vitals_services, threshold=1, now=b.NOW, **extra):
         inp = {
-            "voucher": v,
-            "validators": validators,
+            "livePass": v,
+            "vitals": vitals_services,
             "threshold": threshold,
             "now": now,
             "clockSkewSeconds": 30,
         }
         inp.update(extra)
-        add({"id": cid, "op": "session_voucher", "input": inp})
+        add({"id": cid, "op": "live_pass", "input": inp})
 
-    sv("voucher.single_valid", one, VALIDATORS[0].did)
-    sv("voucher.quorum_met", three_two_signed, vdids, threshold=2)
-    sv("voucher.quorum_not_met", three_one_signed, vdids, threshold=2)
-    twice = sign_session_voucher(three_one_signed, signer(VALIDATORS[0]), co_sign=True)
-    sv("voucher.one_key_counts_once", twice, vdids, threshold=2)
-    copy_a = voucher(VALIDATORS, VALIDATORS[:1])
-    copy_b = voucher(
-        VALIDATORS, [VALIDATORS[1]], voucher_id="urn:uuid:00000000-0000-4000-8000-0000000000v2"
+    sv("live_pass.single_valid", one, VITALS[0].did)
+    sv("live_pass.quorum_met", three_two_signed, vdids, threshold=2)
+    sv("live_pass.quorum_not_met", three_one_signed, vdids, threshold=2)
+    twice = sign_live_pass(three_one_signed, signer(VITALS[0]), co_sign=True)
+    sv("live_pass.one_key_counts_once", twice, vdids, threshold=2)
+    copy_a = live_pass(VITALS, VITALS[:1])
+    copy_b = live_pass(
+        VITALS, [VITALS[1]], live_pass_id="urn:uuid:00000000-0000-4000-8000-0000000000v2"
     )
-    sv("voucher.copies_differ", [copy_a, copy_b], vdids, threshold=2)
-    sv("voucher.expired", one, VALIDATORS[0].did, now="2026-05-01T13:00:00Z")
-    sv("voucher.threshold_as_text", three_two_signed, vdids, threshold="2")
-    sv("voucher.unsigned_by_named", one, VALIDATORS[1].did)
+    sv("live_pass.copies_differ", [copy_a, copy_b], vdids, threshold=2)
+    sv("live_pass.expired", one, VITALS[0].did, now="2026-05-01T13:00:00Z")
+    sv("live_pass.threshold_as_text", three_two_signed, vdids, threshold="2")
+    sv("live_pass.unsigned_by_named", one, VITALS[1].did)
 
     add(
         {
             "id": "trust.decay",
             "op": "evaluate_trust",
-            "input": {"voucher": one, "threshold": 0.5, "now": b.NOW},
+            "input": {"livePass": one, "threshold": 0.5, "now": b.NOW},
         }
     )
     for t in ("NaN", "Infinity"):
@@ -728,29 +728,29 @@ def _voucher_cases(add) -> None:
             {
                 "id": f"trust.threshold_{t}",
                 "op": "evaluate_trust",
-                "input": {"voucher": one, "threshold": t, "now": b.NOW},
+                "input": {"livePass": one, "threshold": t, "now": b.NOW},
             }
         )
 
     lone = copy.deepcopy(one)
     lone["credentialSubject"]["authorityEpoch"] = 5
-    add({"id": "authority.lone_epoch", "op": "voucher_authority", "input": {"voucher": lone}})
-    add({"id": "authority.none", "op": "voucher_authority", "input": {"voucher": one}})
+    add({"id": "authority.lone_epoch", "op": "live_pass_authority", "input": {"livePass": lone}})
+    add({"id": "authority.none", "op": "live_pass_authority", "input": {"livePass": one}})
 
-    # A session check that names validators needs trustThreshold and quorum.
+    # A session check that names vitals services needs trustThreshold and quorum.
     base = {
         "requireSession": True,
-        "voucher": one,
+        "livePass": one,
         "issuer": AGENT.did,
         "now": b.NOW,
         "clockSkewSeconds": 30,
     }
     add(
         {
-            "id": "session.voucher_missing",
+            "id": "session.live_pass_missing",
             "op": "guard_session_refusal",
             "input": dict(
-                base, voucher=None, validators=[VALIDATORS[0].did], trustThreshold=0.5, quorum=1
+                base, livePass=None, vitals=[VITALS[0].did], trustThreshold=0.5, quorum=1
             ),
         }
     )
@@ -758,35 +758,35 @@ def _voucher_cases(add) -> None:
         {
             "id": "session.threshold_required",
             "op": "guard_session_refusal",
-            "input": dict(base, validators=[VALIDATORS[0].did], quorum=1),
+            "input": dict(base, vitals=[VITALS[0].did], quorum=1),
         }
     )
     add(
         {
             "id": "session.quorum_required",
             "op": "guard_session_refusal",
-            "input": dict(base, validators=[VALIDATORS[0].did], trustThreshold=0.5),
+            "input": dict(base, vitals=[VITALS[0].did], trustThreshold=0.5),
         }
     )
     add(
         {
             "id": "session.threshold_wrong_type",
             "op": "guard_session_refusal",
-            "input": dict(base, validators=[VALIDATORS[0].did], trustThreshold="0.5", quorum=1),
+            "input": dict(base, vitals=[VITALS[0].did], trustThreshold="0.5", quorum=1),
         }
     )
     add(
         {
             "id": "session.ok",
             "op": "guard_session_refusal",
-            "input": dict(base, validators=[VALIDATORS[0].did], trustThreshold=0.5, quorum=1),
+            "input": dict(base, vitals=[VITALS[0].did], trustThreshold=0.5, quorum=1),
         }
     )
 
     _authority_state_cases(add, one)
 
 
-def _authority_state_cases(add, voucher: Dict[str, Any]) -> None:
+def _authority_state_cases(add, live_pass: Dict[str, Any]) -> None:
     import base64
 
     from vouch import timefmt
@@ -814,7 +814,7 @@ def _authority_state_cases(add, voucher: Dict[str, Any]) -> None:
     trusted = {AUTH_A.did: AUTH_A.pub_b64, AUTH_B.did: AUTH_B.pub_b64}
     good_state = state(AUTH_A, AUTH_A)
     digest = authority.authority_state_digest(good_state)
-    carrying = copy.deepcopy(voucher)
+    carrying = copy.deepcopy(live_pass)
     carrying["credentialSubject"].update(
         authorityStateDigest=digest,
         authorityEpoch=3,
@@ -830,7 +830,7 @@ def _authority_state_cases(add, voucher: Dict[str, Any]) -> None:
                 "input": {
                     "state": None if st is None else json.dumps(st),
                     "trustedAuthorities": trusted,
-                    "voucher": v,
+                    "livePass": v,
                     "caller": AGENT.did,
                     "nowIso": b.NOW,
                     "clockSkewSeconds": 30,
@@ -841,7 +841,7 @@ def _authority_state_cases(add, voucher: Dict[str, Any]) -> None:
     attached("astate.valid", good_state, carrying)
     attached("astate.signed_by_other_authority", state(AUTH_A, AUTH_B), carrying)
     attached("astate.other_authority_method", state(AUTH_A, AUTH_B, AUTH_B), carrying)
-    attached("astate.digest_not_carried", good_state, voucher)
+    attached("astate.digest_not_carried", good_state, live_pass)
     attached("astate.none", None, carrying)
     untrusted = b.Party(15, did="did:web:authority-x.example")
     attached("astate.untrusted_authority", state(untrusted, untrusted), carrying)

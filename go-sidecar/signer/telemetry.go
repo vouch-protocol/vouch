@@ -257,12 +257,12 @@ func traceVerify(ok bool, passport *CredentialPassport, reason string, err error
 	}
 }
 
-func traceVoucher(voucher any, verdict SessionVoucherVerdict, err error) {
+func traceLivePass(livePass any, verdict LivePassVerdict, err error) {
 	config := telemetryOn.Load()
 	if config == nil {
 		return
 	}
-	op := startOperation(config, "voucher.verify")
+	op := startOperation(config, "live_pass.verify")
 	defer op.end()
 	if err != nil {
 		op.failed(err)
@@ -272,10 +272,10 @@ func traceVoucher(voucher any, verdict SessionVoucherVerdict, err error) {
 	if !verdict.OK {
 		return
 	}
-	object, isObject := voucher.(map[string]any)
+	object, isObject := livePass.(map[string]any)
 	if !isObject {
 		var text []byte
-		switch v := voucher.(type) {
+		switch v := livePass.(type) {
 		case []byte:
 			text = v
 		case json.RawMessage:

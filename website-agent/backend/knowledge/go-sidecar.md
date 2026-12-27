@@ -345,7 +345,7 @@ To verify:
 
 The policy loader is public: `github.com/vouch-protocol/vouch/go-sidecar/policy`.
 
-A loaded policy keeps its trust keys, delegate setting, credential limits (including `requireSuites`), freshness tiers, heartbeat validators and the `robotics` limits.
+A loaded policy keeps its trust keys, delegate setting, credential limits (including `requireSuites`), freshness tiers, heartbeat vitals services and the `robotics` limits.
 
 ```go
 p, err := policy.Load("vouch-policy.json")
@@ -354,7 +354,7 @@ guard, err := p.Guard()
 decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: "inbox"})
 ```
 
-`signer.Guard` decides a call with the same steps and refusal words as the Python and TypeScript guards. `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.
+`signer.Guard` decides a call with the same steps and refusal words as the Python and TypeScript guards. `signer.VerifyLivePass` and `signer.EvaluateTrust` check a LivePass on the Rust core.
 
 The guard can read an agent's DID document. Give it a function that gets JSON from a URL, and it works out the URL from the agent's `did:web`. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`):
 

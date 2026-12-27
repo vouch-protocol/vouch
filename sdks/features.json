@@ -456,17 +456,16 @@
         "Guard.checkWithAmount", "Call", "Decision", "Decision.refusal", "Decision.refusal_text",
         "Guard", "Guard.acheck", "Guard.describe", "NewGuard", "refusalPayload", "WithGuardClock",
         "WithGuardEscrowKey", "WithGuardKeyResolver", "WithGuardLog", "WithGuardReplayStore",
-        "WithGuardStatusFetcher", "Call.amount", "Call.consume", "Call.sessionVoucher",
-        "Call.target", "Call.tier", "Call::new", "CallerPassport", "Decision.allowed",
-        "Decision.arguments", "Decision.arguments_json", "Decision.code", "Decision.detail",
-        "Decision.help", "Decision.issuer", "Decision.note", "Decision.passport",
-        "Decision.passport_json", "Decision.reason", "Decision.refusal_json", "Decision.rule_id",
-        "Decision.tier", "Decision.tool", "Guard.Options", "Guard.Options.authoritySource",
-        "Guard.Options.clock", "Guard.Options.epochs", "Guard.Options.escrowKey",
-        "Guard.Options.fetchDidLog", "Guard.Options.fetchDocument",
-        "Guard.Options.fetchStatusList", "Guard.Options.lastPulse", "Guard.Options.log",
-        "Guard.Options.replayStore", "Guard.policy", "Guard::new", "Guard::with_options",
-        "GuardDecision", "GuardDecision.RefusalText", "GuardOptions",
+        "WithGuardStatusFetcher", "Call.amount", "Call.consume", "Call.livePass", "Call.target",
+        "Call.tier", "Call::new", "CallerPassport", "Decision.allowed", "Decision.arguments",
+        "Decision.arguments_json", "Decision.code", "Decision.detail", "Decision.help",
+        "Decision.issuer", "Decision.note", "Decision.passport", "Decision.passport_json",
+        "Decision.reason", "Decision.refusal_json", "Decision.rule_id", "Decision.tier",
+        "Decision.tool", "Guard.Options", "Guard.Options.authoritySource", "Guard.Options.clock",
+        "Guard.Options.epochs", "Guard.Options.escrowKey", "Guard.Options.fetchDidLog",
+        "Guard.Options.fetchDocument", "Guard.Options.fetchStatusList", "Guard.Options.lastPulse",
+        "Guard.Options.log", "Guard.Options.replayStore", "Guard.policy", "Guard::new",
+        "Guard::with_options", "GuardDecision", "GuardDecision.RefusalText", "GuardOptions",
         "GuardOptions::authority_source", "GuardOptions::clock", "GuardOptions::epochs",
         "GuardOptions::escrow_key", "GuardOptions::fetch_did_log", "GuardOptions::fetch_document",
         "GuardOptions::fetch_status_list", "GuardOptions::last_pulse", "GuardOptions::log",
@@ -547,8 +546,8 @@
       "id": "guard.live_session",
       "what": "Let a guard ask for a live session, and for enough trust in it.",
       "names": {
-        "python": "vouch.guard.SESSION_VOUCHER_META_KEY",
-        "typescript": "SESSION_VOUCHER_META_KEY",
+        "python": "vouch.guard.LIVE_PASS_META_KEY",
+        "typescript": "LIVE_PASS_META_KEY",
         "go": "signer.WithGuardLastPulse",
         "rust": "sdk::GuardOptions::last_pulse",
         "cpp": "vouch::GuardOptions",
@@ -750,7 +749,7 @@
       },
       "also": [
         "AuthorityRule", "chainRoots", "check_grants_with_pinned_keys", "check_signer",
-        "check_validator", "ChecksPolicy", "cli_policy_path", "CredentialPolicy",
+        "check_vitals", "ChecksPolicy", "cli_policy_path", "CredentialPolicy",
         "delegatesAccepted", "Find", "find_policy_file", "FreshnessPolicy",
         "FreshnessPolicy.needs_authority", "FreshnessPolicy.needs_session",
         "FreshnessPolicy.tier", "HeartbeatClientPolicy", "HeartbeatPolicy", "HumanDuration",
@@ -762,7 +761,7 @@
         "read_policy_document", "ReadFile", "resolve_policy", "schema_path", "ShellQuote",
         "signerMaySign", "signing_policy_path", "SigningPolicy", "TierPolicy",
         "TierPolicy.authority_rule", "TierPolicy.default", "TrustPolicy",
-        "TrustPolicy.chain_roots", "ValidatorPolicy", "vouch_dir", "load", "load_bytes",
+        "TrustPolicy.chain_roots", "VitalsPolicy", "vouch_dir", "load", "load_bytes",
         "Policy.from_json", "Policy.parse", "Policy.source", "Policy.target", "Policy.to_json",
         "Policy::load_file", "TrustPolicy::delegates_accepted", "TrustPolicy::key",
         "policy_rules", "grant_too_long", "strict_problem"
@@ -1001,22 +1000,22 @@
       ]
     },
     {
-      "id": "session.voucher",
-      "what": "Verify a session voucher, and work out how much trust is left in it.",
+      "id": "session.live_pass",
+      "what": "Verify a live pass, and work out how much trust is left in it.",
       "names": {
-        "python": "vouch.heartbeat.voucher.verify_session_voucher",
-        "typescript": "verifySessionVoucher",
-        "go": "signer.VerifySessionVoucher",
-        "rust": "session_voucher::verify_session_voucher",
-        "cpp": "vouch::verify_session_voucher",
-        "dotnet": "SessionVoucher.Verify",
-        "java": "SessionVoucher.verify",
-        "swift": "SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)"
+        "python": "vouch.heartbeat.live_pass.verify_live_pass",
+        "typescript": "verifyLivePass",
+        "go": "signer.VerifyLivePass",
+        "rust": "live_pass::verify_live_pass",
+        "cpp": "vouch::verify_live_pass",
+        "dotnet": "LivePass.Verify",
+        "java": "LivePass.verify",
+        "swift": "LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)"
       },
       "also": [
-        "evaluate_trust", "session_voucher::*", "verify_session_voucher",
-        "vouch.heartbeat.trust.*", "vouch.heartbeat.voucher.*", "SessionVoucher",
-        "SessionVoucher.evaluate_trust", "SessionVoucher.verify", "SessionVoucher.verify_quorum"
+        "evaluate_trust", "live_pass::*", "verify_live_pass", "vouch.heartbeat.trust.*",
+        "vouch.heartbeat.live_pass.*", "LivePass", "LivePass.evaluate_trust", "LivePass.verify",
+        "LivePass.verify_quorum"
       ]
     },
     {
@@ -1040,14 +1039,16 @@
         "HeartbeatSession.record_action", "HeartbeatSession.retry_request",
         "HeartbeatSession.set_authority_state", "HeartbeatSession.start_new_session",
         "HeartbeatSession.take_opening_resend", "StripHeartbeatSidecars",
-        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*"
+        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "Agent.heartbeat",
+        "Agent.start_heartbeats", "Agent.stop_heartbeats", "AgentIdentity.heartbeat",
+        "AgentIdentity.start_heartbeats", "AgentIdentity.stop_heartbeats"
       ]
     },
     {
-      "id": "session.validator",
-      "what": "Check heartbeats and give out session vouchers.",
+      "id": "session.vitals",
+      "what": "Check heartbeats and give out live passes.",
       "names": {
-        "python": "vouch.heartbeat.validator.HeartbeatValidator",
+        "python": "vouch.heartbeat.vitals.HeartbeatVitals",
         "typescript": {"missing": "planned"},
         "go": {"missing": "planned"},
         "rust": {"missing": "planned"},
@@ -1057,14 +1058,14 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "HeartbeatValidator.highest_authority_epoch", "HeartbeatValidator.known_sessions",
-        "HeartbeatValidator.push_authority_state", "HeartbeatValidator.reset_authority",
-        "HeartbeatValidator.reset_session", "HeartbeatValidator.reset_unlisted_lapsed",
-        "HeartbeatValidator.rotate_agent_key", "HeartbeatValidator.session_evict_seconds",
-        "HeartbeatValidator.session_idle_seconds", "HeartbeatValidator.session_state",
-        "HeartbeatValidator.validate", "vouch.heartbeat.conformance.*",
-        "vouch.heartbeat.quorum.*", "vouch.heartbeat.quorum.QuorumPolicy",
-        "vouch.heartbeat.validator.*", "behavioral::*", "heartbeat_rules", "heartbeat::rules_json"
+        "HeartbeatVitals.highest_authority_epoch", "HeartbeatVitals.known_sessions",
+        "HeartbeatVitals.push_authority_state", "HeartbeatVitals.reset_authority",
+        "HeartbeatVitals.reset_session", "HeartbeatVitals.reset_unlisted_lapsed",
+        "HeartbeatVitals.rotate_agent_key", "HeartbeatVitals.session_evict_seconds",
+        "HeartbeatVitals.session_idle_seconds", "HeartbeatVitals.session_state",
+        "HeartbeatVitals.validate", "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
+        "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.vitals.*", "behavioral::*",
+        "heartbeat_rules", "heartbeat::rules_json", "Vitals.check", "Vitals", "HeartbeatRefused"
       ]
     },
     {
@@ -1126,8 +1127,8 @@
         "evaluateAuthorityFreshness", "FreshnessRuleFor", "ParseAuthorityState",
         "parseJsonNoDuplicates", "readAuthorityEpoch", "readAuthorityStatus",
         "signAuthorityState", "trustedAuthorityKeys", "verifyAuthorityStateBound",
-        "VerifyAuthorityStateBoundText", "vouch.status.authority.*", "voucherAuthority",
-        "voucherAuthorityEpoch", "VoucherAuthorityOf", "voucherAuthorityProblem"
+        "VerifyAuthorityStateBoundText", "vouch.status.authority.*", "livePassAuthority",
+        "livePassAuthorityEpoch", "LivePassAuthorityOf", "livePassAuthorityProblem"
       ]
     },
     {

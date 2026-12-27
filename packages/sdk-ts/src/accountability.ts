@@ -380,14 +380,14 @@ function filesIn(named: string[]): string[] {
 }
 
 const HISTORY_SOURCES = [
-  'auditTrails', 'auditHeads', 'flightRecorders', 'transparency', 'grants', 'validatorDirs', 'vouchers',
+  'auditTrails', 'auditHeads', 'flightRecorders', 'transparency', 'grants', 'vitalsDirs', 'livePasses',
 ];
 const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsa44Keys'];
 
 /**
  * Everything an agent did, from the files you name: {did, auditTrails?,
- * auditHeads?, flightRecorders?, transparency?, grants?, validatorDirs?,
- * vouchers?, keys?, auditHeadKey?, auditHeadSigners?, logPublicKey?,
+ * auditHeads?, flightRecorders?, transparency?, grants?, vitalsDirs?,
+ * livePasses?, keys?, auditHeadKey?, auditHeadSigners?, logPublicKey?,
  * mldsa44Keys?} to {did, counts, records}. Each record says how far it was
  * checked. Node only.
  *
@@ -434,14 +434,14 @@ export function buildHistory(params: Params): Answer {
   for (const file of pathList(params, 'flightRecorders')) sources.push(source('flightRecorder', file));
   for (const file of pathList(params, 'transparency')) sources.push(source('transparency', file));
   for (const file of filesIn(pathList(params, 'grants'))) sources.push(source('grant', file));
-  for (const folder of pathList(params, 'validatorDirs')) {
+  for (const folder of pathList(params, 'vitalsDirs')) {
     for (const [kind, name] of [['revocations', 'revocations.json'], ['lineage', 'lineage.jsonl']]) {
       const file = path.join(folder, name);
-      // A validator that has written neither has no records.
+      // A vitals service that has written neither has no records.
       if (isFile(file)) sources.push(source(kind, file));
     }
   }
-  for (const file of filesIn(pathList(params, 'vouchers'))) sources.push(source('voucher', file));
+  for (const file of filesIn(pathList(params, 'livePasses'))) sources.push(source('livePass', file));
   const request: Params = { sources };
   for (const name of HISTORY_OPTIONS) if (name in params) request[name] = params[name];
   return accountability('history', request);

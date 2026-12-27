@@ -8,7 +8,7 @@ import * as path from 'path';
 
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { Guard, Signer, verify, verifySessionVoucher } from '../src';
+import { Guard, Signer, verify, verifyLivePass } from '../src';
 import {
   disableTelemetry,
   enableTelemetry,
@@ -74,8 +74,8 @@ const RUN: Record<string, (given: Obj) => Promise<void>> = {
     const said = await verify(credential, undefined, options as never);
     expect(said.isValid).toBe(valid);
   },
-  async 'voucher.verify'({ voucher, validatorKey, now, valid }) {
-    expect(verifySessionVoucher(voucher, validatorKey, { now }).ok).toBe(valid);
+  async 'live_pass.verify'({ livePass, vitalsKey, now, valid }) {
+    expect(verifyLivePass(livePass, vitalsKey, { now }).ok).toBe(valid);
   },
 };
 RUN.delegate = RUN.sign;

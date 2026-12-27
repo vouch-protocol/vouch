@@ -96,11 +96,11 @@ class GuardTest {
         FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
         guard(core, quiet().fetchStatusList(url -> null).escrowKey("z6Mk")).check("a \"text\"\u0000\ud83d\ude00",
                 new Call("transfer", "accounts/7").target("bank").tier("critical").amount(2.5)
-                        .sessionVoucher("[{\"a\":1}]"));
+                        .livePass("[{\"a\":1}]"));
         Map<String, Object> asked = core.asked("step").get(0);
         assertEquals("a \"text\"\u0000\ud83d\ude00", asked.get("credential"));
         assertEquals("{\"action\":\"transfer\",\"resource\":\"accounts/7\",\"target\":\"bank\",\"tier\":\"critical\","
-                + "\"amount\":2.5,\"consume\":true,\"sessionVoucher\":[{\"a\":1}]}", GuardNative.write(asked.get("call")));
+                + "\"amount\":2.5,\"consume\":true,\"livePass\":[{\"a\":1}]}", GuardNative.write(asked.get("call")));
         assertEquals("2026-12-01T10:01:00Z", asked.get("now"));
         assertEquals(Collections.singletonList("statusLists"), asked.get("can"));
         assertEquals("{}", asked.get("policy"));
@@ -214,8 +214,8 @@ class GuardTest {
     @Test
     void aCallThatCannotBeReadIsARefusal() {
         for (Call call : Arrays.asList(null, READ, new Call("read", "\ud800"), new Call("read", "x").amount(Double.NaN),
-                new Call("read", "x").amount(Double.POSITIVE_INFINITY), new Call("read", "x").sessionVoucher("{"),
-                new Call("read", "x").sessionVoucher("{\"a\":1,\"a\":2}"))) {
+                new Call("read", "x").amount(Double.POSITIVE_INFINITY), new Call("read", "x").livePass("{"),
+                new Call("read", "x").livePass("{\"a\":1,\"a\":2}"))) {
             String credential = call == READ ? "half \udc00" : "{}";
             FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
             GuardNative.Core encodes = new GuardNative.Core() {
@@ -376,12 +376,12 @@ class GuardTest {
                 + "\"lastPulse\":[\"did:key:zA\",\"did:key:zB\"],\"epochs\":[\"did:key:zA\",\"did:key:zB\"]}}",
                 FakeCore.mark("k", LATER));
         List<String> handed = new ArrayList<>();
-        Guard gate = guard(core, quiet().authoritySource((did, voucher) -> {
-            handed.add(did + " " + voucher);
+        Guard gate = guard(core, quiet().authoritySource((did, livePass) -> {
+            handed.add(did + " " + livePass);
             return "{\"lastSeenEpoch\":{\"by\":{\"did:web:b.example\":3}}}";
         }).lastPulse(did -> did.endsWith("A") ? NOW : null)
                 .epochs(did -> did.endsWith("A") ? Collections.singletonMap("did:web:b.example", 3L) : null));
-        assertTrue(gate.check("{}", new Call("read", "reports/q3").sessionVoucher(" {\"a\": 1}")).allowed());
+        assertTrue(gate.check("{}", new Call("read", "reports/q3").livePass(" {\"a\": 1}")).allowed());
         assertEquals(Collections.singletonList("did:key:zA {\"a\":1}"), handed);
         assertEquals("{\"authority\":{\"did:key:zA\":{\"lastSeenEpoch\":{\"by\":{\"did:web:b.example\":3}}}},"
                 + "\"lastPulse\":{\"did:key:zA\":{\"at\":\"2026-12-01T10:01:00Z\"},\"did:key:zB\":{\"at\":null}},"
@@ -817,7 +817,7 @@ class GuardTest {
         if (kinds.contains("statusLists")) kinds.add("freshStatusLists");
         for (String kind : kinds) {
             boolean fetched = kind.equals("documents") || kind.endsWith("tatusLists");
-            options.sources.put(kind, (what, voucher) -> {
+            options.sources.put(kind, (what, livePass) -> {
                 asked.computeIfAbsent(kind, k -> new ArrayList<>()).add(what);
                 Object found = answers.get(kind) == null ? null : GuardNative.object(answers.get(kind)).get(what);
                 if (kind.equals("logs") && found instanceof Map) {

@@ -272,7 +272,7 @@ pub struct Decision {
     /// The replay identity (only when valid).
     pub replay: Option<ReplayIdentity>,
     /// The Ed25519 key the credential verified under (only when valid), so
-    /// a host can check what the issuer's key also signs (a session voucher
+    /// a host can check what the issuer's key also signs (a live pass
     /// it must not have issued to itself, an equivocation proof).
     pub issuer_key: Option<Vec<u8>>,
     /// The verifier budget limit the chain reached ("size" or "depth"),

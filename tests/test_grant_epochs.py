@@ -136,12 +136,12 @@ def test_a_stopped_authority_does_not_count_inside_a_source_of_your_own(tmp_path
     s = Stopping(tmp_path)
     epochs = AuthorityEpochs(s.trusted)
 
-    def asks_it(issuer, voucher):
-        return replace(epochs(issuer, voucher), live_cosign_ok=True)
+    def asks_it(issuer, live_pass):
+        return replace(epochs(issuer, live_pass), live_cosign_ok=True)
 
     class WithCosign(AuthorityEpochs):
-        def __call__(self, issuer, voucher):
-            return replace(super().__call__(issuer, voucher), live_cosign_ok=True)
+        def __call__(self, issuer, live_pass):
+            return replace(super().__call__(issuer, live_pass), live_cosign_ok=True)
 
     class WithEpoch(AuthorityEpochs):
         def epoch(self, did):
@@ -244,7 +244,7 @@ def test_a_source_that_is_only_a_function_can_leave_an_authority_out(tmp_path):
         def __init__(self, is_revoked=lambda did: False):
             self.is_revoked = is_revoked
 
-        def __call__(self, issuer, voucher):
+        def __call__(self, issuer, live_pass):
             counts = [epoch for by, epoch in said.items() if not self.is_revoked(by)]
             return AuthorityFacts(last_seen_epoch=max(counts, default=None))
 
@@ -257,7 +257,7 @@ def test_a_source_that_is_only_a_function_can_leave_an_authority_out(tmp_path):
     s.stop(s.authority.did)
     assert s.ask(guard, s.chain(5)) == "grant_epoch_ahead:grant=5,current=3"
     assert s.ask(guard, s.chain(3)) == "allowed"
-    plain = SourceEpochs(lambda issuer, voucher: AuthorityFacts(last_seen_epoch=5))
+    plain = SourceEpochs(lambda issuer, live_pass: AuthorityFacts(last_seen_epoch=5))
     assert plain.without_revoked(lambda did: True).epoch("did:web:a.example") == 5
 
 
@@ -350,7 +350,7 @@ def test_an_authority_source_that_serves_epochs_turns_it_on_with_no_opt_out(w):
 
 
 def test_a_source_without_epoch_is_used_when_a_tier_checks_the_epoch(w):
-    def source(issuer, voucher):
+    def source(issuer, live_pass):
         return AuthorityFacts(last_seen_epoch=2 if issuer == w.worker.did else None)
 
     tiers = {"critical": {"authority": {"enforceEpoch": True, "requireLiveCosign": False}}}
@@ -361,7 +361,7 @@ def test_a_source_without_epoch_is_used_when_a_tier_checks_the_epoch(w):
 
 def test_a_source_that_serves_no_epochs_leaves_it_off(w):
     # An authority source used only for equivocation proofs, say.
-    guard = w.guard(authority_source=lambda issuer, voucher: AuthorityFacts())
+    guard = w.guard(authority_source=lambda issuer, live_pass: AuthorityFacts())
     assert _check(guard, w.call(w.task())).allowed
 
 
@@ -498,8 +498,8 @@ def test_the_reference_source_answers_the_guard(w):
     assert w.epochs.publish(state) == 3
     from vouch.status.authority import authority_state_digest
 
-    voucher = {"credentialSubject": {"authorityStateDigest": authority_state_digest(state)}}
-    facts = w.epochs(w.worker.did, voucher)
+    live_pass = {"credentialSubject": {"authorityStateDigest": authority_state_digest(state)}}
+    facts = w.epochs(w.worker.did, live_pass)
     assert (facts.last_seen_epoch, facts.state) == (3, state)
     assert w.epochs(w.worker.did, None).state is None
     assert w.epochs.epoch(w.owner.did) is None

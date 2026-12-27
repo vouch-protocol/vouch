@@ -230,11 +230,11 @@
       "area": "guard"
     },
     "no live session": {
-      "help": "This action needs a live session, and no valid session voucher came with the call. Keep the agent's heartbeat running, and send its newest session voucher with the call.",
+      "help": "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
       "area": "guard"
     },
     "trust below threshold": {
-      "help": "The trust in the agent's session has dropped below what this action needs, usually because its session voucher is old. Send the newest session voucher with the call.",
+      "help": "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call.",
       "area": "guard"
     },
     "authority not fresh": {
@@ -639,48 +639,48 @@
       "area": "verifier",
       "code": "delegation_chain_required"
     },
-    "voucher_missing": {
-      "help": "This action needs a session voucher, and none came with the call. Keep the agent's heartbeat running, and send its newest voucher with the call.",
+    "live_pass_missing": {
+      "help": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
       "area": "verifier"
     },
-    "voucher_malformed:<value>": {
-      "help": "The session voucher cannot be read, and the part after the colon says why. Send the voucher exactly as the validator issued it.",
+    "live_pass_malformed:<value>": {
+      "help": "The live pass cannot be read, and the part after the colon says why. Send the live pass exactly as the vitals service issued it.",
       "area": "verifier"
     },
-    "voucher_expired": {
-      "help": "The session voucher has run out. Keep the heartbeat going and send the newest voucher.",
+    "live_pass_expired": {
+      "help": "The live pass has run out. Keep the heartbeat going and send the newest live pass.",
       "area": "verifier"
     },
-    "voucher_not_yet_valid": {
-      "help": "The session voucher starts later than now. Check the clocks of the validator and this machine.",
+    "live_pass_not_yet_valid": {
+      "help": "The live pass starts later than now. Check the clocks of the vitals service and this machine.",
       "area": "verifier"
     },
-    "voucher_unverified:<value>": {
-      "help": "The voucher's signature could not be checked, and the part after the colon says why. Get the voucher from a validator this server already trusts, or ask the owner of this server to decide whether to trust this validator.",
+    "live_pass_unverified:<value>": {
+      "help": "The live pass's signature could not be checked, and the part after the colon says why. Get the live pass from a vitals service this server already trusts, or ask the owner of this server to decide whether to trust this vitals service.",
       "area": "verifier"
     },
-    "voucher_signature_invalid": {
-      "help": "The voucher's signature does not match it. Send the voucher unchanged, as a trusted validator issued it.",
+    "live_pass_signature_invalid": {
+      "help": "The live pass's signature does not match it. Send the live pass unchanged, as a trusted vitals service issued it.",
       "area": "verifier"
     },
-    "voucher_self_issued": {
-      "help": "The agent issued this voucher to itself, which does not count. Get vouchers from a separate validator.",
+    "live_pass_self_issued": {
+      "help": "The agent issued this live pass to itself, which does not count. Get live passes from a separate vitals service.",
       "area": "verifier"
     },
-    "voucher_copies_differ": {
-      "help": "The copies of the voucher from different validators do not say the same thing. Send copies of one voucher from each validator.",
+    "live_pass_copies_differ": {
+      "help": "The copies of the live pass from different vitals services do not say the same thing. Send copies of one live pass from each vitals service.",
       "area": "verifier"
     },
-    "voucher_quorum_not_met:<value>": {
-      "help": "Fewer trusted validators signed the voucher than this server needs. Send copies of the voucher from enough trusted validators.",
+    "live_pass_quorum_not_met:<value>": {
+      "help": "Fewer trusted vitals services signed the live pass than this server needs. Send copies of the live pass from enough trusted vitals services.",
       "area": "verifier"
     },
-    "voucher_subject_missing": {
-      "help": "The voucher does not say which agent it is for. Send the voucher exactly as the validator issued it.",
+    "live_pass_subject_missing": {
+      "help": "The live pass does not say which agent it is for. Send the live pass exactly as the vitals service issued it.",
       "area": "verifier"
     },
-    "voucher_subject_mismatch": {
-      "help": "The voucher is for a different agent from the one that signed the call. Send this agent's own voucher.",
+    "live_pass_subject_mismatch": {
+      "help": "The live pass is for a different agent from the one that signed the call. Send this agent's own live pass.",
       "area": "verifier"
     },
     "agent_equivocated": {
@@ -688,11 +688,11 @@
       "area": "verifier"
     },
     "equivocation_key_unknown": {
-      "help": "The voucher reports a double signing by an agent whose key this server does not know. Give the verifier that agent's key so it can check the report, or treat the voucher as refused.",
+      "help": "The live pass reports a double signing by an agent whose key this server does not know. Give the verifier that agent's key so it can check the report, or treat the live pass as refused.",
       "area": "verifier"
     },
     "trust_below_threshold:<value>": {
-      "help": "The trust in the agent's session has dropped below what this action needs, usually because its session voucher is old. Send the newest session voucher with the call.",
+      "help": "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call.",
       "area": "verifier"
     },
     "invalid_proof": {
@@ -1089,11 +1089,11 @@
       "help": "This action needs a live co-signature from the agent's authority, and none came. Get a fresh co-signature from the authority right before the call.",
       "area": "status"
     },
-    "authority_epoch_stale:seen=<value>,voucher=<value>": {
+    "authority_epoch_stale:seen=<value>,live_pass=<value>": {
       "help": "The authority state in this call is older than one this server has already seen. Send the agent's newest authority state.",
       "area": "status"
     },
-    "authority_epoch_unknown:voucher=<value>,seen=<value>": {
+    "authority_epoch_unknown:live_pass=<value>,seen=<value>": {
       "help": "The call does not say which authority state it was made under. Send the call with the agent's current authority state.",
       "area": "status"
     },
@@ -2360,7 +2360,7 @@
         "credential.maxLifetime must be between",
         "freshness tier ",
         "the signer has no rules for its own DID",
-        "the validator needs heartbeat.validator",
+        "the vitals service needs heartbeat.vitalsService",
         "network.maxPending",
         "guard policy: "
       ]
@@ -2555,7 +2555,7 @@
       "items": [
         "status_ok",
         "no_status",
-        "voucher_ok",
+        "live_pass_ok",
         "equivocation_proven",
         "exposure_breached",
         "every status entry checked",
@@ -2631,7 +2631,7 @@
     "outside this draft": {
       "why": "Not in the seven parts this draft covers. Listed so nothing is lost.",
       "items": [
-        "heartbeat validator server codes (about 50, such as host_not_allowed, schema_invalid:<text>, missed_heartbeats:<n>><max>)",
+        "heartbeat vitals service server codes (about 50, such as host_not_allowed, schema_invalid:<text>, missed_heartbeats:<n>><max>)",
         "media bridge texts (about 30)",
         "rendezvous registry texts (8)",
         "browser extension texts (about 30)",

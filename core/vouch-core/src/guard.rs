@@ -40,6 +40,7 @@ use crate::grant_chain::{
     REPLICA_OF,
 };
 use crate::help::{code_for, help_for};
+use crate::live_pass::{self, key_from_json};
 use crate::nesting::text_too_deep;
 use crate::policy::{self, grant_too_long, ChainCheck, Policy, TierPolicy};
 use crate::py_printable::is_printable;
@@ -47,12 +48,11 @@ use crate::reasoning::{recheck_intent_freshness, FreshnessRequirement, TIER_CRIT
 use crate::revoked_list::RevokedList;
 use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
-use crate::session_voucher::{self, key_from_json};
 use crate::spiffe_binding::{self, Workspace};
 use crate::status_list;
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
-pub use crate::session_voucher::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_SESSION};
+pub use crate::live_pass::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_SESSION};
 
 /// The most rounds of `step` one call may take. One more is a refusal. The
 /// length of the chain sets the number: one round for each document or log,
@@ -405,24 +405,24 @@ fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
             ));
         }
     }
-    let validators = &p.heartbeat.trusted_validators;
-    if validators.is_empty() {
+    let vitals_services = &p.heartbeat.trusted_vitals;
+    if vitals_services.is_empty() {
         if let Some((name, _)) = tiers(p).into_iter().find(|(_, t)| t.require_session) {
             return Some(format!(
-                "freshness tier \"{name}\" requires a session but heartbeat.trustedValidators is \
+                "freshness tier \"{name}\" requires a session but heartbeat.vitals is \
                  empty"
             ));
         }
     }
-    for did in validators {
+    for did in vitals_services {
         let shown: String = did.chars().take(80).collect();
         if trust.key(did).is_some() || did_key_ed25519(did).is_some() {
             continue;
         }
         return Some(if did.starts_with("did:key:") {
-            format!("heartbeat.trustedValidators: {shown} is not a usable did:key")
+            format!("heartbeat.vitals: {shown} is not a usable did:key")
         } else {
-            format!("heartbeat.trustedValidators: {shown} has no key; pin it in trust.keys")
+            format!("heartbeat.vitals: {shown} has no key; pin it in trust.keys")
         });
     }
     None
@@ -518,7 +518,7 @@ struct Call<'a> {
     /// Use the credential up. False only for a published document that is
     /// shown again and again, such as an agent card.
     consume: bool,
-    session_voucher: Option<&'a Value>,
+    live_pass: Option<&'a Value>,
     peer_spiffe_id: Option<&'a str>,
     log_resource: Option<&'a str>,
     /// The digest of the call's arguments (`args=sha256:...` or `args=-`),
@@ -545,7 +545,7 @@ impl<'a> Call<'a> {
                 "tier",
                 "amount",
                 "consume",
-                "sessionVoucher",
+                "livePass",
                 "peerSpiffeId",
                 "logResource",
                 "logArgs",
@@ -572,7 +572,7 @@ impl<'a> Call<'a> {
             tier: text("tier")?.filter(|t| !t.is_empty()),
             amount: members.get("amount"),
             consume: flag("consume", true)?,
-            session_voucher: members.get("sessionVoucher").filter(|v| !v.is_null()),
+            live_pass: members.get("livePass").filter(|v| !v.is_null()),
             peer_spiffe_id: text("peerSpiffeId")?,
             log_resource: text("logResource")?,
             log_args: text("logArgs")?,
@@ -1904,26 +1904,26 @@ impl<'a> Check<'a> {
         verified: &Verified,
     ) -> core::result::Result<(), Refusal> {
         let p = self.policy;
-        let mut validators = Map::new();
-        for did in &p.heartbeat.trusted_validators {
+        let mut vitals_services = Map::new();
+        for did in &p.heartbeat.trusted_vitals {
             // A did:key carries its own key.
             let key = p.trust.key(did).map(|pin| &pin.ed25519);
-            validators.insert(did.clone(), json!(key));
+            vitals_services.insert(did.clone(), json!(key));
         }
         let request = json!({
             "requireSession": tier.require_session,
             "trustThreshold": tier.trust_threshold,
-            "voucher": self.call.session_voucher,
+            "livePass": self.call.live_pass,
             "issuer": issuer,
             "issuerKey": verified.issuer_key,
-            "validators": validators,
+            "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
         });
         self.refusal_of(
-            session_voucher::session_refusal_json,
+            live_pass::session_refusal_json,
             request,
             REASON_NO_SESSION,
-            "voucher_malformed:ValueError",
+            "live_pass_malformed:ValueError",
         )
     }
 
@@ -1951,14 +1951,14 @@ impl<'a> Check<'a> {
             "tier": tier,
             "enforceEpoch": rule.enforce_epoch,
             "requireLiveCosign": rule.require_live_cosign,
-            "voucher": self.call.session_voucher,
+            "livePass": self.call.live_pass,
             "issuer": issuer,
             "issuerKey": verified.issuer_key,
             "chain": links,
             "facts": facts,
         });
         self.refusal_of(
-            session_voucher::authority_refusal_json,
+            live_pass::authority_refusal_json,
             request,
             REASON_AUTHORITY,
             "the authority facts cannot be read",
@@ -2302,7 +2302,9 @@ fn facts_readable(facts: &Value) -> bool {
         "currentStatus" => v.is_null() || v.is_string(),
         "liveCosignOk" => v.is_null() || v.is_boolean(),
         "equivocationKeys" => v.is_null() || v.is_object(),
-        "lastSeenEpoch" | "state" | "trustedAuthorities" | "voucherEpoch" | "equivocations" => true,
+        "lastSeenEpoch" | "state" | "trustedAuthorities" | "livePassEpoch" | "equivocations" => {
+            true
+        }
         _ => false,
     };
     facts.as_object().is_some_and(|m| m.iter().all(readable))

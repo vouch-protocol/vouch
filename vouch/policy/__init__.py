@@ -70,14 +70,14 @@ __all__ = [
     "NetworkPolicy",
     "HeartbeatPolicy",
     "HeartbeatClientPolicy",
-    "ValidatorPolicy",
+    "VitalsPolicy",
     "SigningPolicy",
     "RoboticsPolicy",
     "AuditPolicy",
     "load_policy",
     "Rules",
     "check_signer",
-    "check_validator",
+    "check_vitals",
     "resolve_policy",
     "cli_policy_path",
     "vouch_dir",
@@ -293,19 +293,19 @@ class NetworkPolicy:
 class HeartbeatClientPolicy:
     """The agent side of the heartbeat: where to send and how often."""
 
-    validator: Optional[str] = None
+    vitals: Optional[str] = None
     interval: float = 60.0
 
 
 @dataclass(frozen=True)
-class ValidatorPolicy:
-    """What ``vouch validator`` accepts and issues. Durations in seconds."""
+class VitalsPolicy:
+    """What ``vouch vitals`` accepts and issues. Durations in seconds."""
 
     agents: Tuple[str, ...] = ()
     accept_any_did_key: bool = False
     interval: float = 60.0
     max_missed: int = 2
-    voucher_validity: float = 120.0
+    live_pass_validity: float = 120.0
     require_audience: bool = True
     quorum_members: Tuple[str, ...] = ()
     initial_trust: float = 1.0
@@ -318,11 +318,11 @@ class ValidatorPolicy:
 
 @dataclass(frozen=True)
 class HeartbeatPolicy:
-    trusted_validators: Tuple[str, ...] = ()
+    trusted_vitals: Tuple[str, ...] = ()
     quorum: int = 1
     client: HeartbeatClientPolicy = field(default_factory=HeartbeatClientPolicy)
-    #: None when the policy has no ``heartbeat.validator`` section.
-    validator: Optional[ValidatorPolicy] = None
+    #: None when the policy has no ``heartbeat.vitalsService`` section.
+    vitals_service: Optional[VitalsPolicy] = None
 
 
 @dataclass(frozen=True)
@@ -492,21 +492,21 @@ class Policy:
             )
         hb = self.heartbeat
         heartbeat: Dict[str, Any] = {
-            "trustedValidators": list(hb.trusted_validators),
+            "vitals": list(hb.trusted_vitals),
             "quorum": hb.quorum,
             "client": {
-                **({"validator": hb.client.validator} if hb.client.validator else {}),
+                **({"vitals": hb.client.vitals} if hb.client.vitals else {}),
                 "interval": _human(hb.client.interval),
             },
         }
-        if hb.validator is not None:
-            v = hb.validator
-            heartbeat["validator"] = {
+        if hb.vitals_service is not None:
+            v = hb.vitals_service
+            heartbeat["vitalsService"] = {
                 "agents": list(v.agents),
                 "acceptAnyDidKey": v.accept_any_did_key,
                 "interval": _human(v.interval),
                 "maxMissed": v.max_missed,
-                "voucherValidity": _human(v.voucher_validity),
+                "livePassValidity": _human(v.live_pass_validity),
                 "requireAudience": v.require_audience,
                 "quorumMembers": list(v.quorum_members),
                 "initialTrust": v.initial_trust,
@@ -694,8 +694,8 @@ _LIMITS = {
     "intentSealMaxAge": (1, _DAY),
     "fetchBudget": (1, 300),
     "clientInterval": (1, _DAY),
-    "validatorInterval": (1, _DAY),
-    "voucherValidity": (1, 30 * _DAY),
+    "vitalsInterval": (1, _DAY),
+    "livePassValidity": (1, 30 * _DAY),
     "maxTtl": (1, 30 * _DAY),
     "maxRequestAge": (1, _DAY),
     "defaultValidity": (1, MAX_LIFETIME_LIMIT),
@@ -1009,8 +1009,10 @@ class _Reader:
             )
         if trust.accept_delegates and not trust.roots:
             self.err("/trust/acceptDelegates", "accepting delegates needs trust.roots")
-        if heartbeat.quorum > max(1, len(heartbeat.trusted_validators)):
-            self.err("/heartbeat/quorum", "quorum is larger than the number of trusted validators")
+        if heartbeat.quorum > max(1, len(heartbeat.trusted_vitals)):
+            self.err(
+                "/heartbeat/quorum", "quorum is larger than the number of trusted vitals services"
+            )
         if self.errors:
             raise PolicyError("\n".join(self.errors))
         return Policy(
@@ -1342,29 +1344,29 @@ class _Reader:
 
     def heartbeat(self, value: Any) -> HeartbeatPolicy:
         p = "/heartbeat"
-        s = self.obj(value, p, ("trustedValidators", "quorum", "client", "validator"))
+        s = self.obj(value, p, ("vitals", "quorum", "client", "vitalsService"))
         cp = f"{p}/client"
-        c = self.obj(s.get("client"), cp, ("validator", "interval"))
-        url = self.string(c, "validator", cp, 2048)
+        c = self.obj(s.get("client"), cp, ("vitals", "interval"))
+        url = self.string(c, "vitals", cp, 2048)
         if url is not None and not _URL_RE.match(url):
-            self.err(f"{cp}/validator", "must be an http:// or https:// URL")
+            self.err(f"{cp}/vitals", "must be an http:// or https:// URL")
             url = None
         client = HeartbeatClientPolicy(
-            validator=url,
+            vitals=url,
             interval=self.seconds(c, "interval", cp, 60.0, "clientInterval"),
         )
-        validator: Optional[ValidatorPolicy] = None
-        if s.get("validator") is not None or "validator" in s:
-            validator = self.validator(s.get("validator"))
+        vitals_service: Optional[VitalsPolicy] = None
+        if s.get("vitalsService") is not None or "vitalsService" in s:
+            vitals_service = self.vitals_service(s.get("vitalsService"))
         return HeartbeatPolicy(
-            trusted_validators=self.did_list(s, "trustedValidators", p, max_items=16),
+            trusted_vitals=self.did_list(s, "vitals", p, max_items=16),
             quorum=self.integer(s, "quorum", p, 1, 1, 16),
             client=client,
-            validator=validator,
+            vitals_service=vitals_service,
         )
 
-    def validator(self, value: Any) -> ValidatorPolicy:
-        p = "/heartbeat/validator"
+    def vitals_service(self, value: Any) -> VitalsPolicy:
+        p = "/heartbeat/vitalsService"
         s = self.obj(
             value,
             p,
@@ -1373,7 +1375,7 @@ class _Reader:
                 "acceptAnyDidKey",
                 "interval",
                 "maxMissed",
-                "voucherValidity",
+                "livePassValidity",
                 "requireAudience",
                 "quorumMembers",
                 "initialTrust",
@@ -1384,14 +1386,14 @@ class _Reader:
                 "requireActionLeafHashes",
             ),
         )
-        d = ValidatorPolicy()
+        d = VitalsPolicy()
         members = self.did_list(s, "quorumMembers", p, max_items=16)
         if (
             "quorumMembers" in s
             and isinstance(s["quorumMembers"], list)
             and len(s["quorumMembers"]) == 1
         ):
-            self.err(f"{p}/quorumMembers", "must name no validators, or 2 to 16")
+            self.err(f"{p}/quorumMembers", "must name no vitals services, or 2 to 16")
         scope = d.scope
         if "scope" in s:
             items = self.list_of(s, "scope", p, 64)
@@ -1400,16 +1402,16 @@ class _Reader:
             names = [self.name(item, f"{p}/scope/{i}") for i, item in enumerate(items)]
             if items and all(n is not None for n in names):
                 scope = tuple(n for n in names if n is not None)
-        interval = self.seconds(s, "interval", p, d.interval, "validatorInterval")
-        voucher = self.seconds(s, "voucherValidity", p, d.voucher_validity, "voucherValidity")
-        if voucher < interval:
-            self.err(f"{p}/voucherValidity", "a voucher must last at least one interval")
-        return ValidatorPolicy(
+        interval = self.seconds(s, "interval", p, d.interval, "vitalsInterval")
+        live_pass = self.seconds(s, "livePassValidity", p, d.live_pass_validity, "livePassValidity")
+        if live_pass < interval:
+            self.err(f"{p}/livePassValidity", "a live pass must last at least one interval")
+        return VitalsPolicy(
             agents=self.did_list(s, "agents", p, max_items=100000),
             accept_any_did_key=self.boolean(s, "acceptAnyDidKey", p, d.accept_any_did_key),
             interval=interval,
             max_missed=self.integer(s, "maxMissed", p, d.max_missed, 0, 1000),
-            voucher_validity=voucher,
+            live_pass_validity=live_pass,
             require_audience=self.boolean(s, "requireAudience", p, d.require_audience),
             quorum_members=members,
             initial_trust=self.number(s, "initialTrust", p, d.initial_trust, 0, 1),
@@ -1654,15 +1656,15 @@ def check_signer(policy: Policy, did: str) -> None:
         )
 
 
-def check_validator(policy: Policy) -> ValidatorPolicy:
-    """The start-up check of ``vouch validator``.
+def check_vitals(policy: Policy) -> VitalsPolicy:
+    """The start-up check of ``vouch vitals``.
 
     Raises:
-      PolicyError: the policy has no ``heartbeat.validator`` section.
+      PolicyError: the policy has no ``heartbeat.vitalsService`` section.
     """
-    if policy.heartbeat.validator is None:
-        raise PolicyError("the validator needs heartbeat.validator")
-    return policy.heartbeat.validator
+    if policy.heartbeat.vitals_service is None:
+        raise PolicyError("the vitals service needs heartbeat.vitalsService")
+    return policy.heartbeat.vitals_service
 
 
 def policy_schema() -> Dict[str, Any]:
