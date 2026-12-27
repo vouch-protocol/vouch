@@ -453,6 +453,33 @@ export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?:
  * grantId of its own), end no later than the parent, sit inside the parent's
  * region, and, when the parent carries a physicalScope, carry one of its own
  * that is no broader. The rules run in the core.
+ *
+ * @example
+ * ```ts
+ * import { Signer, buildGeoscopedGrant, generateDidKeyIdentity, verifyGeoscopedSubGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const site = await generateDidKeyIdentity();
+ * const owner = Signer.fromKeypair(site);
+ * const arm = await generateDidKeyIdentity();
+ * const yard = await buildGeoscopedGrant(owner, {
+ *   holderDid: arm.did,
+ *   grantId: 'yard',
+ *   region: { type: 'sphere', centerM: [0, 0, 0], radiusM: 50 },
+ *   physicalScope: { maxForceN: 10 },
+ *   validSeconds: 600,
+ * });
+ * const bay = await buildGeoscopedGrant(owner, {
+ *   holderDid: arm.did,
+ *   grantId: 'bay-3',
+ *   region: { type: 'sphere', centerM: [0, 0, 0], radiusM: 10 },
+ *   physicalScope: { maxForceN: 5 },
+ *   parentGrantId: 'yard',
+ *   validSeconds: 300,
+ * });
+ * // The yard grant must come from a party you trust to issue root grants.
+ * const ok = verifyGeoscopedSubGrant(bay, yard, { rootKeys: { [site.did]: site.publicKeyMultikey } });
+ * console.log(ok?.grantId); // 'bay-3'
+ * ```
  */
 export function verifyGeoscopedSubGrant(
   credential: Obj,
