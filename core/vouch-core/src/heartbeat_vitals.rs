@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use crate::authority_state::{self, AUTHORITY_ISSUER_UNTRUSTED, AUTHORITY_STATE_MISSING};
@@ -466,6 +467,8 @@ pub struct VitalsSettings {
     /// Refuse a heartbeat from the service's own DID or key.
     pub refuse_own: bool,
     pub own_key: Option<Vec<u8>>,
+    /// The key the service signs its live passes with.
+    pub verification_method: String,
     /// The settings as given, so the service can be written again.
     pub given: Map<String, Value>,
 }
@@ -495,6 +498,7 @@ const SETTINGS: &[&str] = &[
     "revoked",
     "refuseOwn",
     "ownKey",
+    "verificationMethod",
 ];
 
 fn whole(members: &Map<String, Value>, name: &str, default: u64, least: u64) -> Result<u64> {
@@ -640,7 +644,13 @@ impl VitalsSettings {
             Some(_) => return Err(json_err("settings.ownKey must be an Ed25519 multikey")),
         };
         let clock_skew = whole(members, "clockSkewSeconds", 30, 0)?;
+        let verification_method = match members.get("verificationMethod") {
+            None | Some(Value::Null) => crate::verification_method::ed25519_method(&did),
+            Some(Value::String(m)) => m.clone(),
+            Some(_) => return Err(json_err("settings.verificationMethod must be text")),
+        };
         Ok(Self {
+            verification_method,
             did,
             interval,
             max_missed: whole(members, "maxMissed", 2, 0)?,
@@ -740,7 +750,9 @@ impl Verdict {
     /// The answer as JSON: `{ok, reasons, warnings, evidence, equivocation,
     /// lineageHead, livePass}`.
     pub fn to_json(&self) -> Value {
+        let words = (!self.ok).then(|| refusal_words(&self.reasons));
         json!({
+            "words": words,
             "ok": self.ok,
             "reasons": self.reasons,
             "warnings": self.warnings,
@@ -1697,6 +1709,129 @@ impl VitalsService {
 }
 
 // ---------------------------------------------------------------------------
+// Signing the live pass, and refusals in plain words
+// ---------------------------------------------------------------------------
+
+/// The proof a live pass will carry (without its value) and the 64 bytes
+/// the vitals service signs for it, dated `created`.
+pub fn live_pass_to_sign(
+    live_pass: &Map<String, Value>,
+    verification_method: &str,
+    created: &str,
+) -> Result<(Map<String, Value>, [u8; 64])> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    let mut unsigned = live_pass.clone();
+    unsigned.shift_remove("proof");
+    let mut proof = Map::new();
+    proof.insert("type".into(), crate::data_integrity::PROOF_TYPE.into());
+    proof.insert("cryptosuite".into(), crate::data_integrity::CRYPTOSUITE_ID.into());
+    proof.insert("created".into(), created.into());
+    proof.insert("verificationMethod".into(), verification_method.into());
+    proof.insert("proofPurpose".into(), "assertionMethod".into());
+    let document = Value::Object(unsigned);
+    crate::data_integrity::add_document_context(&document, &mut proof);
+    let input = crate::proof_json::hash_data(&document, &proof)?;
+    Ok((proof, input))
+}
+
+/// The live pass with the proof made from `signature`. The signature must
+/// verify under `public_key`, the vitals service's own key, so a signer that
+/// used another key is found before the live pass leaves.
+pub fn attach_live_pass_signature(
+    live_pass: &Map<String, Value>,
+    proof: &Map<String, Value>,
+    signature: &[u8],
+    public_key: &[u8],
+) -> Result<Map<String, Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass, proof);
+    let mut signed = live_pass.clone();
+    signed.shift_remove("proof");
+    signed.insert("proof".into(), crate::proof_json::attach(proof, signature)?);
+    if !crate::data_integrity::verify_proof(&Value::Object(signed.clone()), public_key)? {
+        return Err(json_err("the live pass's signature does not verify under the vitals service's key"));
+    }
+    Ok(signed)
+}
+
+const LAPSED: &str = "Too many heartbeats were missed, so the session lapsed. Start a new session: agent.start_heartbeats() does this on its own.";
+const SECOND_COPY: &str =
+    "A second copy of the agent's key may be sending heartbeats. Someone should look at it.";
+
+fn reason_words(code: &str) -> Option<String> {
+    let words = match code {
+        SUBJECT_IS_VITALS => "This heartbeat comes from the vitals service's own key. A vitals service never gives a live pass to itself.",
+        "signature_missing" => "The heartbeat is not signed. agent.heartbeat() makes signed ones.",
+        "signature_invalid" => "The heartbeat's signature does not check out under the agent's key.",
+        "signature_key_unresolved" => "The vitals service cannot find the agent's key. A did:key agent works offline; for any other DID, give the vitals service a key_resolver.",
+        "audience_missing" => "The heartbeat does not name this vitals service. Make it with agent.heartbeat(to=vitals.did).",
+        "audience_mismatch" => "The heartbeat is meant for another vitals service.",
+        "issued_at_too_old" => "The heartbeat is too old. Send a fresh one.",
+        "issued_at_in_future" => "The heartbeat is dated in the future. Check the agent's clock.",
+        "stale_interval_index" => "The vitals service already has a later heartbeat of this session. This one is old, or another copy of the agent's key is ahead of it.",
+        CHAIN_BROKEN => return Some(format!("The heartbeats of this session do not follow each other. {SECOND_COPY} The session stays refused until an operator resets it.")),
+        "session_lapsed" | "missed_heartbeats" | "missed_heartbeats_unverifiable" => LAPSED,
+        "schema_invalid" => "The heartbeat is not in the right shape.",
+        "action_leaf_hashes_missing" => "The heartbeat does not list its actions.",
+        "action_leaf_hashes_invalid" => "The heartbeat's list of actions cannot be read.",
+        "action_merkle_root_mismatch" => "The heartbeat's list of actions does not match its summary.",
+        "behavioral_digest_invalid" => "The heartbeat's activity summary cannot be read.",
+        "lineage_required" => "The vitals service needs to know which session this one follows. agent.start_heartbeats() handles this on its own.",
+        "predecessor_mismatch" => return Some(format!("This session names another session before it than the one the vitals service has on record for this agent. {SECOND_COPY}")),
+        "predecessor_lapsed" => "The session this one follows lapsed, and an operator must reset it first.",
+        SESSION_SUPERSEDED => return Some(format!("A newer session of this agent is running. {SECOND_COPY}")),
+        AGENT_FROZEN => "This agent is frozen: its key signed two different sessions, so it may be held twice. Replace the key.",
+        "revoked" => "This agent was revoked.",
+        "revocation_unavailable" => "The vitals service cannot tell right now whether the agent was revoked, so it refuses.",
+        TOO_MANY_SESSIONS => "The vitals service holds too many sessions right now. Try again later.",
+        TOO_MANY_SESSIONS_FOR_AGENT => "The vitals service holds too many sessions of this agent right now. Try again later.",
+        _ => return None,
+    };
+    Some(words.to_string())
+}
+
+/// `text` for a message: cut to `limit` characters, with each character
+/// that does not print written as its escape (as the reference's `_plain`).
+pub fn plain(text: &str, limit: usize) -> String {
+    let mut cut: String = text.chars().take(limit).collect();
+    if text.chars().count() > limit {
+        cut.push_str("...");
+    }
+    let mut out = String::with_capacity(cut.len());
+    for c in cut.chars() {
+        let printable = !(c.is_control()
+            || matches!(c as u32, 0x7f..=0xa0 | 0xad | 0x2028 | 0x2029 | 0xfeff)
+            || (c.is_whitespace() && c != ' '));
+        if printable {
+            out.push(c);
+            continue;
+        }
+        match c {
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x100 => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) < 0x10000 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push_str(&format!("\\U{:08x}", c as u32)),
+        }
+    }
+    out
+}
+
+/// The first refusal reason in plain words, with its code, for a person:
+/// "The heartbeat is meant for another vitals service. (audience_mismatch)".
+pub fn refusal_words(reasons: &[String]) -> String {
+    let Some(first) = reasons.first() else {
+        return "The vitals service refused this heartbeat.".to_string();
+    };
+    let first = plain(first, 200);
+    let code = first.split(':').next().unwrap_or_default();
+    let words = reason_words(code)
+        .or_else(|| code.starts_with("authority_").then(|| "The agent's authority statement cannot be used.".to_string()))
+        .unwrap_or_else(|| "The vitals service refused this heartbeat.".to_string());
+    format!("{words} ({first})")
+}
+
+// ---------------------------------------------------------------------------
 // The JSON rules
 // ---------------------------------------------------------------------------
 
@@ -1732,7 +1867,10 @@ pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
 /// "journal"}`. The host keeps the new `vitals` and appends the `journal`
 /// lines to its file, if it keeps one, before it sends the answer.
 ///
-/// Events: `heartbeat` `{"request": text}`, `authorityState` `{"state"}`,
+/// Events: `heartbeat` `{"request": text}` (an accepted one answers with
+/// `sign`: the proof and the bytes to sign for the live pass), `signed`
+/// `{"livePass", "proof", "signature"}` (answers the signed `livePass`),
+/// `authorityState` `{"state"}`,
 /// `reset` `{"did", "sessionId" | "newKey" | "authorityIssuer"}`,
 /// `session` `{"did", "sessionId"}`, `lineage` `{"did"}`, `sessions`.
 pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
@@ -1755,7 +1893,38 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
             .ok_or_else(|| json_err(format!("event.{name} must be text")))
     };
     let answer = match event.get("type").and_then(Value::as_str) {
-        Some("heartbeat") => service.check_text(text("request")?, now).to_json(),
+        Some("heartbeat") => {
+            let verdict = service.check_text(text("request")?, now);
+            let mut answer = verdict.to_json();
+            if let Some(pass) = &verdict.live_pass {
+                let (proof, input) =
+                    live_pass_to_sign(pass, &service.settings.verification_method, &iso(now))?;
+                answer["sign"] = json!({
+                    "proof": proof,
+                    "signingInput": base64::engine::general_purpose::STANDARD.encode(input),
+                });
+            }
+            answer
+        }
+        Some("signed") => {
+            let pass = event
+                .get("livePass")
+                .and_then(Value::as_object)
+                .ok_or_else(|| json_err("event.livePass must be the live pass"))?;
+            let proof = event
+                .get("proof")
+                .and_then(Value::as_object)
+                .ok_or_else(|| json_err("event.proof must be the proof to sign"))?;
+            let signature = base64::engine::general_purpose::STANDARD
+                .decode(text("signature")?)
+                .map_err(|_| json_err("event.signature must be base64"))?;
+            let key = service
+                .settings
+                .own_key
+                .clone()
+                .ok_or_else(|| json_err("settings.ownKey is needed to sign live passes"))?;
+            json!({"livePass": attach_live_pass_signature(pass, proof, &signature, &key)?})
+        }
         Some("authorityState") => {
             let state = event.get("state").cloned().unwrap_or(Value::Null);
             let (kept, reason) = service.push_authority_state(&state, now);
@@ -1785,7 +1954,7 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
         Some("sessions") => json!({"sessions": service.known_sessions(now)}),
         _ => {
             return Err(json_err(
-                "event.type must be heartbeat, authorityState, reset, session, lineage or sessions",
+                "event.type must be heartbeat, signed, authorityState, reset, session, lineage or sessions",
             ))
         }
     };

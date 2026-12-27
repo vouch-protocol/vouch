@@ -145,6 +145,48 @@ pub fn verify_reveal(revealed: &str, prior_commitment: &str) -> Result<bool> {
     Ok(decode_hash(prior_commitment).is_some_and(|prior| same_hash(&expected, &prior)))
 }
 
+/// One step of an agent's canary chain: the commitment to send, and the
+/// secret promised last time, shown now (None on the first heartbeat).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanaryHeartbeat {
+    pub commitment: String,
+    pub reveal: Option<String>,
+}
+
+/// The agent's side of the chain: each step makes a fresh secret, sends its
+/// commitment and shows the secret promised the step before. The secret it
+/// holds is wiped when it is dropped.
+#[derive(Debug, Default)]
+pub struct CanaryChain {
+    pending: Option<Zeroizing<String>>,
+}
+
+impl CanaryChain {
+    /// A new chain: its first heartbeat shows no secret.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Move the chain one heartbeat on.
+    pub fn next_heartbeat(&mut self) -> Result<CanaryHeartbeat> {
+        let fresh = new_secret()?;
+        self.step(fresh)
+    }
+
+    /// [`Self::next_heartbeat`] with the secret given (32 random bytes as a
+    /// canary value), for a host that makes its own randomness.
+    pub fn step(&mut self, secret: Zeroizing<String>) -> Result<CanaryHeartbeat> {
+        let commitment = commitment(&secret)?;
+        let reveal = self.pending.replace(secret).map(|s| s.to_string());
+        Ok(CanaryHeartbeat { commitment, reveal })
+    }
+
+    /// True when the next heartbeat shows a secret.
+    pub fn has_pending_reveal(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 /// What a vitals service keeps of one canary chain: the commitment it saw last,
 /// whether the next heartbeat must reveal it, and whether the chain broke.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

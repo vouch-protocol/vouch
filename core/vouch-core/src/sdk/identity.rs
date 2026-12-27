@@ -510,6 +510,29 @@ impl AgentIdentity {
         issued
     }
 
+    /// The Ed25519 signature of `message` (64 bytes), for the heartbeat
+    /// rules that hand back the bytes to sign.
+    pub(crate) fn sign_bytes(&self, message: &[u8]) -> Result<Vec<u8>> {
+        match &self.key {
+            Key::Here(key) => Ok(key.sign(message).to_vec()),
+            Key::Elsewhere { sign, .. } => super::guarded(|| sign(message))
+                .and_then(std::result::Result::ok)
+                .ok_or_else(|| refused("the signing backend did not sign")),
+        }
+    }
+
+    /// A signing function for the same key, for a thread of its own (the
+    /// heartbeat timer).
+    pub(crate) fn sign_function(&self) -> Result<SignFunction> {
+        match &self.key {
+            Key::Here(key) => {
+                let copy = Ed25519KeyPair::from_seed_slice(&key.seed())?;
+                Ok(Arc::new(move |message: &[u8]| Ok(copy.sign(message).to_vec())))
+            }
+            Key::Elsewhere { sign, .. } => Ok(sign.clone()),
+        }
+    }
+
     fn sign_request(&self, request: IssueRequest, post_quantum: bool) -> Result<String> {
         match &self.key {
             Key::Here(key) if !post_quantum => {
