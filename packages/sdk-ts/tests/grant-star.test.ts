@@ -1,0 +1,35 @@
+/**
+ * delegate refuses a * in a grant's resource, with the words of the shared
+ * vector (test-vectors/grant-star). In a grant * and ** are ordinary
+ * characters: wildcards belong in policy rules.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+
+import { Agent } from '../src';
+
+type Case = { resource: string; expect: { error?: string; granted?: boolean } };
+
+const VECTOR = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'grant-star', 'vector.json'), 'utf-8'),
+) as { cases: Case[] };
+
+describe('delegate with a * in the resource (test-vectors/grant-star)', () => {
+  it('has cases that refuse and cases that grant', () => {
+    expect(VECTOR.cases.some((c) => c.expect.error)).toBe(true);
+    expect(VECTOR.cases.some((c) => c.expect.granted)).toBe(true);
+  });
+
+  it.each(VECTOR.cases.map((c) => [c.resource, c] as const))('%s', async (_name, c) => {
+    const boss = await Agent.create(undefined, { persist: false });
+    const helper = await Agent.create(undefined, { persist: false });
+    const made = boss.delegate({ action: 'read', target: 'files', resource: c.resource, to: helper.did });
+    if (c.expect.error !== undefined) {
+      await expect(made).rejects.toThrow(new Error(c.expect.error));
+    } else {
+      const grant = (await made) as { credentialSubject: { intent: { resource: string } } };
+      expect(grant.credentialSubject.intent.resource).toBe(c.resource);
+    }
+  });
+});

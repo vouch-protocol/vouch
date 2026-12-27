@@ -184,6 +184,16 @@ fn read_sign(value: &Value) -> Result<Sign> {
     if let Some(to) = given(m, "delegatee") {
         intent.insert("delegatee".into(), to.clone());
     }
+    // A delegation names what it hands on: a * in it would match nothing.
+    if grant && !m.contains_key(grant_chain::REPLICA_OF) {
+        if let Some(problem) = intent
+            .get("resource")
+            .and_then(Value::as_str)
+            .and_then(grant_chain::grant_resource_problem)
+        {
+            return Err(bad(problem));
+        }
+    }
     // Like the reference, a replicaOf that is there marks a replica grant,
     // even a null one: it never falls back to a grant that can be passed on.
     let replica_of = match m.get(grant_chain::REPLICA_OF) {
