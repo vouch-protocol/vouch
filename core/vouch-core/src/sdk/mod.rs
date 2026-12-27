@@ -88,10 +88,10 @@ pub use replay::{
     DEFAULT_REPLAY_CAPACITY,
 };
 pub use replica::ReplicaOptions;
+pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use sidecar::SidecarClient;
 pub use tools::*;
 pub use transport::*;
-pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,
 };
