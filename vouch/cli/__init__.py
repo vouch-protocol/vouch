@@ -3082,8 +3082,14 @@ def cmd_revoke(args: argparse.Namespace) -> int:
     from vouch.policy._edit import policy_in_use
     from vouch.policy._file import find_policy_file
     from vouch.policy._revoked import RevokedList, RevokedListGone, change
+    from vouch.policy.revoking import (
+        RevokeError,
+        ended_note,
+        entry_for,
+        name_of,
+        revoked_lines,
+    )
     from vouch.status._issued import IssuedListError, all_lists
-    from vouch.timefmt import parse_protocol_time, utc_now
 
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
@@ -3139,8 +3145,20 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             if policy is not None:
                 _print_revoked(args, RevokedList.of(policy))
             return _say_broken(broken)
-        entry, slots, stranger = _what_to_revoke(args, policy, broken)
-        if entry is None:
+        calls = _revoke_calls(args)
+        try:
+            entry, slots, stranger = entry_for(
+                _typed_what(args.what, args.undo),
+                undo=args.undo,
+                policy=policy,
+                broken=broken,
+                calls=calls,
+                saved_keys=_saved_keys_for,
+                terminal=True,
+            )
+        except RevokeError as e:
+            for line in e.lines:
+                print(line, file=sys.stderr)
             _say_broken(broken)
             return 1
         if path is None and not slots:
@@ -3148,16 +3166,12 @@ def cmd_revoke(args: argparse.Namespace) -> int:
                 return _say_broken(broken)
             print("Error: there is no server policy here", file=sys.stderr)
             return _no_server_policy(args.what)
-        ended = entry.get("until") if not args.undo else None
-        # A server may take a grant for two minutes more (credential.clockSkew).
-        if ended is not None and parse_protocol_time(ended) < utc_now() - timedelta(minutes=2):
-            print(f"Nothing to do: that grant ended {_day(ended)}, so no server accepts it now.")
+        ended = ended_note(entry, args.undo)
+        if ended is not None:
+            print(ended)
             return 0
         grant = "grant" in entry
-        name = entry.get("did") or f"the grant {entry['grant']}"
-        if entry.get("delegatee"):
-            giver = f"from {entry['issuer']} " if showable_did(entry.get("issuer")) else ""
-            name = f"the grant {giver}to {entry['delegatee']}"
+        name = name_of(entry)
         if args.undo:
             failed = _take_back(path, entry, name, slots)
             return _say_broken(broken) or failed
@@ -3199,19 +3213,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             _say_who_may_write(args, path, where)
         return 1
     if done is not None:
-        print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
-        if grant:
-            what = "every call under it, and under any grant made from it"
-        else:
-            what = "every call it signs, and every call under a grant it gave or was given"
-        print(f"   Saved in {done.path}. A server that reads that file refuses, from the")
-        print(f"   next call on, {what}.")
-        if grant:
-            new = "A new grant to the same agent works"
-            if showable_did(entry.get("delegatee")):
-                new += f". To stop the agent: {_revoke_command(args, entry['delegatee'])}"
-            print(f"   {new}")
-        print(f"   To take it back: {_undo_command(args, entry)}")
+        for line in revoked_lines(name, entry, done, _undo_command(args, entry), calls):
+            print(line)
         if done.first:
             # Say what was made and where, and the one command that keeps a
             # list made before (lost, moved or shared) in use instead.
@@ -3233,6 +3236,17 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             )
     failed = _turn_on(slots, name, grant, done is not None)
     return _say_broken(broken) or failed
+
+
+def _revoke_calls(args: argparse.Namespace) -> Any:
+    """The commands that redo and undo a change, for the policy this command
+    was for."""
+    from vouch.policy.revoking import Calls
+
+    return Calls(
+        redo=lambda value: _revoke_command(args, value),
+        undo=lambda value: _revoke_command(args, "--undo", value),
+    )
 
 
 def _revoke_command(args: argparse.Namespace, *words: str) -> str:
@@ -3423,6 +3437,7 @@ def _take_back(path: Optional[str], entry: Dict[str, str], name: str, slots: Lis
     """`vouch revoke --undo`. What a published list revokes stays revoked: a
     server may have acted on it, and others may hold a copy."""
     from vouch.policy._revoked import change
+    from vouch.policy.revoking import taken_back_lines
 
     name = _plain(name)
     done = None if path is None else change(path, entry, undo=True)
@@ -3437,17 +3452,12 @@ def _take_back(path: Optional[str], entry: Dict[str, str], name: str, slots: Lis
     if done is None:
         print("Error: nothing was taken back", file=sys.stderr)
         return 1
-    if not done.changed:
-        print(f"Not on the list: {name} ({done.path})", file=sys.stderr)
-        if done.also is None:
-            return 1
-        print(f"   Taken off {done.also}, which this server does not read.")
-        return 0
-    print(f"No longer revoked: {name}")
-    print(f"   Taken off {done.path}, from the next call on.")
-    if done.also is not None:
-        print(f"   Taken off {done.also} too, which this server does not read any more.")
-    return 0
+    lines, errors = taken_back_lines(name, done)
+    for line in errors:
+        print(line, file=sys.stderr)
+    for line in lines:
+        print(line)
+    return 1 if errors and done.also is None else 0
 
 
 def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
@@ -3581,7 +3591,9 @@ def _undo_command(args: argparse.Namespace, entry: Dict[str, str]) -> str:
 
 
 def _day(moment: str) -> str:
-    return moment[:16].replace("T", " ") + " UTC"
+    from vouch.policy.revoking import day
+
+    return day(moment)
 
 
 def _print_revoked(args: argparse.Namespace, revoked: Optional[Any]) -> None:
@@ -3603,150 +3615,33 @@ def _print_revoked(args: argparse.Namespace, revoked: Optional[Any]) -> None:
     print(f"To take one off: {_revoke_command(args, '--undo')}, then its first word here")
 
 
-def _what_to_revoke(
-    args: argparse.Namespace, policy: Any, broken: List[str]
-) -> Tuple[Optional[Dict[str, str]], List[Any], Optional[str]]:
-    """The list entry for what was typed (an agent's DID, a domain, or a file
-    with a grant), its slots in the lists this computer publishes (``broken``
-    takes those that cannot be read), and the giver of the grant when this
-    server takes none from them. No entry on error (the error is printed)."""
-    from vouch.delegation.grants import _rule
-    from vouch.policy._edit import typed_root
-    from vouch.status._issued import slot_named_by, slots_for
-    from vouch.timefmt import format_protocol_time, utc_now
+def _typed_what(what: str, undo: bool) -> Any:
+    """What a person typed after ``vouch revoke``: the path of a grant's file
+    when a file is there (or the name ends in ``.json``), else a DID, a web
+    address or a grant's digest."""
+    from vouch.policy.revoking import is_digest
 
-    what = args.what.strip()
-    now = {"at": format_protocol_time(utc_now())}
-    if args.undo and re.fullmatch(r"uEi[A-Za-z0-9_-]{44}", what):
-        return {"grant": what}, slots_for(broken, grant=what), None
-    if not os.path.isfile(what) and not what.endswith(".json"):
-        try:
-            did = typed_root(what)
-        except TrustedRootError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            print("   Give an agent's DID, or the file its grant is in", file=sys.stderr)
-            return None, [], None
-        if not re.match(r"did:|https://", what, re.IGNORECASE):
-            # A mistyped file name reads like a domain, and the grant in the
-            # file would go on working.
-            undo = ["--undo"] if args.undo else []
-            print(f"Error: there is no file {_plain(what)}", file=sys.stderr)
-            command = _revoke_command(args, *undo, did)
-            print(f"   If you mean the agent at that domain: {command}", file=sys.stderr)
-            return None, [], None
-        return {"did": did, **now}, slots_for(broken, did=did), None
-    held = _read_parent_file(what)
-    if held is None:
-        return None, [], None
-    grant = held[-1] if isinstance(held, list) and held else held
-    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
-    intent = subject.get("intent") if isinstance(subject, dict) else None
-    if not isinstance(intent, dict):
-        print(f"Error: {what} holds no grant", file=sys.stderr)
-        return None, [], None
-    delegatee, issuer = intent.get("delegatee"), _issuer_name(grant)
-    if not isinstance(delegatee, str):
-        print(
-            f"Error: {what} holds a signed call, which works for a few minutes at most. To stop "
-            "the agent that signed it: "
-            + _revoke_command(args, issuer if showable_did(issuer) else "did:..."),
-            file=sys.stderr,
-        )
-        return None, [], None
-    digest = _rule("contentDigest", grant=grant)
-    slots, stranger = slots_for(broken, grant=digest), None
-    if not args.undo and not slots:
-        # A copy that someone changed is another grant to the server, and
-        # revoking it would leave the real one working. One with a slot here
-        # is, word for word, what this computer signed.
-        problem = _grant_as_signed_problem(grant, policy)
-        if problem is not None:
-            print(
-                f"Error: nothing was revoked, because the grant in {what} could not be confirmed "
-                f"as its issuer signed it ({problem})",
-                file=sys.stderr,
-            )
-            if showable_did(delegatee):
-                command = _revoke_command(args, delegatee)
-                print(f"   To stop the agent it names: {command}", file=sys.stderr)
-            return None, [], None
-    slots = slots or slot_named_by(grant, digest)
-    if not args.undo:
-        stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
-    facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}
-    entry = {
-        "grant": digest,
-        **{name: fact for name, fact in facts.items() if isinstance(fact, str)},
-        **now,
-    }
-    return entry, slots, stranger
+    text = what.strip()
+    if undo and is_digest(text):
+        return text
+    if os.path.isfile(text) or text.endswith(".json"):
+        return Path(text)
+    return what
 
 
-def _from_a_stranger(first: Any, policy: Any) -> Optional[str]:
-    """The giver of ``first`` when the policy says whose grants count, and
-    theirs do not. Where any caller may call, a grant still counts only from a
-    root. A grant that was passed on names the one it came from by its content
-    alone, so nothing is said about it."""
-    from vouch.policy._revoked import _same
-
-    subject = first.get("credentialSubject") if isinstance(first, dict) else None
-    if policy is None or not isinstance(subject, dict):
-        return None
-    giver = _issuer_name(first)
-    trusted = policy.trust.chain_roots()
-    if giver is None or "parentGrantDigest" in subject or subject.get("delegationChain"):
-        return None
-    if not trusted and not policy.trust.allow_any_issuer:
-        return None
-    known = any(_same({"did": did}, {"did": giver}) for did in trusted)
-    return None if known else giver
-
-
-def _issuer_name(credential: Dict[str, Any]) -> Optional[str]:
-    issuer = credential.get("issuer")
-    if isinstance(issuer, dict):
-        issuer = issuer.get("id")
-    return issuer if isinstance(issuer, str) else None
-
-
-def _grant_as_signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
-    """Why a grant's signature does not hold, or cannot be checked, or None.
-    Its dates do not matter here."""
-    from vouch.timefmt import parse_protocol_time
-
-    start = grant.get("validFrom")
-    try:
-        moment = parse_protocol_time(start)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return "it has no start date"
+def _saved_keys_for(grant: Dict[str, Any]) -> Dict[str, Any]:
+    """The keys saved on this computer, by suite, that may check ``grant``:
+    its issuer may be an identity made here."""
     try:
         km: Optional[KeyManager] = KeyManager()
     except OSError:
-        km = None
-    pins = {} if policy is None else policy.trust.keys
-
-    def finder(pinned: str, saved: Any) -> Any:
-        def find(did: str) -> Any:
-            if did in pins:
-                return getattr(pins[did], pinned)
-            return None if saved is None else saved(did)
-
-        return find
-
+        return {}
     carried = _proof_suites_of(grant)
-    outcome = Verifier.verify(
-        grant,
-        as_grant=True,
-        check_status=False,
-        allow_did_resolution=True,
-        key_resolver=finder("ed25519", None if km is None else km.get_public_key),
-        mldsa44_key_resolver=finder("mldsa44", _saved_key(km, "post_quantum_public_key", carried)),
-        slhdsa128_key_resolver=finder("slhdsa128", _saved_key(km, "slhdsa128_public_key", carried)),
-        require_pinned_did_key=False,
-        replay_store=False,
-        now=moment,
-    )
-    return None if outcome.valid else str(outcome.reason)
+    return {
+        "ed25519": km.get_public_key,
+        "mldsa44": _saved_key(km, "post_quantum_public_key", carried),
+        "slhdsa128": _saved_key(km, "slhdsa128_public_key", carried),
+    }
 
 
 def _policy_option(path: str) -> str:

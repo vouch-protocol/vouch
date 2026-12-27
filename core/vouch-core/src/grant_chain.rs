@@ -1075,6 +1075,8 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// - `readRevokedList` (`text`) -> the entries of a revoked list;
 /// - `revokedMatch` (`text`, `credentials`) -> `[reason, entry]` for the first
 ///   of the credentials a revoked list refuses, or null;
+/// - `revokedEntry` and `revokedChange` -> what to put on a server's revoked
+///   list, and what the list and the policy become (see [`crate::revoking`]);
 /// - `bindingFieldsProblem` (`subject`), `chainBindingProblem` (`chain`) ->
 ///   the reason or null;
 /// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
@@ -1128,6 +1130,16 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
                 Err(problem) => json!({ "error": problem, "kind": "refused" }),
             }
         }
+        #[cfg(feature = "std")]
+        "revokedEntry" => match crate::revoking::entry_json(request) {
+            Ok(answer) => ok(answer),
+            Err(problem) => json!({ "error": problem, "kind": "refused" }),
+        },
+        #[cfg(feature = "std")]
+        "revokedChange" => match crate::revoking::change_json(request) {
+            Ok(answer) => ok(answer),
+            Err(problem) => json!({ "error": problem, "kind": "refused" }),
+        },
         "bindingFieldsProblem" => ok(json!(binding_fields_problem(arg("subject")))),
         "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
         "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),

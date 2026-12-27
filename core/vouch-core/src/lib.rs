@@ -234,7 +234,11 @@ pub mod reputation;
 pub mod reputation_records;
 #[cfg(feature = "std")]
 pub mod restraint;
+#[cfg(feature = "revoked-file")]
+pub mod revoked_file;
 pub mod revoked_list;
+#[cfg(feature = "std")]
+pub mod revoking;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;

@@ -55,6 +55,15 @@ import {
 } from '../policy';
 import { RevocationUnavailable } from '../revocation-registry';
 import { RevokedList, listNames } from '../policy/revoked';
+import { pathAsWritten } from '../paths';
+import {
+  revocation,
+  revokedEntries,
+  type RevokedEntry,
+  type RevokedPlace,
+  type RevokeResult,
+  type RevokeWhat,
+} from './revoking';
 import {
   REASON_INVALID_RESOURCE,
   REASON_MALFORMED_RULES,
@@ -695,7 +704,7 @@ export class Guard {
   private readonly fenceNotes: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
-  private readonly revoked: RevokedList | undefined;
+  private readonly revokedList: RevokedList | undefined;
   private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
@@ -737,10 +746,53 @@ export class Guard {
     }
     // The agents and grants this server revoked for itself. A list that cannot
     // be used stops the start; later it refuses every call.
-    this.revoked = RevokedList.of(policy);
-    this.revokedCount = this.revoked?.atStart() ?? 0;
+    this.revokedList = RevokedList.of(policy);
+    this.revokedCount = this.revokedList?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
     this.fenceNotes = fenceNotes(policy.rules);
+  }
+
+  /**
+   * Stop an agent, or one grant, at this server, from its next call on (new
+   * in 4.5.0). The terminal does the same: `vouch revoke`.
+   *
+   * `what` is the agent's DID (it stops the agent and everything under it),
+   * or a grant: its object, its chain, its JSON text, or its file as
+   * `{ file: path }` (it stops that grant and every grant made from it). Text
+   * is never read as a file. A grant must hold its issuer's signature,
+   * checked with the keys the policy pins or the DID itself. The change goes to
+   * this server's revoked list, which every guard reads again for each call.
+   * Node only: it changes a file.
+   *
+   * @throws PolicyError the policy was given in code and names no list,
+   *   `what` names no agent or grant, or the list cannot be read or changed.
+   *   The list is then as it was.
+   */
+  revoke(what: RevokeWhat): RevokeResult {
+    return revocation('revoke', this.revokedPlace(), what);
+  }
+
+  /**
+   * Let an agent or a grant in again, from its next call on: what
+   * {@link revoke} was given, or the grant's digest that {@link revoked}
+   * shows. Something that is not on the list is no error: `changed` is false.
+   */
+  unrevoke(what: RevokeWhat): RevokeResult {
+    return revocation('unrevoke', this.revokedPlace(), what);
+  }
+
+  /** What this server has revoked: one entry for each agent (`did`) or grant (`grant`). */
+  revoked(): RevokedEntry[] {
+    return revokedEntries(this.revokedPlace());
+  }
+
+  /** The policy's file, or the list a policy written in code names. */
+  private revokedPlace(): RevokedPlace {
+    const p = this.policy;
+    const file = p.file ?? (p.source.startsWith('<') ? undefined : pathAsWritten(p.source));
+    if (file !== undefined) return { policy: file };
+    if (this.revokedList !== undefined) return { list: this.revokedList.path };
+    return {};
   }
 
   /** True when this guard checks which workspace each call comes from (`spiffe`). */
@@ -925,7 +977,7 @@ export class Guard {
 
     // This server's revoked list: read once, so that the whole call is decided
     // on one reading of it.
-    const listed = this.revoked?.text();
+    const listed = this.revokedList?.text();
 
     // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
     // chain wait for step 7, once the chain is verified.
@@ -1215,7 +1267,7 @@ export class Guard {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
-      const entry = (listed === '' ? this.revoked?.problem : undefined) ?? result.revokedEntry;
+      const entry = (listed === '' ? this.revokedList?.problem : undefined) ?? result.revokedEntry;
       let note = entry ? `revoked_list:${entry}` : result.cause;
       if (note === undefined && LIST_NOT_USED.includes(refusal.reason ?? '')) {
         note = unusable.find((why) => why !== '' && why !== NOT_ASKED_FOR);

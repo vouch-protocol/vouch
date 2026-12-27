@@ -8,6 +8,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -606,7 +607,9 @@ def test_commands_at_the_same_time_lose_nothing(here):
 
     write(roots=[ISSUER])
     # What a killed command left behind is cleared away, and nothing else is.
-    (here / "vouch-policy.json.0123456789abcdef.tmp").write_text("half")
+    left = here / "vouch-policy.json.0123456789abcdef.tmp"
+    left.write_text("half")
+    os.utime(left, (time.time() - 120, time.time() - 120))  # old: a young one may be at work
     (here / "vouch-policy.json.keep.tmp").write_text("mine")
     code = "import sys; from vouch.cli import main; sys.exit(main(sys.argv[1:]))"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}

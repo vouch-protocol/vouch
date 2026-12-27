@@ -21,6 +21,8 @@ export { checkToolCall } from './openai';
 export type { CheckToolCallOptions } from './openai';
 export { HasuraWebhook, HASURA_ACTION } from './hasura';
 export type { HasuraHeaders, HasuraWebhookOptions, RoleMapping } from './hasura';
+export { revoke, unrevoke, revoked } from './revoking';
+export type { RevokeResult, RevokedEntry, RevokeWhat } from './revoking';
 export { GRANT_EPOCH_KEY } from './epochs';
 export type { EpochSource } from './epochs';
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';

@@ -35,12 +35,32 @@ final class GuardNative {
     interface Lib extends Library {
         Pointer vouch_policy_rules(byte[] request, PointerByReference err);
         Pointer vouch_guard_rules(byte[] request, PointerByReference err);
+        Pointer vouch_revoked_list_file(byte[] request, PointerByReference err);
         void vouch_string_free(Pointer text);
     }
 
     /** The library loads on the first call, so a missing one is an error of that call. */
     private static final class Loaded {
-        static final Core CORE = over(Native.load("vouch_core_uniffi", Lib.class));
+        static final Lib LIB = Native.load("vouch_core_uniffi", Lib.class);
+        static final Core CORE = over(LIB);
+    }
+
+    /**
+     * The core's writer of a server's revoked list ({@link Guard#revoke},
+     * {@link Guard#unrevoke} and {@link Guard#revoked}): one JSON request, one
+     * JSON answer.
+     */
+    static String revokedListFile(String request) {
+        Lib lib = Loaded.LIB;
+        PointerByReference err = new PointerByReference();
+        Pointer answer;
+        try {
+            answer = lib.vouch_revoked_list_file(utf8(request), err);
+        } catch (UnsatisfiedLinkError old) {
+            throw new Vouch.VouchException("the native library is older than this package and cannot change a "
+                    + "revoked list: use the one that comes with the package");
+        }
+        return take(lib, answer, err);
     }
 
     static final Core CORE = new Core() {

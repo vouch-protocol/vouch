@@ -62,7 +62,7 @@ export function makeGuard(given: Obj): Made {
   };
   const guard = new Guard(policyFromObject(document, { source: '<vector>', env: {}, problems }), options);
   if (typeof given.revokedList === 'string') {
-    (guard as unknown as { revoked: object }).revoked = { text: () => given.revokedList };
+    (guard as unknown as { revokedList: object }).revokedList = { text: () => given.revokedList };
   }
   return { guard, asked, marked, lines, answer };
 }

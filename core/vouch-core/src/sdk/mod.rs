@@ -34,6 +34,7 @@ mod guard;
 mod identity;
 mod policy;
 mod replay;
+mod revoke;
 
 // Entry points that later work fills in. Each holds only its doc line now.
 pub mod audit_trail;
@@ -88,6 +89,7 @@ pub use replay::{
 pub use sidecar::SidecarClient;
 pub use tools::*;
 pub use transport::*;
+pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,
 };

@@ -1653,6 +1653,42 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 - A call the server already let through runs to its end. The next one is
   refused.
 
+**From code (new in 4.5.0).** The server's owner can do the same from Python:
+
+```python
+from pathlib import Path
+
+from vouch import Guard
+
+guard = Guard("vouch-policy.json")
+guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
+guard.revoke(Path("grant.json"))   # or stop one grant (the object, or its file as a Path)
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+guard.revoked()                    # who is stopped now
+```
+
+- Text is always an agent's DID. A grant's file is given as a path, such as
+  `Path("grant.json")`, so a file can never stand in for an agent.
+- A script with no guard uses `vouch.policy.revoke(what, policy="vouch-policy.json")`,
+  `vouch.policy.unrevoke(...)` and `vouch.policy.revoked(policy=...)`.
+- These calls change the same list as `vouch revoke`. Every guard reads it
+  again on each call, so a change counts from the next call on, in every
+  process.
+- Each answer says what was stopped, the list file, whether it changed, and
+  the call that undoes it. Printing it shows what the terminal would say.
+- A guard whose policy was given in code has no list, and says so: "This
+  guard's policy is in memory, so it has no revoked list. Give the policy as
+  a file, or name a list with checks.revokedList."
+- A grant that already ended needs nothing: "Nothing to do: that grant ended
+  <time>, so no server accepts it now."
+- Only the server's owner can do this. No MCP tool, sidecar route or remote
+  call reaches these calls, so an agent cannot let itself back in. Only the
+  user who owns the list file can change it.
+- A grant's place in a status list you publish stays with `vouch revoke` on
+  the computer that gave the grant (below).
+- The other SDKs use the same three names: TypeScript (in Node), Go, Rust,
+  C++, .NET, Java and Swift.
+
 **On every server at once.** Give the grant a place in a list you publish on
 your website:
 

@@ -494,6 +494,16 @@ impl Guard {
         }
     }
 
+    /// The policy this guard decides with.
+    pub(super) fn policy_used(&self) -> &Policy {
+        &self.policy
+    }
+
+    /// The whole path of the revoked list this guard reads, if it has one.
+    pub(super) fn revoked_list_path(&self) -> Option<std::path::PathBuf> {
+        self.revoked.as_ref().map(RevokedList::path)
+    }
+
     /// Remember the versions of did:webvh logs that the core accepted.
     fn keep_seen(&self, step: &Value) -> Result<(), &'static str> {
         const UNREADABLE: &str = "the core did not say which versions it saw";

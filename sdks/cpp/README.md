@@ -91,6 +91,23 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 
 `vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and session voucher check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```cpp
+vouch::Guard gate(vouch::Policy::load());
+vouch::RevokeResult done = gate.revoke("did:key:z6Mk...");  // refused from its next call on
+std::cout << done.message << "\n";
+gate.unrevoke("did:key:z6Mk...");                           // let it in again
+```
+
+- `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a path: `gate.revoke(std::filesystem::path("grant.json"))`. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.revoked()` lists who is stopped. A script with no guard calls `vouch::revoke(what, "vouch-policy.json")`, `vouch::unrevoke` and `vouch::revoked`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

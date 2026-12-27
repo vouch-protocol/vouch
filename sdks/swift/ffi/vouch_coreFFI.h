@@ -555,6 +555,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_replay_identity(RustBuffer request_j
 RustBuffer uniffi_vouch_core_uniffi_fn_func_replay_key(RustBuffer issuer, RustBuffer proof_value, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REVOKED_LIST_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REVOKED_LIST_FILE
+RustBuffer uniffi_vouch_core_uniffi_fn_func_revoked_list_file(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_ACCEPT_TRUST_STATE_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_ACCEPT_TRUST_STATE_UPDATE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(RustBuffer params_json, RustCallStatus *_Nonnull out_status
@@ -2404,6 +2409,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_replay_identity(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_KEY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_replay_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REVOKED_LIST_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REVOKED_LIST_FILE
+uint16_t uniffi_vouch_core_uniffi_checksum_func_revoked_list_file(void
     
 );
 #endif

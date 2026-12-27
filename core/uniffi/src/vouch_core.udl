@@ -735,6 +735,11 @@ namespace vouch_core {
     [Throws=CoreError]
     string trail_file(string request_json);
 
+    // A server's revoked list on disk ({"fn": "revoke" | "unrevoke" |
+    // "revoked"}): what Guard.revoke, unrevoke and revoked call.
+    [Throws=CoreError]
+    string revoked_list_file(string request_json);
+
     // An agent's identity: keys, the saved file, signing, verifying and calls,
     // one JSON rule entry ({"fn": ...}).
     [Throws=CoreError]

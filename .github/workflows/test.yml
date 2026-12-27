@@ -18,6 +18,11 @@ on:
     branches: [main]
     paths:
       - '**'
+      - '!**/*.md'
+      - '!claude-skill/**'
+      - '!openai-gpt/**'
+      - '!gemini-gem/**'
+      - '!website-agent/**'
       - '!website/**'
       - 'website/src/app/help/**'
       - 'website/src/app/onboard/**'
@@ -38,7 +43,9 @@ jobs:
     name: What changed
     runs-on: ubuntu-latest
     outputs:
+      code: ${{ steps.changed.outputs.code }}
       native: ${{ steps.changed.outputs.native }}
+      desktop: ${{ steps.changed.outputs.desktop }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,6 +53,8 @@ jobs:
       - id: changed
         run: |
           bash .github/scripts/changed.sh \
+            code='!^(docs|website|website-agent|claude-skill|openai-gpt|gemini-gem)/|\.md$' \
+            desktop='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
             native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
 
   # The Rust core is built once: the wheel (with the vouch._core extension) and
@@ -53,6 +62,10 @@ jobs:
   # oldest runner they use, so the binaries load on all of them.
   build:
     name: Build the Rust core once
+    needs: changes
+    # Docs and website changes skip this and the jobs that need it. The tests
+    # that read those files run in quick-checks.yml instead.
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v7
@@ -182,13 +195,14 @@ jobs:
     # the oldest supported Python, and run the shared test vectors through it.
     name: Wheel on ${{ matrix.os }}
     needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # macOS and Windows join on a pull request when what the wheel is built
         # from or tested with changes, and always on main.
-        os: ${{ fromJSON(needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(needs.changes.outputs.desktop == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7

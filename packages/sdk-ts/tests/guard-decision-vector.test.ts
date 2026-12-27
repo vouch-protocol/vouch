@@ -132,7 +132,7 @@ function guardFor(given: Obj, host: Host, sink: (line: string, decision: Decisio
   }
   const guard = new Guard(policyFromObject(document, { source: '<vector>', env: {}, problems }), options);
   if (typeof given.revokedList === 'string') {
-    (guard as unknown as { revoked: object }).revoked = { text: () => given.revokedList };
+    (guard as unknown as { revokedList: object }).revokedList = { text: () => given.revokedList };
   }
   return guard;
 }
