@@ -221,9 +221,9 @@ class TrustTest {
         assertTrue(identity.contains("shopping"));
         assertFalse(RootOfTrust.verifyIdentityChain(identity.replace("shopping", "shipping"), recognized, root).ok);
 
-        VouchAgent rootKey = RootOfTrust.generateDidKeyIdentity();
-        VouchAgent issuer = RootOfTrust.generateDidKeyIdentity();
-        VouchAgent agent = RootOfTrust.generateDidKeyIdentity();
+        AgentIdentity rootKey = RootOfTrust.generateDidKeyIdentity();
+        AgentIdentity issuer = RootOfTrust.generateDidKeyIdentity();
+        AgentIdentity agent = RootOfTrust.generateDidKeyIdentity();
         assertTrue(RootOfTrust.buildRootOfTrust(rootKey, "Test root", null, null).contains("proof"));
         String rec = RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, null);
         String id = RootOfTrust.buildAgentIdentity(issuer, agent.did(), "{\"owner\":\"Acme\"}", null);
