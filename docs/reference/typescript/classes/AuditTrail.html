@@ -59,7 +59,8 @@ refused if it does not keep this chain.</p>
 <div class="tsd-signature tsd-anchor-link" id="constructoraudittrail"><span class="tsd-signature-keyword">new</span> <span class="tsd-kind-constructor-signature">AuditTrail</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">file</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">signedHead</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">publicKey</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">AuditTrail</a><a href="#constructoraudittrail" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Opens a trail (a missing file is a new one) and checks every line. With a
-signed head and its signer's key, the file must hold what the head covers.</p>
+signed head and its signer's key, the file must hold what the head covers.
+A trail of any size opens: it is read a part at a time.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -93,7 +94,7 @@ signed head and its signer's key, the file must hold what the head covers.</p>
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="append-1"><span class="tsd-kind-call-signature">append</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">entry</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/AuditEntry.html" class="tsd-signature-type tsd-kind-interface">AuditEntry</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../types/Answer.html" class="tsd-signature-type tsd-kind-type-alias">Answer</a><a href="#append-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Writes one entry. A refused entry writes nothing.</p>
+<div class="tsd-comment tsd-typography"><p>Writes one entry, and syncs it to disk. A refused entry writes nothing.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

@@ -92,6 +92,7 @@ from vouch._template import (
     names_no_argument,
 )
 from vouch.guard._engine import (
+    REASON_AUDIT_NOT_WRITTEN,
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_TOO_LARGE,
     REASON_ALREADY_USED,
@@ -156,8 +157,16 @@ _UNAUTHENTICATED = frozenset(
         REASON_GRANT_SUSPENDED,
     )
 )
+#: The server could not answer now (a refusal it would give again later may
+#: pass), including a required audit entry it could not write.
 _UNAVAILABLE = frozenset(
-    (REASON_BUSY, REASON_BUSY_ISSUER, REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE)
+    (
+        REASON_BUSY,
+        REASON_BUSY_ISSUER,
+        REASON_STATUS_UNAVAILABLE,
+        REASON_GRANT_STATUS_UNAVAILABLE,
+        REASON_AUDIT_NOT_WRITTEN,
+    )
 )
 
 ResourceSpec = Union[None, str, Callable[[Request], str]]
@@ -328,29 +337,36 @@ class RouteGuard:
         """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
         check_resource(resource, request.path_params, name)
+
+        def early(refused: Decision) -> Tuple[Decision, None]:
+            # Refused before the guard is asked: recorded and logged all the
+            # same, with nothing of the request's text.
+            shown = Call(name, "", transport="http", log_args="")
+            return self.guard._refused_early(refused, shown), None
+
         url, unreadable = request_url(request.scope)
         if url is None:
-            return Decision(False, REASON_INVALID_RESOURCE, unreadable), None
+            return early(Decision(False, REASON_INVALID_RESOURCE, unreadable))
         if callable(resource) and not _url_reads_as_routed(request):
             # The function may read request.url, which Starlette builds from
             # the decoded path and reads again.
-            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET), None
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET))
         in_body = request.method.upper() in BODY_BOUND_METHODS
         if resource is None and bind_body and not in_body and await _has_body(request):
             # The credential for this method covers no body, while the route
             # may still read the one that came.
-            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY), None
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY))
         limit = self.guard.policy.credential.max_bytes
         credential = joined_value(request.headers.getlist(self.header))
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
-            return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
+            return early(Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE))
         live_pass = _live_pass(joined_value(request.headers.getlist(self.live_pass_header)), limit)
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
             value, error = await self._resource(request, url, resource, bind_body, limit), None
         except _TooLarge:
-            return Decision(False, REASON_BODY_TOO_LARGE), None
+            return early(Decision(False, REASON_BODY_TOO_LARGE))
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
         spends = None
@@ -359,7 +375,7 @@ class RouteGuard:
             try:
                 sent = await read_json(request, place, lambda: _body(request, limit))
             except _TooLarge:
-                return Decision(False, REASON_BODY_TOO_LARGE), None
+                return early(Decision(False, REASON_BODY_TOO_LARGE))
             spends = Reading(request, amount, place, sent)
             self._say_where(name, amount, place, spends)
         if resource is not None and bind_body and in_body:

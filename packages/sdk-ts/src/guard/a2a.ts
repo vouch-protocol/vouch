@@ -28,6 +28,7 @@ import {
   REASON_MISMATCH,
   REASON_NOT_READABLE,
   REASON_UNTRUSTED_ISSUER,
+  recordRefusal,
   type Decision,
 } from './engine';
 
@@ -68,8 +69,13 @@ export async function checkAgentCard(
 ): Promise<Decision> {
   if (!(guard instanceof Guard)) throw new TypeError('checkAgentCard takes a Guard');
   if (card === null || typeof card !== 'object' || Array.isArray(card)) {
+    // Refused before the guard is asked: recorded and logged as its own are.
     const help = helpFor(REASON_NOT_READABLE, DETAIL_NOT_OBJECT);
-    return { allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_NOT_OBJECT, ...(help ? { help } : {}) };
+    return recordRefusal(
+      guard,
+      { allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_NOT_OBJECT, ...(help ? { help } : {}) },
+      { action: CARD_ACTION, resource: CARD_RESOURCE, transport: 'a2a', logResource: CARD_RESOURCE },
+    );
   }
   addFixedWords(DETAIL_CARD_CHANGED, DETAIL_CARD_ADDRESS, DETAIL_CARD_FOREIGN);
   const given = card as Record<string, unknown>;

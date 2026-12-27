@@ -248,6 +248,31 @@ This works in Node only, because it changes a file. A guard whose policy was wri
 
 Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
+### Every decision is recorded (new in 4.5.0)
+
+A guard writes one line for each decision, allowed or refused, before the answer goes back. The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder. When the guard starts, it says where, once:
+
+```
+Vouch Protocol records every decision in /srv/app/vouch-audit.jsonl. To change it, set "audit" in the policy file. To read it: vouch history <DID>.
+```
+
+Each line holds the time, the agent's DID, the action or tool, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id (a fingerprint of the policy). It never holds a call's arguments, a request body or a secret. Each line is linked to the one before it, so a changed or missing line shows. Read it with `vouch history <DID>`, or with `AuditTrail.read(guard.auditPath)`.
+
+Change it in the policy file, or in code, where code wins:
+
+```typescript
+new Guard(policy, { audit: false });                                    // record nothing
+new Guard(policy, { audit: 'logs/audit.jsonl' });                       // this file, next to the policy
+const guard = new Guard(policy, { audit: { file: 'logs/audit.jsonl', required: true } });
+console.log(guard.auditPath);                                           // the file, or null when off
+```
+
+The policy file takes the same: `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}`, or `"audit": {"required": true}`.
+
+If the default file cannot be written, for example in a read-only container, the guard keeps working and warns once (with `console.warn`). If a file you named cannot be written, the guard does not start. With `required: true`, a call whose line could not be written is refused with the reason `audit not written`. A required trail also waits until each line is saved to disk before the answer goes back, which is slower. Without `required`, the guard hands each line to the system, which saves it to disk soon after. Where there is no file system (a browser or an edge runtime), nothing is recorded, and naming a file there is an error.
+
+Every guard in one program shares one writer for each file. Programs in any language can share one trail: each write holds the same lock file, `vouch-audit.jsonl.lock`. A trail of any size opens: it is read and checked a part at a time.
+
 ### The SPIFFE bridge
 
 If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, the server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.

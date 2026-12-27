@@ -181,7 +181,7 @@ impl Policy {
     /// A policy that no core has read, for the tests with another core.
     pub(super) fn of(read: core::Policy, file: Option<PathBuf>) -> Self {
         Policy {
-            text: "the policy".into(),
+            text: read.to_json().to_string(),
             read,
             file,
         }

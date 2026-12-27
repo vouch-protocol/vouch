@@ -61,6 +61,10 @@ REASONS_ELSEWHERE = {
         "depends on how many checks run at one time"
     ),
     "malformed rules": "a guard with rules that do not load is never made: see start",
+    "audit not written": (
+        "the guard gives it after the decision, when the policy requires an audit entry and it "
+        "could not be written: see test-vectors/guard-audit"
+    ),
 }
 
 ONLY_THE_THREE = "Only these SDKs check the caller's SPIFFE ID so far."

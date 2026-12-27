@@ -23,7 +23,7 @@ import site
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import pytest
 
@@ -107,27 +107,24 @@ def test_identity_problem_says_when_nothing_is_saved(keystore):
 # ---------------------------------------------------------------------------
 
 
-def _console_entry() -> Optional[str]:
+def _console_entry() -> List[str]:
+    """The ``vouch`` command of this Python: the script installed beside it,
+    else ``python -m vouch.cli``. Never another ``vouch`` that happens to be
+    first on PATH, which may run another Python."""
     here = Path(sys.executable).parent
     for name in ("vouch", "vouch.exe"):
         candidate = here / name
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return shutil.which("vouch")
+            return [str(candidate)]
+    return [sys.executable, "-m", "vouch.cli"]
 
 
 @pytest.fixture(scope="module")
-def vouch_command() -> str:
-    command = _console_entry()
-    if command is None:
-        message = "the vouch console script is not installed (pip install -e .)"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    return command
+def vouch_command() -> List[str]:
+    return _console_entry()
 
 
-def _run(command: str, home: Path, *args: str, env: Optional[Dict[str, str]] = None):
+def _run(command: List[str], home: Path, *args: str, env: Optional[Dict[str, str]] = None):
     full = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
     full.update(HOME=str(home), USERPROFILE=str(home))
     full["PYTHONPATH"] = os.pathsep.join(
@@ -136,7 +133,7 @@ def _run(command: str, home: Path, *args: str, env: Optional[Dict[str, str]] = N
     full.setdefault("PYTHONUSERBASE", site.getuserbase())
     full.update(env or {})
     return subprocess.run(
-        [command, *args],
+        [*command, *args],
         env=full,
         capture_output=True,
         text=True,
