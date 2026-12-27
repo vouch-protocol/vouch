@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+using Xunit;
+
+namespace VouchProtocol.Core.Tests;
+
+public class LimitGovernorTests
+{
+    private readonly JsonElement _v = LimitShared.Vector("governor");
+    private DateTimeOffset _now;
+
+    private VouchAgent Person(string name)
+    {
+        JsonElement p = _v.GetProperty("people").GetProperty(name);
+        string did = p.GetProperty("did").GetString()!;
+        return AgentIdentity.Load(did, Convert.ToBase64String(Convert.FromHexString(p.GetProperty("seed").GetString()!)),
+            Convert.ToBase64String(Multikey.Decode(did["did:key:".Length..]).PublicKey));
+    }
+
+    private Guard NewGuard(Policy policy) => new(policy, new GuardOptions
+    {
+        Clock = () => _now,
+        Audit = Audit.Off,
+        Log = _ => { },
+        ReplayStore = new MemoryReplayStore(),
+    });
+
+    private Guard ToolGuard() => NewGuard(Governor.ToolPolicy(Person("owner").Did, "bank-tool",
+        new Dictionary<string, string> { ["send_email"] = "routine", ["transfer"] = "routine" }));
+
+    private static string? Text(JsonElement e, string name)
+        => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static DateTimeOffset Time(JsonElement e) => e.GetDateTimeOffset();
+
+    [Fact]
+    public void TheTaskCasesOfTheSharedVector()
+    {
+        int cases = 0;
+        foreach (JsonElement one in _v.GetProperty("task").EnumerateArray())
+        {
+            JsonElement? epochs = one.TryGetProperty("epochs", out JsonElement e) && e.ValueKind == JsonValueKind.Object ? e : null;
+            var check = new TaskGrantGuard(ToolGuard(), Person("governor").Did)
+            {
+                MaxTaskSeconds = one.TryGetProperty("maxTaskSeconds", out JsonElement max) && max.ValueKind == JsonValueKind.Number ? max.GetInt64() : null,
+                Amounts = one.TryGetProperty("amounts", out JsonElement a) && a.ValueKind == JsonValueKind.Object
+                    ? a.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!)
+                    : new Dictionary<string, string>(),
+                Epochs = epochs is not JsonElement known ? null : did =>
+                {
+                    if (!known.TryGetProperty(did, out JsonElement epoch) || epoch.ValueKind == JsonValueKind.Null) return null;
+                    if (epoch.ValueKind == JsonValueKind.False) throw new IOException("cannot answer");
+                    return epoch.GetInt64();
+                },
+            };
+            foreach (JsonElement step in one.GetProperty("steps").EnumerateArray())
+            {
+                _now = Time(step.GetProperty("now"));
+                Decision got = check.Check(step.GetProperty("credential").GetString(), step.GetProperty("tool").GetString()!,
+                    step.GetProperty("arguments").GetString()!);
+                JsonElement want = step.GetProperty("expect");
+                string where = $"{one.GetProperty("name")}: {got.Reason} {got.Detail} {got.Note}";
+                Assert.True(want.GetProperty("allowed").GetBoolean() == got.Allowed, where);
+                if (got.Allowed) continue;
+                Assert.Equal(Text(want, "reason"), got.Reason);
+                if (Text(want, "detail") is string detail) Assert.Equal(detail, got.Detail);
+            }
+            cases++;
+        }
+        Assert.True(cases >= 18);
+    }
+
+    [Fact]
+    public void TheLevelsAndRecordsOfTheSharedVector()
+    {
+        foreach (JsonElement one in _v.GetProperty("levels").EnumerateArray())
+        {
+            JsonObject answer = LimitRules.Ask(new JsonObject
+            {
+                ["fn"] = "governor.levels",
+                ["request"] = JsonNode.Parse(one.GetProperty("request").GetRawText()),
+                ["owner"] = Person("owner").Did,
+                ["worker"] = Person("worker").Did,
+                ["results"] = JsonNode.Parse(one.GetProperty("results").GetRawText()),
+            });
+            Assert.Equal("done", LimitRules.Text(answer["next"]));
+        }
+        foreach (JsonElement one in _v.GetProperty("record").GetProperty("verify").EnumerateArray())
+        {
+            JsonElement record = one.GetProperty("record");
+            DecisionCheck got = Governor.VerifyDecisionRecord(
+                record.ValueKind == JsonValueKind.String ? record.GetString()! : record.GetRawText(), Person("governor").Did);
+            Assert.Equal(one.GetProperty("ok").GetBoolean(), got.Ok);
+            Assert.Equal(Text(one, "reason"), got.Reason);
+        }
+    }
+
+    [Fact]
+    public void ATaskFromRequestToRecord()
+    {
+        JsonElement c = _v.GetProperty("compile").GetProperty("request");
+        VouchAgent owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
+        _now = Time(c.GetProperty("now"));
+
+        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did)), owner.Did) { WorkerDid = worker.Did };
+        const string words = "Pay 1200 to LANDLORD-7, then email ana@example.com that the rent is paid.";
+        string signed = Governor.SignOwnerRequest(owner, words, governor.Did, 300, _now);
+        string assignment = levels.Assign("{\"owner_policy\":" + JsonSerializer.Serialize(words) + ",\"owner_signature\":{\"credential\":" + signed + "}}");
+        Assert.Equal(0, JsonDocument.Parse(assignment).RootElement.GetProperty("denied").GetArrayLength());
+        string unsigned = levels.Assign("""{"owner_policy":"Send it all."}""");
+        Assert.NotEqual(0, JsonDocument.Parse(unsigned).RootElement.GetProperty("denied").GetArrayLength());
+
+        string tools = c.GetProperty("tools").GetRawText();
+        TaskPlan plan = Governor.CompileTask(governor, new TaskRequest(tools, assignment,
+            c.GetProperty("standing").GetString()!, worker.Did, "bank-tool") { ValidSeconds = 600, Now = _now });
+        Assert.Equal(_v.GetProperty("compile").GetProperty("policyHash").GetString(), plan.PolicyHash);
+
+        string anchors = _v.GetProperty("signing").GetProperty("call").GetProperty("anchors").GetRawText();
+        const string arguments = """{"to_account":"LANDLORD-7","amount":1200}""";
+        string Sign(string args) => Governor.SignGovernedCall(worker, plan.Grants["transfer"], "transfer", args,
+            "bank-tool", anchors, new GovernedCallOptions { Now = _now }).Credential;
+        Assert.Throws<VouchException>(() => Sign("""{"to_account":"LANDLORD-7","amount":1201}"""));
+        var check = new TaskGrantGuard(ToolGuard(), governor.Did);
+        string call = Sign(arguments);
+        Assert.False(check.Check(call, "transfer", """{"to_account":"EVE","amount":1200}""").Allowed);
+        Decision first = check.Check(call, "transfer", arguments);
+        Assert.True(first.Allowed, $"{first.Reason} {first.Detail}");
+        Assert.Equal("LANDLORD-7", first.Arguments.GetProperty("to_account").GetString());
+        Assert.False(check.Check(call, "transfer", arguments).Allowed);
+        Decision last = first;
+        for (int used = 1; last.Allowed && used < 20; used++) last = check.Check(Sign(arguments), "transfer", arguments);
+        Assert.False(last.Allowed);
+        Assert.Equal("the task grant's calls are used up", last.Detail);
+
+        string record = Governor.BuildDecisionRecord(new NewDecisionRecord(assignment, "req-1", governor.Did, "allow")
+        {
+            Grants = plan.Grants,
+            ArgumentSources = plan.Sources,
+            Tools = tools,
+            Timestamp = _now,
+        });
+        string proven = Governor.SignDecisionRecord(record, governor);
+        Assert.True(Governor.VerifyDecisionRecord(proven, governor.Did).Ok);
+        Assert.False(Governor.VerifyDecisionRecord(proven.Replace("req-1", "req-2"), governor.Did).Ok);
+    }
+
+    [Fact]
+    public void ACancelledEpochIsRefusedAtTheTool()
+    {
+        JsonElement c = _v.GetProperty("compile").GetProperty("request");
+        VouchAgent owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
+        _now = DateTimeOffset.UtcNow;
+        var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
+        var epochs = new IssuingEpochs(governor, Governor.PublishTo(tool), new MemoryLimitStore());
+        long epoch = epochs.Start(worker.Did);
+
+        const string words = "Pay 1200 to LANDLORD-7, then email ana@example.com that the rent is paid.";
+        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did)), owner.Did) { WorkerDid = worker.Did };
+        string signed = Governor.SignOwnerRequest(owner, words, governor.Did, 300, _now);
+        string assignment = levels.Assign("{\"owner_policy\":" + JsonSerializer.Serialize(words) + ",\"owner_signature\":{\"credential\":" + signed + "}}");
+        // The standing grant of the vector has its own dates, so the check runs at those.
+        _now = Time(c.GetProperty("now"));
+        TaskPlan plan = Governor.CompileTask(governor, new TaskRequest(c.GetProperty("tools").GetRawText(), assignment,
+            c.GetProperty("standing").GetString()!, worker.Did, "bank-tool") { ValidSeconds = 600, WorkerEpoch = epoch, Now = _now });
+        string anchors = _v.GetProperty("signing").GetProperty("call").GetProperty("anchors").GetRawText();
+        const string arguments = """{"to_account":"LANDLORD-7","amount":1200}""";
+        string Sign() => Governor.SignGovernedCall(worker, plan.Grants["transfer"], "transfer", arguments,
+            "bank-tool", anchors, new GovernedCallOptions { Now = _now }).Credential;
+        var check = new TaskGrantGuard(ToolGuard(), governor.Did) { Epochs = did => tool.Epoch(did) };
+
+        Decision before = check.Check(Sign(), "transfer", arguments);
+        Assert.True(before.Allowed, $"{before.Reason} {before.Detail}");
+        epochs.Cancel(worker.Did);
+        Assert.False(check.Check(Sign(), "transfer", arguments).Allowed);
+    }
+
+    [Fact]
+    public void ACancelSurvivesARestartAndNeedsTheTools()
+    {
+        VouchAgent governor = Person("governor");
+        string worker = Person("worker").Did;
+        var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
+        string file = Path.Combine(LimitShared.Folder(), "epochs.json");
+        var epochs = new IssuingEpochs(governor, Governor.PublishTo(tool), new FileLimitStore(file));
+        long first = epochs.Start(worker);
+        Assert.Throws<InvalidOperationException>(() => epochs.Start(worker));
+        long cancelled = epochs.Cancel(worker);
+        Assert.True(cancelled > first);
+
+        var restarted = new IssuingEpochs(governor, Governor.PublishTo(tool), new FileLimitStore(file));
+        Assert.Equal(cancelled, restarted.Read(worker));
+        Assert.True(restarted.Cancel(worker) > cancelled);
+
+        var deaf = new IssuingEpochs(governor, _ => Array.Empty<long>(), new MemoryLimitStore());
+        deaf.Start(worker); // a first start needs no answer; a cancel does
+        Assert.Throws<EpochNotConfirmedException>(() => deaf.Cancel(worker));
+
+        // Tools that trust another key do not take the state.
+        var other = new AuthorityEpochs($"[\"{Person("mallory").Did}\"]");
+        var wrong = new IssuingEpochs(governor, Governor.PublishTo(other), new MemoryLimitStore());
+        Assert.Throws<EpochNotConfirmedException>(() => wrong.Start(worker));
+    }
+}
