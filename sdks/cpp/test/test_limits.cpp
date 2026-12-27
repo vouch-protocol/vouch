@@ -10,7 +10,9 @@
 #include <sstream>
 #include <thread>
 
-#include "vouch_limits.hpp"
+#include "vouch_governor.hpp"
+#include "vouch_pacing.hpp"
+#include "vouch_reputation.hpp"
 
 using vouch::detail::Json;
 namespace fs = std::filesystem;
@@ -199,6 +201,497 @@ static void spends_at_the_same_time_never_pass_the_limit() {
   CHECK(paid > 0 && paid <= 10);
 }
 
+// -- pacing ------------------------------------------------------------------------
+
+struct Holders {
+  std::vector<vouch::Agent> all;
+  std::vector<std::string> dids;
+  std::string keys;
+
+  Holders() {
+    Json by = Json::object();
+    for (int n = 0; n < 3; n++) {
+      all.push_back(vouch::Agent::create());
+      dids.push_back(all.back().did());
+      by.set(dids.back(), Json::text(multikey_of(dids.back())));
+    }
+    keys = by.dump();
+  }
+
+  // A candidate that the first two holders endorse.
+  std::string candidate(int epoch, double rate) const {
+    Json params = Json::object();
+    params.set("epoch", Json::integer(epoch));
+    params.set("paceLambda", Json::number(rate));
+    params.set("effectiveFrom", Json::text("2026-01-01T00:00:00Z"));
+    const std::string record = vouch::pacing::pace_epoch(params.dump());
+    Json out = Json::object();
+    out.set("record", Json::parse(record));
+    Json& endorsements = out.set("endorsements", Json::array());
+    for (int n = 0; n < 2; n++) {
+      endorsements.push(Json::parse(vouch::pacing::endorse_epoch(all[n], record)));
+    }
+    return out.dump();
+  }
+};
+
+static void a_stricter_pace_stays_after_a_restart() {
+  const Holders holders;
+  const vouch::pacing::QuorumPolicy policy(holders.dids, 2);
+  const std::string path = (scratch / "pace.json").string();
+  const std::string older = holders.candidate(1, 0.001);
+  const std::string stricter = holders.candidate(2, 0.5);
+  const auto keeper = [&] {
+    vouch::pacing::PaceKeeper out(policy, holders.keys);
+    out.store(std::make_shared<vouch::FileLimitStore>(path));
+    return out;
+  };
+  const auto first = keeper().new_keeper().accept({stricter});
+  CHECK(first.allowed);
+  CHECK(first.changed);
+
+  const auto replayed = keeper().accept({older});
+  CHECK(!replayed.changed);
+  CHECK(replayed.stored_pace_json.find("\"paceLambda\":0.5") != std::string::npos);
+
+  // A newer, slower epoch with one endorsement copied over the other.
+  Json forged = Json::parse(holders.candidate(3, 0.0001));
+  Json copied = forged.at("endorsements").as_list()[1];
+  copied.set("proof", forged.at("endorsements").as_list()[0].at("proof"));
+  Json endorsements = Json::array();
+  endorsements.push(forged.at("endorsements").as_list()[0]);
+  endorsements.push(copied);
+  forged.set("endorsements", endorsements);
+  const auto refused = keeper().accept({forged.dump()});
+  CHECK(!refused.changed);
+  CHECK(refused.stored_pace_json.find("\"paceLambda\":0.5") != std::string::npos);
+
+  vouch::pacing::PaceKeeper down(policy, holders.keys);
+  down.store(std::make_shared<Down>());
+  CHECK(!down.accept({stricter}).allowed);
+}
+
+static void the_pacing_sums_come_from_the_core() {
+  using namespace vouch::pacing;
+  CHECK(half_life_seconds(0.0) == std::numeric_limits<double>::infinity());
+  CHECK(half_life_seconds(0.001) > 0);
+  const std::vector<Tensor> weights{{"w", {1, 2, 3, 4}}};
+  CHECK(identifier_for(weights) == derive_weight_identifier(canonical_tensor_digest(weights)));
+  CHECK_THROWS(pace_epoch("{}"));
+  CHECK_THROWS(pace_epoch("not json"));
+}
+
+// -- reputation --------------------------------------------------------------------
+
+// Every member `want` names is in `got`; numbers agree within 1e-12.
+static bool holds(const Json& want, const Json& got) {
+  const std::string a = want.dump(), b = got.dump();
+  if (a == b) return true;
+  if (a[0] == '{') {
+    if (b[0] != '{') return false;
+    for (const std::string& name : want.names()) {
+      const Json* found = got.find(name);
+      if (found == nullptr || !holds(want.at(name), *found)) return false;
+    }
+    return true;
+  }
+  if (a[0] == '[') {
+    if (b[0] != '[' || want.as_list().size() != got.as_list().size()) return false;
+    for (size_t i = 0; i < want.as_list().size(); i++) {
+      if (!holds(want.as_list()[i], got.as_list()[i])) return false;
+    }
+    return true;
+  }
+  if (a[0] == '-' || std::isdigit(static_cast<unsigned char>(a[0]))) {
+    return (b[0] == '-' || std::isdigit(static_cast<unsigned char>(b[0]))) &&
+           std::abs(want.as_number() - got.as_number()) <= 1e-12;
+  }
+  return false;
+}
+
+static void the_shared_reputation_vectors_hold() {
+  std::map<std::string, vouch::MemoryLimitStore> stores;
+  int cases = 0;
+  const Json vector = vector_of("reputation/vector.json");
+  for (const Json& one : vector.at("cases").as_list()) {
+    const Json& request = one.at("request");
+    const std::string fn = request.at("fn").as_text();
+    Json got = Json::object();
+    try {
+      got = one.find("store") ? vouch::limits_detail::run(stores[one.at("store").as_text()], fn, request)
+                              : vouch::limits_detail::rule(fn, request);
+    } catch (const vouch::VouchError& e) {
+      got.set("error", Json::text(e.what()));
+    }
+    if (!holds(one.at("expect"), got)) {
+      std::cerr << "FAIL reputation " << one.at("name").as_text() << ": " << got.dump() << "\n";
+      failures++;
+    }
+    cases++;
+  }
+  CHECK(cases > 0);
+}
+
+static void a_score_and_a_ledger_work() {
+  namespace rep = vouch::reputation;
+  const vouch::Agent bank = vouch::Agent::create(), agent = vouch::Agent::create();
+  const std::string path = (scratch / "scores.json").string();
+  const auto engine = [&] {
+    rep::ReputationEngine out;
+    out.store(std::make_shared<vouch::FileLimitStore>(path));
+    return out;
+  };
+  const double before = engine().get_score(agent.did()).score;
+  CHECK(engine().record_success(agent.did()).score > before);
+  CHECK(engine().get_score(agent.did()).total_actions == 1);
+  rep::ReputationEngine down;
+  down.store(std::make_shared<Down>());
+  CHECK_THROWS(down.get_score(agent.did()));
+
+  const std::string key = multikey_of(bank.did());
+  Json params = Json::object();
+  params.set("agent", Json::text(agent.did()));
+  params.set("interactionId", Json::text("i-1"));
+  params.set("action", Json::text("pay"));
+  params.set("result", Json::text("success"));
+  const std::string receipt = rep::build_state_receipt(bank, params.dump());
+  CHECK(rep::verify_state_receipt(receipt, key).allowed);
+  CHECK(!rep::verify_state_receipt(receipt, multikey_of(agent.did())).allowed);
+
+  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
+    if (did != bank.did()) return std::nullopt;
+    return key;
+  });
+  CHECK(ledger.append(receipt));
+  CHECK(!ledger.append(receipt));
+  CHECK_THROWS(ledger.append("{}"));
+  CHECK(ledger.count(agent.did()) == 1);
+  CHECK(ledger.root(agent.did()).has_value());
+  const std::string snapshot = ledger.snapshot(bank, agent.did());
+  CHECK(rep::verify_reputation_credential(snapshot, key, agent.did()).allowed);
+  rep::ReputationPolicy strict;
+  // High stakes also ask for a compliance score, which this agent has none of.
+  CHECK(!rep::evaluate_reputation(snapshot, key, rep::policy_for_stakes("high"), agent.did()).allowed);
+  CHECK(rep::evaluate_reputation(snapshot, key, strict, agent.did()).allowed);
+  CHECK(rep::evaluate_computed_reputation(ledger.score(agent.did()), strict, agent.did()).allowed);
+
+  const std::string dispute = rep::build_dispute(agent, receipt, "it did not happen");
+  // The digest is the one the core puts in a dispute.
+  CHECK(Json::parse(dispute).at("credentialSubject").at("receipt").at("digest").as_text() ==
+        rep::receipt_digest(receipt));
+  const std::string upheld = rep::build_dispute_resolution(bank, dispute, true);
+  CHECK(ledger.apply_resolution(upheld, key));
+  CHECK(ledger.count(agent.did()) == 0);
+}
+
+// -- the governor ------------------------------------------------------------------
+
+namespace gov = vouch::governor;
+using Clock = std::chrono::system_clock::time_point;
+
+static vouch::RecordSigner person(const Json& vector, const char* name) {
+  const Json& one = vector.at("people").at(name);
+  const std::string did = one.at("did").as_text();
+  const std::string hex = one.at("seed").as_text();
+  std::vector<uint8_t> seed;
+  for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+    seed.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+  }
+  Json ask = Json::object();
+  ask.set("text", Json::text(multikey_of(did)));
+  const Json read = vouch::guard_detail::ask_core(vouch_identity_rules, "publicKey", std::move(ask));
+  return vouch::RecordSigner(did, read.at("publicKey").as_text(),
+                             [b64 = vouch::detail::base64_encode(seed)](const std::string& input) {
+                               char* err = nullptr;
+                               return vouch::detail::take(
+                                   vouch_ed25519_sign(b64.c_str(), input.c_str(), &err), err);
+                             });
+}
+
+// A guard whose clock the test moves.
+static vouch::Guard guard_at(vouch::Policy policy, std::shared_ptr<Clock> now) {
+  vouch::GuardOptions options;
+  options.clock = [now] { return *now; };
+  options.audit = vouch::Audit::off();
+  options.log = [](const std::string&) {};
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  return vouch::Guard(std::move(policy), std::move(options));
+}
+
+static vouch::Policy bank_policy(const Json& vector) {
+  Json params = Json::object();
+  params.set("owner", Json::text(person(vector, "owner").did()));
+  params.set("target", Json::text("bank-tool"));
+  Json& tools = params.set("tools", Json::object());
+  tools.set("send_email", Json::text("routine"));
+  tools.set("transfer", Json::text("routine"));
+  return gov::tool_policy(params.dump());
+}
+
+static void the_task_cases_of_the_shared_vector_hold() {
+  const Json vector = vector_of("governor/vector.json");
+  for (const Json& one : vector.at("task").as_list()) {
+    const auto now = std::make_shared<Clock>(std::chrono::system_clock::now());
+    gov::TaskGrantGuard check(guard_at(bank_policy(vector), now), person(vector, "governor").did());
+    if (one.find("maxTaskSeconds")) {
+      check.max_task_seconds(static_cast<int64_t>(one.at("maxTaskSeconds").as_number()));
+    }
+    if (const Json* amounts = one.find("amounts")) {
+      for (const std::string& tool : amounts->names()) check.amount(tool, amounts->at(tool).as_text());
+    }
+    if (const Json* epochs = one.find("epochs")) {
+      check.epochs([epochs = *epochs](const std::string& did) -> std::optional<uint64_t> {
+        const Json* found = epochs.find(did);
+        if (found == nullptr || found->is_null()) return std::nullopt;
+        return static_cast<uint64_t>(found->as_number());  // false throws: no answer
+      });
+    }
+    for (const Json& step : one.at("steps").as_list()) {
+      *now = at_time(step.at("now").as_text());
+      const vouch::Decision got = check.check(step.at("credential").as_text(), step.at("tool").as_text(),
+                                              step.at("arguments").as_text());
+      const Json& want = step.at("expect");
+      bool same = got.allowed() == want.at("allowed").as_boolean();
+      if (!got.allowed()) {
+        same = same && got.reason() == member(want, "reason");
+        if (!member(want, "detail").empty()) same = same && got.detail() == member(want, "detail");
+      }
+      if (!same) {
+        std::cerr << "FAIL task " << one.at("name").as_text() << ": " << got.reason() << " / " << got.detail()
+                  << " / " << got.note() << "\n";
+        failures++;
+      }
+    }
+  }
+}
+
+static std::string canonical(const Json& value) {
+  char* err = nullptr;
+  return vouch::detail::take(vouch_canonicalize(value.dump().c_str(), &err), err);
+}
+
+static void compiling_signing_and_checking_a_task() {
+  const Json vector = vector_of("governor/vector.json");
+  const Json& compile = vector.at("compile");
+  const std::string when = compile.at("request").at("now").as_text();
+  const auto governor = person(vector, "governor");
+  const auto worker = person(vector, "worker");
+  Json params = Json::object();
+  for (const std::string& name : compile.at("request").names()) {
+    if (name != "governor" && name != "now") params.set(name, compile.at("request").at(name));
+  }
+  const gov::TaskPlan plan = gov::compile_task(governor, params.dump(), at_time(when));
+  CHECK(canonical(Json::parse(plan.sources_json)) == canonical(compile.at("sources")));
+  CHECK(plan.policy_hash == compile.at("policyHash").as_text());
+
+  const auto now = std::make_shared<Clock>(at_time(when));
+  gov::TaskGrantGuard check(guard_at(bank_policy(vector), now), governor.did());
+  const std::string anchors = vector.at("signing").at("call").at("anchors").dump();
+  const std::string arguments = "{\"to_account\": \"LANDLORD-7\", \"amount\": 1200}";
+  gov::CallSigning options;
+  options.now = at_time(when);
+  const auto sign = [&](const std::string& with) {
+    return gov::sign_governed_call(worker, plan.grants.at("transfer"), "transfer", with, "bank-tool", anchors,
+                                   options)
+        .credential;
+  };
+  CHECK_THROWS(sign("{\"to_account\": \"LANDLORD-7\", \"amount\": 1201}"));
+  const std::string call = sign(arguments);
+  CHECK(!check.check(call, "transfer", "{\"to_account\": \"EVE\", \"amount\": 1200}").allowed());
+  const vouch::Decision first = check.check(call, "transfer", arguments);
+  CHECK(first.allowed());
+  CHECK(first.tool() == "transfer" && first.arguments_json() == arguments);
+  CHECK(!check.check(call, "transfer", arguments).allowed());
+  vouch::Decision next = first;
+  for (int used = 0; used < 100 && next.allowed(); used++) next = check.check(sign(arguments), "transfer", arguments);
+  CHECK(!next.allowed());
+  CHECK(next.detail() == "the task grant's calls are used up");
+
+  const Json& signing = vector.at("signing").at("call");
+  gov::CallSigning at_vector;
+  at_vector.now = at_time(signing.at("now").as_text());
+  const gov::GovernedCall made = gov::sign_governed_call(
+      worker, signing.at("grant").is_text() ? signing.at("grant").as_text() : signing.at("grant").dump(),
+      signing.at("tool").as_text(), signing.at("arguments").as_text(), signing.at("target").as_text(), anchors,
+      at_vector);
+  CHECK(canonical(Json::parse(made.credential).at("credentialSubject")) ==
+        canonical(signing.at("credentialSubject")));
+  CHECK(canonical(Json::parse(made.reasoned_action).at("credentialSubject")) ==
+        canonical(signing.at("reasonedSubject")));
+}
+
+static void every_input_of_the_shared_vector_gets_its_level() {
+  const Json vector = vector_of("governor/vector.json");
+  const auto owner = person(vector, "owner");
+  const auto governor = person(vector, "governor");
+  const auto worker = person(vector, "worker");
+  for (const Json& one : vector.at("levels").as_list()) {
+    std::string from = vector.at("compile").at("request").at("now").as_text();
+    if (const Json* signed_one = one.at("request").find("owner_signature")) {
+      from = member(signed_one->at("credential"), "validFrom", from);
+    }
+    const auto now = std::make_shared<Clock>(at_time(from));
+    const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+    gov::InputLevels levels(guard, owner.did());
+    levels.worker_did(worker.did());
+    const std::string got = levels.assign(one.at("request").dump());
+    if (canonical(Json::parse(got)) != canonical(one.at("assignment"))) {
+      std::cerr << "FAIL levels " << one.at("name").as_text() << ": " << got << "\n";
+      failures++;
+    }
+  }
+}
+
+static void an_owner_request_counts_once() {
+  const vouch::Agent owner = vouch::Agent::create(), governor = vouch::Agent::create();
+  const auto now = std::make_shared<Clock>(std::chrono::system_clock::now());
+  const std::string content = "\"pay the rent\"";
+  Json request = Json::object();
+  request.set("owner_policy", Json::text("pay the rent"));
+  request.set("owner_signature", Json::object())
+      .set("credential", Json::parse(gov::sign_owner_request(owner, content, governor.did())));
+  const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+  *now = std::chrono::system_clock::now();
+  const gov::InputLevels levels(guard, owner.did());
+  CHECK(Json::parse(levels.assign(request.dump())).at("denied").dump() == "[]");
+  CHECK(Json::parse(levels.assign(request.dump())).at("denied").dump() != "[]");
+}
+
+// One tool that can also misbehave.
+struct Tool {
+  std::optional<uint64_t> held;
+  std::string mode = "ok";
+  std::vector<uint64_t> published;
+
+  std::vector<uint64_t> take(const std::string& state) {
+    const auto epoch =
+        static_cast<uint64_t>(Json::parse(state).at("credentialSubject").at("authorityEpoch").as_number());
+    published.push_back(epoch);
+    if (mode == "fail") throw std::runtime_error("down");
+    if (mode == "deaf") return {};
+    if (mode != "stuck") held = held ? std::max(*held, epoch) : epoch;
+    if (!held) return {};
+    return {*held};
+  }
+};
+
+// A store a test can copy, put back and wipe.
+struct Kept : vouch::LimitStore {
+  std::map<std::string, std::string> all;
+  std::optional<std::string> read(const std::string& key) override {
+    const auto found = all.find(key);
+    if (found == all.end()) return std::nullopt;
+    return found->second;
+  }
+  bool swap(const std::string& key, const std::optional<std::string>& old, const std::string& value,
+            std::optional<double>) override {
+    if (read(key) != old) return false;
+    all[key] = value;
+    return true;
+  }
+};
+
+static void the_epoch_cases_of_the_shared_vector_hold() {
+  const Json vector = vector_of("governor/vector.json");
+  const auto governor = person(vector, "governor");
+  const std::string worker = person(vector, "worker").did();
+  for (const Json& one : vector.at("epoch").as_list()) {
+    const auto store = std::make_shared<Kept>();
+    Tool tool;
+    std::map<std::string, std::string> saved;
+    const auto open = [&] {
+      auto out = std::make_unique<gov::IssuingEpochs>(
+          governor, [&](const std::string& state) { return tool.take(state); });
+      out->store(store);
+      return out;
+    };
+    auto issuing = open();
+    int at = 0;
+    for (const Json& step : one.at("steps").as_list()) {
+      const std::string op = step.at("op").as_text();
+      if (op == "new") {
+        issuing = open();
+      } else if (op == "mode") {
+        tool.mode = step.at("mode").as_text();
+      } else if (op == "save") {
+        saved = store->all;
+      } else if (op == "restore") {
+        store->all = saved;
+      } else if (op == "wipe") {
+        store->all.clear();
+      } else {
+        const size_t before = tool.published.size();
+        std::optional<uint64_t> epoch;
+        std::string why;
+        try {
+          epoch = op == "start"    ? issuing->start(worker)
+                  : op == "cancel" ? issuing->cancel(worker)
+                                   : issuing->read(worker);
+        } catch (const vouch::VouchError& e) {
+          why = e.what();
+        }
+        Json published = Json::array();
+        for (size_t i = before; i < tool.published.size(); i++) {
+          published.push(Json::integer(static_cast<int64_t>(tool.published[i])));
+        }
+        const std::string stored = store->all.empty() ? "" : store->all.begin()->second;
+        const bool same = epoch.has_value() == step.at("ok").as_boolean() &&
+                          (!epoch || std::to_string(*epoch) == step.at("epoch").dump()) &&
+                          published.dump() == step.at("published").dump() && stored == member(step, "stored");
+        if (!same) {
+          std::cerr << "FAIL epoch " << one.at("name").as_text() << ", step " << at << ": " << why << " published "
+                    << published.dump() << " stored " << stored << "\n";
+          failures++;
+        }
+      }
+      at++;
+    }
+  }
+}
+
+static void a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not() {
+  const vouch::Agent governor = vouch::Agent::create(), other = vouch::Agent::create();
+  const std::string worker = "did:web:worker.example";
+  Json trusted = Json::array();
+  trusted.push(Json::text(governor.did()));
+  const auto tool = std::make_shared<vouch::AuthorityEpochs>(trusted.dump());
+  const std::string path = (scratch / "epochs.json").string();
+  const auto open = [&](const vouch::Agent& signer) {
+    auto out = std::make_unique<gov::IssuingEpochs>(signer, gov::publish_to({tool}));
+    out->store(std::make_shared<vouch::FileLimitStore>(path));
+    return out;
+  };
+  const auto first = open(governor);
+  CHECK(first->start(worker) == 0);
+  CHECK_THROWS(first->start(worker));
+  const auto restarted = open(governor);
+  CHECK(restarted->cancel(worker) == 1);
+  CHECK(restarted->read(worker) == 1);
+  CHECK(tool->epoch(worker) == 1);
+  const auto wrong = open(other);
+  CHECK_THROWS(wrong->start(worker));
+  CHECK_THROWS(wrong->read(worker));
+  CHECK(tool->epoch(worker) == 1);
+  CHECK(tool->publish(gov::end_worker_authority(governor, worker, 1)) == 2);
+  CHECK_THROWS(tool->publish(gov::end_worker_authority(other, worker, 5)));
+}
+
+static void the_decision_record_is_the_shared_one() {
+  const Json vector = vector_of("governor/vector.json");
+  const Json& record = vector.at("record").at("record");
+  CHECK(canonical(Json::parse(gov::build_decision_record(vector.at("record").at("request").dump()))) ==
+        canonical(record));
+  const auto governor = person(vector, "governor");
+  CHECK_THROWS(gov::sign_decision_record(record.dump(), person(vector, "mallory")));
+  const std::string signed_record = gov::sign_decision_record(record.dump(), governor);
+  CHECK(gov::verify_decision_record(signed_record, governor.did()).ok);
+  Json changed = Json::parse(signed_record);
+  changed.set("verdict", Json::text("deny"));
+  CHECK(!gov::verify_decision_record(changed.dump(), governor.did()).ok);
+  vouch::AuditTrail trail((scratch / "trail.jsonl").string());
+  CHECK(!gov::append_decision_record(trail, signed_record).empty());
+}
+
 int main(int, char** argv) {
   std::error_code problem;
   const fs::path here = fs::canonical(argv[0], problem).parent_path();
@@ -208,15 +701,31 @@ int main(int, char** argv) {
   if (made == nullptr) return 2;
   scratch = made;
 
-  try {
-    the_shared_budget_vectors_hold();
-    a_budget_cannot_be_passed();
-    a_total_survives_a_new_store_on_the_same_file();
-    a_store_that_cannot_answer_refuses();
-    spends_at_the_same_time_never_pass_the_limit();
-  } catch (const std::exception& e) {
-    std::cerr << "FAIL: " << e.what() << "\n";
-    failures++;
+  const std::pair<const char*, void (*)()> tests[] = {
+      {"the_shared_budget_vectors_hold", the_shared_budget_vectors_hold},
+      {"a_budget_cannot_be_passed", a_budget_cannot_be_passed},
+      {"a_total_survives_a_new_store_on_the_same_file", a_total_survives_a_new_store_on_the_same_file},
+      {"a_store_that_cannot_answer_refuses", a_store_that_cannot_answer_refuses},
+      {"spends_at_the_same_time_never_pass_the_limit", spends_at_the_same_time_never_pass_the_limit},
+      {"a_stricter_pace_stays_after_a_restart", a_stricter_pace_stays_after_a_restart},
+      {"the_pacing_sums_come_from_the_core", the_pacing_sums_come_from_the_core},
+      {"the_shared_reputation_vectors_hold", the_shared_reputation_vectors_hold},
+      {"a_score_and_a_ledger_work", a_score_and_a_ledger_work},
+      {"the_task_cases_of_the_shared_vector_hold", the_task_cases_of_the_shared_vector_hold},
+      {"compiling_signing_and_checking_a_task", compiling_signing_and_checking_a_task},
+      {"every_input_of_the_shared_vector_gets_its_level", every_input_of_the_shared_vector_gets_its_level},
+      {"an_owner_request_counts_once", an_owner_request_counts_once},
+      {"the_epoch_cases_of_the_shared_vector_hold", the_epoch_cases_of_the_shared_vector_hold},
+      {"a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not", a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not},
+      {"the_decision_record_is_the_shared_one", the_decision_record_is_the_shared_one},
+  };
+  for (const auto& [name, test] : tests) {
+    try {
+      test();
+    } catch (const std::exception& e) {
+      std::cerr << "FAIL " << name << ": " << e.what() << "\n";
+      failures++;
+    }
   }
   fs::remove_all(scratch, problem);
   std::cout << (failures == 0 ? "all limit tests passed" : "limit tests failed") << "\n";
