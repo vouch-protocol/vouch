@@ -1,13 +1,13 @@
 [tool.poetry]
 name = "vouch-api-client"
 version = "0.1.0"
-description = "Typed HTTP client for the Vouch Protocol media server API (sign, verify, audio; vouch media serve), generated from its OpenAPI spec."
+description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 authors = ["Ramprasad Anandam Gaddam <hello@vouch-protocol.com>"]
 license = "Apache-2.0"
 readme = "README.md"
 homepage = "https://vouch-protocol.org"
 repository = "https://github.com/vouch-protocol/vouch"
-keywords = ["vouch", "verifiable-credentials", "api-client", "openapi"]
+keywords = ["vouch-protocol", "ai-agents", "agent-identity", "mcp", "verifiable-credentials", "delegation", "authorization", "did", "robotics"]
 include = ["vouch_api_client/py.typed"]
 
 [tool.poetry.dependencies]

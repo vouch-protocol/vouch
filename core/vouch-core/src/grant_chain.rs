@@ -564,6 +564,45 @@ pub fn is_grant_intent(intent: &Value) -> bool {
         .is_some_and(|d| !d.is_empty())
 }
 
+/// How a refusal of a `*` in a grant starts, in every language and in
+/// `vouch delegate`.
+pub const GRANT_STAR: &str = "* means nothing special in a grant: wildcards belong in policy rules";
+
+/// Why a grant for `resource` would cover less than its maker means, with
+/// the fix, or None. In a grant `*` and `**` are ordinary characters, so a
+/// grant for `reports/**` covers only that text and never `reports/q3`. A
+/// grant already covers everything under its resource: the fix is what stands
+/// before the first `*`, without `.` and `..` parts. A resource that is a
+/// tool's arguments (a JSON object) keeps a `*` in a value as it is.
+pub fn grant_resource_problem(resource: &str) -> Option<String> {
+    if !resource.contains('*') || resource.starts_with('{') {
+        return None;
+    }
+    let segments: Vec<&str> = resource.split('/').collect();
+    let before = segments
+        .iter()
+        .position(|s| s.contains('*'))
+        .unwrap_or(segments.len());
+    let kept: Vec<&str> = segments[..before]
+        .iter()
+        .copied()
+        .filter(|s| *s != "." && *s != "..")
+        .collect();
+    let joined = kept.join("/");
+    let plain = joined.trim_end_matches('/');
+    Some(if plain.is_empty() {
+        format!(
+            "{GRANT_STAR}. A grant covers everything under its resource, so name one: \
+             \"reports\" covers reports/q3"
+        )
+    } else {
+        format!(
+            "{GRANT_STAR}. A grant covers everything under its resource, so grant \
+             \"{plain}\" (for less, name the exact one)"
+        )
+    })
+}
+
 /// The grants a parent stands for, root first.
 ///
 /// A grant chain (an array) is taken as it is. A single grant (an object) is
@@ -1080,6 +1119,8 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// - `bindingFieldsProblem` (`subject`), `chainBindingProblem` (`chain`) ->
 ///   the reason or null;
 /// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
+/// - `grantResourceProblem` (`resource`) -> why a grant for it would hold a
+///   `*`, with the fix, or null;
 /// - `presentedChainProblem` (`credentials`) -> `[index, reason]` or null;
 /// - `parentGrants` (`parent`), `chainLinks` and `checkGrantChain`
 ///   (`grants`, `intent`), `chainCapability` (`grants`, `includeTime`),
@@ -1144,6 +1185,9 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
         "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
         "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),
         "isGrantIntent" => ok(json!(is_grant_intent(arg("intent")))),
+        "grantResourceProblem" => ok(json!(arg("resource")
+            .as_str()
+            .and_then(grant_resource_problem))),
         "presentedChainProblem" => ok(match presented_chain_problem(&list("credentials")) {
             Some((i, reason)) => json!([i, reason]),
             None => Value::Null,

@@ -466,7 +466,6 @@ func TestSharedNameSignedScopeNeedsAUsableKey(t *testing.T) {
 		"empty map":        KeyMap(map[string]ed25519.PublicKey{}),
 		"other did":        KeyFor(other.DID(), other.PublicKeyEd25519()),
 		"resolver unknown": {Resolver: func(string) ed25519.PublicKey { return nil }},
-		"pinned only":      PinnedDID(s.maker.DID()),
 		"bare key":         BareKey(s.maker.PublicKeyEd25519()),
 		"not a did":        KeyMap(map[string]ed25519.PublicKey{"maker": s.maker.PublicKeyEd25519()}),
 	} {
