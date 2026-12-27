@@ -66,7 +66,8 @@ pub mod vitals;
 pub use crate::rules::RuleDecision;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
 pub use calls::{
-    call_resource, sign_tools, CallResourceError, McpSession, SignToolsOptions, SignedTool,
+    call_resource, sign_tools, CallError, CallOptions, CallResourceError, McpSession,
+    SignToolsOptions, SignedTool,
 };
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};

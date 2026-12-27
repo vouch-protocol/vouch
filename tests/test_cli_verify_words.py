@@ -170,7 +170,27 @@ def test_a_star_in_a_grant_is_explained_and_nothing_is_signed(capsys, people, op
     words = [w for pair in given.items() for w in pair]
     code = cli.main(["delegate", "--to", people["a"][0], *words, "--out", "g.json"])
     out = capsys.readouterr()
-    assert code == 1 and "* does not mean everything" in out.err
+    assert code == 1 and "wildcards belong in policy rules" in out.err
+    assert not os.path.exists("g.json")
+
+
+def test_a_star_resource_in_a_grant_prints_the_fix(capsys, people):
+    code = cli.main(
+        [
+            "delegate",
+            "--to",
+            people["a"][0],
+            "--action",
+            "read",
+            "--resource",
+            "reports/**",
+            "--out",
+            "g.json",
+        ]
+    )
+    out = capsys.readouterr()
+    assert code == 1 and "wildcards belong in policy rules" in out.err
+    assert "--resource reports " in out.err
     assert not os.path.exists("g.json")
 
 

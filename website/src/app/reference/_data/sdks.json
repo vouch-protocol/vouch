@@ -437,7 +437,7 @@
             },
             {
               "signature": "public PeerCertificate? PeerCertificate",
-              "summary": "Read each caller's workload from its client certificate (`Call.PeerCertificate`). Then an ID your code passes in never counts."
+              "summary": "Read each caller's workload from its client certificate (`Call.PeerCertificate`). Then an ID your code passes in never counts. It needs `Spiffe`."
             },
             {
               "signature": "public Action<string>? OnSpan",
@@ -4887,7 +4887,7 @@
               "summary": ""
             },
             {
-              "signature": "public static VouchAgent generateDidKeyIdentity()",
+              "signature": "public static AgentIdentity generateDidKeyIdentity()",
               "summary": "A fresh did:key identity."
             },
             {
