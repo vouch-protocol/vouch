@@ -129,10 +129,12 @@ impl PeerCertificate {
             .map_err(|_| failed("svid_malformed"))?
             .as_millis() as i64;
         let chain: Vec<String> = chain.iter().map(|c| STANDARD.encode(c)).collect();
-        let mut answers: Vec<bool> = Vec::new();
+        let mut answers: Vec<Value> = Vec::new();
+        // One look at what was kept, for the whole read: every round asks
+        // the same questions in the same order.
+        let domain_kept = self.kept_certificates();
         // The search asks at most 64 signatures, twice over.
         for _ in 0..=128 {
-            let domain_kept = self.kept_certificates();
             let answer = rules_json(&json!({
                 "fn": "peerId",
                 "bundles": self.bundles,
@@ -143,7 +145,7 @@ impl PeerCertificate {
             }))
             .map_err(|_| failed("svid_malformed"))?;
             if answer["next"] == "verify" {
-                answers.push(self.check(&answer));
+                answers.push(json!({"question": answer["question"], "yes": self.check(&answer)}));
                 continue;
             }
             let Some(id) = answer["spiffeId"].as_str() else {

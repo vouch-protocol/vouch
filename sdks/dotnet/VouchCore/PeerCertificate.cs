@@ -64,12 +64,14 @@ public sealed class PeerCertificate
     {
         ArgumentNullException.ThrowIfNull(chain);
         long now = (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds();
-        var answers = new List<bool>();
+        var answers = new List<(string Question, bool Yes)>();
+        // One look at what was kept, for the whole read: every round asks the
+        // same questions in the same order.
+        string[] kept;
+        lock (_lock) kept = _kept.Values.SelectMany(list => list).ToArray();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++)
         {
-            string[] kept;
-            lock (_lock) kept = _kept.Values.SelectMany(list => list).ToArray();
             JsonElement answer = GuardNative.Parse(GuardNative.GuardRules(GuardNative.Request("peerId", w =>
             {
                 WriteBundles(w);
@@ -77,12 +79,19 @@ public sealed class PeerCertificate
                 w.WriteNumber("nowMs", now);
                 w.WriteTexts("kept", kept);
                 w.WriteStartArray("answers");
-                foreach (bool yes in answers) w.WriteBooleanValue(yes);
+                foreach ((string question, bool yes) in answers)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("question", question);
+                    w.WriteBoolean("yes", yes);
+                    w.WriteEndObject();
+                }
                 w.WriteEndArray();
             })));
             if (answer.Text("next") == "verify")
             {
-                answers.Add(Ask(answer));
+                // Each answer names the question it answers.
+                answers.Add((answer.Text("question") ?? "", Ask(answer)));
                 continue;
             }
             string id = answer.Text("spiffeId") ?? throw new PeerCertificateException(answer.Text("reason") ?? "svid_untrusted");

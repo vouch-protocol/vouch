@@ -15,13 +15,16 @@
 //! This module reads no file, clock or network, and it does no RSA or ECDSA.
 //! The host hands over the time and answers "did this key sign these bytes"
 //! (Ed25519 is checked here). Every round starts again from the certificates
-//! with all the answers so far, so the last round decides alone.
+//! with all the answers so far, so the last round decides alone. Each answer
+//! names the question it answers, so an answer that lands on another question
+//! refuses the certificate.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::der::{self, element, Tlv};
 use crate::error::{CoreError, Result};
@@ -43,6 +46,8 @@ const MAX_BETWEEN: usize = 32;
 const MAX_SIGNATURE_CHECKS: usize = 64;
 /// The most certificates a chain or a bundle may hold.
 const MAX_CERTIFICATES: usize = 64;
+/// The most remembered certificates one read looks at.
+const MAX_KEPT: usize = 256;
 
 const SEQUENCE: u8 = 0x30;
 const BOOLEAN: u8 = 0x01;
@@ -491,11 +496,38 @@ struct Ask {
     signature: Vec<u8>,
 }
 
+impl Ask {
+    /// The name of this question: SHA-256 over each part, each after its
+    /// length.
+    fn name(&self) -> String {
+        let mut hash = Sha256::new();
+        for part in [
+            self.algorithm.as_bytes(),
+            &self.public_key,
+            &self.message,
+            &self.signature,
+        ] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+/// One answer of the host: the question it answers, and whether the key
+/// signed.
+struct Answer {
+    question: String,
+    yes: bool,
+}
+
 enum Stop {
     /// The search goes no further until the host answers.
     Ask(Box<Ask>),
     /// No path.
     None,
+    /// An answer is for another question.
+    Mismatch,
 }
 
 /// The raw key inside an Ed25519 SubjectPublicKeyInfo.
@@ -515,7 +547,7 @@ fn ed25519_key(spki: &[u8]) -> Option<[u8; 32]> {
 struct Search<'a> {
     certs: &'a [Cert],
     roots: &'a [Cert],
-    answers: &'a [bool],
+    answers: &'a [Answer],
     /// Answers used, in the order the questions came up.
     used: usize,
     /// What was answered for each (signed, signer) pair of this run.
@@ -549,19 +581,19 @@ impl<'a> Search<'a> {
                 _ => false,
             }
         } else {
+            let ask = Ask {
+                algorithm: below.algorithm,
+                public_key: signer.spki.clone(),
+                message: below.tbs.clone(),
+                signature: below.signature.clone(),
+            };
             match self.answers.get(self.used) {
-                Some(&yes) => {
+                Some(answer) if answer.question == ask.name() => {
                     self.used += 1;
-                    yes
+                    answer.yes
                 }
-                None => {
-                    return Err(Stop::Ask(Box::new(Ask {
-                        algorithm: below.algorithm,
-                        public_key: signer.spki.clone(),
-                        message: below.tbs.clone(),
-                        signature: below.signature.clone(),
-                    })))
-                }
+                Some(_) => return Err(Stop::Mismatch),
+                None => return Err(Stop::Ask(Box::new(ask))),
             }
         };
         self.known.push((pair.0, pair.1, yes));
@@ -696,14 +728,16 @@ fn refused(reason: &str) -> Value {
 
 /// `{"fn": "peerId", "chain": the client's certificates, leaf first,
 /// "bundles": {trust domain: certificates}, "nowMs": milliseconds since 1970,
-/// "kept": certificates seen on an earlier checked path, "answers": [true |
-/// false, ...]}`. Certificates are PEM text or base64 DER.
+/// "kept": certificates seen on an earlier checked path, "answers":
+/// [{"question": ..., "yes": true | false}, ...]}`. Certificates are PEM text
+/// or base64 DER.
 ///
 /// To `{"next": "done", "spiffeId": "spiffe://...", "kept": [...]}`, or
 /// `{"next": "done", "spiffeId": null, "reason": "svid_..."}`, or
-/// `{"next": "verify", "algorithm": "ecdsa-sha256", "publicKey": base64 SPKI,
-/// "message": base64, "signature": base64}`: the host checks the signature and
-/// asks again with every answer so far.
+/// `{"next": "verify", "question": name, "algorithm": "ecdsa-sha256",
+/// "publicKey": base64 SPKI, "message": base64, "signature": base64}`: the host
+/// checks the signature and asks again with every answer so far, each with the
+/// `question` it answers. An answer for another question refuses.
 ///
 /// With only `"bundles"` it checks them and says `{"next": "done", "ok":
 /// true}`, so a broken bundle stops a server at start.
@@ -723,13 +757,19 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
         .get("nowMs")
         .and_then(Value::as_i64)
         .ok_or_else(|| bad("\"nowMs\" must be a whole number"))?;
-    let answers: Vec<bool> = match members.get("answers") {
+    let answers: Vec<Answer> = match members.get("answers") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(items)) => items
             .iter()
-            .map(Value::as_bool)
+            .map(|item| {
+                let members = item.as_object().filter(|m| m.len() == 2)?;
+                Some(Answer {
+                    question: members.get("question")?.as_str()?.to_string(),
+                    yes: members.get("yes")?.as_bool()?,
+                })
+            })
             .collect::<Option<_>>()
-            .ok_or_else(|| bad("\"answers\" must be true or false"))?,
+            .ok_or_else(|| bad("each answer must be {\"question\", \"yes\": true or false}"))?,
         Some(_) => return Err(bad("\"answers\" must be a list")),
     };
     let Some(mut certs) = read_certificates(chain) else {
@@ -750,10 +790,16 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
         return Ok(refused(REASON_TRUST_DOMAIN));
     };
     let alone = certs.len() == 1;
-    let kept = match members.get("kept") {
-        Some(Value::Array(items)) if alone && !items.is_empty() => {
-            read_certificates(&Value::Array(items.clone())).unwrap_or_default()
-        }
+    // Each remembered certificate on its own: one that cannot be read, or
+    // one past the limit, is left out and the others still count.
+    let kept: Vec<Cert> = match members.get("kept") {
+        Some(Value::Array(items)) if alone => items
+            .iter()
+            .take(MAX_KEPT)
+            .filter_map(Value::as_str)
+            .filter_map(|text| STANDARD.decode(text.trim()).ok())
+            .filter_map(|der| parse(&der))
+            .collect(),
         _ => Vec::new(),
     };
     // A first search with the chain as sent; a resumed TLS session shows the
@@ -787,12 +833,14 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
             Err(Stop::Ask(ask)) => {
                 return Ok(json!({
                     "next": "verify",
+                    "question": ask.name(),
                     "algorithm": ask.algorithm,
                     "publicKey": STANDARD.encode(&ask.public_key),
                     "message": STANDARD.encode(&ask.message),
                     "signature": STANDARD.encode(&ask.signature),
                 }));
             }
+            Err(Stop::Mismatch) => return Ok(refused(REASON_UNTRUSTED)),
             Err(Stop::None) => {
                 if tries == 1 && !kept.is_empty() {
                     tries += 1;

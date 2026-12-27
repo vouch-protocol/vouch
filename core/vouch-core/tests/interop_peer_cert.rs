@@ -21,7 +21,7 @@ fn read(path: &str) -> Value {
 
 /// Ask until done, answering each question with `yes`.
 fn peer_id(request: Value, yes: bool) -> (Value, usize) {
-    let mut answers: Vec<bool> = Vec::new();
+    let mut answers: Vec<Value> = Vec::new();
     loop {
         let mut request = request.clone();
         request["fn"] = "peerId".into();
@@ -30,7 +30,7 @@ fn peer_id(request: Value, yes: bool) -> (Value, usize) {
         if answer["next"] != "verify" {
             return (answer, answers.len());
         }
-        answers.push(yes);
+        answers.push(json!({"question": answer["question"], "yes": yes}));
         assert!(answers.len() <= 64, "the search must end");
     }
 }
@@ -138,4 +138,50 @@ fn a_setup_mistake_is_an_error_and_no_certificate_is_a_refusal() {
             rules(json!({"fn": "peerId", "bundles": bundles, "chain": chain, "nowMs": 0})).unwrap();
         assert_eq!(answer["reason"], "svid_malformed", "{chain}");
     }
+}
+
+/// An answer counts only for the question it names. One that lands on another
+/// question, because the host asked about other certificates in between or
+/// mixed up its answers, refuses the certificate.
+#[test]
+fn an_answer_for_another_question_refuses() {
+    let vector = read("svid-chains.json");
+    let now = now_ms(vector["now"].as_str().unwrap());
+    let domain = vector["trustDomain"].as_str().unwrap();
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "intermediate")
+        .unwrap();
+    let request = |answers: Value| {
+        vouch_core::guard::rules_json(&json!({
+            "fn": "peerId",
+            "chain": case["chain"],
+            "bundles": { domain: case["bundle"] },
+            "nowMs": now,
+            "answers": answers,
+        }))
+    };
+    let first = request(json!([])).unwrap();
+    assert_eq!(first["next"], "verify");
+    let question = first["question"].as_str().unwrap();
+    assert_eq!(question.len(), 64);
+    // The right question goes on to the next one.
+    let second = request(json!([{"question": question, "yes": true}])).unwrap();
+    assert_eq!(second["next"], "verify", "{second}");
+    assert_ne!(second["question"], first["question"]);
+    // Another question's name, or the two answers swapped, refuse.
+    let other = "0".repeat(64);
+    let answer = request(json!([{"question": other, "yes": true}])).unwrap();
+    assert_eq!(answer["reason"], "svid_untrusted", "{answer}");
+    let swapped = json!([
+        {"question": second["question"], "yes": true},
+        {"question": question, "yes": true},
+    ]);
+    let answer = request(swapped).unwrap();
+    assert_eq!(answer["reason"], "svid_untrusted", "{answer}");
+    // A bare yes is no answer.
+    assert!(request(json!([true])).is_err());
+    assert!(request(json!([{"question": question, "yes": true, "more": 1}])).is_err());
 }

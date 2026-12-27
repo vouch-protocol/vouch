@@ -1315,25 +1315,31 @@ class PeerCertificate {
         certificates.push(Json::text(guard_detail::base64_bytes(one)));
       }
     }
-    std::vector<bool> answers;
+    // One look at what was kept, for the whole read: every round asks the
+    // same questions in the same order.
+    Json kept = Json::array();
+    {
+      std::lock_guard<std::mutex> hold(lock_);
+      for (const auto& [domain, list] : kept_) {
+        for (const std::string& one : list) kept.push(Json::text(one));
+      }
+    }
+    Json answers = Json::array();
     // The search asks at most 64 signatures, twice over.
     for (int round = 0; round <= 128; ++round) {
       Json request = Json::object();
       request.set("bundles", bundles_);
       request.set("chain", certificates);
       request.set("nowMs", Json::integer(static_cast<int64_t>(now_ms)));
-      Json& kept = request.set("kept", Json::array());
-      {
-        std::lock_guard<std::mutex> hold(lock_);
-        for (const auto& [domain, list] : kept_) {
-          for (const std::string& one : list) kept.push(Json::text(one));
-        }
-      }
-      Json& said = request.set("answers", Json::array());
-      for (const bool yes : answers) said.push(Json::boolean(yes));
+      request.set("kept", kept);
+      request.set("answers", answers);
       const Json answer = guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
       if (answer.at("next").as_text_or_empty() == "verify") {
-        answers.push_back(check(answer));
+        // Each answer names the question it answers.
+        Json one = Json::object();
+        one.set("question", answer.at("question"));
+        one.set("yes", Json::boolean(check(answer)));
+        answers.push(std::move(one));
         continue;
       }
       if (answer.at("spiffeId").is_null()) {

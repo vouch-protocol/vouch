@@ -90,6 +90,9 @@ public final class PeerCertificate {
             certificates.add(Base64.getEncoder().encodeToString(one == null ? new byte[0] : one));
         }
         List<Object> answers = new ArrayList<>();
+        // One look at what was kept, for the whole read: every round asks the
+        // same questions in the same order.
+        List<Object> kept = keptCertificates();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++) {
             Map<String, Object> request = new LinkedHashMap<>();
@@ -97,11 +100,15 @@ public final class PeerCertificate {
             request.put("bundles", bundles);
             request.put("chain", certificates);
             request.put("nowMs", at.toEpochMilli());
-            request.put("kept", keptCertificates());
+            request.put("kept", kept);
             request.put("answers", answers);
             Map<String, Object> answer = GuardNative.ask(core::guardRules, request);
             if ("verify".equals(answer.get("next"))) {
-                answers.add(ask(answer));
+                // Each answer names the question it answers.
+                Map<String, Object> one = new LinkedHashMap<>();
+                one.put("question", answer.get("question"));
+                one.put("yes", ask(answer));
+                answers.add(one);
                 continue;
             }
             Object id = answer.get("spiffeId");

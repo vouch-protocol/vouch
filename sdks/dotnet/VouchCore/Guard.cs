@@ -453,7 +453,9 @@ public sealed class Guard
         => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(Input(credential, w => call.Write(w, PeerOf(call))), call.LivePass, call.Consume, default);
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, default);
         }, Plain(call));
 
     /// <summary>
@@ -466,7 +468,8 @@ public sealed class Guard
         {
             ArgumentNullException.ThrowIfNull(call);
             ArgumentNullException.ThrowIfNull(amount);
-            return Decide(Input(credential, w => call.Write(w, PeerOf(call), withAmount: false)), call.LivePass, call.Consume, default, amount);
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer, withAmount: false)), call.LivePass, call.Consume, default, amount);
         }, Plain(call));
 
     /// <summary>

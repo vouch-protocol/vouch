@@ -63,17 +63,24 @@ public final class PeerCertificate: @unchecked Sendable {
         let millis = (at.timeIntervalSince1970 * 1000).rounded(.down)
         guard millis.isFinite, abs(millis) < 9e15 else { throw PeerCertificateError(reason: "svid_unavailable") }
         var answers: [Json] = []
+        // One look at what was kept, for the whole read: every round asks the
+        // same questions in the same order.
+        let kept = keptCertificates()
         // The search asks at most 64 signatures, twice over.
         for _ in 0...128 {
             let answer = try core.askGuard([
                 Json.Member("fn", .string("peerId")), Json.Member("bundles", bundles),
                 Json.Member("chain", .array(chain.map { .string($0.base64EncodedString()) })),
                 Json.Member("nowMs", .number(String(Int64(millis)))),
-                Json.Member("kept", .array(keptCertificates().map(Json.string))),
+                Json.Member("kept", .array(kept.map(Json.string))),
                 Json.Member("answers", .array(answers)),
             ])
             if answer["next"]?.string == "verify" {
-                answers.append(.bool(ask(answer)))
+                // Each answer names the question it answers.
+                answers.append(.object([
+                    Json.Member("question", answer["question"] ?? .null),
+                    Json.Member("yes", .bool(ask(answer))),
+                ]))
                 continue
             }
             guard let id = answer["spiffeId"]?.string else {
