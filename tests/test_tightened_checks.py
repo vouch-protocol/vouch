@@ -2,7 +2,7 @@
 The checks tightened in this release, through the public Python API: the
 fields every credential must carry, delegation chains that loop back, spend
 caps, required suites on the credential and on its status lists, an empty
-list of trusted roots, session-voucher quorums and proof times, and the
+list of trusted roots, live-pass quorums and proof times, and the
 secret-bearing calls of the native extension.
 """
 
@@ -21,14 +21,14 @@ import vouch
 from vouch import _core
 from vouch.credential import (
     VOUCH_CONTEXT_V1,
-    build_session_voucher,
+    build_live_pass,
     build_vouch_credential,
-    sign_session_voucher,
+    sign_live_pass,
 )
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.delegation.grants import chain_links
 from vouch.did import web as did_web
-from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.heartbeat.live_pass import verify_live_pass
 from vouch.status import list as status_list_module
 from vouch.status.authority import FreshnessRule, evaluate_authority_freshness
 from vouch.status.list import StatusList, build_status_list_entry
@@ -529,17 +529,17 @@ def test_a_trusted_root_map_with_an_unreadable_key_is_refused_when_built(bad):
 
 
 # ---------------------------------------------------------------------------
-# Session vouchers
+# Live passes
 # ---------------------------------------------------------------------------
 
 T0 = datetime(2026, 12, 2, 6, 0, 0, tzinfo=timezone.utc)
 AT = T0 + timedelta(seconds=5)
 
 
-def _voucher(subject, issuers):
-    return build_session_voucher(
+def _live_pass(subject, issuers):
+    return build_live_pass(
         subject_did=subject,
-        validator_dids=list(issuers),
+        vitals_dids=list(issuers),
         decay_lambda=0.0,
         initial_trust=1.0,
         max_ttl_seconds=60,
@@ -549,22 +549,22 @@ def _voucher(subject, issuers):
     )
 
 
-def test_a_quorum_larger_than_the_named_validators_is_refused():
+def test_a_quorum_larger_than_the_named_vitals_is_refused():
     from vouch.guard._freshness import REASON_NO_SESSION, _session_refusal
 
     agent, a, b = _signer(), _signer(), _signer()
-    v = sign_session_voucher(_voucher(agent.did, [a.did, b.did]), a, co_sign=True)
-    v = sign_session_voucher(v, b, co_sign=True)
+    v = sign_live_pass(_live_pass(agent.did, [a.did, b.did]), a, co_sign=True)
+    v = sign_live_pass(v, b, co_sign=True)
     keys = {a.did: a.did, b.did: b.did}
     tier = SimpleNamespace(require_session=True, trust_threshold=0.5)
 
     def refusal(quorum):
         return _session_refusal(
             tier=tier,
-            voucher=v,
+            live_pass=v,
             issuer=agent.did,
             issuer_key=None,
-            validator_keys=keys,
+            vitals_keys=keys,
             quorum=quorum,
             now=AT,
             clock_skew=30,
@@ -591,16 +591,16 @@ def _signed_with_proof_fields(unsigned, priv, did, **fields):
     return dict(unsigned, proof=proof)
 
 
-def test_a_voucher_proof_past_its_expiry_or_with_unreadable_times_is_refused():
-    priv, validator = _did_key()
+def test_a_live_pass_proof_past_its_expiry_or_with_unreadable_times_is_refused():
+    priv, vitals = _did_key()
     agent = _signer()
-    unsigned = _voucher(agent.did, [validator])
-    fresh = _signed_with_proof_fields(unsigned, priv, validator, expires="2026-12-02T06:01:00Z")
-    assert verify_session_voucher(fresh, validator, at_time=AT, clock_skew_seconds=0)[0]
-    expired = _signed_with_proof_fields(unsigned, priv, validator, expires="2026-12-02T06:00:01Z")
-    assert verify_session_voucher(expired, validator, at_time=AT, clock_skew_seconds=0)[0] is False
-    unreadable = _signed_with_proof_fields(unsigned, priv, validator, created="yesterday")
-    assert verify_session_voucher(unreadable, validator, at_time=AT)[0] is False
+    unsigned = _live_pass(agent.did, [vitals])
+    fresh = _signed_with_proof_fields(unsigned, priv, vitals, expires="2026-12-02T06:01:00Z")
+    assert verify_live_pass(fresh, vitals, at_time=AT, clock_skew_seconds=0)[0]
+    expired = _signed_with_proof_fields(unsigned, priv, vitals, expires="2026-12-02T06:00:01Z")
+    assert verify_live_pass(expired, vitals, at_time=AT, clock_skew_seconds=0)[0] is False
+    unreadable = _signed_with_proof_fields(unsigned, priv, vitals, created="yesterday")
+    assert verify_live_pass(unreadable, vitals, at_time=AT)[0] is False
 
 
 # ---------------------------------------------------------------------------
@@ -622,7 +622,7 @@ def test_the_authority_freshness_reader_refuses_a_flag_that_is_not_a_boolean(fla
     with pytest.raises(ValueError, match="must be true or false"):
         evaluate_authority_freshness(
             tier="critical",
-            voucher_epoch=1,
+            live_pass_epoch=1,
             last_seen_epoch=5,
             policy={"critical": FreshnessRule(enforce_epoch=flag, require_live_cosign=True)},
         )

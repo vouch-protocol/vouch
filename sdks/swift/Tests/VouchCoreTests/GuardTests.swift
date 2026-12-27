@@ -175,8 +175,8 @@ final class GuardTests: XCTestCase {
         for amount in [Double.nan, .infinity, -.infinity] {
             assertNotUsable(try gate([Self.mark()]).check("{}", Call("pay", "x", amount: amount)), "\(amount)")
         }
-        for voucher in ["", "{", "{} {}", #"{"a":1,"a":2}"#] {
-            assertNotUsable(try gate([Self.mark()]).check("{}", Call("pay", "x", sessionVoucher: voucher)), voucher)
+        for livePass in ["", "{", "{} {}", #"{"a":1,"a":2}"#] {
+            assertNotUsable(try gate([Self.mark()]).check("{}", Call("pay", "x", livePass: livePass)), livePass)
         }
         let errors: [(Error, String)] = [
             (CoreError.Core(message: "params.name must be text"), "params.name must be text"),
@@ -426,11 +426,11 @@ final class GuardTests: XCTestCase {
     }
 
     func testAuthorityPulseAndEpochsTakeTheirForms() throws {
-        var voucher: String?
+        var livePass: String?
         let sources = Guard.sources(
             nil, nil, nil,
             { did, given in
-                voucher = given
+                livePass = given
                 return did == "did:key:zNone" ? nil : #"{"lastSeenEpoch":{"by":{"did:web:a.example":3}}}"#
             },
             { did in did == "did:key:zNone" ? nil : Date(timeIntervalSince1970: 1_796_119_260.25) },
@@ -444,16 +444,16 @@ final class GuardTests: XCTestCase {
                 #"{"by":{"did:web:a.example":3}}"#,
             ])
         XCTAssertEqual(try answers("did:key:zNone"), ["null", #"{"at":null}"#, #"{"by":{}}"#])
-        XCTAssertEqual(voucher, "V")
+        XCTAssertEqual(livePass, "V")
         XCTAssertThrowsError(try Guard.sources(nil, nil, nil, { _, _ in #"{"a":1,"a":2}"# })[0].find("x", nil))
 
-        // The voucher of the call reaches the function.
+        // The live pass of the call reaches the function.
         let wants = #"{"next":"fetch","fetch":{"authority":["did:key:zA"],"epochs":["did:key:zA"]}}"#
         let gate = try gate([wants, Self.mark()], sources: sources)
-        XCTAssertTrue(gate.check("{}", Call("read", "x", sessionVoucher: #" {"a": 1} "#)).allowed)
-        XCTAssertEqual(voucher, #"{"a":1}"#)
+        XCTAssertTrue(gate.check("{}", Call("read", "x", livePass: #" {"a": 1} "#)).allowed)
+        XCTAssertEqual(livePass, #"{"a":1}"#)
         XCTAssertTrue(try self.gate([wants, Self.mark()], sources: sources).check("{}", call).allowed)
-        XCTAssertNil(voucher)
+        XCTAssertNil(livePass)
     }
 
     // MARK: Guarded functions and tool calls

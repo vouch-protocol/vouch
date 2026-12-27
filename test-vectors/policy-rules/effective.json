@@ -75,7 +75,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -182,7 +182,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -204,7 +204,7 @@
   },
   {
    "name": "everything is written",
-   "policy": "{\"$schema\":\"https://vouch-protocol.com/schemas/vouch-policy.json\",\"version\":1,\"description\":\"Everything written\",\"target\":\"files\",\"trust\":{\"issuers\":[\"did:web:agent.example\"],\"keys\":{\"did:web:pinned.example\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"},\"roots\":[\"did:web:company.example\"],\"acceptDelegates\":false,\"allowAnyIssuer\":true},\"credential\":{\"maxLifetime\":\"10m\",\"maxPresentationLifetime\":\"7d\",\"clockSkew\":\"0s\",\"requirePostQuantum\":true,\"requireSuites\":[\"mldsa44-jcs-2024\",\"eddsa-jcs-2022\"],\"maxBytes\":4096},\"checks\":{\"revocation\":false,\"chain\":\"required\",\"requireResource\":false,\"revokedList\":\"lists/revoked.json\"},\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\",\"id\":\"one\",\"target\":\"mail\",\"tier\":\"critical\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"authorityEpochMaxStep\":3,\"tiers\":{\"routine\":{\"statusMaxAge\":\"2h\",\"requireSession\":true,\"trustThreshold\":0.25,\"authority\":{\"enforceEpoch\":true,\"requireLiveCosign\":true},\"intentSealMaxAge\":\"90s\"}}},\"network\":{\"replayStore\":\"memory\",\"didResolution\":false,\"fetchHosts\":[\"Agent.Example\",\"status.example:8443\"],\"fetchBudget\":\"5s\",\"allowedHosts\":[\"api.example:8000\"],\"allowedOrigins\":[\"https://App.example\"],\"workers\":3,\"maxPending\":10,\"maxPendingPerHost\":2},\"heartbeat\":{\"trustedValidators\":[\"did:web:one.example\",\"did:web:two.example\"],\"quorum\":2,\"client\":{\"validator\":\"https://one.example/beat\",\"interval\":\"30s\"},\"validator\":{\"agents\":[\"did:web:agent.example\"],\"acceptAnyDidKey\":true,\"interval\":\"20s\",\"maxMissed\":5,\"voucherValidity\":\"40s\",\"requireAudience\":false,\"quorumMembers\":[\"did:web:one.example\",\"did:web:two.example\"],\"initialTrust\":0.5,\"decayLambda\":0.5,\"maxTtl\":\"2h\",\"scope\":[\"read\",\"write\"],\"maxRequestAge\":\"10s\",\"requireActionLeafHashes\":false}},\"signing\":{\"defaultValidity\":\"1m\",\"maxValidity\":\"2m\",\"hybrid\":true,\"consent\":\"always\",\"allowAnyAction\":true,\"allowGrants\":true},\"robotics\":{\"maxInputBytes\":1048576,\"maxItems\":10000}}",
+   "policy": "{\"$schema\":\"https://vouch-protocol.com/schemas/vouch-policy.json\",\"version\":1,\"description\":\"Everything written\",\"target\":\"files\",\"trust\":{\"issuers\":[\"did:web:agent.example\"],\"keys\":{\"did:web:pinned.example\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"},\"roots\":[\"did:web:company.example\"],\"acceptDelegates\":false,\"allowAnyIssuer\":true},\"credential\":{\"maxLifetime\":\"10m\",\"maxPresentationLifetime\":\"7d\",\"clockSkew\":\"0s\",\"requirePostQuantum\":true,\"requireSuites\":[\"mldsa44-jcs-2024\",\"eddsa-jcs-2022\"],\"maxBytes\":4096},\"checks\":{\"revocation\":false,\"chain\":\"required\",\"requireResource\":false,\"revokedList\":\"lists/revoked.json\"},\"rules\":[{\"did\":\"did:web:agent.example\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\",\"id\":\"one\",\"target\":\"mail\",\"tier\":\"critical\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"authorityEpochMaxStep\":3,\"tiers\":{\"routine\":{\"statusMaxAge\":\"2h\",\"requireSession\":true,\"trustThreshold\":0.25,\"authority\":{\"enforceEpoch\":true,\"requireLiveCosign\":true},\"intentSealMaxAge\":\"90s\"}}},\"network\":{\"replayStore\":\"memory\",\"didResolution\":false,\"fetchHosts\":[\"Agent.Example\",\"status.example:8443\"],\"fetchBudget\":\"5s\",\"allowedHosts\":[\"api.example:8000\"],\"allowedOrigins\":[\"https://App.example\"],\"workers\":3,\"maxPending\":10,\"maxPendingPerHost\":2},\"heartbeat\":{\"vitals\":[\"did:web:one.example\",\"did:web:two.example\"],\"quorum\":2,\"client\":{\"vitals\":\"https://one.example/beat\",\"interval\":\"30s\"},\"vitalsService\":{\"agents\":[\"did:web:agent.example\"],\"acceptAnyDidKey\":true,\"interval\":\"20s\",\"maxMissed\":5,\"livePassValidity\":\"40s\",\"requireAudience\":false,\"quorumMembers\":[\"did:web:one.example\",\"did:web:two.example\"],\"initialTrust\":0.5,\"decayLambda\":0.5,\"maxTtl\":\"2h\",\"scope\":[\"read\",\"write\"],\"maxRequestAge\":\"10s\",\"requireActionLeafHashes\":false}},\"signing\":{\"defaultValidity\":\"1m\",\"maxValidity\":\"2m\",\"hybrid\":true,\"consent\":\"always\",\"allowAnyAction\":true,\"allowGrants\":true},\"robotics\":{\"maxInputBytes\":1048576,\"maxItems\":10000}}",
    "replayStoreEnv": null,
    "effective": {
     "version": 1,
@@ -308,23 +308,23 @@
      "maxPendingPerHost": 2
     },
     "heartbeat": {
-     "trustedValidators": [
+     "vitals": [
       "did:web:one.example",
       "did:web:two.example"
      ],
      "quorum": 2,
      "client": {
-      "validator": "https://one.example/beat",
+      "vitals": "https://one.example/beat",
       "interval": "30s"
      },
-     "validator": {
+     "vitalsService": {
       "agents": [
        "did:web:agent.example"
       ],
       "acceptAnyDidKey": true,
       "interval": "20s",
       "maxMissed": 5,
-      "voucherValidity": "40s",
+      "livePassValidity": "40s",
       "requireAudience": false,
       "quorumMembers": [
        "did:web:one.example",
@@ -429,7 +429,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -528,7 +528,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -653,7 +653,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -783,7 +783,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -902,7 +902,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -997,7 +997,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1092,7 +1092,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1188,7 +1188,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1297,7 +1297,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1390,7 +1390,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1483,7 +1483,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1576,7 +1576,7 @@
      "maxPendingPerHost": 1
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1669,7 +1669,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1767,7 +1767,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1860,7 +1860,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -1881,8 +1881,8 @@
    }
   },
   {
-   "name": "an empty heartbeat.validator turns it on",
-   "policy": "{\"version\":1,\"heartbeat\":{\"validator\":{}}}",
+   "name": "an empty heartbeat.vitalsService turns it on",
+   "policy": "{\"version\":1,\"heartbeat\":{\"vitalsService\":{}}}",
    "replayStoreEnv": null,
    "effective": {
     "version": 1,
@@ -1953,17 +1953,17 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
      },
-     "validator": {
+     "vitalsService": {
       "agents": [],
       "acceptAnyDidKey": false,
       "interval": "1m",
       "maxMissed": 2,
-      "voucherValidity": "2m",
+      "livePassValidity": "2m",
       "requireAudience": true,
       "quorumMembers": [],
       "initialTrust": 1.0,
@@ -2063,7 +2063,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -2156,7 +2156,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"
@@ -2249,7 +2249,7 @@
      "maxPendingPerHost": 4
     },
     "heartbeat": {
-     "trustedValidators": [],
+     "vitals": [],
      "quorum": 1,
      "client": {
       "interval": "1m"

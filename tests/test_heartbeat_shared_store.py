@@ -1,4 +1,4 @@
-"""Heartbeat validators that share one session store, each with its own settings.
+"""Heartbeat vitals services that share one session store, each with its own settings.
 
 The store keeps a quiet session for the longest idle time any of them asks
 for, whatever order they were built in. So a heartbeat replayed into a quiet
@@ -17,7 +17,7 @@ import pytest
 from vouch import Signer, generate_identity
 from vouch.crypto import multikey
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator, MemoryHeartbeatStore
+from vouch.heartbeat.vitals import HeartbeatVitals, MemoryHeartbeatStore
 
 T0 = datetime(2026, 11, 10, 17, 0, 0, tzinfo=timezone.utc)
 
@@ -38,11 +38,11 @@ def _agent() -> Signer:
     )
 
 
-def _validator(store, clock, skew: int, **kwargs) -> HeartbeatValidator:
+def _vitals(store, clock, skew: int, **kwargs) -> HeartbeatVitals:
     settings = {"interval_seconds": 1, "max_missed_intervals": 3}
     settings.update(kwargs)
-    return HeartbeatValidator(
-        validator_did="did:web:v.example",
+    return HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         max_clock_skew_seconds=skew,
         store=store,
@@ -52,11 +52,11 @@ def _validator(store, clock, skew: int, **kwargs) -> HeartbeatValidator:
 
 def _build(order: str, store, clock):
     if order == "strict-first":
-        strict = _validator(store, clock, 0)
-        lenient = _validator(store, clock, 120)
+        strict = _vitals(store, clock, 0)
+        lenient = _vitals(store, clock, 120)
     else:
-        lenient = _validator(store, clock, 120)
-        strict = _validator(store, clock, 0)
+        lenient = _vitals(store, clock, 120)
+        strict = _vitals(store, clock, 0)
     return strict, lenient
 
 
@@ -86,7 +86,7 @@ def test_replayed_heartbeat_is_refused_whatever_the_build_order(order, later):
 
 
 @pytest.mark.parametrize("order", ["strict-first", "lenient-first"])
-def test_replay_into_the_strict_validator_is_refused_too(order):
+def test_replay_into_the_strict_vitals_is_refused_too(order):
     store = MemoryHeartbeatStore()
     clock = _Clock(T0)
     strict, lenient = _build(order, store, clock)
@@ -125,8 +125,8 @@ def test_a_heartbeat_from_another_key_is_refused():
 def test_times_given_to_the_store_are_kept_as_given():
     store = MemoryHeartbeatStore(idle_seconds=50.0, evict_idle_seconds=40.0)
     clock = _Clock(T0)
-    _validator(store, clock, 0)
-    _validator(store, clock, 120)
+    _vitals(store, clock, 0)
+    _vitals(store, clock, 120)
     assert store._idle == 50.0
     assert store._evict_idle == 40.0
 
@@ -141,8 +141,8 @@ def test_a_shorter_time_never_lowers_a_longer_one():
     assert store._evict_idle == 200.0
 
 
-def test_one_validator_alone_is_unchanged():
+def test_one_vitals_alone_is_unchanged():
     store = MemoryHeartbeatStore()
-    v = _validator(store, _Clock(T0), 30)
+    v = _vitals(store, _Clock(T0), 30)
     assert store._idle == v.session_idle_seconds()
     assert store._evict_idle == v.session_evict_seconds()

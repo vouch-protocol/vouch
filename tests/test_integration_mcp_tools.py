@@ -630,13 +630,13 @@ def test_check_action_allows_and_denies(server_with_identity, tmp_path):
         server._use_policy(None)
 
 
-def test_check_trust_passes_a_fresh_voucher(server_with_identity):
+def test_check_trust_passes_a_fresh_live_pass(server_with_identity):
     server, _ = server_with_identity
-    voucher = server.create_session("calendar", valid_seconds=3600)
-    # A brand-new voucher's trust is ~1.0, comfortably above 0.5.
-    assert server.check_trust(voucher, threshold=0.5).startswith("ALLOW")
+    live_pass = server.create_session("calendar", valid_seconds=3600)
+    # A brand-new live pass's trust is ~1.0, comfortably above 0.5.
+    assert server.check_trust(live_pass, threshold=0.5).startswith("ALLOW")
     # No trust can exceed the initial 1.0, so a threshold above it must deny.
-    assert server.check_trust(voucher, threshold=1.5).startswith("DENY")
+    assert server.check_trust(live_pass, threshold=1.5).startswith("DENY")
 
 
 def test_authority_state_roundtrips_through_build_and_verify(server_with_identity):
@@ -663,16 +663,16 @@ def test_authority_state_rejects_a_foreign_key(server_with_identity):
 
 def test_check_authority_freshness_denies_a_stale_epoch(server_with_identity):
     server, _ = server_with_identity
-    # The authority bumped its epoch to 7; a voucher minted under 5 is stale, so
+    # The authority bumped its epoch to 7; a live pass minted under 5 is stale, so
     # a sensitive action is refused even though its time-decay trust still passes.
-    out = server.check_authority_freshness(tier="sensitive", voucher_epoch=5, last_seen_epoch=7)
+    out = server.check_authority_freshness(tier="sensitive", live_pass_epoch=5, last_seen_epoch=7)
     assert out.startswith("DENY")
-    assert "authority_epoch_stale:seen=7,voucher=5" in out
+    assert "authority_epoch_stale:seen=7,live_pass=5" in out
 
 
 def test_check_authority_freshness_allows_a_current_epoch(server_with_identity):
     server, _ = server_with_identity
-    out = server.check_authority_freshness(tier="sensitive", voucher_epoch=7, last_seen_epoch=7)
+    out = server.check_authority_freshness(tier="sensitive", live_pass_epoch=7, last_seen_epoch=7)
     assert out.startswith("ALLOW")
     # A routine action never consults authority state at all.
     assert server.check_authority_freshness(tier="routine").startswith("ALLOW")
@@ -680,12 +680,12 @@ def test_check_authority_freshness_allows_a_current_epoch(server_with_identity):
 
 def test_check_authority_freshness_critical_needs_a_live_cosign(server_with_identity):
     server, _ = server_with_identity
-    denied = server.check_authority_freshness(tier="critical", voucher_epoch=7, last_seen_epoch=7)
+    denied = server.check_authority_freshness(tier="critical", live_pass_epoch=7, last_seen_epoch=7)
     assert denied.startswith("DENY")
     assert "live_cosign_required" in denied
 
     allowed = server.check_authority_freshness(
-        tier="critical", voucher_epoch=7, last_seen_epoch=7, live_cosign_ok=True
+        tier="critical", live_pass_epoch=7, last_seen_epoch=7, live_cosign_ok=True
     )
     assert allowed.startswith("ALLOW")
 
@@ -693,7 +693,7 @@ def test_check_authority_freshness_critical_needs_a_live_cosign(server_with_iden
 def test_check_authority_freshness_denies_a_suspended_authority(server_with_identity):
     server, _ = server_with_identity
     out = server.check_authority_freshness(
-        tier="sensitive", voucher_epoch=7, last_seen_epoch=7, current_status="suspended"
+        tier="sensitive", live_pass_epoch=7, last_seen_epoch=7, current_status="suspended"
     )
     assert out.startswith("DENY")
     assert "authority_status_not_active:status=suspended" in out

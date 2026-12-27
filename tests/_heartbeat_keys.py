@@ -2,7 +2,7 @@
 
 Heartbeat requests must be signed by their subject. Tests that predate signed
 heartbeats keep their subject DIDs; this gives each DID a fresh in-memory key
-for the test run, and a resolver a validator can use to find it. The keys are
+for the test run, and a resolver a vitals service can use to find it. The keys are
 generated in-process and never written anywhere.
 """
 

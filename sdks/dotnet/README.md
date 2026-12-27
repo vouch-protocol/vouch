@@ -95,7 +95,7 @@ gate.Unrevoke("did:key:z6Mk...");                     // let it in again
 
 ## Trust data
 
-`StatusList`, `Attenuation`, `SessionVoucher`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, session vouchers, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
+`StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
 ## Names shared with the other SDKs
 

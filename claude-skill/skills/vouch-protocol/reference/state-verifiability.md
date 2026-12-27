@@ -5,16 +5,60 @@ right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
-heartbeat. A validator (a service you run or trust) checks each heartbeat and
-hands back a short-lived SessionVoucher: a signed note that says "this agent
-checked in just now and looked fine". Trust in that note fades over time, so the
+heartbeat. A vitals service (a service you run or trust, with an identity of
+its own) checks the agent's vital signs in each heartbeat and hands back a
+short-lived live pass: a signed note that says "this agent checked in just now,
+is still alive and is still itself". Trust in that pass fades over time, so the
 agent has to keep checking in.
 
-Think of an office building. A guard checks your badge at the front door. Then
-you sign in again at each floor, and the sign-in from an hour ago no longer
-counts.
+Think of a visitor badge that must be stamped again at the front desk every
+minute. The desk is the vitals service, and the stamp is the live pass. The
+guard at each door only looks at the badge.
 
-It's built on top of the credential layer and uses the SessionVoucher credential
+## The short way (release 4.5.0 or later)
+
+```python
+from vouch import Agent, Call, Vitals
+
+agent = Agent(persist=False)
+vitals = Vitals(Agent(persist=False))   # the vitals service has an identity of its own
+
+live_pass = vitals.check(agent.heartbeat(to=vitals.did))
+call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
+
+# For an agent that keeps running: a timer, and the latest pass.
+agent.start_heartbeats(to="https://vitals.example.com", every=60)
+call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
+agent.stop_heartbeats()
+```
+
+- `agent.heartbeat(to=...)` makes and signs the next heartbeat. The agent keeps
+  one session, so each heartbeat follows the one before it. Name several
+  vitals services at once with `to=[did_a, did_b]`. `retry=True` resends the last one.
+- `vitals.check(...)` returns the signed live pass, or raises
+  `HeartbeatRefused` with the reason in plain words (`e.reasons` holds the codes).
+- A vitals service refuses a heartbeat from its own DID or its own key
+  (`subject_is_vitals`), and `agent.heartbeat(to=agent.did)` is refused too:
+  an agent can never vouch for itself.
+- `HeartbeatSession(agent)` takes the agent alone. A signer of another DID is
+  refused with: "This heartbeat session is for <agent DID>, but the signer given
+  is <other DID>. A heartbeat must be signed by the agent it reports on. Pass the
+  agent alone: HeartbeatSession(agent)."
+- A guard's policy names the vitals services it trusts:
+  `"heartbeat": {"vitals": ["did:web:vitals.example.com"]}`. The settings of a
+  vitals service you run go in `heartbeat.vitalsService`, and `vouch vitals`
+  runs one.
+- The live pass travels in `Call(live_pass=...)`, the `Vouch-Live-Pass` HTTP
+  header, or the MCP `_meta` key `com.vouch-protocol/live-pass`.
+
+| | Vitals service | Guard |
+|---|---|---|
+| It asks | "Are you still alive, and still you?" | "May you do this?" |
+| Where it runs | Beside the agent's owner, or as a shared service (`vouch vitals`) | At the door of the tool, server or database |
+| What comes in | A heartbeat, every minute or so | One call, with its signed credential |
+| What goes out | A live pass, good for about 2 minutes | Allowed, or refused with a reason |
+
+It's built on top of the credential layer and uses the LivePass credential
 format.
 
 These modules ship in the Python SDK. You can use them on their own or together:
@@ -24,27 +68,27 @@ These modules ship in the Python SDK. You can use them on their own or together:
 - `vouch.heartbeat.behavioral` - per-interval signal collection
 - `vouch.heartbeat.canary` - commit/reveal chain (silent-failure detection)
 - `vouch.crypto.merkle` - Merkle tree primitives
-- `vouch.heartbeat.session`, `.scheduler`, `.validator` - the renewal protocol: `HeartbeatSession`, `HeartbeatScheduler`, `HeartbeatValidator`
-- `vouch.heartbeat.voucher` - checking a SessionVoucher, from one validator or a quorum
-- `vouch.heartbeat.quorum` - M-of-N validator federation
+- `vouch.heartbeat.session`, `.scheduler`, `.vitals` - the renewal protocol: `HeartbeatSession`, `HeartbeatScheduler`, `HeartbeatVitals`
+- `vouch.heartbeat.live_pass` - checking a LivePass, from one vitals service or a quorum
+- `vouch.heartbeat.quorum` - M-of-N vitals service federation
 - `vouch.heartbeat.lineage` - session lineage and proofs of a copied key
 
-`HeartbeatSession`, `HeartbeatScheduler`, `HeartbeatValidator`,
-`verify_session_voucher` and `evaluate_trust` can also be imported from `vouch`
+`HeartbeatSession`, `HeartbeatScheduler`, `HeartbeatVitals`,
+`verify_live_pass` and `evaluate_trust` can also be imported from `vouch`
 itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
-The heartbeat runtime (sending heartbeats and running a validator) is in
-Python. TypeScript and Go check what it produces, such as session vouchers.
+The heartbeat runtime (sending heartbeats and running a vitals service) is in
+Python. TypeScript and Go check what it produces, such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
 
 ## Trust Entropy decay
 
-A SessionVoucher's trust fades over time, so an old voucher counts for less than
+A LivePass's trust fades over time, so an old live pass counts for less than
 a fresh one.
 
-The voucher carries `initialTrust` (where trust starts) and `decayLambda` (how
+The live pass carries `initialTrust` (where trust starts) and `decayLambda` (how
 fast it fades). The agent's effective trust drops exponentially:
 
 ```
@@ -60,14 +104,14 @@ from vouch.heartbeat.trust import (
 )
 from datetime import datetime, timezone
 
-# session_voucher: a SessionVoucher a validator issued for this agent
-trust = compute_trust_at(session_voucher, at_time=datetime.now(timezone.utc))
+# live_pass: a LivePass a vitals service issued for this agent
+trust = compute_trust_at(live_pass, at_time=datetime.now(timezone.utc))
 
-if check_trust_threshold(session_voucher, TRUST_THRESHOLD_HIGH_STAKES):
+if check_trust_threshold(live_pass, TRUST_THRESHOLD_HIGH_STAKES):
     allow_financial_transaction()
-elif check_trust_threshold(session_voucher, TRUST_THRESHOLD_MEDIUM_STAKES):
+elif check_trust_threshold(live_pass, TRUST_THRESHOLD_MEDIUM_STAKES):
     allow_phi_read()
-elif check_trust_threshold(session_voucher, TRUST_THRESHOLD_LOW_STAKES):
+elif check_trust_threshold(live_pass, TRUST_THRESHOLD_LOW_STAKES):
     allow_status_query()
 else:
     reject_action()
@@ -83,7 +127,7 @@ notice right away.
 
 **The problem.** Time decay tells you how long ago trust was set up. That's not
 enough for a treasury or trading agent. Its mandate can be suspended seconds
-after a perfectly good SessionVoucher was issued. The voucher's trust is still
+after a perfectly good LivePass was issued. The live pass's trust is still
 well above the threshold, and the revocation cache may not refresh for minutes.
 
 **The fix.** Authority Freshness closes that gap. It treats a change in the
@@ -103,9 +147,9 @@ freshness(action) = f(elapsed_time, authority_state_version, consequence)
 3. The state is about one agent. Its subject is the agent's DID.
 4. The agent carries the state beside each heartbeat, and the heartbeat signs its
    digest.
-5. A validator that trusts the authority (a DID bound to one key) verifies the
+5. A vitals service that trusts the authority (a DID bound to one key) verifies the
    state. It records the state's digest, epoch, status and issuer in the
-   SessionVoucher, all four. It never uses an epoch the agent reports on its own.
+   LivePass, all four. It never uses an epoch the agent reports on its own.
 
 A state counts only when it verifies under the key of the DID it names as its
 issuer.
@@ -115,7 +159,7 @@ The verifier checks the state attached to the call itself (`authority_state=`,
 `last_seen_authority_epoch`.
 
 **The collapse rule.** Some actions need fresh authority, depending on their
-consequence tier. For those, a voucher whose `authorityEpoch` is lower than the
+consequence tier. For those, a live pass whose `authorityEpoch` is lower than the
 highest epoch the verifier has verified for that authority is rejected. That
 holds even when its time-decay trust still passes. Epochs are whole numbers from
 0 to 2^53 - 1.
@@ -166,7 +210,7 @@ the call names the tier it's made under. Each tier sets:
 - what the authority check demands (`authority.enforceEpoch`,
   `authority.requireLiveCosign`)
 
-The validators you trust go in `heartbeat.trustedValidators`, with
+The vitals services you trust go in `heartbeat.vitals`, with
 `heartbeat.quorum` for how many must agree.
 
 **The authority source.** What the verifier knows about the authority right now
@@ -177,25 +221,25 @@ with `trusted_authorities`).
 (new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
-from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatVitals, generate_identity
 from vouch.guard import AuthorityFacts
-from vouch.credential import sign_session_voucher
+from vouch.credential import sign_live_pass
 from vouch.status.authority import sign_authority_state, verify_authority_state
 
 agent = AgentIdentity(persist=False)
-validator_key = Signer.from_keypair(generate_identity())
+vitals_key = Signer.from_keypair(generate_identity())
 authority = Signer.from_keypair(generate_identity())
 
 # The authority issues the agent's state at epoch 5. The agent carries it in its
-# heartbeats; the validator trusts the authority and records it in the voucher.
+# heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-validator = HeartbeatValidator(validator_did=validator_key.did,
+vitals = HeartbeatVitals(vitals_did=vitals_key.did,
                                trusted_authorities=[authority.did])
 session = HeartbeatSession(
-    subject_did=agent.did, signer=agent.signer, audience=validator_key.did, authority_state=state5
+    subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
-result = validator.validate(session.build_request().to_dict())
-voucher = sign_session_voucher(result.session_voucher, validator_key)
+result = vitals.validate(session.build_request().to_dict())
+live_pass = sign_live_pass(result.live_pass, vitals_key)
 
 # The authority has since moved to epoch 6. The verifier verifies that state itself.
 state6 = sign_authority_state(authority, authority_epoch=6, subject_did=agent.did)
@@ -207,10 +251,10 @@ policy = {
     "target": "invoice:42",
     "trust": {"issuers": [agent.did]},
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
-    "heartbeat": {"trustedValidators": [validator_key.did]},
+    "heartbeat": {"vitals": [vitals_key.did]},
 }
 
-def authority_now(issuer, voucher):
+def authority_now(issuer, live_pass):
     # What this verifier knows right now, from the state it verified.
     return AuthorityFacts(last_seen_epoch=passport.authority_epoch,
                           current_status=passport.status)
@@ -219,24 +263,24 @@ guard = Guard(policy, authority_source=authority_now)
 credential = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 decision = guard.check(
     credential,
-    Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher),
+    Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass),
 )
 
-print(decision.allowed)   # False: the voucher records epoch 5, the verifier has seen 6
+print(decision.allowed)   # False: the live pass records epoch 5, the verifier has seen 6
 print(decision.reason)    # authority not fresh
-print(decision.note)      # authority_epoch_stale:seen=6,voucher=5
+print(decision.note)      # authority_epoch_stale:seen=6,live_pass=5
 print(decision.detail)
 
-# The attached form: the state travels with the call and must match the voucher.
+# The attached form: the state travels with the call and must match the live pass.
 guard2 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
     state=state5, trusted_authorities=[authority.did], last_seen_epoch=6))
 c2 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
-d2 = guard2.check(c2, Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher))
+d2 = guard2.check(c2, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d2.allowed, d2.reason, d2.note)
 guard3 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
     state=state5, trusted_authorities=[authority.did], last_seen_epoch=5))
 c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
-d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher))
+d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d3.allowed, d3.reason)
 ```
 
@@ -253,8 +297,8 @@ The same credential passes a guard once. A second check of it is refused with
 - `verify_authority_state` checks that the proof was made by the authority named
   as the issuer, for the assertion purpose, and that the status and epoch are
   well formed. Every language binding applies the same checks.
-- Before it uses the voucher's trust value, the guard also verifies the voucher's
-  proof (against the trusted validators), its validity window, and that its
+- Before it uses the live pass's trust value, the guard also verifies the live pass's
+  proof (against the trusted vitals services), its validity window, and that its
   subject is the caller.
 
 **Thresholds.** The threshold follows the tier unless the policy changes it: 0.5
@@ -264,14 +308,14 @@ for `routine`, 0.75 for `sensitive`, 0.9 for `critical`. The default tier is
 To require a live session on a tier, set
 `"freshness": {"tiers": {"sensitive": {"requireSession": true}}}`. Then:
 
-- a call that carries no voucher is refused with `no live session`
-- a voucher whose trust has faded below the tier's `trustThreshold` is refused
+- a call that carries no live pass is refused with `no live session`
+- a live pass whose trust has faded below the tier's `trustThreshold` is refused
   with `trust below threshold`
 
 **Reason codes.** The reason codes in the note are the same in every language
 binding, so an audit log reads the same whichever SDK wrote it. A missing epoch
 shows as `?`, and the check fails closed (refuses when unsure), for example
-`authority_epoch_unknown:voucher=?,seen=9`. Every reason code is pinned by the
+`authority_epoch_unknown:live_pass=?,seen=9`. Every reason code is pinned by the
 shared interop vector at `test-vectors/authority-state/`.
 
 **Where it runs.** It's in the Rust core and in Python, TypeScript, Go and WASM,
@@ -288,7 +332,7 @@ On an epoch outside that range:
 - The WASM `evaluateAuthorityFreshness` throws.
 - The Python function raises `ValueError`.
 
-A guard doesn't raise. A voucher epoch outside the range is refused with
+A guard doesn't raise. A live pass epoch outside the range is refused with
 `authority not fresh` and the note `authority_epoch_unknown`.
 
 ### Freshness is part of the policy
@@ -304,7 +348,7 @@ How fresh a caller's authority must be is set in the `freshness` section of
 
 `freshness.defaultTier` sets the tier a call gets when it names none.
 `freshness.authorityEpochMaxStep` limits how far one state may jump the epoch.
-The trusted validators are `heartbeat.trustedValidators`.
+The trusted vitals services are `heartbeat.vitals`.
 
 Refusals use the fixed reasons `no live session`, `trust below threshold` and
 `authority not fresh` (all in `vouch.guard.REASONS`). A note says which check
@@ -353,7 +397,7 @@ URIs aren't listed.
 ## Session lineage
 
 Session lineage links each of an agent's sessions to the one before it. That
-lets a validator spot a copied key: two machines with the same key each start a
+lets a vitals service spot a copied key: two machines with the same key each start a
 new session after the same old one.
 
 **How sessions link.**
@@ -368,11 +412,11 @@ new session after the same old one.
 - `vouch init` (and `vouch agent enroll`) create that lineage file together with
   the key, so the agent's first session starts at genesis.
 
-A validator keeps one chain head per agent: the session it opened last.
+A vitals service keeps one chain head per agent: the session it opened last.
 
-**How a validator treats a new session.**
+**How a vitals service treats a new session.**
 
-- A validator that has never seen the agent takes any predecessor.
+- A vitals service that has never seen the agent takes any predecessor.
 - Sending an opening again is a resend, never a conflict.
 - A new session that names the head replaces it. The old session is refused from
   then on (`session_superseded`). The scheduler reports that
@@ -385,13 +429,13 @@ A validator keeps one chain head per agent: the session it opened last.
 - A session that names nothing is refused in enforce mode (`lineage_required`).
 - Both answers carry the head (`lineage_head`: its session and its signed
   opening). The scheduler sends the earlier openings along, on every resend too,
-  so a validator that missed some sessions catches up.
+  so a vitals service that missed some sessions catches up.
 
 **Proof of a copied key.** Two openings signed with the agent's key, in two
 different sessions, that name the same earlier session prove the key is held
 twice.
 
-- The validator freezes the agent for that key (`agent_frozen`) and shows both
+- The vitals service freezes the agent for that key (`agent_frozen`) and shows both
   openings as a proof.
 - Anyone can check it with
   `vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key)`.
@@ -427,7 +471,7 @@ store) with the key, on a disk that survives restarts. Pass
 **If the file is lost.** An agent that loses its file isn't frozen for it:
 
 1. Its next session names nothing.
-2. The validator answers with its head.
+2. The vitals service answers with its head.
 3. The scheduler opens a session that follows that head.
 
 (`session.follow(session_id)` with the head from `GET /lineage/{did}` does the
@@ -435,10 +479,10 @@ same by hand.)
 
 When the head's opening is signed with the agent's key but isn't one the agent
 signed, the scheduler raises `HeartbeatKeyCopySuspected` instead. Another holder
-of the key got to that validator first, so rotate the key.
+of the key got to that vitals service first, so rotate the key.
 
 **Modes.** `--session-lineage` is `report` by default in this release. The
-validator records heads and reports what it would refuse (`warnings` in the
+vitals service records heads and reports what it would refuse (`warnings` in the
 answer), but refuses nothing. Switch to `enforce` once your agents keep a lineage
 store.
 
@@ -462,13 +506,13 @@ Each heartbeat has to prove it follows the one before.
    is refused.
 
 The chain then stays broken until the session is reset (`CanaryVerifier.reset`,
-or `reset_session` on the validator). A later heartbeat with the right reveal
+or `reset_session` on the vitals service). A later heartbeat with the right reveal
 doesn't repair it.
 
 The chain is kept per session.
 
-- A heartbeat that never arrives is caught by the validator's missed-interval
-  limit (`heartbeat.validator.maxMissed`), which lapses the session.
+- A heartbeat that never arrives is caught by the vitals service's missed-interval
+  limit (`heartbeat.vitalsService.maxMissed`), which lapses the session.
 - A heartbeat that arrives with the wrong reveal is caught by the chain.
 
 **Earlier reveals.** Each heartbeat also repeats the reveals of the two heartbeats
@@ -476,14 +520,14 @@ before it (`canaryEarlierReveals`; `HeartbeatSession(earlier_reveals=...)` sets
 how many, up to 16). They were already in earlier heartbeats, so this gives
 nothing new away.
 
-A validator that missed a heartbeat, because it was down or the send to it
+A vitals service that missed a heartbeat, because it was down or the send to it
 failed, checks the chain with them at the next heartbeat. It counts the skipped
-intervals as missed. Missing more than `maxMissed` (`heartbeat.validator`) still
+intervals as missed. Missing more than `maxMissed` (`heartbeat.vitalsService`) still
 lapses the session.
 
-Set `earlier_reveals` at least as high as the validator's `maxMissed`
-(`heartbeat.validator`). Its `GET /healthz` shows it as `max_missed`. If a
-validator missed more heartbeats than the agent sends earlier reveals, it can't
+Set `earlier_reveals` at least as high as the vitals service's `maxMissed`
+(`heartbeat.vitalsService`). Its `GET /healthz` shows it as `max_missed`. If a
+vitals service missed more heartbeats than the agent sends earlier reveals, it can't
 check the chain, so it lapses the session (`missed_heartbeats_unverifiable`).
 
 **Two heartbeats for one interval.** These break the chain too.
@@ -491,25 +535,25 @@ check the chain, so it lapses the session (`missed_heartbeats_unverifiable`).
 - An agent resends a heartbeat with the same content. The scheduler may sign a
   resend again without its audience, and that still counts as the same
   heartbeat.
-- So a second heartbeat with other content, for the interval a validator accepted
+- So a second heartbeat with other content, for the interval a vitals service accepted
   last, means two chains in one session. A second copy of the agent's key is
   sending heartbeats.
 - A heartbeat for an older interval that is dated after the newest one the
-  validator accepted breaks the chain as well. An agent never dates a heartbeat
+  vitals service accepted breaks the chain as well. An agent never dates a heartbeat
   before one it already sent, and only a holder of its key can date one. So this
   catches a copy that fell behind, such as a machine restored from an older
   snapshot.
 - Any other older heartbeat, a replay included, is refused only as out of order
   (`stale_interval_index`).
 
-**Evidence.** A validator that holds a chain broken answers with the heartbeats
+**Evidence.** A vitals service that holds a chain broken answers with the heartbeats
 that broke it (`evidence`: the one it accepted last and the one that conflicted
 with it, each kept when it's 4 KiB or less).
 
 The scheduler checks them. It raises `HeartbeatChainBroken` only when one of them
 verifies under the agent's own key and is a heartbeat the agent never signed. An
 answer it can't check that way raises a plain `HeartbeatError` that names the
-validator.
+vitals service.
 
 ```python
 from vouch.heartbeat.canary import CanaryChain, CanaryVerifier
@@ -530,8 +574,8 @@ verifier.observe(fourth.commitment, fourth.reveal)  # False: the chain stays bro
 ```
 
 Secrets are 32 random bytes. Commitments are the SHA-256 of the secret, multibase
-base64url encoded. A validator keeps one short string per session. With the
-default in-memory store, a validator restart starts every chain again from the
+base64url encoded. A vitals service keeps one short string per session. With the
+default in-memory store, a vitals service restart starts every chain again from the
 agent's next heartbeat.
 
 ## Merkle trees
@@ -567,7 +611,7 @@ RFC 6962 tree shape). So a list of leaves, and the same list with its last leaf
 repeated, have different roots.
 
 `root_from_leaf_hashes` computes a root from leaf hashes directly. That's how a
-validator checks a heartbeat's `actionMerkleRoot`.
+vitals service checks a heartbeat's `actionMerkleRoot`.
 
 Domain separation: leaves are hashed with a `0x00` prefix, internal nodes with a
 `0x01` prefix. That stops the classic second-preimage attack, where an internal
@@ -582,42 +626,42 @@ behavioral digest and the action list in it are what the agent chose to report.
 The first snippet runs the whole loop in one process:
 
 1. the agent builds a heartbeat
-2. a validator accepts it
-3. the validator signs the voucher
+2. a vitals service accepts it
+3. the vitals service signs the live pass
 
 ```python
-from vouch import Signer, HeartbeatSession, HeartbeatValidator
+from vouch import Signer, HeartbeatSession, HeartbeatVitals
 from vouch.identity.root_of_trust import generate_did_key_identity
-from vouch.credential import sign_session_voucher
-from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.credential import sign_live_pass
+from vouch.heartbeat.live_pass import verify_live_pass
 from vouch.heartbeat.trust import compute_trust_at
 
 agent = Signer.from_keypair(generate_did_key_identity())
-validator_key = Signer.from_keypair(generate_did_key_identity())
+vitals_key = Signer.from_keypair(generate_did_key_identity())
 
-validator = HeartbeatValidator(validator_did=validator_key.did)
+vitals = HeartbeatVitals(vitals_did=vitals_key.did)
 session = HeartbeatSession(
     subject_did=agent.did,
     signer=agent,                    # the agent signs every heartbeat
-    audience=validator_key.did,      # the validator this heartbeat is meant for
+    audience=vitals_key.did,      # the vitals service this heartbeat is meant for
     authority_state=None,            # optional: the signed AuthorityState its authority issued
 )
 session.record_action(b"submit_claim:HC-001")
 session.collector.record_api_call("https://api.example.com/orders", tokens=120)
 
-result = validator.validate(session.build_request().to_dict())
+result = vitals.validate(session.build_request().to_dict())
 result.ok                            # True
-voucher = sign_session_voucher(result.session_voucher, validator_key)
+live_pass = sign_live_pass(result.live_pass, vitals_key)
 
-verify_session_voucher(voucher, validator_key.did)   # (True, 'voucher_ok')
-compute_trust_at(voucher)                            # about 0.99 just after issue
+verify_live_pass(live_pass, vitals_key.did)   # (True, 'live_pass_ok')
+compute_trust_at(live_pass)                            # about 0.99 just after issue
 ```
 
-`validator.validate` returns an unsigned SessionVoucher. The validator signs it
-with `sign_session_voucher`. `vouch validator` does that for you.
+`vitals.validate` returns an unsigned LivePass. The vitals service signs it
+with `sign_live_pass`. `vouch vitals` does that for you.
 
-A verifier checks the voucher with `verify_session_voucher` and the validator's
-key before it trusts the trust value. The key can be given as the validator's
+A verifier checks the live pass with `verify_live_pass` and the vitals service's
+key before it trusts the trust value. The key can be given as the vitals service's
 did:key DID, as above.
 
 **Resending.** Send each heartbeat you build before building the next one.
@@ -625,7 +669,7 @@ did:key DID, as above.
 - If a send fails, or the answer is lost, send `session.retry_request()` instead
   of a new heartbeat. It resends the same heartbeat with a fresh time, and the
   canary chain stays intact.
-- The validator answers a resend with the voucher dated from the first
+- The vitals service answers a resend with the live pass dated from the first
   acceptance.
 - It answers each resend once. An exact copy of a resend is a replay and is
   refused.
@@ -637,9 +681,9 @@ clock, and a quorum member refuses a heartbeat dated more than 2 seconds ahead o
 its own.
 
 **Over HTTP.** The agent posts `request.to_dict()` to `POST /heartbeat`. The
-answer is `{"ok": true, "session_voucher": {...}, "reasons": []}`.
+answer is `{"ok": true, "live_pass": {...}, "reasons": []}`.
 
-A heartbeat the validator refuses gets a 4xx answer with the reasons in the same
+A heartbeat the vitals service refuses gets a 4xx answer with the reasons in the same
 shape:
 
 - 422 refused
@@ -657,40 +701,40 @@ import asyncio
 import httpx
 from vouch import Signer, HeartbeatSession, HeartbeatScheduler
 from vouch.identity.root_of_trust import generate_did_key_identity
-from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.heartbeat.live_pass import verify_live_pass
 
 URL = "http://127.0.0.1:8088"
-validator_did = httpx.get(URL + "/healthz").json()["validator"]
+vitals_did = httpx.get(URL + "/healthz").json()["vitals"]
 agent = Signer.from_keypair(generate_did_key_identity())
-session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=validator_did)
+session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=vitals_did)
 
 async def submit(request):
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(URL + "/heartbeat", json=request.to_dict())
         resp.raise_for_status()
-        return resp.json()           # {"ok": true, "session_voucher": {...}, "reasons": []}
+        return resp.json()           # {"ok": true, "live_pass": {...}, "reasons": []}
 
 async def main():
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
     scheduler.start()
     await asyncio.sleep(5)           # ... the agent does its work ...
-    voucher = scheduler.latest_voucher
-    print(verify_session_voucher(voucher, validator_did))   # (True, 'voucher_ok')
+    live_pass = scheduler.latest_live_pass
+    print(verify_live_pass(live_pass, vitals_did))   # (True, 'live_pass_ok')
     await scheduler.stop()
 
 asyncio.run(main())
 ```
 
-**What the scheduler does.** It keeps the voucher from the latest accepted
-heartbeat in `scheduler.latest_voucher`.
+**What the scheduler does.** It keeps the live pass from the latest accepted
+heartbeat in `scheduler.latest_live_pass`.
 
 - After a failed send, it resends the same heartbeat at the next tick. So one
   lost heartbeat doesn't break the chain.
 - If signing fails (a remote signer that times out), the chain stays where it
   was, and the next tick builds the same interval again.
-- After a pause it recovers by itself. Say the computer slept, and the validator
+- After a pause it recovers by itself. Say the computer slept, and the vitals service
   answers that the session lapsed. The scheduler then starts a new session that
-  follows the lapsed one, and the next heartbeat opens it and gets a voucher.
+  follows the lapsed one, and the next heartbeat opens it and gets a live pass.
 - One heartbeat reports up to 10,000 actions. The rest go into the next one.
   Actions that wait are kept as short hashes, and none is dropped. Past 40,000
   waiting, the session logs a warning: record fewer actions, or send heartbeats
@@ -702,35 +746,35 @@ parent's session refuses to work there, and the error says what to do. When both
 processes go on, give the child an identity of its own
 (`vouch.delegation.replica.issue_replica_identity`).
 
-**Naming the validator.** The scheduler also names the validator for you. When
+**Naming the vitals service.** The scheduler also names the vitals service for you. When
 the session has no `audience`:
 
-1. It checks the first voucher it gets back. The voucher must name this agent,
-   and its proof must verify under the key of the one validator that issued it.
-2. Then it names that validator in every heartbeat after it
+1. It checks the first live pass it gets back. The live pass must name this agent,
+   and its proof must verify under the key of the one vitals service that issued it.
+2. Then it names that vitals service in every heartbeat after it
    (`learn_audience=False` turns this off).
 
-- A did:key validator is named after its first answer, because its key comes
+- A did:key vitals service is named after its first answer, because its key comes
   from its DID.
-- A `did:web` validator is named only when you pass `voucher_key_resolver=`, a
-  function from the validator's DID to its key. Without it, set `audience`
+- A `did:web` vitals service is named only when you pass `live_pass_key_resolver=`, a
+  function from the vitals service's DID to its key. Without it, set `audience`
   yourself.
-- If that validator later refuses a heartbeat with `audience_mismatch`, the
+- If that vitals service later refuses a heartbeat with `audience_mismatch`, the
   scheduler drops the name. It sends the same heartbeat again at the next tick,
   signed with no audience, so the canary chain stays whole.
-- A validator refuses a heartbeat that doesn't name it
-  (`heartbeat.validator.requireAudience` in the policy file is on by default). So
-  a copy of a heartbeat meant for one validator gets nothing from another.
-- For a quorum, set `audience` to the list of validators yourself.
+- A vitals service refuses a heartbeat that doesn't name it
+  (`heartbeat.vitalsService.requireAudience` in the policy file is on by default). So
+  a copy of a heartbeat meant for one vitals service gets nothing from another.
+- For a quorum, set `audience` to the list of vitals services yourself.
 
 **Lapses and broken chains.** A session that misses more than
 `max_missed_intervals` lapses, and a broken canary chain latches the session
 (locks it in the refused state). Either way, the session stays refused until an
-operator resets it (`validator.reset_session(did, session_id)`, or `POST /reset`
-on `vouch validator`), however long the agent keeps resending.
+operator resets it (`vitals.reset_session(did, session_id)`, or `POST /reset`
+on `vouch vitals`), however long the agent keeps resending.
 
 The one exception is an agent the operator hasn't listed
-(`heartbeat.validator.agents`, or the store's `exempt`). Its latch is let go a day
+(`heartbeat.vitalsService.agents`, or the store's `exempt`). Its latch is let go a day
 after it happened, or sooner when such latches fill their share of the room (see
 the session limits).
 
@@ -738,12 +782,12 @@ A lapse doesn't stop the agent. The scheduler goes on in a new session that name
 the lapsed one. A broken chain is reported to you instead, because it means a
 second copy of the key is running.
 
-A lapse is caught only while the validator still keeps the session. A session
+A lapse is caught only while the vitals service still keeps the session. A session
 that stays quiet past the idle time (10 intervals, 10 minutes with the defaults)
-ends instead. The validator drops it, and the agent's next heartbeat starts a new
+ends instead. The vitals service drops it, and the agent's next heartbeat starts a new
 session with a fresh chain.
 
-**What `HeartbeatValidator` checks:**
+**What `HeartbeatVitals` checks:**
 
 - the schema
 - the agent's signature
@@ -754,22 +798,22 @@ session with a fresh chain.
 - the canary chain
 - interval-index order
 
-**Self-issued vouchers.** A verifier refuses a self-issued voucher. The voucher's
+**Self-issued live passes.** A verifier refuses a self-issued live pass. The live pass's
 issuer must differ from its subject, and its proof must not verify under the
 agent's own key, whatever DID the proof names. A guard compares the key the
-caller's credential verifies under. `verify_session_voucher` takes it as
+caller's credential verifies under. `verify_live_pass` takes it as
 `subject_public_key` (a did:key subject's key is read from its DID).
 
-**In a guard.** A guard reads the voucher from the call
-(`Call(session_voucher=...)`). It checks it against the validators your policy
-trusts (`heartbeat.trustedValidators`, with `heartbeat.quorum` for how many must
-agree). A tier with `requireSession` set refuses a call that carries no voucher:
-`no live session`, note `voucher_missing`.
+**In a guard.** A guard reads the live pass from the call
+(`Call(live_pass=...)`). It checks it against the vitals services your policy
+trusts (`heartbeat.vitals`, with `heartbeat.quorum` for how many must
+agree). A tier with `requireSession` set refuses a call that carries no live pass:
+`no live session`, note `live_pass_missing`.
 
-### Authority state in a voucher
+### Authority state in a live pass
 
-A voucher records authority state only from a signed AuthorityState the
-validator checked itself.
+A live pass records authority state only from a signed AuthorityState the
+vitals service checked itself.
 
 **How it gets there.**
 
@@ -777,49 +821,49 @@ validator checked itself.
    (`HeartbeatSession(authority_state=...)`).
 2. The heartbeat signs its digest (`authorityStateDigest`), so the state can't be
    swapped on the way.
-3. The validator trusts a list of authorities, each a DID bound to one key
+3. The vitals service trusts a list of authorities, each a DID bound to one key
    (`trusted_authorities=`, or `--trusted-authority DID=KEY` on
-   `vouch validator`).
-4. The voucher then carries `authorityStateDigest`, `authorityEpoch`,
+   `vouch vitals`).
+4. The live pass then carries `authorityStateDigest`, `authorityEpoch`,
    `authorityStatus` and `authorityIssuer`, all four. It ends no later than the
    state does.
 
-**What the validator remembers.** It keeps the highest epoch it verified for each
+**What the vitals service remembers.** It keeps the highest epoch it verified for each
 issuer and agent, also while the agent is quiet.
 
 - It refuses an older state (`authority_state_stale`).
 - Once it has seen a state for an agent, it refuses a heartbeat with none or an
   expired one (`authority_state_missing`).
 - Anyone can hand it a newer state with `POST /authority-state`. A held state
-  that isn't active refuses the agent's vouchers.
+  that isn't active refuses the agent's live passes.
 - `POST /reset` with `{"did": ..., "authority_issuer": "*"}` clears the records
   (logged).
 
 **The agent's own claim.** A heartbeat may still carry `authorityEpoch`, the
-agent's own claim. It never goes into a voucher. A voucher with `authorityEpoch`
-alone (from an older validator) counts as carrying no epoch. Epochs are whole
+agent's own claim. It never goes into a live pass. A live pass with `authorityEpoch`
+alone (from an older vitals service) counts as carrying no epoch. Epochs are whole
 numbers from 0 to 2^53 - 1.
 
 **On the verifier's side.** A verifier checks the state attached to the call
 itself: its guard's authority source returns
 `AuthorityFacts(state=state, trusted_authorities=[...])`. It never takes an epoch
-from a voucher. The guard refuses with `authority not fresh` and a note such as
+from a live pass. The guard refuses with `authority not fresh` and a note such as
 `authority_state_missing`, `authority_state_digest_mismatch` or
 `authority_issuer_untrusted`.
 
-## Running a validator service
+## Running a vitals service
 
-You don't have to write the web handler yourself. `vouch validator` runs one
-validator as a service. It needs `pip install "vouch-protocol[validator]"`.
+You don't have to write the web handler yourself. `vouch vitals` runs one
+vitals service as a service. It needs `pip install "vouch-protocol[vitals]"`.
 
 **1. Write the settings.** They live in the policy file, in the
-`heartbeat.validator` section. Save this as `vouch-policy.json`:
+`heartbeat.vitalsService` section. Save this as `vouch-policy.json`:
 
 ```json
 {
   "version": 1,
   "heartbeat": {
-    "validator": { "agents": ["did:web:agent.example.com"] }
+    "vitalsService": { "agents": ["did:web:agent.example.com"] }
   }
 }
 ```
@@ -828,58 +872,58 @@ validator as a service. It needs `pip install "vouch-protocol[validator]"`.
 `--policy FILE`:
 
 ```bash
-vouch validator --create-identity
+vouch vitals --create-identity
 ```
 
 The agent does the calling. At every interval it sends a signed heartbeat
-(`POST /heartbeat`). The validator answers with a short-lived SessionVoucher
-signed by the validator's own key. Validators don't poll agents.
+(`POST /heartbeat`). The vitals service answers with a short-lived LivePass
+signed by the vitals service's own key. Vitals services don't poll agents.
 
 These are the command-line flags:
 
 | Flag | Default | Notes |
 |---|---|---|
 | `--policy <FILE>` | `VOUCH_POLICY`, else `./vouch-policy.json` | The policy file. `vouch policy check` tells you if it is right |
-| `--did` | the only saved identity | Picks the validator's own identity from the keystore, as the sidecar does |
+| `--did` | the only saved identity | Picks the vitals service's own identity from the keystore, as the sidecar does |
 | `--key <file>` | the keystore | Uses a key file instead (the one Multikey format, see "Pointing a service at a key" in Managing DIDs and Keys) |
 | `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when `VOUCH_KEY_PASSPHRASE` is set |
 | `--dev` | off | Uses a throwaway key. Needs `--did`, as in `--dev --did did:web:localhost` |
-| `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VALIDATOR_HOST`. On this machine only, the validator answers requests whose Host names this machine |
-| `--port` | 8088 | HTTP listen port. Also `VOUCH_VALIDATOR_PORT` |
-| `--data-dir <DIR>` | `~/.vouch/validator` | Where revocations, session lineage (chain heads, freezes and their proofs) and authority records are saved. Each validator needs its own: a folder another running validator holds, one other users can change or that belongs to another user, or one the validator cannot write to is refused at start. Keep it on a local disk: the folder lock does not hold on a network share, and a folder that cannot be locked at all is refused with its own reason. The owner and permission checks run on POSIX systems (Linux, macOS) only. Also `VOUCH_VALIDATOR_DATA_DIR` |
-| `--trusted-authority <DID=KEY>` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
-| `--max-authority-state-seconds` | 3600 | The longest lifetime of an AuthorityState the validator takes |
+| `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VITALS_HOST`. On this machine only, the vitals service answers requests whose Host names this machine |
+| `--port` | 8088 | HTTP listen port. Also `VOUCH_VITALS_PORT` |
+| `--data-dir <DIR>` | `~/.vouch/vitals` | Where revocations, session lineage (chain heads, freezes and their proofs) and authority records are saved. Each vitals service needs its own: a folder another running vitals service holds, one other users can change or that belongs to another user, or one the vitals service cannot write to is refused at start. Keep it on a local disk: the folder lock does not hold on a network share, and a folder that cannot be locked at all is refused with its own reason. The owner and permission checks run on POSIX systems (Linux, macOS) only. Also `VOUCH_VITALS_DATA_DIR` |
+| `--trusted-authority <DID=KEY>` | none | An authority whose AuthorityState the vitals service takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
+| `--max-authority-state-seconds` | 3600 | The longest lifetime of an AuthorityState the vitals service takes |
 | `--session-lineage` | report | `off`, `report` or `enforce` (see Session lineage below). `report` records and reports, refusing nothing |
 | `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session |
 
-The policy file's `heartbeat.validator` section holds the rest:
+The policy file's `heartbeat.vitalsService` section holds the rest:
 
 | Setting | Default | Notes |
 |---|---|---|
-| `agents` | none | The agents the validator accepts, as `did:key` or `did:web` DIDs. Write a `did:web` host that is not plain ASCII in its punycode form (`xn--...`). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, the validator accepts `did:key` agents only, and on an address other machines can reach it refuses to start unless `acceptAnyDidKey` is true |
+| `agents` | none | The agents the vitals service accepts, as `did:key` or `did:web` DIDs. Write a `did:web` host that is not plain ASCII in its punycode form (`xn--...`). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, the vitals service accepts `did:key` agents only, and on an address other machines can reach it refuses to start unless `acceptAnyDidKey` is true |
 | `acceptAnyDidKey` | false | Accept heartbeats from any did:key agent, also on an address other machines can reach |
 | `interval` | 60s | How often the agent is expected to send a heartbeat |
 | `maxMissed` | 2 | Intervals that may be missed before a session lapses. Agents set `earlier_reveals` at least this high |
-| `voucherValidity` | 2m | How long each SessionVoucher lasts. Must be at least `interval` |
-| `requireAudience` | true | Refuse a heartbeat that does not name this validator in its signed `audience` field. A heartbeat that names another validator is always refused. The scheduler names a did:key validator after its first answer, and any other validator only with `voucher_key_resolver` |
-| `quorumMembers` | none | Quorum mode: all the validators of the quorum, this one included (see Validator Quorum below) |
-| `initialTrust`, `decayLambda` | 1.0, 0.01 | The trust a fresh voucher starts at and how fast it decays |
-| `maxTtl`, `scope`, `maxRequestAge`, `requireActionLeafHashes` | | Further limits on vouchers and requests (see the policy JSON Schema) |
+| `livePassValidity` | 2m | How long each LivePass lasts. Must be at least `interval` |
+| `requireAudience` | true | Refuse a heartbeat that does not name this vitals service in its signed `audience` field. A heartbeat that names another vitals service is always refused. The scheduler names a did:key vitals service after its first answer, and any other vitals service only with `live_pass_key_resolver` |
+| `quorumMembers` | none | Quorum mode: all the vitals services of the quorum, this one included (see Vitals service Quorum below) |
+| `initialTrust`, `decayLambda` | 1.0, 0.01 | The trust a fresh live pass starts at and how fast it decays |
+| `maxTtl`, `scope`, `maxRequestAge`, `requireActionLeafHashes` | | Further limits on live passes and requests (see the policy JSON Schema) |
 
-The policy's `network.allowedHosts` lists the Host names the validator serves,
+The policy's `network.allowedHosts` lists the Host names the vitals service serves,
 for example the public name a TLS proxy passes on.
 
-A locked identity opens only with `VOUCH_KEY_PASSPHRASE`. The validator never
+A locked identity opens only with `VOUCH_KEY_PASSPHRASE`. The vitals service never
 asks for a passphrase.
 
-The validator speaks plain HTTP. Put a TLS proxy in front of it for any network
+The vitals service speaks plain HTTP. Put a TLS proxy in front of it for any network
 use, and name the proxy's public host in `network.allowedHosts`.
 
 **Other endpoints:**
 
 - `GET /sessions/{did}/{session_id}`
-- `GET /vouchers/{did}/{session_id}`
-- `GET /healthz`: names the validator's own DID and shows `max_missed` and
+- `GET /live-passes/{did}/{session_id}`
+- `GET /healthz`: names the vitals service's own DID and shows `max_missed` and
   `session_lineage`
 - `GET /lineage/{did}`: the agent's chain head here, for an agent that lost its
   lineage file
@@ -887,7 +931,7 @@ use, and name the proxy's public host in `network.allowedHosts`.
   signed heartbeats of the agent)
 - `POST /authority-state`: a newer AuthorityState from anyone, 8 KiB at most,
   rate limited
-- `POST /revoke`: works only when `VOUCH_VALIDATOR_REVOKE_TOKEN` is set, and the
+- `POST /revoke`: works only when `VOUCH_VITALS_REVOKE_TOKEN` is set, and the
   caller sends `Authorization: Bearer <token>`. A revocation that holds but
   couldn't be saved in the data directory answers 503 with `revoked_not_saved`.
   Fix the folder and revoke again.
@@ -897,17 +941,17 @@ use, and name the proxy's public host in `network.allowedHosts`.
   records a key rotation after a freeze: openings signed with the new key start a
   new chain, and the old key stays frozen.
 
-Once a voucher has expired, the session has lapsed, its canary chain broke or the
+Once a live pass has expired, the session has lapsed, its canary chain broke or the
 DID was revoked:
 
-- `GET /sessions/...` reports `has_active_voucher` as false (with `lapsed` or
+- `GET /sessions/...` reports `has_active_live_pass` as false (with `lapsed` or
   `canary_broken`)
-- `GET /vouchers/...` answers 404
+- `GET /live-passes/...` answers 404
 
-The two GET endpoints need no credential. So keep the validator on a network you
+The two GET endpoints need no credential. So keep the vitals service on a network you
 trust if session status is sensitive.
 
-**Limits.** The validator keeps its limits small.
+**Limits.** The vitals service keeps its limits small.
 
 - Request bodies can be up to 1 MiB, with at most 10,000 action leaf hashes.
 - Each agent can hold at most 100 sessions.
@@ -920,54 +964,54 @@ trust if session status is sensitive.
 - With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
   that stays quiet for too long counts as lapsed, even with no late heartbeat,
   and stays lapsed until `POST /reset`, for every agent. A restart doesn't
-  clear it. A session that was still beating when the validator restarted
+  clear it. A session that was still beating when the vitals service restarted
   goes on as before.
 - When the room for agents you didn't list is full of lapsed sessions, new
   agents you didn't list are turned away (`too_many_sessions`), and the
-  validator says so in its log. Agents you listed are never turned away. Clear
+  vitals service says so in its log. Agents you listed are never turned away. Clear
   one session with `POST /reset {"did": ..., "session_id": ...}`, or every
   lapsed session of unlisted agents at once with
   `POST /reset {"unlisted_lapsed": true}`. To avoid it, list the agents you
-  trust in `heartbeat.validator.agents`.
+  trust in `heartbeat.vitalsService.agents`.
 
-**Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
+**Open vitals services.** An open vitals service (`acceptAnyDidKey`) shares its room.
 
 - Each did:key agent that isn't listed may hold 10 sessions.
-- When the validator is full, a new session takes the place of the oldest quiet
+- When the vitals service is full, a new session takes the place of the oldest quiet
   session of an unlisted agent (one quiet long enough to lapse).
 - Lapsed or broken sessions of unlisted agents may take at most a quarter of the
   room. When that share is full, the oldest of them is let go first.
 - A listed agent's latch is never let go that way, so letting sessions lapse
-  can't fill the validator. Listed agents are never locked out.
+  can't fill the vitals service. Listed agents are never locked out.
 
 Anyone who makes enough did:keys can still crowd out other unlisted agents by
 keeping their sessions busy, for as long as they keep at it. Name your agents in
-`heartbeat.validator.agents` wherever you can.
+`heartbeat.vitalsService.agents` wherever you can.
 
 ### What a restart does
 
-Sessions are kept in memory. After a restart the validator has no session state.
+Sessions are kept in memory. After a restart the vitals service has no session state.
 So the next heartbeat from each agent is accepted as the start of a fresh
 session, and its canary chain begins again from that heartbeat.
 
 Revocations made with `POST /revoke` are saved in the data directory
 (`revocations.json`) and are enforced again after a restart.
 
-Each validator keeps its own sessions and its own revocations. Replicas don't
-share them, so send a revocation to every replica. Give each validator its own
-data directory: one that another running validator holds is refused at start.
+Each vitals service keeps its own sessions and its own revocations. Replicas don't
+share them, so send a revocation to every replica. Give each vitals service its own
+data directory: one that another running vitals service holds is refused at start.
 
 ### Local trial
 
-Give the validator and the agent separate home folders, so they don't share one
+Give the vitals service and the agent separate home folders, so they don't share one
 keystore:
 
 ```bash
-pip install "vouch-protocol[validator]"
-mkdir -p ~/trial/validator ~/trial/agent
-cd ~/trial/validator
-echo '{"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}}' > vouch-policy.json
-HOME=~/trial/validator vouch validator --create-identity
+pip install "vouch-protocol[vitals]"
+mkdir -p ~/trial/vitals ~/trial/agent
+cd ~/trial/vitals
+echo '{"version": 1, "heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}}' > vouch-policy.json
+HOME=~/trial/vitals vouch vitals --create-identity
 ```
 
 Run the agent from the HTTP snippet above in a second terminal, with
@@ -978,69 +1022,69 @@ Run the agent from the HTTP snippet above in a second terminal, with
 - A `did:web:localhost` agent never resolves on one machine, so use did:key for a
   trial.
 - `acceptAnyDidKey` lets any did:key agent in. To accept one agent only, list its
-  did:key in `heartbeat.validator.agents` instead.
-- `--dev` runs with a throwaway validator key and needs a DID:
-  `vouch validator --dev --did did:web:localhost`.
+  did:key in `heartbeat.vitalsService.agents` instead.
+- `--dev` runs with a throwaway vitals service key and needs a DID:
+  `vouch vitals --dev --did did:web:localhost`.
 
 **Container image.** There's a container image, `ghcr.io/vouch-protocol/heartbeat`.
 It keeps its key in `/data`. Run it in the folder that holds your policy file. It
 runs as you, so that it can read your policy, and keeps its key in the folder
-`validator`:
+`vitals`:
 
 ```bash
-mkdir -p validator && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
-  -v "$PWD/validator:/data" -v "$PWD:/policy:ro" \
+mkdir -p vitals && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
+  -v "$PWD/vitals:/data" -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/heartbeat:latest \
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a
-Kubernetes Service and StatefulSet. It runs one validator per pod, each with its
+Kubernetes Service and StatefulSet. It runs one vitals service per pod, each with its
 own key on its own volume and its own address
 (`vouch-heartbeat-0.vouch-heartbeat:8088`, and so on).
 
-For the Regulated tier it runs three validators, and each returns its own
-voucher.
+For the Regulated tier it runs three vitals services, and each returns its own
+live pass.
 
-- A verifier can require current vouchers from at least 2 of the 3. It checks
-  each one with `vouch.heartbeat.voucher.verify_session_voucher` and that
-  validator's key.
-- Each validator's DID is on its `GET /healthz`. For a did:key validator the DID
-  is the key, so `verify_session_voucher(voucher, validator_did)` is enough.
-- One voucher that several validators co-signed is checked with
-  `verify_session_voucher_quorum` (see Validator Quorum below).
-- Started in quorum mode (`heartbeat.validator.quorumMembers` naming all three),
-  the three issue the same voucher. So the copies they sign combine into one
+- A verifier can require current live passes from at least 2 of the 3. It checks
+  each one with `vouch.heartbeat.live_pass.verify_live_pass` and that
+  vitals service's key.
+- Each vitals service's DID is on its `GET /healthz`. For a did:key vitals service the DID
+  is the key, so `verify_live_pass(live_pass, vitals_did)` is enough.
+- One live pass that several vitals services co-signed is checked with
+  `verify_live_pass_quorum` (see Vitals service Quorum below).
+- Started in quorum mode (`heartbeat.vitalsService.quorumMembers` naming all three),
+  the three issue the same live pass. So the copies they sign combine into one
   quorum check.
 
-## Validator Quorum (M-of-N)
+## Vitals service Quorum (M-of-N)
 
-Use a quorum when one validator shouldn't be able to decide alone. With a single
-validator, if it fails or is wrong, nothing catches it.
+Use a quorum when one vitals service shouldn't be able to decide alone. With a single
+vitals service, if it fails or is wrong, nothing catches it.
 
-A regulated deployment uses several validators with different jobs. Each
-approving validator signs the voucher with its own key. The verifier counts a
-validator only when its own proof verifies.
+A regulated deployment uses several vitals services with different jobs. Each
+approving vitals service signs the live pass with its own key. The verifier counts a
+vitals service only when its own proof verifies.
 
 ```python
-from vouch import Signer, HeartbeatSession, HeartbeatValidator
-from vouch.heartbeat.quorum import (HeartbeatQuorum, QuorumValidator,
+from vouch import Signer, HeartbeatSession, HeartbeatVitals
+from vouch.heartbeat.quorum import (HeartbeatQuorum, QuorumVitals,
                                     ROLE_POLICY, ROLE_BEHAVIORAL, ROLE_BUDGET)
 from vouch.identity.root_of_trust import generate_did_key_identity
-from vouch.credential import sign_session_voucher
-from vouch.heartbeat.voucher import verify_session_voucher_quorum
+from vouch.credential import sign_live_pass
+from vouch.heartbeat.live_pass import verify_live_pass_quorum
 
 agent = Signer.from_keypair(generate_did_key_identity())
 keys = {r: Signer.from_keypair(generate_did_key_identity()) for r in ("policy", "behavioral", "budget")}
 
 def make(role):
-    return HeartbeatValidator(validator_did=keys[role].did)
+    return HeartbeatVitals(vitals_did=keys[role].did)
 
 quorum = HeartbeatQuorum(
-    validators=[
-        QuorumValidator(validator=make("policy"), role=ROLE_POLICY),
-        QuorumValidator(validator=make("behavioral"), role=ROLE_BEHAVIORAL),
-        QuorumValidator(validator=make("budget"), role=ROLE_BUDGET),
+    vitals_services=[
+        QuorumVitals(vitals=make("policy"), role=ROLE_POLICY),
+        QuorumVitals(vitals=make("behavioral"), role=ROLE_BEHAVIORAL),
+        QuorumVitals(vitals=make("budget"), role=ROLE_BUDGET),
     ],
     threshold=2,  # 2-of-3
 )
@@ -1048,32 +1092,32 @@ quorum = HeartbeatQuorum(
 session = HeartbeatSession(subject_did=agent.did, signer=agent,
                            audience=[k.did for k in keys.values()])
 result = quorum.validate(session.build_request().to_dict())
-result.ok                      # True; result.session_voucher lists all approving DIDs as issuers
+result.ok                      # True; result.live_pass lists all approving DIDs as issuers
 
-voucher = result.session_voucher
-for k in keys.values():        # each validator adds its own proof
-    voucher = sign_session_voucher(voucher, k, co_sign=True)
+live_pass = result.live_pass
+for k in keys.values():        # each vitals service adds its own proof
+    live_pass = sign_live_pass(live_pass, k, co_sign=True)
 
-expected = [k.did for k in keys.values()]            # the validators you trust: did:key DIDs
-verify_session_voucher_quorum(voucher, expected, 2)  # (True, 'voucher_ok')
+expected = [k.did for k in keys.values()]            # the vitals_services you trust: did:key DIDs
+verify_live_pass_quorum(live_pass, expected, 2)  # (True, 'live_pass_ok')
 ```
 
-`verify_session_voucher_quorum(voucher, validators, threshold)` returns
-`(True, 'voucher_ok')` when at least `threshold` of the expected validators
-signed. With fewer it returns `voucher_quorum_not_met:1<2`. One key counts for
-one validator only.
+`verify_live_pass_quorum(live_pass, vitals, threshold)` returns
+`(True, 'live_pass_ok')` when at least `threshold` of the expected vitals services
+signed. With fewer it returns `live_pass_quorum_not_met:1<2`. One key counts for
+one vitals service only.
 
-A guard makes the same check from the policy. List the validators in
-`heartbeat.trustedValidators`, and set `heartbeat.quorum` to the number that must
+A guard makes the same check from the policy. List the vitals services in
+`heartbeat.vitals`, and set `heartbeat.quorum` to the number that must
 agree.
 
-### Validators run apart (quorum mode)
+### Vitals services run apart (quorum mode)
 
-`HeartbeatQuorum` runs every validator in one process. When each validator runs
+`HeartbeatQuorum` runs every vitals service in one process. When each vitals service runs
 on its own, under its own operator and key, use quorum mode.
 
-**How it works.** Give every validator the same list of quorum members and the
-same settings. Each one then builds the very same voucher for a heartbeat on its
+**How it works.** Give every vitals service the same list of quorum members and the
+same settings. Each one then builds the very same live pass for a heartbeat on its
 own:
 
 - the `id` comes from the heartbeat's content and the member list
@@ -1081,38 +1125,38 @@ own:
 - the issuer is the whole list
 
 Each signs its copy with its own key, and the verifier combines the copies.
-Nothing passes between the validators.
+Nothing passes between the vitals services.
 
 ```python
-from vouch import Signer, HeartbeatSession, HeartbeatValidator
+from vouch import Signer, HeartbeatSession, HeartbeatVitals
 from vouch.identity.root_of_trust import generate_did_key_identity
-from vouch.credential import sign_session_voucher
-from vouch.heartbeat.voucher import verify_session_voucher_quorum
+from vouch.credential import sign_live_pass
+from vouch.heartbeat.live_pass import verify_live_pass_quorum
 
 agent, a, b, c = (Signer.from_keypair(generate_did_key_identity()) for _ in range(4))
 members = [a.did, b.did, c.did]
-va = HeartbeatValidator(validator_did=a.did, quorum_members=members)   # run by operator A
-vc = HeartbeatValidator(validator_did=c.did, quorum_members=members)   # run by operator C
+va = HeartbeatVitals(vitals_did=a.did, quorum_members=members)   # run by operator A
+vc = HeartbeatVitals(vitals_did=c.did, quorum_members=members)   # run by operator C
 
 session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-heartbeat = session.build_request().to_dict()       # sent to every validator
-copies = [sign_session_voucher(va.validate(heartbeat).session_voucher, a),
-          sign_session_voucher(vc.validate(heartbeat).session_voucher, c)]
+heartbeat = session.build_request().to_dict()       # sent to every vitals service
+copies = [sign_live_pass(va.validate(heartbeat).live_pass, a),
+          sign_live_pass(vc.validate(heartbeat).live_pass, c)]
 
-verify_session_voucher_quorum(copies, members, 2)   # (True, 'voucher_ok'): 2 of 3
+verify_live_pass_quorum(copies, members, 2)   # (True, 'live_pass_ok'): 2 of 3
 ```
 
-**With `vouch validator`.** Start each one with the same policy file:
-`heartbeat.validator.quorumMembers` names all the members, and `interval`,
-`maxMissed` and `voucherValidity` match. Its `GET /healthz` lists the members.
+**With `vouch vitals`.** Start each one with the same policy file:
+`heartbeat.vitalsService.quorumMembers` names all the members, and `interval`,
+`maxMissed` and `livePassValidity` match. Its `GET /healthz` lists the members.
 
-- Copies that differ are refused with `voucher_copies_differ`. That happens when
-  validators are set up differently, or when one saw the first send of a
+- Copies that differ are refused with `live_pass_copies_differ`. That happens when
+  vitals services are set up differently, or when one saw the first send of a
   heartbeat and another only saw a resend. The next heartbeat agrees again.
 - Each member refuses a heartbeat dated more than 2 seconds after its own clock,
   or more than 15 seconds before it. That's because the heartbeat's time becomes
-  the voucher's start (a resend carries a fresh time). Keep the clocks of the
-  agents and the validators in sync.
+  the live pass's start (a resend carries a fresh time). Keep the clocks of the
+  agents and the vitals services in sync.
 - Upgrade every member of a quorum together, so they all read a heartbeat the
   same way.
 
@@ -1126,7 +1170,7 @@ member:
   sees its reasons
 - raising on any other error answer
 
-An answer counts as an acceptance only when it carries a voucher. Anything else
+An answer counts as an acceptance only when it carries a live pass. Anything else
 (an error page, say) counts as no answer from that member:
 
 ```python
@@ -1138,8 +1182,8 @@ async def submit(request):
             resp = await client.post(url + "/heartbeat", json=request.to_dict())
             body = resp.json()
             if resp.status_code >= 400 and not (isinstance(body, dict) and body.get("ok") is False):
-                resp.raise_for_status()   # not a validator's answer
-            return body                   # a voucher, or a refusal with its reasons
+                resp.raise_for_status()   # not a vitals service's answer
+            return body                   # a live pass, or a refusal with its reasons
         return await asyncio.gather(*(one(u) for u in URLS), return_exceptions=True)
 ```
 
@@ -1153,7 +1197,7 @@ async def submit(request):
 - A member that missed a heartbeat takes the next one, with the earlier reveals
   it carries (see Canary Commitments).
 - When a member answers that the session lapsed, the scheduler starts a new
-  session, and its next heartbeat opens it at every member. One validator on its
+  session, and its next heartbeat opens it at every member. One vitals service on its
   own works the same way.
 - It does the same when one member has refused more than `max_missed_intervals`
   heartbeats in a row (default 2). Out-of-order and broken-chain answers don't
@@ -1179,10 +1223,10 @@ never hides it behind a new session.
 Find out which copy is genuine before you start a new session.
 `restart_on_broken_chain=True` starts a new session instead, if you want that.
 
-`scheduler.latest_vouchers` holds the copies from the latest accepted heartbeat,
-ready for `verify_session_voucher_quorum`.
+`scheduler.latest_live_passes` holds the copies from the latest accepted heartbeat,
+ready for `verify_live_pass_quorum`.
 
-**Combining trust settings.** How the trust settings of the approving validators
+**Combining trust settings.** How the trust settings of the approving vitals services
 are combined (you can change this):
 
 - `initial_trust`: minimum (most cautious, default)
@@ -1198,28 +1242,28 @@ def avg(values):
     return sum(values) / len(values)
 
 policy = QuorumPolicy(initial_trust_aggregator=avg)
-quorum = HeartbeatQuorum(validators=[...], threshold=2, policy=policy)
+quorum = HeartbeatQuorum(vitals_services=[...], threshold=2, policy=policy)
 ```
 
 Weighted voting:
 
 ```python
-from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals
 
-v1 = QuorumValidator(validator=senior, weight=2.0)
-v2 = QuorumValidator(validator=junior, weight=1.0)
-quorum = HeartbeatQuorum(validators=[v1, v2], threshold=2)
+v1 = QuorumVitals(vitals=senior, weight=2.0)
+v2 = QuorumVitals(vitals=junior, weight=1.0)
+quorum = HeartbeatQuorum(vitals_services=[v1, v2], threshold=2)
 # senior alone meets threshold 2; junior alone doesn't
 ```
 
 ## Pluggable storage
 
-Use this when you want session state to survive a validator restart.
+Use this when you want session state to survive a vitals service restart.
 
 `HeartbeatStoreInterface` keeps per-session state: a JSON-serializable dict with
 the last commitment, whether a reveal is expected, and the last interval.
 
-**The default store.** `MemoryHeartbeatStore` keeps sessions in the validator's
+**The default store.** `MemoryHeartbeatStore` keeps sessions in the vitals service's
 memory. It drops idle sessions and caps how many it keeps.
 
 - A lapsed or broken session is never dropped for being idle.
@@ -1228,7 +1272,7 @@ memory. It drops idle sessions and caps how many it keeps.
 - The latches of other agents share a quarter of the room
   (`max_unlisted_latched`), the oldest going first. Each is let go a day after it
   latched (`unlisted_latch_seconds`).
-- A validator with `lapse_requires_reset` in enforce mode doesn't rely on the
+- A vitals service with `lapse_requires_reset` in enforce mode doesn't rely on the
   store for this: a session quiet past its lapse time, or one it holds
   nothing for, counts as lapsed until `reset_session`.
 
@@ -1237,11 +1281,11 @@ Older versions wrote `did::session_id` keys. Such a key moves to the new form th
 first time its session is used, when it can be read only one way.
 
 ```python
-from vouch import HeartbeatValidator
-from vouch.heartbeat.validator import MemoryHeartbeatStore, HeartbeatStoreInterface
+from vouch import HeartbeatVitals
+from vouch.heartbeat.vitals import MemoryHeartbeatStore, HeartbeatStoreInterface
 
 # Default: in-memory. Session state starts empty after a restart.
-validator = HeartbeatValidator(validator_did="did:web:validator.example.com")
+vitals = HeartbeatVitals(vitals_did="did:web:vitals.example.com")
 
 # A store of your own keeps state across restarts.
 class MyHeartbeatStore(HeartbeatStoreInterface):
@@ -1250,22 +1294,22 @@ class MyHeartbeatStore(HeartbeatStoreInterface):
     def delete(self, key): ...
     def known_sessions(self): ...
 
-validator = HeartbeatValidator(validator_did="did:web:validator.example.com",
+vitals = HeartbeatVitals(vitals_did="did:web:vitals.example.com",
                                store=MyHeartbeatStore())
 ```
 
-`vouch validator` uses the in-memory store.
+`vouch vitals` uses the in-memory store.
 
 ## Threshold guidance
 
-This tells you how long a fresh voucher stays good enough for each kind of
+This tells you how long a fresh live pass stays good enough for each kind of
 action.
 
-A voucher clears a threshold for `ln(initial_trust / threshold) / decay_lambda`
+A live pass clears a threshold for `ln(initial_trust / threshold) / decay_lambda`
 seconds after it's issued. The reference defaults are `initial_trust` 1.0 and
-`decay_lambda` 0.01 per second, with a 60 second interval and a 2 minute voucher.
+`decay_lambda` 0.01 per second, with a 60 second interval and a 2 minute live pass.
 
-With those defaults, a fresh voucher clears:
+With those defaults, a fresh live pass clears:
 
 | Operation type | Threshold | Window with the defaults |
 |---|---|---|
@@ -1273,13 +1317,13 @@ With those defaults, a fresh voucher clears:
 | PHI read, customer data access | 0.75 (medium) | 28.8 seconds |
 | Status query, idle activity | 0.5 (low) | 69.3 seconds |
 
-Check the voucher's age at the moment of the action.
+Check the live pass's age at the moment of the action.
 
 For actions at the higher thresholds, shorten the heartbeat interval or lower
-`decay_lambda`. For example, `HeartbeatValidator(decay_lambda=0.002)` gives about
+`decay_lambda`. For example, `HeartbeatVitals(decay_lambda=0.002)` gives about
 144 seconds at 0.75 and 53 seconds at 0.9.
 
-`vouch validator` runs with the defaults and has no decay flag. These are
+`vouch vitals` runs with the defaults and has no decay flag. These are
 reference values. Tune them to your own risk.
 
 ## What's NOT here
@@ -1290,7 +1334,7 @@ Python, and the data formats it produces work in every language.
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.
 
-SessionVouchers, heartbeats and AuthorityState credentials carry an Ed25519
+LivePasses, heartbeats and AuthorityState credentials carry an Ed25519
 proof.
 
 ## Common patterns
@@ -1298,16 +1342,16 @@ proof.
 ### "I want my agent to renew its credential every minute"
 
 Run `HeartbeatScheduler` with `interval_seconds=60`. Submit each heartbeat to the
-validator's `/heartbeat` endpoint. The scheduler keeps the latest SessionVoucher
-in `scheduler.latest_voucher`, and the agent uses it with outgoing action
+vitals service's `/heartbeat` endpoint. The scheduler keeps the latest LivePass
+in `scheduler.latest_live_pass`, and the agent uses it with outgoing action
 credentials.
 
-### "I want multiple validators to agree before issuing a SessionVoucher"
+### "I want multiple vitals services to agree before issuing a LivePass"
 
-Use `HeartbeatQuorum` with N validators and threshold M. Each validator checks
-the heartbeat on its own. The SessionVoucher's issuer field lists the approving
-DIDs. Each approving validator adds its own proof, and the verifier checks the
-count with `verify_session_voucher_quorum`.
+Use `HeartbeatQuorum` with N vitals services and threshold M. Each vitals service checks
+the heartbeat on its own. The LivePass's issuer field lists the approving
+DIDs. Each approving vitals service adds its own proof, and the verifier checks the
+count with `verify_live_pass_quorum`.
 
 ### "I want trust to drop fast for misbehaving agents"
 
@@ -1322,20 +1366,20 @@ Only frequent renewal keeps the agent working.
 
 ### "I want a missed heartbeat to stop renewals"
 
-Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
+Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 
 - When an agent goes quiet for more intervals than that, its session lapses. The
-  validator issues no new SessionVoucher until the session is reset.
-- The existing voucher expires on its own at `validUntil`.
+  vitals service issues no new LivePass until the session is reset.
+- The existing live pass expires on its own at `validUntil`.
 - A heartbeat that arrives with the wrong canary reveal breaks the chain. The
-  validator refuses it, and every later heartbeat of that session, until the
+  vitals service refuses it, and every later heartbeat of that session, until the
   session is reset.
 
 ## Common errors
 
 - **`canary_chain_broken`**: one of these happened:
-  - the heartbeat revealed a secret the validator never saw committed
-  - it was a second heartbeat with other content for the interval the validator
+  - the heartbeat revealed a secret the vitals service never saw committed
+  - it was a second heartbeat with other content for the interval the vitals service
     accepted last
   - it was for an older interval but dated after the newest one accepted
 
@@ -1345,33 +1389,33 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   `HeartbeatChainBroken` when one of them is signed with the agent's key but was
   never signed by the agent (else a plain `HeartbeatError`). After a failed send,
   resend with `session.retry_request()` and the chain stays intact.
-- **`missed_heartbeats_unverifiable`**: the validator missed more heartbeats than
+- **`missed_heartbeats_unverifiable`**: the vitals service missed more heartbeats than
   the heartbeat carried earlier reveals for. So it couldn't check the chain and
-  lapsed the session. Set `earlier_reveals` at least as high as the validator's
-  `maxMissed` (`heartbeat.validator`). With `--lapse-requires-reset` it refuses
+  lapsed the session. Set `earlier_reveals` at least as high as the vitals service's
+  `maxMissed` (`heartbeat.vitalsService`). With `--lapse-requires-reset` it refuses
   the heartbeat and leaves the session as it was.
 - **`interval_index_ahead_of_clock`**: with `--lapse-requires-reset`, the
   heartbeat's `interval_index` skips more intervals than have passed on the
-  validator's clock. It's refused and the session goes on. Send one heartbeat
+  vitals service's clock. It's refused and the session goes on. Send one heartbeat
   per interval, numbered in order.
 - **`stale_interval_index`**: the heartbeat's `interval_index` <= last seen.
-  Usually a replayed heartbeat, or a resend sent again unchanged. The validator
+  Usually a replayed heartbeat, or a resend sent again unchanged. The vitals service
   rejects it. A quorum member that answers it on two heartbeats in a row is
   reported by the scheduler: another copy of the key is ahead of this one.
 - **`session_lapsed`**: the session missed more than `maxMissed`
-  (`heartbeat.validator`) intervals. It stays refused until `POST /reset` (or
+  (`heartbeat.vitalsService`) intervals. It stays refused until `POST /reset` (or
   `reset_session`). The scheduler goes on in a new session by itself.
-- **`audience_missing`**: the heartbeat names no validator, and this one takes only
-  heartbeats that name it. Set `audience` on the session to the validator's DID
-  (`GET /healthz` shows it). The answer from `vouch validator` lists the names to
+- **`audience_missing`**: the heartbeat names no vitals service, and this one takes only
+  heartbeats that name it. Set `audience` on the session to the vitals service's DID
+  (`GET /healthz` shows it). The answer from `vouch vitals` lists the names to
   use.
 - **`signature_invalid`**: the heartbeat's proof doesn't verify under the agent's
   key, or it names the key in another way than the agent publishes it. A did:key
   agent's key is named `did:key:<key>#<key>` or `did:key:<key>#key-1`. The SDK's
   signers do this for you.
-- **`voucher_missing`**: the verifier asked for a voucher and the call carried
+- **`live_pass_missing`**: the verifier asked for a live pass and the call carried
   none.
-- **`voucher_self_issued`**: the voucher names its own subject as issuer, or its
+- **`live_pass_self_issued`**: the live pass names its own subject as issuer, or its
   proof verifies under the agent's own key.
 - **`behavioral_digest_invalid`**: malformed digest. Check it against the schema
   before sending.
@@ -1379,31 +1423,31 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   `HeartbeatRequest.from_dict` validation. A session's first heartbeat carries no
   canary reveal, and only the first one names the session it follows.
   `HeartbeatSession` already builds it this way.
-- **`authority_epoch_stale:seen=N,voucher=M`**: the voucher was minted under an
+- **`authority_epoch_stale:seen=N,live_pass=M`**: the live pass was minted under an
   older authority epoch than the one in the verified AuthorityState. The agent
   carries the newer state in its next heartbeat.
 - **`authority_state_missing`**: no valid AuthorityState where one is needed.
   Either none is attached to the call (or it doesn't verify, or names another
   agent), or a heartbeat came without one (or with an expired one) after the
-  validator has seen one for the agent.
+  vitals service has seen one for the agent.
 - **`authority_state_digest_mismatch`**: the state attached isn't the one the
-  voucher (or the heartbeat's signed `authorityStateDigest`) names.
+  live pass (or the heartbeat's signed `authorityStateDigest`) names.
 - **`authority_issuer_untrusted`**: the state's issuer isn't a trusted authority,
   or the state doesn't verify under that issuer's own key.
 - **`authority_revoked`**: this server stopped that authority (`vouch revoke`).
 - **`session_superseded`**: a newer session of the agent followed this one. The
   scheduler reports it and opens a new session naming it.
 - **`predecessor_mismatch`** / **`lineage_required`**: the new session doesn't
-  follow the validator's chain head for the agent. The answer carries the head.
+  follow the vitals service's chain head for the agent. The answer carries the head.
   The scheduler then does one of three things: it sends its earlier openings
-  along so the validator can catch up, it follows the head when it keeps no
+  along so the vitals service can catch up, it follows the head when it keeps no
   record of its own chain, or it raises `HeartbeatKeyCopySuspected` when the
   head's opening is one it never signed.
 - **`agent_frozen`**: the agent's key opened two sessions after the same one. The
   answer carries the proof. Rotate the key.
-- **`authority_epoch_unknown:voucher=?,seen=N`**: an epoch is missing on one side
-  (or the voucher's epoch is outside 0 to 2^53 - 1), so the check fails closed.
-  Confirm the voucher carries `authorityEpoch`, and that the verifier passed the
+- **`authority_epoch_unknown:live_pass=?,seen=N`**: an epoch is missing on one side
+  (or the live pass's epoch is outside 0 to 2^53 - 1), so the check fails closed.
+  Confirm the live pass carries `authorityEpoch`, and that the verifier passed the
   epoch of a verified AuthorityState as `last_seen_authority_epoch`.
 - **`authority_status_not_active:status=suspended`**: the authority's current
   status is something other than `active`. A status that is not a short

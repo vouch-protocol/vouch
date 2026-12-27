@@ -1,6 +1,6 @@
 // Go side of the authority-state-by-reference cases in the shared vector
 // (test-vectors/authority-state/: issuer_binding_cases, digest_cases), plus
-// the voucher authority-fields rule and the attached-state reasons.
+// the live pass authority-fields rule and the attached-state reasons.
 
 package signer
 
@@ -231,7 +231,7 @@ func TestAuthorityDidKeyStateOnlyUnderItsOwnKey(t *testing.T) {
 	}
 }
 
-func voucherWith(fields map[string]any) map[string]any {
+func livePassWith(fields map[string]any) map[string]any {
 	subject := map[string]any{"id": "did:web:agent.example", "decayLambda": 0.001}
 	for k, v := range fields {
 		subject[k] = v
@@ -248,28 +248,28 @@ func fullAuthority(digest string) map[string]any {
 	}
 }
 
-func TestVoucherAuthorityFieldsAllOrNothing(t *testing.T) {
+func TestLivePassAuthorityFieldsAllOrNothing(t *testing.T) {
 	full := fullAuthority("uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA")
-	a := VoucherAuthorityOf(voucherWith(full))
+	a := LivePassAuthorityOf(livePassWith(full))
 	if a == nil || a.Epoch != 5 || a.Issuer != "did:web:treasury.example.com" {
 		t.Fatalf("full record %+v", a)
 	}
-	lone := voucherWith(map[string]any{"authorityEpoch": json.Number("42")})
-	if VoucherAuthorityProblem(lone["credentialSubject"]) != "" || VoucherAuthorityOf(lone) != nil || VoucherAuthorityEpoch(lone) != nil {
+	lone := livePassWith(map[string]any{"authorityEpoch": json.Number("42")})
+	if LivePassAuthorityProblem(lone["credentialSubject"]) != "" || LivePassAuthorityOf(lone) != nil || LivePassAuthorityEpoch(lone) != nil {
 		t.Fatal("a lone epoch must count as none")
 	}
-	for _, drop := range VoucherAuthorityFields {
+	for _, drop := range LivePassAuthorityFields {
 		part := map[string]any{}
 		for k, v := range full {
 			if k != drop {
 				part[k] = v
 			}
 		}
-		pv := voucherWith(part)
-		if got := VoucherAuthorityProblem(pv["credentialSubject"]); got != "the authority fields must be all present or all absent" {
+		pv := livePassWith(part)
+		if got := LivePassAuthorityProblem(pv["credentialSubject"]); got != "the authority fields must be all present or all absent" {
 			t.Fatalf("drop %s: %q", drop, got)
 		}
-		if VoucherAuthorityOf(pv) != nil {
+		if LivePassAuthorityOf(pv) != nil {
 			t.Fatalf("drop %s: record read", drop)
 		}
 	}
@@ -280,7 +280,7 @@ func TestVoucherAuthorityFieldsAllOrNothing(t *testing.T) {
 				part[k] = v
 			}
 			part[name] = bad
-			if got := VoucherAuthorityProblem(voucherWith(part)["credentialSubject"]); got != name+" must be a non-empty string" {
+			if got := LivePassAuthorityProblem(livePassWith(part)["credentialSubject"]); got != name+" must be a non-empty string" {
 				t.Fatalf("%s=%v: %q", name, bad, got)
 			}
 		}
@@ -297,9 +297,9 @@ func TestAttachedAuthorityStateReasons(t *testing.T) {
 	}
 	digest, _ := AuthorityStateDigest(good)
 	caller := "did:web:treasury.example.com"
-	voucher := voucherWith(fullAuthority(digest))
-	check := func(state map[string]any, voucher map[string]any, caller string) string {
-		p, reason, err := CheckAttachedAuthorityState(state, trusted, voucher, caller, now, 30)
+	livePass := livePassWith(fullAuthority(digest))
+	check := func(state map[string]any, livePass map[string]any, caller string) string {
+		p, reason, err := CheckAttachedAuthorityState(state, trusted, livePass, caller, now, 30)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,42 +308,42 @@ func TestAttachedAuthorityStateReasons(t *testing.T) {
 		}
 		return reason
 	}
-	if r := check(good, voucher, caller); r != "" {
+	if r := check(good, livePass, caller); r != "" {
 		t.Fatalf("good state refused: %s", r)
 	}
 	rogue, _ := ParseAuthorityState(caseText(t, v, "untrusted_issuer"))
 	forged, _ := ParseAuthorityState(caseText(t, v, "signed_by_another_trusted_authority"))
-	other := voucherWith(fullAuthority("uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
-	otherIssuer := voucherWith(fullAuthority(digest))
+	other := livePassWith(fullAuthority("uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+	otherIssuer := livePassWith(fullAuthority(digest))
 	otherIssuer["credentialSubject"].(map[string]any)["authorityIssuer"] = "did:web:audit.example.com"
-	lone := voucherWith(map[string]any{"authorityEpoch": json.Number("5")})
+	lone := livePassWith(map[string]any{"authorityEpoch": json.Number("5")})
 	for _, c := range []struct {
-		name    string
-		state   map[string]any
-		voucher map[string]any
-		caller  string
-		want    string
+		name     string
+		state    map[string]any
+		livePass map[string]any
+		caller   string
+		want     string
 	}{
-		{"no state", nil, voucher, caller, AuthorityStateMissing},
-		{"untrusted issuer", rogue, voucher, caller, AuthorityIssuerUntrusted},
-		{"signed by another authority", forged, voucher, caller, AuthorityStateMissing},
-		{"another subject", good, voucher, "did:web:someone.else", AuthorityStateMissing},
-		{"no caller", good, voucher, "", AuthorityStateMissing},
+		{"no state", nil, livePass, caller, AuthorityStateMissing},
+		{"untrusted issuer", rogue, livePass, caller, AuthorityIssuerUntrusted},
+		{"signed by another authority", forged, livePass, caller, AuthorityStateMissing},
+		{"another subject", good, livePass, "did:web:someone.else", AuthorityStateMissing},
+		{"no caller", good, livePass, "", AuthorityStateMissing},
 		{"another digest", good, other, caller, AuthorityStateDigestMismatch},
 		{"another issuer", good, otherIssuer, caller, AuthorityStateDigestMismatch},
 		{"lone epoch", good, lone, caller, AuthorityStateDigestMismatch},
-		{"no voucher", good, nil, caller, AuthorityStateDigestMismatch},
+		{"no live pass", good, nil, caller, AuthorityStateDigestMismatch},
 	} {
-		if got := check(c.state, c.voucher, c.caller); got != c.want {
+		if got := check(c.state, c.livePass, c.caller); got != c.want {
 			t.Fatalf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 	text := caseText(t, v, "own_issuer_own_key")
 	doubled := append(append([]byte{}, text[:len(text)-1]...), []byte(`,"id":"urn:x"}`)...)
-	if _, r, _ := CheckAttachedAuthorityStateText(doubled, trusted, voucher, caller, now, 30); r != AuthorityStateMissing {
+	if _, r, _ := CheckAttachedAuthorityStateText(doubled, trusted, livePass, caller, now, 30); r != AuthorityStateMissing {
 		t.Fatalf("doubled text: %q", r)
 	}
-	if p, _, _ := CheckAttachedAuthorityStateText(text, trusted, voucher, caller, now, 30); p == nil || p.AuthorityEpoch != 5 {
+	if p, _, _ := CheckAttachedAuthorityStateText(text, trusted, livePass, caller, now, 30); p == nil || p.AuthorityEpoch != 5 {
 		t.Fatalf("text form: %+v", p)
 	}
 	if AuthorityStateMissing != "authority_state_missing" || AuthorityStateDigestMismatch != "authority_state_digest_mismatch" || AuthorityIssuerUntrusted != "authority_issuer_untrusted" {

@@ -690,11 +690,11 @@ def step_verifier(state: OnboardState, io: WizardIO) -> None:
 
 
 def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
-    _step_header(6, "Heartbeat validator (long-running agents)", io)
+    _step_header(6, "Heartbeat vitals service (long-running agents)", io)
     if state.tier != "regulated":
         deploy = io.ask(
             "heartbeat_deploy",
-            "Deploy a heartbeat validator? (recommended for any agent running > 5 min)",
+            "Deploy a heartbeat vitals service? (recommended for any agent running > 5 min)",
             default="yes",
             choices=["yes", "no"],
         )
@@ -709,7 +709,7 @@ def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
     manifest = _heartbeat_manifest(state.did or "did:web:agent.acme.example", quorum)
     out_path = str(Path(state.out_dir) / "vouch-heartbeat.yaml")
     io.write(out_path, manifest)
-    io.out(f"  Quorum: {quorum} validator{'s' if quorum != 1 else ''}")
+    io.out(f"  Quorum: {quorum} vitals service{'s' if quorum != 1 else ''}")
 
 
 STEPS: List[Callable[[OnboardState, WizardIO], None]] = [
@@ -1245,17 +1245,17 @@ func loadAllowed(path string) (map[string]bool, error) {
 }
 
 
-_HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat validators for agent {did}.
+_HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat vitals services for agent {did}.
 #
-# Runs {quorum} validator(s). Each has its own signing key, made on its first
+# Runs {quorum} vitals service(s). Each has its own signing key, made on its first
 # start and kept on its own volume, and its own address:
 #   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
-# At every interval the agent sends a signed heartbeat to each validator
-# (POST /heartbeat). A validator that accepts it answers with a short-lived,
-# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# At every interval the agent sends a signed heartbeat to each vitals service
+# (POST /heartbeat). A vitals service that accepts it answers with a short-lived,
+# signed LivePass. When the heartbeats stop, the live passes run out and
 # the agent's trust decays away.
 #
-# Each validator reads what it accepts from the heartbeat.validator section of
+# Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
 # agents named there.{quorum_note}
 apiVersion: v1
@@ -1297,7 +1297,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {{ type: RuntimeDefault }}
       containers:
-        - name: validator
+        - name: vitals service
           image: ghcr.io/vouch-protocol/heartbeat:4.4.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
@@ -1333,18 +1333,18 @@ spec:
 
 _HEARTBEAT_QUORUM_NOTE = """
 #
-# Regulated tier: each of these {quorum} validators checks the heartbeats on its
-# own and returns its own signed voucher. A verifier can require current
-# vouchers from at least {need} of the {quorum} before it trusts the session,
-# checking each one with vouch.heartbeat.voucher.verify_session_voucher and that
-# validator's public key: GET /healthz names its did:key, and the key is the
+# Regulated tier: each of these {quorum} vitals services checks the heartbeats on its
+# own and returns its own signed live pass. A verifier can require current
+# live passes from at least {need} of the {quorum} before it trusts the session,
+# checking each one with vouch.heartbeat.live_pass.verify_live_pass and that
+# vitals service's public key: GET /healthz names its did:key, and the key is the
 # part after "did:key:"."""
 
 
 def _heartbeat_manifest(did: str, quorum: int) -> str:
-    """The Kubernetes manifest for `quorum` heartbeat validators of agent `did`."""
+    """The Kubernetes manifest for `quorum` heartbeat vitals services of agent `did`."""
     note = _HEARTBEAT_QUORUM_NOTE.format(quorum=quorum, need=quorum // 2 + 1) if quorum > 1 else ""
-    policy = {"version": 1, "heartbeat": {"validator": {"agents": [did]}}}
+    policy = {"version": 1, "heartbeat": {"vitalsService": {"agents": [did]}}}
     return _HEARTBEAT_MANIFEST.format(
         did=did,
         quorum=quorum,

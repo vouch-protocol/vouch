@@ -128,5 +128,5 @@ class VouchSidecar:
         return await self._call("verify", **args)
 
     async def create_session(self, purpose: str, valid_seconds: int = 3600) -> str:
-        """Issue a trust-decaying session voucher (Heartbeat Protocol)."""
+        """Issue a trust-decaying live pass (Heartbeat Protocol)."""
         return await self._call("create_session", purpose=purpose, valid_seconds=valid_seconds)

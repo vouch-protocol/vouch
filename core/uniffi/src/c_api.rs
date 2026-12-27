@@ -1951,7 +1951,7 @@ pub extern "C" fn vouch_verify_authority_state_bound(
 
 /// The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 ||
 /// SHA-256(JCS(credential without proof))), what a heartbeat signs as
-/// authorityStateDigest and a SessionVoucher records. NULL (with *err_out set)
+/// authorityStateDigest and a LivePass records. NULL (with *err_out set)
 /// when the text is not a JSON object or names a key twice.
 #[no_mangle]
 pub extern "C" fn vouch_authority_state_digest(
@@ -1964,25 +1964,25 @@ pub extern "C" fn vouch_authority_state_digest(
     })
 }
 
-/// A SessionVoucher's authority fields. Returns JSON {authority, problem}:
-/// authority is {digest, epoch, status, issuer}, or null when the voucher
+/// A LivePass's authority fields. Returns JSON {authority, problem}:
+/// authority is {digest, epoch, status, issuer}, or null when the live pass
 /// carries none (a lone authorityEpoch counts as none); problem is why the four
 /// fields (all or nothing) are not well formed, or null. A verifier refuses a
-/// voucher with a problem as voucher_malformed:<problem>.
+/// live pass with a problem as live_pass_malformed:<problem>.
 #[no_mangle]
-pub extern "C" fn vouch_voucher_authority(
-    voucher_json: *const c_char,
+pub extern "C" fn vouch_live_pass_authority(
+    live_pass_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let voucher = cstr_in(voucher_json)?;
-        core::voucher_authority(voucher).map_err(|e| e.to_string())
+        let live_pass = cstr_in(live_pass_json)?;
+        core::live_pass_authority(live_pass).map_err(|e| e.to_string())
     })
 }
 
 /// Check the AuthorityState attached to a call (JSON text, or NULL) against the
-/// trusted authorities and the call's voucher. request_json is
-/// {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns
+/// trusted authorities and the call's live pass. request_json is
+/// {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
 /// JSON {ok, reason, passport}; reasons: authority_state_missing,
 /// authority_issuer_untrusted, authority_state_digest_mismatch.
 #[no_mangle]
@@ -5290,36 +5290,36 @@ mod tests {
                 assert_eq!(got.unwrap(), case["expected_digest"].as_str().unwrap());
             }
         }
-        // The attached state against a voucher that records it.
+        // The attached state against a live pass that records it.
         let good = group["cases"][0]["credential_text"].as_str().unwrap();
         let digest = call(vouch_authority_state_digest, good).unwrap();
-        let voucher = serde_json::json!({"credentialSubject": {
+        let live_pass = serde_json::json!({"credentialSubject": {
             "id": "did:web:treasury.example.com",
             "authorityStateDigest": digest,
             "authorityEpoch": 5,
             "authorityStatus": "active",
             "authorityIssuer": "did:web:treasury.example.com",
         }});
-        let req = |voucher: &Value| {
+        let req = |live_pass: &Value| {
             serde_json::json!({
                 "trustedAuthorities": group["trusted_authorities"],
-                "voucher": voucher,
+                "livePass": live_pass,
                 "caller": "did:web:treasury.example.com",
                 "nowIso": group["now"],
             })
             .to_string()
         };
-        let check = |state: Option<&str>, voucher: &Value| -> Value {
+        let check = |state: Option<&str>, live_pass: &Value| -> Value {
             serde_json::from_str(
-                &call2(vouch_check_attached_authority_state, state, &req(voucher)).unwrap(),
+                &call2(vouch_check_attached_authority_state, state, &req(live_pass)).unwrap(),
             )
             .unwrap()
         };
-        assert_eq!(check(Some(good), &voucher)["ok"], true);
-        assert_eq!(check(None, &voucher)["reason"], "authority_state_missing");
+        assert_eq!(check(Some(good), &live_pass)["ok"], true);
+        assert_eq!(check(None, &live_pass)["reason"], "authority_state_missing");
         let rogue = group["cases"][3]["credential_text"].as_str().unwrap();
         assert_eq!(
-            check(Some(rogue), &voucher)["reason"],
+            check(Some(rogue), &live_pass)["reason"],
             "authority_issuer_untrusted"
         );
         let lone = serde_json::json!({"credentialSubject": {"authorityEpoch": 5}});
@@ -5328,11 +5328,11 @@ mod tests {
             "authority_state_digest_mismatch"
         );
         let got: Value =
-            serde_json::from_str(&call(vouch_voucher_authority, &lone.to_string()).unwrap())
+            serde_json::from_str(&call(vouch_live_pass_authority, &lone.to_string()).unwrap())
                 .unwrap();
         assert_eq!(got, serde_json::json!({"authority": null, "problem": null}));
         let got: Value =
-            serde_json::from_str(&call(vouch_voucher_authority, &voucher.to_string()).unwrap())
+            serde_json::from_str(&call(vouch_live_pass_authority, &live_pass.to_string()).unwrap())
                 .unwrap();
         assert_eq!(got["authority"]["epoch"], 5);
     }
@@ -5655,7 +5655,7 @@ pub extern "C" fn vouch_normalize_trusted_root(
     )
 }
 
-/// The guard's session check (see vouch_core::session_voucher).
+/// The guard's session check (see vouch_core::live_pass).
 #[no_mangle]
 pub extern "C" fn vouch_guard_session_refusal(
     request_json: *const c_char,
@@ -5664,7 +5664,7 @@ pub extern "C" fn vouch_guard_session_refusal(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::session_refusal_json,
+        vouch_core::live_pass::session_refusal_json,
     )
 }
 
@@ -5677,24 +5677,24 @@ pub extern "C" fn vouch_guard_authority_refusal(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::authority_refusal_json,
+        vouch_core::live_pass::authority_refusal_json,
     )
 }
 
-/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+/// Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
 #[no_mangle]
-pub extern "C" fn vouch_verify_session_voucher(
+pub extern "C" fn vouch_verify_live_pass(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::verify_session_voucher_json,
+        vouch_core::live_pass::verify_live_pass_json,
     )
 }
 
-/// A SessionVoucher's decayed trust at a moment, against a threshold.
+/// A LivePass's decayed trust at a moment, against a threshold.
 #[no_mangle]
 pub extern "C" fn vouch_evaluate_trust(
     request_json: *const c_char,
@@ -5703,11 +5703,11 @@ pub extern "C" fn vouch_evaluate_trust(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::evaluate_trust_json,
+        vouch_core::live_pass::evaluate_trust_json,
     )
 }
 
-/// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch",
 /// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
 /// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
 /// rules; without it the default rules apply. Null members are unknown.
@@ -5984,10 +5984,10 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
         .map_err(|e| e.to_string())
 }
 
-/// Why a voucher's authority fields (all four or none) are not well formed,
+/// Why a live pass's authority fields (all four or none) are not well formed,
 /// given its credentialSubject: {"problem"} (null when they are).
 #[no_mangle]
-pub extern "C" fn vouch_voucher_authority_problem(
+pub extern "C" fn vouch_live_pass_authority_problem(
     subject_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
@@ -5996,7 +5996,7 @@ pub extern "C" fn vouch_voucher_authority_problem(
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|e| format!("json: {e}"))?;
         Ok(serde_json::json!({
-            "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
+            "problem": vouch_core::authority_state::live_pass_authority_problem(&subject)
         })
         .to_string())
     })
@@ -6511,7 +6511,7 @@ pub extern "C" fn vouch_media_bytes(
 /// with the rule's name in "fn":
 ///
 /// - the agent: "agentStart", then "agentStep" for each event;
-/// - the validator: "validatorStart", then "validatorStep" until its "next"
+/// - the vitals service: "vitalsStart", then "vitalsStep" until its "next"
 /// is "done", "route" and "journal";
 /// - "quorum", "canary", "digest" and "receipt".
 ///
@@ -6961,12 +6961,12 @@ mod wave4_abi_tests {
         }
         assert!(one(vouch_sign_authority_state, "not json").is_err());
         let problem = one(
-            vouch_voucher_authority_problem,
+            vouch_live_pass_authority_problem,
             r#"{"authorityEpoch": 3, "authorityStatus": "active"}"#,
         )
         .unwrap();
         assert!(json(&problem)["problem"].is_string());
-        let none = one(vouch_voucher_authority_problem, r#"{"id": "did:key:x"}"#).unwrap();
+        let none = one(vouch_live_pass_authority_problem, r#"{"id": "did:key:x"}"#).unwrap();
         assert!(json(&none)["problem"].is_null());
     }
 

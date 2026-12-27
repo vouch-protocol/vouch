@@ -82,7 +82,7 @@ The gate fails closed whenever things are unclear:
 
 There's also a **presenter-side proof of freshness**, where the one presenting the credential proves it's recent:
 
-- A relay issues a short-lived `FreshnessToken`. That's a SessionVoucher bound to a monotonic DTN epoch (a counter that only goes up; DTN is delay-tolerant networking).
+- A relay issues a short-lived `FreshnessToken`. That's a LivePass bound to a monotonic DTN epoch (a counter that only goes up; DTN is delay-tolerant networking).
 - The verifier requires the presenter to show one within an epoch window set by the tier.
 - Epochs are used instead of wall-clock time because clocks drift on disconnected nodes.
 

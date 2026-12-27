@@ -43,7 +43,7 @@ CORE_FILES = {
     "delegation.rs": "delegation",
     "grant_chain.rs": "delegation",
     "status_list.rs": "status",
-    "session_voucher.rs": "session",
+    "live_pass.rs": "session",
     "reasoning.rs": "reasoning",
 }
 
@@ -81,8 +81,8 @@ GROUPS = [
     ("delegation", "Delegation chain", "The reason a delegation chain or a grant is refused."),
     (
         "session",
-        "Session voucher",
-        "The reason a SessionVoucher from a heartbeat validator is refused.",
+        "Live pass",
+        "The reason a LivePass from a heartbeat vitals service is refused.",
     ),
     ("status", "Revocation status", "What a status list says about a credential."),
     ("reasoning", "Reasoned actions", "The reason a reasoned-action credential is refused."),
@@ -250,7 +250,9 @@ def generalize(reason: str) -> str:
     )
     reason = re.sub(r"^scope_exceeds_parent:\w+$", "scope_exceeds_parent:<value>", reason)
     reason = re.sub(
-        r"^(voucher_malformed|voucher_unverified|voucher_quorum_not_met):.*$", r"\1:<value>", reason
+        r"^(live_pass_malformed|live_pass_unverified|live_pass_quorum_not_met):.*$",
+        r"\1:<value>",
+        reason,
     )
     return reason
 

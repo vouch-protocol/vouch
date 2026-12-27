@@ -14,7 +14,7 @@ public static class Telemetry
 
     /// <summary>
     /// Give each span of a <see cref="VouchAgent"/> sign, delegate or verify, and of a
-    /// <see cref="SessionVoucher"/> check, in this process to
+    /// <see cref="LivePass"/> check, in this process to
     /// <paramref name="onSpan"/>, as JSON: <c>name</c>, <c>attributes</c> and <c>events</c>. A span
     /// never changes a result.
     /// </summary>
@@ -49,16 +49,16 @@ public static class Telemetry
         });
     }
 
-    /// <summary>The span of a session voucher check, with the voucher as its text.</summary>
-    internal static void VoucherChecked(bool ok, string reason, string voucher)
+    /// <summary>The span of a live pass check, with the live pass as its text.</summary>
+    internal static void LivePassChecked(bool ok, string reason, string livePass)
     {
         if (!Enabled) return;
         Emit(() => new JsonObject
         {
             ["fn"] = "span",
-            ["kind"] = "voucher.verify",
+            ["kind"] = "live_pass.verify",
             ["decision"] = new JsonObject { ["ok"] = ok, ["reason"] = reason },
-            ["voucher"] = voucher,
+            ["livePass"] = livePass,
         }.ToJsonString());
     }
 

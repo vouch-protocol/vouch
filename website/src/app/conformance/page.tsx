@@ -52,7 +52,7 @@ const LEVELS: Level[] = [
             'One fixed code for each common reason to refuse a delegation chain',
             'A stated reason for each signing request the sidecar refuses',
         ],
-        omits: ['Dual-proof post-quantum profile', 'Heartbeat Protocol', 'Validator quorum'],
+        omits: ['Dual-proof post-quantum profile', 'Heartbeat Protocol', 'Vitals service quorum'],
         accent: 'parchment-deep',
     },
     {
@@ -67,7 +67,7 @@ const LEVELS: Level[] = [
             'Heartbeat Protocol with configurable renewal interval',
             'Trust entropy decay against per-action thresholds',
             'Behavioural attestation digests + canary commit/reveal chains',
-            'M-of-N validator quorum, with role-specialised validators (policy, behaviour, budget)',
+            'M-of-N vitals service quorum, with role-specialised vitals services (policy, behaviour, budget)',
         ],
         omits: [],
         accent: 'parchment',

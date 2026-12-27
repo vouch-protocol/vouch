@@ -149,26 +149,26 @@ func must(t *testing.T, g *signer.Guard, err error) *signer.Guard {
 	return g
 }
 
-func TestAValidatorThatWasRevokedVouchesForNobody(t *testing.T) {
+func TestAVitalsThatWasRevokedVouchesForNobody(t *testing.T) {
 	w := newRevokedWorld(t)
 	first, second := party(t), party(t)
 	var doc map[string]any
 	if err := json.Unmarshal(w.document(nil), &doc); err != nil {
 		t.Fatal(err)
 	}
-	doc["heartbeat"] = map[string]any{"trustedValidators": []any{first.DID(), second.DID()}}
+	doc["heartbeat"] = map[string]any{"vitals": []any{first.DID(), second.DID()}}
 	doc["freshness"] = map[string]any{"tiers": map[string]any{"sensitive": map[string]any{"requireSession": true}}}
 	raw, _ := json.Marshal(doc)
 	w.put(w.policyFile, raw)
 	g, err := w.guard()
 	must(t, g, err)
-	expect := func(validator *signer.Signer, want string) {
+	expect := func(vitals *signer.Signer, want string) {
 		t.Helper()
 		from := time.Now().Add(-time.Second).UTC()
-		voucher, err := validator.AttachProof(map[string]any{
+		livePass, err := vitals.AttachProof(map[string]any{
 			"@context":          []any{"https://www.w3.org/ns/credentials/v2"},
-			"type":              []any{"VerifiableCredential", "SessionVoucher"},
-			"issuer":            validator.DID(),
+			"type":              []any{"VerifiableCredential", "LivePass"},
+			"issuer":            vitals.DID(),
 			"validFrom":         from.Format(time.RFC3339),
 			"validUntil":        from.Add(5 * time.Minute).Format(time.RFC3339),
 			"credentialSubject": map[string]any{"id": w.agent.DID(), "initialTrust": 1.0, "decayLambda": 0.0001},
@@ -176,7 +176,7 @@ func TestAValidatorThatWasRevokedVouchesForNobody(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := g.Check(w.call(w.grant), signer.GuardCall{Action: "read", Resource: "reports/q3", Tier: "sensitive", SessionVoucher: voucher})
+		d := g.Check(w.call(w.grant), signer.GuardCall{Action: "read", Resource: "reports/q3", Tier: "sensitive", LivePass: livePass})
 		if d.Allowed != (want == "") || (want != "" && d.Reason != want) {
 			t.Fatalf("got %+v, want %q", d, want)
 		}

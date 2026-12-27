@@ -1,6 +1,6 @@
 # Heartbeat store vectors
 
-The store a validator writes its state through. It has two methods:
+The store a vitals service writes its state through. It has two methods:
 
 ```
 read(keys)            -> {key: (text, version)} or absent
@@ -30,7 +30,7 @@ them on a second store written apart from the generator, with
   written in the same commit, is never let go. If that does not make enough
   room, the answer is `full` and nothing changes.
 - The store has no rules of its own about what a record means. The
-  validator decides each `dropAfter`.
+  vitals service decides each `dropAfter`.
 - `keepUntil`, `dropAfter` and `now` are Unix times in seconds. Some are
   written with a fraction (`2000.0`); compare them as numbers.
 - The `journal` lines of a write are for a file store. A memory store keeps

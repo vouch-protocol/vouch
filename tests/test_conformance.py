@@ -28,7 +28,7 @@ def test_each_check_passes():
         conformance.check_audit_trail,
         conformance.check_hybrid_pq,
         conformance.check_heartbeat,
-        conformance.check_validator_quorum,
+        conformance.check_vitals_quorum,
     ]
     for check in checks:
         result = check()

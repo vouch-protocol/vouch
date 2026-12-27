@@ -237,8 +237,8 @@ func TestTelemetrySpanVector(t *testing.T) {
 			Intent                map[string]any
 			Credential            json.RawMessage
 			TrustedRoots          []string `json:"trustedRoots"`
-			Voucher               map[string]any
-			ValidatorKey          string `json:"validatorKey"`
+			LivePass              map[string]any
+			VitalsKey             string `json:"vitalsKey"`
 			Now                   string
 			Span                  *testSpan
 		}
@@ -332,13 +332,13 @@ func TestTelemetrySpanVector(t *testing.T) {
 					options = append(options, WithTrustedRoots(given.TrustedRoots...))
 				}
 				_, _, _, _ = VerifyWithReason(credential, options...)
-			case "voucher.verify":
+			case "live_pass.verify":
 				now, err := time.Parse(time.RFC3339, given.Now)
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, _ = VerifySessionVoucher(given.Voucher, map[string]string{"did:key:" + given.ValidatorKey: ""},
-					SessionVoucherOptions{Now: now})
+				_, _ = VerifyLivePass(given.LivePass, map[string]string{"did:key:" + given.VitalsKey: ""},
+					LivePassOptions{Now: now})
 			default:
 				t.Fatalf("kind %q", given.Kind)
 			}
@@ -354,8 +354,8 @@ func TestTelemetrySpanVector(t *testing.T) {
 	}
 }
 
-// A real grant and a real voucher check give one span each.
-func TestDelegateAndVoucherCallsGiveOneSpan(t *testing.T) {
+// A real grant and a real live pass check give one span each.
+func TestDelegateAndLivePassCallsGiveOneSpan(t *testing.T) {
 	agent, err := NewAgentIdentity("")
 	if err != nil {
 		t.Fatal(err)
@@ -370,10 +370,10 @@ func TestDelegateAndVoucherCallsGiveOneSpan(t *testing.T) {
 	}
 	var vector struct {
 		Spans []struct {
-			Name         string
-			Voucher      map[string]any
-			ValidatorKey string `json:"validatorKey"`
-			Now          string
+			Name      string
+			LivePass  map[string]any
+			VitalsKey string `json:"vitalsKey"`
+			Now       string
 		}
 	}
 	readExtraVector(t, "telemetry-span", &vector)
@@ -386,13 +386,13 @@ func TestDelegateAndVoucherCallsGiveOneSpan(t *testing.T) {
 			t.Fatal(err)
 		}
 		tracer = traced(t)
-		verdict, err := VerifySessionVoucher(each.Voucher, map[string]string{"did:key:" + each.ValidatorKey: ""},
-			SessionVoucherOptions{Now: now})
+		verdict, err := VerifyLivePass(each.LivePass, map[string]string{"did:key:" + each.VitalsKey: ""},
+			LivePassOptions{Now: now})
 		if err != nil || !verdict.OK {
 			t.Fatal(verdict.Reason, err)
 		}
-		if len(tracer.spans) != 1 || tracer.spans[0].Name != "vouch.voucher.verify" || tracer.spans[0].ended != 1 {
-			t.Fatalf("voucher: %d spans", len(tracer.spans))
+		if len(tracer.spans) != 1 || tracer.spans[0].Name != "vouch.live_pass.verify" || tracer.spans[0].ended != 1 {
+			t.Fatalf("live pass: %d spans", len(tracer.spans))
 		}
 		return
 	}

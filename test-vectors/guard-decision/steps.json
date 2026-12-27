@@ -2604,7 +2604,7 @@
       "authority": {
        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
         "lastSeenEpoch": 4,
-        "voucherEpoch": 4
+        "livePassEpoch": 4
        }
       }
      },

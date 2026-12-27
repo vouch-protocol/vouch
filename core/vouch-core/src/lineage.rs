@@ -7,13 +7,13 @@
 //!
 //! Two openings with the same subject, signed by the same key, that name the
 //! same predecessor but carry different session ids prove the key is held
-//! twice. A validator keeps both as an equivocation proof that anyone can
+//! twice. A vitals service keeps both as an equivocation proof that anyone can
 //! check with [`verify_equivocation_proof`]. Two heartbeats of one session
 //! never are one: a resend, a re-dated resend, a resend without its audience,
 //! or the next interval.
 //!
 //! This mirrors `vouch/lineage.py` (the reference) and shares the vector in
-//! `test-vectors/heartbeat-equivocation/`. The validator's lineage registry
+//! `test-vectors/heartbeat-equivocation/`. The vitals service's lineage registry
 //! and the agent's lineage store live in the reference only.
 
 #[allow(unused_imports)]
@@ -295,7 +295,7 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
     }
     if d.get("audience").is_some_and(|a| !audience_ok(a)) {
         return Some(format!(
-            "audience must be a validator DID or a list of 1 to {MAX_AUDIENCE} of them"
+            "audience must be a vitals service DID or a list of 1 to {MAX_AUDIENCE} of them"
         ));
     }
     if let Some(hashes) = d.get("actionLeafHashes") {

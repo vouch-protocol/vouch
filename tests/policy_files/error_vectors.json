@@ -2879,7 +2879,7 @@
    ]
   },
   {
-   "name": "quorum without validators",
+   "name": "quorum without vitals services",
    "document": {
     "version": 1,
     "target": "t",
@@ -2904,7 +2904,7 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/quorum: quorum is larger than the number of trusted validators"
+    "vouch-policy.json: /heartbeat/quorum: quorum is larger than the number of trusted vitals services"
    ]
   },
   {
@@ -2930,16 +2930,16 @@
     ],
     "heartbeat": {
      "client": {
-      "validator": "ftp://v"
+      "vitals": "ftp://v"
      }
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/client/validator: must be an http:// or https:// URL"
+    "vouch-policy.json: /heartbeat/client/vitals: must be an http:// or https:// URL"
    ]
   },
   {
-   "name": "voucher shorter",
+   "name": "live pass shorter",
    "document": {
     "version": 1,
     "target": "t",
@@ -2960,14 +2960,14 @@
      }
     ],
     "heartbeat": {
-     "validator": {
+     "vitalsService": {
       "interval": "60s",
-      "voucherValidity": "30s"
+      "livePassValidity": "30s"
      }
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/validator/voucherValidity: a voucher must last at least one interval"
+    "vouch-policy.json: /heartbeat/vitalsService/livePassValidity: a live pass must last at least one interval"
    ]
   },
   {
@@ -2992,7 +2992,7 @@
      }
     ],
     "heartbeat": {
-     "validator": {
+     "vitalsService": {
       "quorumMembers": [
        "did:web:v.example"
       ]
@@ -3000,7 +3000,7 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/validator/quorumMembers: must name no validators, or 2 to 16"
+    "vouch-policy.json: /heartbeat/vitalsService/quorumMembers: must name no vitals services, or 2 to 16"
    ]
   },
   {
@@ -3025,13 +3025,13 @@
      }
     ],
     "heartbeat": {
-     "validator": {
+     "vitalsService": {
       "decayLambda": 0
      }
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/validator/decayLambda: must be between more than 0 and 10"
+    "vouch-policy.json: /heartbeat/vitalsService/decayLambda: must be between more than 0 and 10"
    ]
   },
   {
@@ -3056,13 +3056,13 @@
      }
     ],
     "heartbeat": {
-     "validator": {
+     "vitalsService": {
       "maxMissed": 1001
      }
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/validator/maxMissed: must be between 0 and 1000"
+    "vouch-policy.json: /heartbeat/vitalsService/maxMissed: must be between 0 and 1000"
    ]
   },
   {
@@ -3087,13 +3087,13 @@
      }
     ],
     "heartbeat": {
-     "validator": {
+     "vitalsService": {
       "scope": []
      }
     }
    },
    "errors": [
-    "vouch-policy.json: /heartbeat/validator/scope: must name at least one scope"
+    "vouch-policy.json: /heartbeat/vitalsService/scope: must name at least one scope"
    ]
   },
   {

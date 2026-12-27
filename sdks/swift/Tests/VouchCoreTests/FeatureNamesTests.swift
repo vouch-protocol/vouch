@@ -34,6 +34,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = GuardReason.self
         _ = HasuraWebhook.self
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
+        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
@@ -46,7 +47,6 @@ final class FeatureNamesTests: XCTestCase {
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
-        _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = SidecarClient.self
         _ = SpiffeBindings.self
         _ = StatusList.self

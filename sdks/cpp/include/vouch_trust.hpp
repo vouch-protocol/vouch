@@ -1,6 +1,6 @@
 // Vouch Protocol C++: trust data.
 //
-// Lists of cancelled credentials, narrowing checks, session vouchers, the root
+// Lists of cancelled credentials, narrowing checks, live passes, the root
 // of trust, fleets, did:key, multikey and protocol times. Every rule runs in the
 // Rust core, so the answers are the ones every other SDK gives. The names are
 // the ones of the Python reference.
@@ -487,11 +487,11 @@ inline Verdict validate_chain(const std::vector<std::string>& chain, const Optio
 
 }  // namespace attenuation
 
-// -- Session vouchers ---------------------------------------------------------
+// -- Live passes ---------------------------------------------------------
 
-struct VoucherCheck {
+struct LivePassCheck {
   bool ok = false;
-  std::string reason;  // "voucher_ok" when ok
+  std::string reason;  // "live_pass_ok" when ok
 };
 
 struct TrustEvaluation {
@@ -508,51 +508,51 @@ class TrustEntropyError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-struct SessionVoucher {
-  // Check that a voucher is authentic and inside its window. `validator_key` is
-  // the validator's did:key, Multikey or JWK; empty means none was given. `now`
+struct LivePass {
+  // Check that a live pass is authentic and inside its window. `vitals_key` is
+  // the vitals service's did:key, Multikey or JWK; empty means none was given. `now`
   // is a protocol time; empty is the current time.
-  static VoucherCheck verify(const std::string& voucher_json, const std::string& validator_key,
+  static LivePassCheck verify(const std::string& live_pass_json, const std::string& vitals_key,
                              const std::string& now = "", int64_t clock_skew_seconds = 30,
                              bool allow_self_issued = false, const std::string& subject_public_key = "") {
     detail::Json request = detail::Json::object();
-    request.set("validators", detail::Json::text(validator_key));
+    request.set("vitals", detail::Json::text(vitals_key));
     request.set("allowSelfIssued", detail::Json::boolean(allow_self_issued));
-    VoucherCheck out = ask(request, voucher_json, now, clock_skew_seconds, subject_public_key);
-    if (validator_key.empty() && out.reason.compare(0, 19, "voucher_unverified:") == 0) {
-      out.reason = "voucher_unverified:no validator key supplied";
+    LivePassCheck out = ask(request, live_pass_json, now, clock_skew_seconds, subject_public_key);
+    if (vitals_key.empty() && out.reason.compare(0, 21, "live_pass_unverified:") == 0) {
+      out.reason = "live_pass_unverified:no vitals service key supplied";
     }
     return out;
   }
 
-  // At least `threshold` of the validators (did:key DIDs) signed the voucher.
-  static VoucherCheck verify_quorum(const std::string& voucher_json, const std::vector<std::string>& validators,
+  // At least `threshold` of the vitals services (did:key DIDs) signed the live pass.
+  static LivePassCheck verify_quorum(const std::string& live_pass_json, const std::vector<std::string>& vitals_services,
                                     int64_t threshold, const std::string& now = "",
                                     int64_t clock_skew_seconds = 30, const std::string& subject_public_key = "") {
     detail::Json dids = detail::Json::array();
-    for (const auto& did : validators) dids.push(detail::Json::text(did));
-    return quorum(voucher_json, dids, validators.size(), threshold, now, clock_skew_seconds, subject_public_key);
+    for (const auto& did : vitals_services) dids.push(detail::Json::text(did));
+    return quorum(live_pass_json, dids, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key);
   }
 
-  // The same with a key for each validator DID.
-  static VoucherCheck verify_quorum(const std::string& voucher_json,
-                                    const std::map<std::string, std::string>& validators, int64_t threshold,
+  // The same with a key for each vitals service DID.
+  static LivePassCheck verify_quorum(const std::string& live_pass_json,
+                                    const std::map<std::string, std::string>& vitals_services, int64_t threshold,
                                     const std::string& now = "", int64_t clock_skew_seconds = 30,
                                     const std::string& subject_public_key = "") {
     detail::Json keys = detail::Json::object();
-    for (const auto& entry : validators) keys.set(entry.first, detail::Json::text(entry.second));
-    return quorum(voucher_json, keys, validators.size(), threshold, now, clock_skew_seconds, subject_public_key);
+    for (const auto& entry : vitals_services) keys.set(entry.first, detail::Json::text(entry.second));
+    return quorum(live_pass_json, keys, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key);
   }
 
-  // How much trust is left in a voucher, against a threshold.
-  static TrustEvaluation evaluate_trust(const std::string& voucher_json, double threshold,
+  // How much trust is left in a live pass, against a threshold.
+  static TrustEvaluation evaluate_trust(const std::string& live_pass_json, double threshold,
                                         const std::string& now = "") {
     if (!std::isfinite(threshold)) throw TrustEntropyError("the threshold is not a finite number");
     detail::Json request = detail::Json::object();
     try {
-      request.set("voucher", detail::Json::parse(voucher_json));
+      request.set("livePass", detail::Json::parse(live_pass_json));
     } catch (const JsonError&) {
-      throw TrustEntropyError("session_voucher must be a dict");
+      throw TrustEntropyError("live_pass must be a dict");
     }
     request.set("threshold", detail::Json::number(threshold));
     request.set("now", detail::Json::text(now.empty() ? detail::iso_now() : now));
@@ -563,35 +563,35 @@ struct SessionVoucher {
   }
 
  private:
-  static VoucherCheck quorum(const std::string& voucher_json, const detail::Json& validators, size_t count,
+  static LivePassCheck quorum(const std::string& live_pass_json, const detail::Json& vitals_services, size_t count,
                              int64_t threshold, const std::string& now, int64_t skew,
                              const std::string& subject_public_key) {
     if (threshold < 1 || threshold > static_cast<int64_t>(count)) {
       throw VouchError("threshold must be a whole number from 1 to " + std::to_string(count));
     }
     detail::Json request = detail::Json::object();
-    request.set("validators", validators);
+    request.set("vitals", vitals_services);
     request.set("threshold", detail::Json::integer(threshold));
-    return ask(request, voucher_json, now, skew, subject_public_key);
+    return ask(request, live_pass_json, now, skew, subject_public_key);
   }
 
-  static VoucherCheck ask(detail::Json request, const std::string& voucher_json, const std::string& now, int64_t skew,
+  static LivePassCheck ask(detail::Json request, const std::string& live_pass_json, const std::string& now, int64_t skew,
                           const std::string& subject_public_key) {
     check_clock_skew(skew);
     try {
-      request.set("voucher", detail::Json::parse(voucher_json));
+      request.set("livePass", detail::Json::parse(live_pass_json));
     } catch (const JsonError&) {
-      return {false, "voucher_malformed:not plain JSON"};
+      return {false, "live_pass_malformed:not plain JSON"};
     }
     if (!subject_public_key.empty()) request.set("subjectKey", detail::Json::text(subject_public_key));
     request.set("now", detail::Json::text(now.empty() ? detail::iso_now() : now));
     request.set("clockSkewSeconds", detail::Json::integer(skew));
     try {
-      const detail::Json out = detail::ask<VouchError>(vouch_verify_session_voucher, request);
+      const detail::Json out = detail::ask<VouchError>(vouch_verify_live_pass, request);
       return {out.at("ok").as_boolean(), out.at("reason").as_text()};
     } catch (const VouchError& e) {
-      // A voucher the core cannot read is a refusal, never an exception.
-      if (std::string(e.what()).compare(0, 5, "json:") == 0) return {false, "voucher_malformed:not plain JSON"};
+      // A live pass the core cannot read is a refusal, never an exception.
+      if (std::string(e.what()).compare(0, 5, "json:") == 0) return {false, "live_pass_malformed:not plain JSON"};
       throw;
     }
   }

@@ -485,8 +485,8 @@ public final class Guard {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("credential", credential);
         input.put("call", call);
-        String voucher = call.get("sessionVoucher") == null ? null : GuardNative.write(call.get("sessionVoucher"));
-        return decide(input, !Boolean.FALSE.equals(call.get("consume")), voucher, arguments, amount);
+        String livePass = call.get("livePass") == null ? null : GuardNative.write(call.get("livePass"));
+        return decide(input, !Boolean.FALSE.equals(call.get("consume")), livePass, arguments, amount);
     }
 
     /**
@@ -495,7 +495,7 @@ public final class Guard {
      * the credential is used up.
      */
     @SuppressWarnings("unchecked")
-    private Decision decide(Map<String, Object> input, boolean consume, String voucher, Map<String, Object> arguments,
+    private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
             Supplier<Double> amount) throws Exception {
         Map<String, Object> request = request("step");
         request.putAll(input);
@@ -514,7 +514,7 @@ public final class Guard {
             Map<String, Object> answer = GuardNative.ask(core::guardRules, request);
             String next = JsonReader.string(answer, "next");
             if ("fetch".equals(next)) {
-                fetch(GuardNative.object(answer.get("fetch")), answers, voucher, started, amount);
+                fetch(GuardNative.object(answer.get("fetch")), answers, livePass, started, amount);
                 continue;
             }
             if (!keepVersions(GuardNative.object(answer.get("seen")))) {
@@ -607,7 +607,7 @@ public final class Guard {
 
     /** Brings what the core asked for. A null says that it could not be had. */
     private void fetch(Map<String, Object> wanted, Map<String, Map<String, Object>> answers,
-            String voucher, long started, Supplier<Double> amount) {
+            String livePass, long started, Supplier<Double> amount) {
         if (wanted.isEmpty()) {
             throw new BadAnswer("the core asked for nothing");
         }
@@ -636,7 +636,7 @@ public final class Guard {
                 got.put(what, null);
                 if (System.nanoTime() - started > fetchBudget) continue;
                 try {
-                    got.put(what, from.get(what, voucher));
+                    got.put(what, from.get(what, livePass));
                 } catch (Exception e) {
                     // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
                 }
@@ -763,16 +763,16 @@ public final class Guard {
          * What is known now.
          *
          * @param did the DID that is asked about
-         * @param sessionVoucher the voucher that came with the call, as JSON text, or null. Nobody has checked it yet.
+         * @param livePass the live pass that came with the call, as JSON text, or null. Nobody has checked it yet.
          * @return the facts, as the text of a JSON object, or null when they could not be had
          * @throws Exception when they could not be had
          */
-        String factsFor(String did, String sessionVoucher) throws Exception;
+        String factsFor(String did, String livePass) throws Exception;
     }
 
     /** How the guard gets one of the things the core asks for, as JSON. */
     interface Ask {
-        Object get(String what, String voucher) throws Exception;
+        Object get(String what, String livePass) throws Exception;
     }
 
     /** Takes the one line that a guard writes for each decision. */
@@ -861,8 +861,8 @@ public final class Guard {
          */
         public Options authoritySource(AuthoritySource source) {
             Objects.requireNonNull(source, "source");
-            sources.put("authority", (did, voucher) -> {
-                String facts = source.factsFor(did, voucher);
+            sources.put("authority", (did, livePass) -> {
+                String facts = source.factsFor(did, livePass);
                 return facts == null ? null : JsonReader.objectStrict(facts);
             });
             return this;
@@ -968,7 +968,7 @@ public final class Guard {
 
         private <T> Options source(String kind, Source<T> source, Function<T, Object> asJson) {
             Objects.requireNonNull(source, "source");
-            sources.put(kind, (what, voucher) -> asJson.apply(source.get(what)));
+            sources.put(kind, (what, livePass) -> asJson.apply(source.get(what)));
             return this;
         }
 

@@ -1,7 +1,7 @@
 //! `vouch._core`: the Vouch Protocol core for Python.
 //!
 //! The protocol's rules (the verifier's decision, issuance, delegation
-//! chains, capability attenuation, authority state, session vouchers,
+//! chains, capability attenuation, authority state, live passes,
 //! heartbeat lineage, trusted roots, JCS) live once, in the `vouch-core`
 //! crate. This module hands them to Python the same way the C ABI hands them
 //! to Go and the WASM build hands them to TypeScript: JSON text in, JSON
@@ -104,19 +104,19 @@ fn verify_authority_state_bound(request: &Value) -> Result<Value> {
     }))
 }
 
-/// {"voucher"} to {"authority", "problem"}.
-fn voucher_authority(request: &Value) -> Result<Value> {
-    let voucher = request.get("voucher").unwrap_or(&Value::Null);
-    let problem = voucher
+/// {"livePass"} to {"authority", "problem"}.
+fn live_pass_authority(request: &Value) -> Result<Value> {
+    let live_pass = request.get("livePass").unwrap_or(&Value::Null);
+    let problem = live_pass
         .get("credentialSubject")
-        .and_then(vouch_core::authority_state::voucher_authority_problem);
+        .and_then(vouch_core::authority_state::live_pass_authority_problem);
     Ok(json!({
-        "authority": vouch_core::authority_state::voucher_authority_json(voucher),
+        "authority": vouch_core::authority_state::live_pass_authority_json(live_pass),
         "problem": problem,
     }))
 }
 
-/// {"state": JSON text or null, "trustedAuthorities", "voucher"?, "caller"?,
+/// {"state": JSON text or null, "trustedAuthorities", "livePass"?, "caller"?,
 /// "nowIso", "clockSkewSeconds"?} to {"ok", "reason", "passport"}.
 fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let (trusted, now, skew) = authority_request(request)?;
@@ -125,7 +125,7 @@ fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let verdict = vouch_core::authority_state::check_attached_authority_state_text(
         request.get("state").and_then(Value::as_str),
         &trusted,
-        request.get("voucher").filter(|v| !v.is_null()),
+        request.get("livePass").filter(|v| !v.is_null()),
         request.get("caller").and_then(Value::as_str),
         &now,
         skew,
@@ -183,15 +183,15 @@ fn entry(name: &str) -> Option<Entry> {
         "revoked_list_file" => vouch_core::revoked_file::rules_json,
         "attenuation_rules" => vouch_core::attenuation::rules_json,
         "lineage_rules" => vouch_core::lineage::rules_json,
-        "guard_session_refusal" => vouch_core::session_voucher::session_refusal_json,
-        "guard_authority_refusal" => vouch_core::session_voucher::authority_refusal_json,
-        "verify_session_voucher" => vouch_core::session_voucher::verify_session_voucher_json,
-        "evaluate_trust" => vouch_core::session_voucher::evaluate_trust_json,
+        "guard_session_refusal" => vouch_core::live_pass::session_refusal_json,
+        "guard_authority_refusal" => vouch_core::live_pass::authority_refusal_json,
+        "verify_live_pass" => vouch_core::live_pass::verify_live_pass_json,
+        "evaluate_trust" => vouch_core::live_pass::evaluate_trust_json,
         "evaluate_authority_freshness" => vouch_core::authority_state::freshness_json,
         "authority_state_rules" => vouch_core::authority_state::rules_json,
         "authority_state_digest" => authority_state_digest,
         "verify_authority_state_bound" => verify_authority_state_bound,
-        "voucher_authority" => voucher_authority,
+        "live_pass_authority" => live_pass_authority,
         "check_attached_authority_state" => check_attached_authority_state,
         "status_list_rules" => vouch_core::status_list::rules_json,
         "time_rules" => vouch_core::time_json::rules_json,

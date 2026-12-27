@@ -297,9 +297,9 @@ describe('grant epochs at the guard', () => {
       w.publish(5, w.worker.did, w.authority, one);
       w.publish(3, w.worker.did, other, one);
     }
-    const asksIt: AuthoritySource = async (issuer, voucher) => {
+    const asksIt: AuthoritySource = async (issuer, livePass) => {
       await new Promise((done) => setTimeout(done, 1));
-      return { ...(await plain.authoritySource(issuer, voucher)), liveCosignOk: true };
+      return { ...(await plain.authoritySource(issuer, livePass)), liveCosignOk: true };
     };
     // One that asks only when somebody waits for its answer.
     const lazy = {

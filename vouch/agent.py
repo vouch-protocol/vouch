@@ -124,6 +124,8 @@ class Agent:
 
     #: The Ed25519 key is held elsewhere (see from_backend), never here.
     _key_elsewhere = False
+    #: The identity was made by this process (so its history starts here).
+    _minted_here = False
 
     def __init__(
         self,
@@ -143,6 +145,7 @@ class Agent:
             keypair = generate_identity(domain=domain)
         is_did_key = keypair.did.startswith("did:key:")
         self._keypair = keypair
+        self._minted_here = True
         self._allow_key_export = allow_key_export
         self._store: Optional[KeyStore] = None
         self._signer = self._signer_of(keypair, default_expiry_seconds)
@@ -853,6 +856,103 @@ class Agent:
                 "another key, or keys were added or removed since it was opened. Nothing "
                 "was changed. Open it again with Agent.from_store"
             )
+
+    # -- heartbeats -----------------------------------------------------------
+
+    def heartbeat(self, to: Any = None, *, retry: bool = False) -> Dict[str, Any]:
+        """Make and sign this agent's next heartbeat, for a vitals service to check.
+
+        A heartbeat tells a vitals service "I am still here". The vitals service answers
+        with a live pass, which a guard asks for before it lets a call
+        through::
+
+            live_pass = vitals.check(agent.heartbeat(to=vitals.did))
+
+        The agent keeps its heartbeat session between calls, so each
+        heartbeat follows the one before it. There is one session per agent:
+        name every vitals service in the first call (``to=[did_a, did_b]``). A later
+        call may leave ``to`` out. To move to another vitals service, call
+        :meth:`stop_heartbeats` first.
+
+        For anything that runs longer than a test, use
+        :meth:`start_heartbeats`: it sends on a timer and also handles a lost
+        answer, a lapsed session and a restart.
+
+        Args:
+          to: the vitals service's DID, the :class:`~vouch.heartbeat.vitals.Vitals`,
+            or a list of them. Needed on the first call.
+          retry: send the last heartbeat again, signed with a later time, when
+            the send failed or the answer was lost.
+
+        Returns:
+          The signed heartbeat, as the dict that goes on the wire.
+
+        Raises:
+          HeartbeatError: ``to`` names this agent itself, or other vitals services
+            than the session's, or the heartbeats run on a timer.
+        """
+        from vouch.heartbeat import _beats as beats
+
+        return beats.heartbeat(self, to, retry)
+
+    def start_heartbeats(
+        self,
+        to: Any,
+        *,
+        every: float = 60,
+        on_problem: Optional[Callable[[Exception], Any]] = None,
+    ) -> None:
+        """Keep sending heartbeats on a timer, until :meth:`stop_heartbeats`.
+
+        The latest live pass is in :attr:`live_pass`; send it with each
+        call. The timer runs on a thread of its own, so this works the same
+        in a plain program and in an asyncio one. It resends after a lost
+        answer, opens a new session after a lapse, and reports a second copy
+        of the key (``HeartbeatScheduler`` does all of this).
+
+        Args:
+          to: a vitals service's address (``https://...``, the ``vouch vitals``
+            service; its DID is read once from ``GET /healthz``), a
+            :class:`~vouch.heartbeat.vitals.Vitals` in this program, or a
+            list of them.
+          every: seconds between heartbeats; the same as the vitals service's.
+          on_problem: called with each problem the timer meets (a refused
+            heartbeat, a vitals service out of reach). By default it is logged.
+
+        Raises:
+          HeartbeatError: the timer already runs, ``to`` cannot be used, or a
+            vitals service's DID cannot be read.
+        """
+        from vouch.heartbeat import _beats as beats
+
+        beats.start(self, to, every, on_problem)
+
+    def stop_heartbeats(self) -> None:
+        """Stop the heartbeats and end the session. It waits for the send in
+        flight. The next heartbeat starts a new session that follows this
+        one. Calling it when nothing runs does nothing."""
+        from vouch.heartbeat import _beats as beats
+
+        beats.stop(self)
+
+    @property
+    def live_pass(self) -> Optional[Dict[str, Any]]:
+        """The latest live pass from :meth:`start_heartbeats`, or None when
+        there is none or it has run out. Send it with each call:
+        ``Call(..., live_pass=agent.live_pass)``, the ``Vouch-Live-Pass``
+        header, or the MCP ``_meta`` key ``com.vouch-protocol/live-pass``."""
+        from vouch.heartbeat import _beats as beats
+
+        return beats.live_pass(self)
+
+    @property
+    def heartbeat_session(self) -> Any:
+        """The :class:`~vouch.heartbeat.session.HeartbeatSession` under
+        :meth:`heartbeat`, for ``record_action`` and other advanced use, or
+        None before the first heartbeat."""
+        from vouch.heartbeat import _beats as beats
+
+        return beats.session_of(self)
 
     # -- verification ---------------------------------------------------------
 

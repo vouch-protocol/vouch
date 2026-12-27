@@ -523,8 +523,8 @@ int main() {
       }
       check(refused, "a justification for another action is refused");
     }
-    std::string problem = vouch::voucher_authority_problem("{\"authorityStatus\":\"active\"}");
-    check(vouch::detail::json_member(problem, "problem") != "null", "voucher_authority_problem");
+    std::string problem = vouch::live_pass_authority_problem("{\"authorityStatus\":\"active\"}");
+    check(vouch::detail::json_member(problem, "problem") != "null", "live_pass_authority_problem");
   }
 
   // The rest of the core: canonical JSON, proofs, roots, fleet chains,
@@ -602,9 +602,9 @@ int main() {
     std::string key = vouch::threshold_generate_key(2, 3);
     check(key.find("group") != std::string::npos || key.size() > 10, "threshold_generate_key");
 
-    std::string session = vouch::verify_session_voucher(
-        "{\"voucher\":{},\"validators\":[\"" + agent.did() + "\"],\"now\":\"" + now + "\"}");
-    check(vouch::detail::json_member(session, "ok") == "false", "verify_session_voucher refuses an empty voucher");
+    std::string session = vouch::verify_live_pass(
+        "{\"livePass\":{},\"vitals\":[\"" + agent.did() + "\"],\"now\":\"" + now + "\"}");
+    check(vouch::detail::json_member(session, "ok") == "false", "verify_live_pass refuses an empty live pass");
   }
 
   // SLH-DSA-SHA2-128s (the slhdsa128-jcs-2024 cryptosuite): generate, sign,

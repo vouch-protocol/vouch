@@ -7,7 +7,7 @@
 //! as stricter. Every other difference fails the test.
 
 use super::*;
-use crate::{behavioral, canary, voucher_build};
+use crate::{behavioral, canary, live_pass_build};
 use base64::Engine as _;
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
@@ -22,7 +22,7 @@ root = os.path.realpath(os.environ["HEARTBEAT_REPO"])
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch import credential as cr
 from vouch.crypto import jcs
-from vouch.heartbeat import behavioral as hb, canary as hc, session as hs, trust as ht, validator as hv
+from vouch.heartbeat import behavioral as hb, canary as hc, session as hs, trust as ht, vitals as hv
 
 for name, module in list(sys.modules.items()):
     path = getattr(module, "__file__", None) or ""
@@ -31,8 +31,8 @@ for name, module in list(sys.modules.items()):
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 held = {"key": None}
-validator = hv.HeartbeatValidator(
-    validator_did="did:web:validator.example.com", key_resolver=lambda did: held["key"]
+vitals = hv.HeartbeatVitals(
+    vitals_did="did:web:vitals.example.com", key_resolver=lambda did: held["key"]
 )
 
 def at(us):
@@ -73,9 +73,9 @@ def request(case):
     if out["shape"] is None:
         out["first"] = hs._first_heartbeat_problem(req)
         held["key"] = case.get("resolverKey")
-        out["signature"] = validator._check_signature(d, req.subject_did)
-        validator.require_action_leaf_hashes = case["requireLeaves"]
-        out["root"] = validator._check_action_root(req)
+        out["signature"] = vitals._check_signature(d, req.subject_did)
+        vitals.require_action_leaf_hashes = case["requireLeaves"]
+        out["root"] = vitals._check_action_root(req)
     return out
 
 def sign(case):
@@ -83,15 +83,15 @@ def sign(case):
     req.sign(Signer(case["seed"], case["method"]))
     return {"body": req.unsigned_dict(), "proof": req.proof}
 
-def voucher(case):
+def live_pass(case):
     a = case.get("authority")
     if a is not None:
         a = dict(a, valid_until=at(a["valid_until"]))
-    v = cr.build_session_voucher(
-        case["subject"], case["validators"], decay_lambda=case["lambda"],
+    v = cr.build_live_pass(
+        case["subject"], case["vitals"], decay_lambda=case["lambda"],
         initial_trust=case["trust"], max_ttl_seconds=case["maxTtl"], scope=case["scope"],
         valid_seconds=case["validSeconds"], authority_epoch=case.get("epoch"),
-        issued_at=at(case["issuedUs"]), voucher_id=case["id"], authority=a,
+        issued_at=at(case["issuedUs"]), live_pass_id=case["id"], authority=a,
         session_id=case.get("session"),
     )
     return text(v)
@@ -131,7 +131,7 @@ def problem(check):
         return str(e)
 
 def time_until(case):
-    found = ht.time_until_threshold(case["voucher"], case["threshold"], at(case["fromUs"]))
+    found = ht.time_until_threshold(case["livePass"], case["threshold"], at(case["fromUs"]))
     return None if found is None else found.total_seconds()
 
 def answer(fn, case):
@@ -147,12 +147,12 @@ ops = {
     "request": request,
     "sign": sign,
     "observe": observe,
-    "voucher": lambda c: answer(voucher, c),
+    "livePass": lambda c: answer(live_pass, c),
     "collect": lambda c: answer(collect, c),
     "checkValue": lambda c: {"problem": problem(lambda: hc.check_canary_value(c["value"], "value"))},
     "checkDigest": lambda c: {"problem": problem(lambda: hb.validate_behavioral_digest(c["digest"], c["max"]))},
     "fits": lambda c: {"fits": hs._fits(c["value"], c["limit"])},
-    "quorumId": lambda c: answer(lambda c: cr.quorum_voucher_id(c["digest"], c["dids"]), c),
+    "quorumId": lambda c: answer(lambda c: cr.quorum_live_pass_id(c["digest"], c["dids"]), c),
     "halfLife": lambda c: answer(lambda c: ht.half_life_seconds(c["lambda"]), c),
     "timeUntil": lambda c: answer(time_until, c),
     "verifyReveal": lambda c: answer(lambda c: hc.verify_reveal(c["reveal"], c["commitment"]), c),
@@ -222,8 +222,8 @@ fn junk(d: &mut Dice) -> Value {
         json!([1, "a"]),
         json!({"session": "s"}),
         json!("genesis"),
-        json!("did:web:validator.example.com"),
-        json!(["did:web:validator.example.com", "did:web:other.example.com"]),
+        json!("did:web:vitals.example.com"),
+        json!(["did:web:vitals.example.com", "did:web:other.example.com"]),
         json!(0.25),
         json!("u".repeat(44)),
     ])
@@ -331,12 +331,12 @@ fn body(d: &mut Dice, subject: &str) -> Map<String, Value> {
     }
     match d.below(3) {
         0 => {
-            m.insert("audience".into(), json!("did:web:validator.example.com"));
+            m.insert("audience".into(), json!("did:web:vitals.example.com"));
         }
         1 => {
             m.insert(
                 "audience".into(),
-                json!(["did:web:validator.example.com", "did:web:b.example.com"]),
+                json!(["did:web:vitals.example.com", "did:web:b.example.com"]),
             );
         }
         _ => {}
@@ -756,7 +756,7 @@ fn texts(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn voucher_case(d: &mut Dice) -> Value {
+fn live_pass_case(d: &mut Dice) -> Value {
     let issued: i64 = d.pick(&[
         1_767_225_600_000_000,
         1_767_225_600_123_456,
@@ -765,9 +765,9 @@ fn voucher_case(d: &mut Dice) -> Value {
         -1_500_000,
     ]);
     let mut case = json!({
-        "op": "voucher",
+        "op": "livePass",
         "subject": did_key(0),
-        "validators": d.pick(&[vec!["did:web:v.example.com"], vec!["did:web:a", "did:web:b"]]),
+        "vitals": d.pick(&[vec!["did:web:v.example.com"], vec!["did:web:a", "did:web:b"]]),
         "lambda": d.pick(&[0.01, 0.0, 1e-9, 2.5]),
         "trust": d.pick(&[1.0, 0.5, 0.0]),
         "maxTtl": d.pick(&[3600u64, 0, 86_400]),
@@ -794,21 +794,21 @@ fn voucher_case(d: &mut Dice) -> Value {
     case
 }
 
-fn ours_voucher(case: &Value) -> core::result::Result<Value, String> {
+fn ours_live_pass(case: &Value) -> core::result::Result<Value, String> {
     let list = |name: &str| texts(&case[name]);
-    let (validators, scope) = (list("validators"), list("scope"));
+    let (vitals_services, scope) = (list("vitals"), list("scope"));
     let authority = case
         .get("authority")
-        .map(|a| voucher_build::VoucherAuthority {
+        .map(|a| live_pass_build::LivePassAuthority {
             digest: a["digest"].as_str().unwrap().into(),
             epoch: a["epoch"].as_u64().unwrap(),
             status: a["status"].as_str().unwrap().into(),
             issuer: a["issuer"].as_str().unwrap().into(),
             valid_until_ns: i128::from(a["valid_until"].as_i64().unwrap()) * 1000,
         });
-    let parts = voucher_build::VoucherParts {
+    let parts = live_pass_build::LivePassParts {
         subject_did: case["subject"].as_str().unwrap(),
-        validator_dids: &validators,
+        vitals_dids: &vitals_services,
         decay_lambda: case["lambda"].as_f64().unwrap(),
         initial_trust: case["trust"].as_f64().unwrap(),
         max_ttl_seconds: case["maxTtl"].as_u64().unwrap(),
@@ -816,18 +816,18 @@ fn ours_voucher(case: &Value) -> core::result::Result<Value, String> {
         valid_seconds: case["validSeconds"].as_u64().unwrap(),
         authority_epoch: case.get("epoch").and_then(Value::as_u64),
         issued_at_ns: i128::from(case["issuedUs"].as_i64().unwrap()) * 1000,
-        voucher_id: case["id"].as_str(),
+        live_pass_id: case["id"].as_str(),
         authority: authority.as_ref(),
         session_id: case.get("session").and_then(Value::as_str),
     };
-    voucher_build::build_session_voucher(&parts)
+    live_pass_build::build_live_pass(&parts)
         .map(|v| json!(String::from_utf8(crate::jcs::canonicalize(&Value::Object(v))).unwrap()))
         .map_err(|e| e.to_string())
 }
 
 fn time_case(d: &mut Dice) -> Value {
-    let mut voucher = json!({
-        "type": ["VerifiableCredential", "SessionVoucher"],
+    let mut live_pass = json!({
+        "type": ["VerifiableCredential", "LivePass"],
         "validFrom": d.pick(&["2026-01-01T00:00:00Z", "2026-01-01T00:00:00.123456Z", "soon"]),
         "credentialSubject": {
             "initialTrust": d.pick(&[json!(1.0), json!(0.5), json!(0), json!(2), json!("1")]),
@@ -835,7 +835,7 @@ fn time_case(d: &mut Dice) -> Value {
         },
     });
     if d.chance(8) {
-        voucher.as_object_mut().unwrap().remove(d.pick(&[
+        live_pass.as_object_mut().unwrap().remove(d.pick(&[
             "type",
             "validFrom",
             "credentialSubject",
@@ -844,7 +844,7 @@ fn time_case(d: &mut Dice) -> Value {
     let start: i64 = 1_767_225_600_000_000;
     json!({
         "op": "timeUntil",
-        "voucher": voucher,
+        "livePass": live_pass,
         "threshold": d.pick(&[json!(0.5), json!(0.7), json!(0), json!(-1), json!(1.0), json!(2.0), json!(1e-300)]),
         "fromUs": start + d.pick(&[-5_000_000i64, 0, 1, 12_345_678, 400_000_000_000, 3_600_000_000]),
     })
@@ -1153,14 +1153,14 @@ fn the_same_answers_as_the_reference() {
             same,
         );
 
-        let case = voucher_case(&mut d);
+        let case = live_pass_case(&mut d);
         let want = ask(&case);
         compare_answer(
-            tallies.entry("voucher").or_default(),
-            "voucher",
+            tallies.entry("livePass").or_default(),
+            "livePass",
             &case,
             &want,
-            ours_voucher(&case),
+            ours_live_pass(&case),
         );
 
         let pool = ["did:web:a", "did:web:b", "did:web:c", ""];
@@ -1172,7 +1172,7 @@ fn the_same_answers_as_the_reference() {
         ]);
         let case = json!({"op": "quorumId", "digest": digest, "dids": dids});
         let want = ask(&case);
-        let got = voucher_build::quorum_voucher_id(digest, &dids)
+        let got = live_pass_build::quorum_live_pass_id(digest, &dids)
             .map(Value::from)
             .map_err(bare);
         compare_answer(
@@ -1188,7 +1188,7 @@ fn the_same_answers_as_the_reference() {
         ]);
         let case = json!({"op": "halfLife", "lambda": lambda});
         let want = ask(&case);
-        let got = voucher_build::half_life_seconds(lambda)
+        let got = live_pass_build::half_life_seconds(lambda)
             .map(Value::from)
             .map_err(bare);
         compare_answer(
@@ -1202,8 +1202,8 @@ fn the_same_answers_as_the_reference() {
         let case = time_case(&mut d);
         let want = ask(&case);
         let from = i128::from(case["fromUs"].as_i64().unwrap()) * 1000;
-        let got = voucher_build::time_until_threshold(
-            &case["voucher"],
+        let got = live_pass_build::time_until_threshold(
+            &case["livePass"],
             case["threshold"].as_f64().unwrap(),
             from,
         )

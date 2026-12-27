@@ -7,7 +7,7 @@
  * agent whose mandate can be suspended seconds after a valid credential is
  * issued. This module adds the state axis: a signed `AuthorityState` credential
  * carrying a monotonic `authorityEpoch` and a `status`, plus the collapse rule
- * that rejects a voucher minted under a stale epoch for a state-freshness
+ * that rejects a live pass minted under a stale epoch for a state-freshness
  * action, even when its time-decay trust still passes.
  *
  * The credential is a plain VC Data Model 2.0 object signed with the shared
@@ -279,7 +279,7 @@ export function readAuthorityStatus(credential: AuthorityStateInput): string {
 /**
  * How a consequence tier treats authority state.
  *
- * - `enforceEpoch`: reject a voucher minted under an epoch older than the
+ * - `enforceEpoch`: reject a live pass minted under an epoch older than the
  *   highest epoch the verifier has learned for the authority.
  * - `requireLiveCosign`: do not trust any cached epoch; require a live M-of-N
  *   co-sign read at action time.
@@ -311,7 +311,7 @@ export interface AuthorityFreshnessVerdict {
 /**
  * Decide whether an action passes the Authority Freshness gate.
  *
- * `voucherEpoch` / `lastSeenEpoch` are null or undefined when unknown.
+ * `livePassEpoch` / `lastSeenEpoch` are null or undefined when unknown.
  * `currentStatus` is null or undefined when the verifier holds no current
  * AuthorityState. `liveCosignOk` is the verified-fresh state of a live co-sign,
  * for the `critical` tier only. An unknown tier coerces to `critical`
@@ -322,21 +322,21 @@ export interface AuthorityFreshnessVerdict {
  *   currentStatus known and not active         -> DENY  authority_status_not_active
  *   requireLiveCosign and not liveCosignOk     -> DENY  live_cosign_required
  *   enforceEpoch, epoch unavailable            -> DENY  authority_epoch_unknown
- *   enforceEpoch, voucherEpoch < lastSeen      -> DENY  authority_epoch_stale
+ *   enforceEpoch, livePassEpoch < lastSeen      -> DENY  authority_epoch_stale
  *   otherwise                                  -> ALLOW
  *
  * @throws RangeError an epoch is given but is not a whole number from 0 to 2^53 - 1.
  */
 export function evaluateAuthorityFreshness(
   tier: string,
-  voucherEpoch: number | null | undefined,
+  livePassEpoch: number | null | undefined,
   lastSeenEpoch: number | null | undefined,
   currentStatus?: string | null,
   liveCosignOk?: boolean | null,
   policy: Record<string, FreshnessRule> = AUTHORITY_FRESHNESS_POLICY
 ): AuthorityFreshnessVerdict {
   for (const [name, value] of [
-    ['voucherEpoch', voucherEpoch],
+    ['livePassEpoch', livePassEpoch],
     ['lastSeenEpoch', lastSeenEpoch],
   ] as const) {
     if (value != null && !isEpoch(value)) {
@@ -345,7 +345,7 @@ export function evaluateAuthorityFreshness(
   }
   const request = {
     tier,
-    voucherEpoch: voucherEpoch ?? null,
+    livePassEpoch: livePassEpoch ?? null,
     lastSeenEpoch: lastSeenEpoch ?? null,
     currentStatus: currentStatus ?? null,
     liveCosignOk: liveCosignOk ?? null,
@@ -355,14 +355,14 @@ export function evaluateAuthorityFreshness(
 }
 
 // --------------------------------------------------------------------------- //
-// Authority state by reference: issuer binding, content digest, voucher fields
+// Authority state by reference: issuer binding, content digest, livePass fields
 // --------------------------------------------------------------------------- //
 
 /** Refusal reasons of the authority-state-by-reference rules, the same text in every binding. */
 export const AUTHORITY_STATE_MISSING = 'authority_state_missing';
 export const AUTHORITY_STATE_DIGEST_MISMATCH = 'authority_state_digest_mismatch';
 export const AUTHORITY_ISSUER_UNTRUSTED = 'authority_issuer_untrusted';
-/** The largest AuthorityState a heartbeat carries or a validator takes (JCS bytes). */
+/** The largest AuthorityState a heartbeat carries or a vitals service takes (JCS bytes). */
 export const MAX_AUTHORITY_STATE_BYTES = 8192;
 
 /**
@@ -383,7 +383,7 @@ export function parseJsonNoDuplicates(text: string): unknown {
 
 /**
  * The content digest of an AuthorityState: what a heartbeat signs as
- * `authorityStateDigest` and a SessionVoucher records.
+ * `authorityStateDigest` and a LivePass records.
  * `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))` over the
  * credential without its `proof`, the same encoding as `grantDigest`. Text is
  * parsed with a key named twice refused. Throws `AuthorityStateError` for
@@ -537,11 +537,11 @@ export function verifyAuthorityStateBound(
 }
 
 /**
- * The fields a SessionVoucher records from a verified AuthorityState: all four
- * or none. A lone `authorityEpoch` (written by validators before authority
+ * The fields a LivePass records from a verified AuthorityState: all four
+ * or none. A lone `authorityEpoch` (written by vitals services before authority
  * state by reference) is an agent's own claim: it is ignored, never trusted.
  */
-export const VOUCHER_AUTHORITY_FIELDS: readonly string[] = [
+export const LIVE_PASS_AUTHORITY_FIELDS: readonly string[] = [
   'authorityStateDigest',
   'authorityEpoch',
   'authorityStatus',
@@ -549,11 +549,11 @@ export const VOUCHER_AUTHORITY_FIELDS: readonly string[] = [
 ];
 
 /**
- * Why a voucher's authority fields (in its `credentialSubject`) are not well
- * formed, or null. A voucher verifier refuses such a voucher as
- * `voucher_malformed:<problem>`; the epoch's own range is checked apart.
+ * Why a live pass's authority fields (in its `credentialSubject`) are not well
+ * formed, or null. A live pass verifier refuses such a live pass as
+ * `live_pass_malformed:<problem>`; the epoch's own range is checked apart.
  */
-export function voucherAuthorityProblem(subject: unknown): string | null {
+export function livePassAuthorityProblem(subject: unknown): string | null {
   let text: string;
   try {
     // Only the four fields are read and no signature is checked, so a wide
@@ -562,11 +562,11 @@ export function voucherAuthorityProblem(subject: unknown): string | null {
   } catch {
     return null;
   }
-  return core().voucherAuthorityProblem(text) ?? null;
+  return core().livePassAuthorityProblem(text) ?? null;
 }
 
-/** The authority record of a SessionVoucher. */
-export interface VoucherAuthority {
+/** The authority record of a LivePass. */
+export interface LivePassAuthority {
   digest: string;
   epoch: number;
   status: string;
@@ -574,27 +574,27 @@ export interface VoucherAuthority {
 }
 
 /**
- * The authority record of a voucher, or null when it carries none. A lone
- * `authorityEpoch` counts as none: a voucher's epoch counts only with its
- * `authorityStateDigest` (a state the validator verified). Read only after the
- * voucher verified.
+ * The authority record of a live pass, or null when it carries none. A lone
+ * `authorityEpoch` counts as none: a live pass's epoch counts only with its
+ * `authorityStateDigest` (a state the vitals service verified). Read only after the
+ * livePass verified.
  */
-export function voucherAuthority(voucher: unknown): VoucherAuthority | null {
+export function livePassAuthority(livePass: unknown): LivePassAuthority | null {
   let text: string;
   try {
-    text = toJsonText(voucher ?? null);
+    text = toJsonText(livePass ?? null);
   } catch {
     return null;
   }
-  return JSON.parse(core().voucherAuthority(text)) as VoucherAuthority | null;
+  return JSON.parse(core().livePassAuthority(text)) as LivePassAuthority | null;
 }
 
 /**
- * The epoch a verifier may take from a voucher for Authority Freshness: the
- * recorded one, or null for a voucher without the four authority fields.
+ * The epoch a verifier may take from a live pass for Authority Freshness: the
+ * recorded one, or null for a live pass without the four authority fields.
  */
-export function voucherAuthorityEpoch(voucher: unknown): number | null {
-  return voucherAuthority(voucher)?.epoch ?? null;
+export function livePassAuthorityEpoch(livePass: unknown): number | null {
+  return livePassAuthority(livePass)?.epoch ?? null;
 }
 
 /** The outcome of `checkAttachedAuthorityState`. */
@@ -606,23 +606,23 @@ export interface AttachedAuthorityVerdict {
 
 /**
  * Check the AuthorityState attached to a call against the trusted authorities
- * and the call's voucher, as a verifier does before Authority Freshness:
+ * and the call's live pass, as a verifier does before Authority Freshness:
  *
  * - no state, or one that does not parse: `authority_state_missing`;
  * - its issuer is not a trusted authority: `authority_issuer_untrusted`;
  * - it does not verify under that issuer's key, or its subject is not the
  *   caller: `authority_state_missing`;
- * - the voucher records no authority, another digest or another issuer:
+ * - the live pass records no authority, another digest or another issuer:
  *   `authority_state_digest_mismatch`.
  *
  * On success the passport's epoch and status are what Authority Freshness
- * compares; an epoch is never learned from a voucher. Throws for an empty
+ * compares; an epoch is never learned from a live pass. Throws for an empty
  * trusted-authority map or list (a configuration error).
  */
 export function checkAttachedAuthorityState(
   state: AuthorityStateInput | null | undefined,
   trustedAuthorities: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[],
-  voucher: unknown,
+  livePass: unknown,
   caller: string | null | undefined,
   nowIso: string,
   clockSkewSeconds = 30
@@ -632,20 +632,20 @@ export function checkAttachedAuthorityState(
   const no = (reason: string): AttachedAuthorityVerdict => ({ ok: false, reason, passport: null });
   if (state === null || state === undefined) return no(AUTHORITY_STATE_MISSING);
   let text: string;
-  let voucherText: string | undefined;
+  let livePassText: string | undefined;
   try {
     text = credentialText(state);
   } catch {
     return no(AUTHORITY_STATE_MISSING);
   }
   try {
-    voucherText = voucher === null || voucher === undefined ? undefined : toJsonText(voucher);
+    livePassText = livePass === null || livePass === undefined ? undefined : toJsonText(livePass);
   } catch {
-    voucherText = undefined;
+    livePassText = undefined;
   }
   return inCore(() =>
     JSON.parse(
-      core().checkAttachedAuthorityState(text, trusted, voucherText, caller || undefined, nowIso, clockSkewSeconds)
+      core().checkAttachedAuthorityState(text, trusted, livePassText, caller || undefined, nowIso, clockSkewSeconds)
     )
   ) as AttachedAuthorityVerdict;
 }

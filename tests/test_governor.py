@@ -22,7 +22,7 @@ import pytest
 
 from vouch import Guard, Policy, Signer, delegate, generate_identity, sign_intent
 from vouch.accountability.audit_trail import AuditTrail
-from vouch.credential import build_session_voucher, sign_session_voucher
+from vouch.credential import build_live_pass, sign_live_pass
 from vouch.crypto import data_integrity
 from vouch import timefmt
 from vouch.status.authority import authority_state_digest, sign_authority_state
@@ -57,14 +57,14 @@ def _signer(domain=None):
 
 
 class World:
-    """Owner, governor, worker, two peers, an outsider, a validator and an
+    """Owner, governor, worker, two peers, an outsider, a vitals service and an
     escrow; the input guard, the standing grant, a task grant and the tool
     guard."""
 
     def __init__(self):
         self.owner, self.gov, self.worker = _signer(), _signer(), _signer()
         self.peer, self.peer2, self.outsider = _signer(), _signer(), _signer()
-        self.validator, self.escrow_signer = _signer(), _signer()
+        self.vitals, self.escrow_signer = _signer(), _signer()
         self.escrow = LocalEscrow(self.escrow_signer)
         self.revoked = set()
         self.registry_down = False
@@ -163,7 +163,7 @@ class World:
                 "target": TARGET,
                 "trust": {"roots": [self.owner.did]},
                 "checks": {"chain": "required"},
-                "heartbeat": {"trustedValidators": [self.validator.did]},
+                "heartbeat": {"vitals": [self.vitals.did]},
                 "freshness": {"tiers": {"critical": critical}},
                 "rules": [
                     {
@@ -221,9 +221,9 @@ class World:
             valid_seconds=60,
         )
 
-    def voucher(self, subject=None, authority=None):
+    def live_pass(self, subject=None, authority=None):
         recorded = None
-        if authority is not None:  # the worker's AuthorityState the voucher was minted under
+        if authority is not None:  # the worker's AuthorityState the live pass was minted under
             recorded = {
                 "digest": authority_state_digest(authority),
                 "epoch": authority["credentialSubject"]["authorityEpoch"],
@@ -231,9 +231,9 @@ class World:
                 "issuer": authority["issuer"],
                 "valid_until": timefmt.parse_protocol_time(authority["validUntil"]),
             }
-        body = build_session_voucher(
+        body = build_live_pass(
             subject_did=subject or self.worker.did,
-            validator_dids=[self.validator.did],
+            vitals_dids=[self.vitals.did],
             decay_lambda=0.001,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -241,7 +241,7 @@ class World:
             valid_seconds=300,
             authority=recorded,
         )
-        return sign_session_voucher(body, self.validator)
+        return sign_live_pass(body, self.vitals)
 
 
 @pytest.fixture
@@ -1212,20 +1212,20 @@ def test_a_high_consequence_call_needs_a_fresh_session_and_seal(w):
         (w.call("delete_file", args, sealed=True).credential, None, "no live session"),
         (
             w.call("delete_file", args, sealed=True).credential,
-            w.voucher(w.peer.did),
+            w.live_pass(w.peer.did),
             "no live session",
         ),
-        (w.call("delete_file", args).credential, w.voucher(), "intent not fresh"),
+        (w.call("delete_file", args).credential, w.live_pass(), "intent not fresh"),
     ]
-    for credential, voucher, reason in cases:
-        decision = guard.check(credential, "delete_file", args, session_voucher=voucher)
+    for credential, live_pass, reason in cases:
+        decision = guard.check(credential, "delete_file", args, live_pass=live_pass)
         assert (decision.allowed, decision.reason) == (False, reason)
     late = w.call("delete_file", args, sealed=True, valid_seconds=600)
     stale = w.tool_guard(clock=_later(70)).check(
-        late.credential, "delete_file", args, session_voucher=w.voucher()
+        late.credential, "delete_file", args, live_pass=w.live_pass()
     )
     assert (stale.allowed, stale.reason) == (False, "intent not fresh")
-    assert guard.check(sealed.credential, "delete_file", args, session_voucher=w.voucher()).allowed
+    assert guard.check(sealed.credential, "delete_file", args, live_pass=w.live_pass()).allowed
     assert (
         check_reasoned_action(
             sealed.reasoned_action,
@@ -1527,7 +1527,7 @@ def test_f5_a_task_grant_allows_one_call_of_each_tool_by_default(w):
         assert "toolCalls" not in _intent(chain)["policy"]
     args = {"path": "/tmp/draft.txt"}
     sealed = w.call("delete_file", args, sealed=True).credential  # its own grant and count
-    assert guard.check(sealed, "delete_file", args, session_voucher=w.voucher()).allowed
+    assert guard.check(sealed, "delete_file", args, live_pass=w.live_pass()).allowed
     again = _task(w, RULES)["send_email"]  # another grant has its own count
     assert guard.check(
         w.call("send_email", GOOD_EMAIL, chain=again).credential, "send_email", GOOD_EMAIL
@@ -1793,7 +1793,7 @@ def test_f5_the_standing_rate_bounds_each_task_grant(w):
 def test_f5_a_task_grant_names_one_tool(w):
     args = {"path": "/tmp/draft.txt"}
     forged = w.forge("delete_file", args, chain=w.task["send_email"], links=True)
-    refused = w.tool_guard().check(forged, "delete_file", args, session_voucher=w.voucher())
+    refused = w.tool_guard().check(forged, "delete_file", args, live_pass=w.live_pass())
     assert (refused.allowed, refused.detail) == (False, "scope exceeds the delegating grant")
     with pytest.raises(ValueError, match="worker_did"):
         gv.issue_task_grant(w.gov, w.standing, worker_did="", tools=RULES, target=TARGET)
@@ -1975,7 +1975,7 @@ def test_f7_a_sealed_call_at_a_second_boundary_is_accepted(w):
     deposited = timefmt.parse_protocol_time(receipt["credentialSubject"]["depositedAt"])
     assert deposited == base == timefmt.parse_protocol_time(call.credential["validFrom"])
     guard = w.tool_guard(clock=lambda: base + timedelta(milliseconds=5))
-    assert guard.check(call.credential, "delete_file", args, session_voucher=w.voucher()).allowed
+    assert guard.check(call.credential, "delete_file", args, live_pass=w.live_pass()).allowed
     # Signed first, on the worker's clock, and sealed after: refused.
     intent = {"action": "delete_file", "target": TARGET, "resource": gv.call_resource(args)}
     signed_first = w.worker.sign(
@@ -1983,7 +1983,7 @@ def test_f7_a_sealed_call_at_a_second_boundary_is_accepted(w):
     )
     reasoned, _ = reasoned_action(w.worker, intent, CALL_ANCHORS, escrow=escrow)
     late = attach_justification(signed_first, w.worker, reasoned)
-    refused = guard.check(late, "delete_file", args, session_voucher=w.voucher())
+    refused = guard.check(late, "delete_file", args, live_pass=w.live_pass())
     assert (refused.allowed, refused.reason, refused.note) == (
         False,
         "intent not fresh",
@@ -2101,7 +2101,7 @@ def _documented(w, epochs):
             "delete_file": "critical",
             "transfer": "critical",
         },
-        validator_dids=[w.validator.did],
+        vitals_dids=[w.vitals.did],
     )
     guard = Guard(
         policy,
@@ -2123,7 +2123,7 @@ def test_the_documented_setup_allows_honest_calls_until_a_cancel(w):
     start = sign_authority_state(w.gov, 0, subject_did=w.worker.did)  # at setup
     epochs = _epochs(w, start)
     tool = _documented(w, epochs)
-    voucher = w.voucher(authority=start)  # as the validator records it
+    live_pass = w.live_pass(authority=start)  # as the vitals service records it
     standing = delegate(
         action=["send_email", "search", "delete_file", "transfer"],
         target=TARGET,
@@ -2147,7 +2147,7 @@ def test_the_documented_setup_allows_honest_calls_until_a_cancel(w):
 
     def run(name, args, sealed):
         call = w.call(name, args, chain=plan[name], sealed=sealed).credential
-        return tool.check(call, name, args, session_voucher=voucher)
+        return tool.check(call, name, args, live_pass=live_pass)
 
     calls = [
         ("transfer", RENT, True),  # critical
@@ -2159,15 +2159,15 @@ def test_the_documented_setup_allows_honest_calls_until_a_cancel(w):
     for c in calls[:2]:
         refused = run(*c)
         assert (refused.allowed, refused.reason) == (False, "authority not fresh")
-        assert refused.note.startswith("authority_epoch_stale")  # the old voucher
-    routine = run(*calls[2])  # no voucher on this tier: the grant's epoch ends it
+        assert refused.note.startswith("authority_epoch_stale")  # the old live pass
+    routine = run(*calls[2])  # no live pass on this tier: the grant's epoch ends it
     assert (routine.allowed, routine.note) == (False, "grant_epoch_stale:grant=0,current=1")
 
 
 def test_the_tier_defaults_would_refuse_every_critical_call(w):
     start = sign_authority_state(w.gov, 0, subject_did=w.worker.did)
     epochs = _epochs(w, start)
-    voucher = w.voucher(authority=start)
+    live_pass = w.live_pass(authority=start)
     args = {"path": "/tmp/draft.txt"}
     for authority in (None, {"enforceEpoch": True}):  # unwritten, or half written
         critical = {"requireSession": True, "intentSealMaxAge": "60s"}
@@ -2179,7 +2179,7 @@ def test_the_tier_defaults_would_refuse_every_critical_call(w):
                 "target": TARGET,
                 "trust": {"roots": [w.owner.did]},
                 "checks": {"chain": "required"},
-                "heartbeat": {"trustedValidators": [w.validator.did]},
+                "heartbeat": {"vitals": [w.vitals.did]},
                 "freshness": {"tiers": {"critical": critical}},
                 "rules": [
                     {
@@ -2203,16 +2203,16 @@ def test_the_tier_defaults_would_refuse_every_critical_call(w):
         )
         tool = gv.TaskGrantGuard(guard, governor_did=w.gov.did)
         call = w.call("delete_file", args, sealed=True).credential
-        refused = tool.check(call, "delete_file", args, session_voucher=voucher)
+        refused = tool.check(call, "delete_file", args, live_pass=live_pass)
         assert (refused.allowed, refused.reason) == (False, "authority not fresh")
         assert refused.note.startswith("live_cosign_required")
     for states, held in (
-        ((), voucher),  # no state published for this worker
-        ((start,), w.voucher()),  # a voucher that records no state
+        ((), live_pass),  # no state published for this worker
+        ((start,), w.live_pass()),  # a live pass that records no state
     ):
         call = w.call("delete_file", args, sealed=True).credential
         refused = _documented(w, _epochs(w, *states)).check(
-            call, "delete_file", args, session_voucher=held
+            call, "delete_file", args, live_pass=held
         )
         assert (refused.allowed, refused.reason, refused.note) == (
             False,
@@ -2228,7 +2228,7 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
         owner_did=w.owner.did,
         target=TARGET,
         tools={"delete_file": "critical"},
-        validator_dids=[w.validator.did],
+        vitals_dids=[w.vitals.did],
         seal_max_age="30s",
     )
     for name, epoch in (("routine", False), ("sensitive", False), ("critical", True)):
@@ -2242,7 +2242,7 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
     for tools in ({}, {"x": "urgent"}, {"": "routine"}):
         with pytest.raises(ValueError):
             gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools=tools)
-    with pytest.raises(ValueError, match="validator"):
+    with pytest.raises(ValueError, match="vitals"):
         gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools={"x": "critical"})
 
 
@@ -2251,7 +2251,7 @@ def test_raising_the_worker_epoch_ends_its_tasks_at_once(w):
     first = sign_authority_state(w.gov, 0, subject_did=w.worker.did)
     assert epochs.publish(first) == 0 and epochs.epoch(w.worker.did) == 0
     guard = _documented(w, epochs)
-    voucher = w.voucher(authority=first)
+    live_pass = w.live_pass(authority=first)
     args = {"path": "/tmp/draft.txt"}
     entry = {"arguments": RULES["delete_file"], "calls": 3}
     one = _task(w, {"delete_file": entry}, worker_epoch=0)["delete_file"]
@@ -2259,25 +2259,25 @@ def test_raising_the_worker_epoch_ends_its_tasks_at_once(w):
 
     def delete(chain, held):
         call = w.call("delete_file", args, chain=chain, sealed=True).credential
-        return guard.check(call, "delete_file", args, session_voucher=held)
+        return guard.check(call, "delete_file", args, live_pass=held)
 
-    assert delete(one, voucher).allowed and delete(other, voucher).allowed
+    assert delete(one, live_pass).allowed and delete(other, live_pass).allowed
     ended = gv.end_worker_authority(w.gov, w.worker.did, after_epoch=0)
     assert epochs.publish(ended) == 1
     for chain in (one, other):  # every task of this worker, though each grant is live
         assert timefmt.parse_protocol_time(chain[-1]["validUntil"]) > datetime.now(timezone.utc)
-        refused = delete(chain, voucher)
+        refused = delete(chain, live_pass)
         assert (refused.allowed, refused.reason) == (False, "authority not fresh")
     mail = _task(w, {"send_email": {"arguments": RULES["send_email"]}}, worker_epoch=0)
     email = w.call("send_email", GOOD_EMAIL, chain=mail["send_email"]).credential
     ended_mail = guard.check(email, "send_email", GOOD_EMAIL)  # routine: the grant's epoch
     assert (ended_mail.allowed, ended_mail.note) == (False, "grant_epoch_stale:grant=0,current=1")
     assert epochs.publish(first) == 1  # an older state never lowers it
-    for chain in (one, other):  # a voucher under the new epoch does not reopen them
-        again = delete(chain, w.voucher(authority=ended))
+    for chain in (one, other):  # a live pass under the new epoch does not reopen them
+        again = delete(chain, w.live_pass(authority=ended))
         assert (again.allowed, again.note) == (False, "grant_epoch_stale:grant=0,current=1")
     fresh = _task(w, {"delete_file": entry}, worker_epoch=1)["delete_file"]
-    assert delete(fresh, w.voucher(authority=ended)).allowed
+    assert delete(fresh, w.live_pass(authority=ended)).allowed
     with pytest.raises(ValueError, match="trusted authority"):
         epochs.publish(sign_authority_state(w.outsider, 9, subject_did=w.worker.did))
     for bad in (-1, True, "0"):
@@ -2329,15 +2329,15 @@ def test_a_cancel_ends_earlier_grants_for_good_when_grants_record_the_epoch(w):
     old = _three_tiers(w, standing, worker_epoch=0)
     assert all(_intent(chain)[gv.EPOCH_KEY] == 0 for chain in old.values())
 
-    def run(plan, voucher, name, args, sealed):
+    def run(plan, live_pass, name, args, sealed):
         call = w.call(name, args, chain=plan[name], sealed=sealed).credential
-        return tool.check(call, name, args, session_voucher=voucher)
+        return tool.check(call, name, args, live_pass=live_pass)
 
-    first = w.voucher(authority=start)
+    first = w.live_pass(authority=start)
     assert [run(old, first, *c).allowed for c in _TIER_CALLS] == [True, True, True]
     ended = gv.end_worker_authority(w.gov, w.worker.did, after_epoch=0)
     assert epochs.publish(ended) == 1
-    renewed = w.voucher(authority=ended)  # the worker holds a voucher under the new epoch
+    renewed = w.live_pass(authority=ended)  # the worker holds a live pass under the new epoch
     for name, args, sealed in _TIER_CALLS:  # every tier, routine included
         assert timefmt.parse_protocol_time(old[name][-1]["validUntil"]) > datetime.now(timezone.utc)
         refused = run(old, renewed, name, args, sealed)
@@ -2347,7 +2347,7 @@ def test_a_cancel_ends_earlier_grants_for_good_when_grants_record_the_epoch(w):
             gv.DETAIL_EPOCH,
             "grant_epoch_stale:grant=0,current=1",
         )
-    stale = run(old, first, *_TIER_CALLS[2])  # routine, old voucher: the grant decides
+    stale = run(old, first, *_TIER_CALLS[2])  # routine, old live_pass: the grant decides
     assert stale.note == "grant_epoch_stale:grant=0,current=1"
     new = _three_tiers(w, standing, worker_epoch=1)  # a task issued after the cancel
     assert [run(new, renewed, *c).allowed for c in _TIER_CALLS] == [True, True, True]
@@ -2359,12 +2359,12 @@ def test_a_tool_checking_grant_epochs_refuses_what_it_cannot_place(w):
     start = sign_authority_state(w.gov, 0, subject_did=w.worker.did)
     epochs = _epochs(w, start)
     tool = _documented(w, epochs)
-    voucher = w.voucher(authority=start)
+    live_pass = w.live_pass(authority=start)
     standing = _all_tools_standing(w)
 
     def email(plan, guard=tool):
         call = w.call("send_email", GOOD_EMAIL, chain=plan["send_email"]).credential
-        return call, guard.check(call, "send_email", GOOD_EMAIL, session_voucher=voucher)
+        return call, guard.check(call, "send_email", GOOD_EMAIL, live_pass=live_pass)
 
     _, missing = email(_three_tiers(w, standing))  # issued without an epoch
     assert (missing.allowed, missing.note) == (False, "grant_epoch_missing")
@@ -2372,7 +2372,7 @@ def test_a_tool_checking_grant_epochs_refuses_what_it_cannot_place(w):
     call, ahead = email(ahead_plan)
     assert (ahead.allowed, ahead.note) == (False, "grant_epoch_ahead:grant=1,current=0")
     epochs.publish(gv.end_worker_authority(w.gov, w.worker.did, after_epoch=0))
-    again = tool.check(call, "send_email", GOOD_EMAIL, session_voucher=voucher)
+    again = tool.check(call, "send_email", GOOD_EMAIL, live_pass=live_pass)
     assert again.allowed  # the refusal came before the count and did not mark it used
     unseen = _documented(w, _epochs(w))  # no state for this worker
     _, unknown = email(_three_tiers(w, standing, worker_epoch=0), guard=unseen)
@@ -2452,8 +2452,8 @@ def test_grant_epochs_are_opt_in_on_a_routine_tool_and_required_with_a_source(w)
     )
     assert check(opted).note == "grant_epoch_stale:grant=0,current=1"
 
-    def facts_only(issuer, voucher):  # an authority source that cannot name an epoch
-        return _epochs(w, start)(issuer, voucher)
+    def facts_only(issuer, live_pass):  # an authority source that cannot name an epoch
+        return _epochs(w, start)(issuer, live_pass)
 
     sourced = Guard(routine, replay_store=MemoryNonceTracker(), authority_source=facts_only)
     with pytest.raises(ValueError, match="authority source"):
@@ -2799,7 +2799,7 @@ def test_fuzz_tool_check_never_raises(w):
         credential = _mutate(rng, good) if rng.random() < 0.6 else _junk(rng)
         arguments = _mutate(rng, GOOD_EMAIL) if rng.random() < 0.6 else _junk(rng)
         tool = rng.choice(["send_email", "delete_file", "search", _junk(rng)])
-        decision = guard.check(credential, tool, arguments, session_voucher=_junk(rng))
+        decision = guard.check(credential, tool, arguments, live_pass=_junk(rng))
         assert decision.allowed is False
 
 

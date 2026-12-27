@@ -237,7 +237,7 @@
               "tokensConsumed": 0
             },
             "actionLeafHashes": [],
-            "audience": "did:web:validator.example",
+            "audience": "did:web:vitals.example",
             "predecessor": {
               "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
             },
@@ -247,7 +247,7 @@
               "created": "2026-12-03T06:00:00Z",
               "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z3dBmjAzt5xuNq8P3Kmh1uyD9hMWgp2wHY8AKApLZZ5C3pBm84fwodRKd58TqqpFjYGMtZDCX9whURcaHuwnXvFZC"
+              "proofValue": "z5QPxkiBTQmu65pHhr4DBskU8yR4ei9RLWLGoS2eh9fkuFMMz4gzSTTdWpzA8YH17ZjAeBwbFAzh96Hs6giHVzMkJ"
             }
           }
         ]

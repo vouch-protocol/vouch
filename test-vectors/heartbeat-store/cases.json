@@ -1,5 +1,5 @@
 {
- "description": "The store every validator writes through: read(keys) and commit(seen, writes), with the rules in this folder's README. Python's own store has other methods, so these cases are written from those rules. In seen, a number is the version that the read step of that number (counted from 0 in the case) gave for the key, and null means the key was read as absent.",
+ "description": "The store every vitals service writes through: read(keys) and commit(seen, writes), with the rules in this folder's README. Python's own store has other methods, so these cases are written from those rules. In seen, a number is the version that the read step of that number (counted from 0 in the case) gave for the key, and null means the key was read as absent.",
  "made": "scripts/gen_heartbeat_vectors.py, from the Python reference",
  "version": 1,
  "keys": {},

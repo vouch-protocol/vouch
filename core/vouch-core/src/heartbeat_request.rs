@@ -3,15 +3,15 @@
 //!
 //! A heartbeat is one JSON object (Specification 11.3). Its signed body is
 //! everything but two members that ride beside it: `authorityState` and
-//! `lineage`. Here are the parts the agent's side and the validator's side
+//! `lineage`. Here are the parts the agent's side and the vitals service's side
 //! share: whether a heartbeat is well formed and small enough, the digest of
 //! what it reports, the short text kept of it as evidence, the action root,
 //! and its signature under the agent's own key.
 //!
-//! This follows `vouch/heartbeat/session.py` and `validator.py` (the
+//! This follows `vouch/heartbeat/session.py` and `vitals.py` (the
 //! reference). Nothing here reads a file, the clock or the network.
 
-// The agent's and the validator's rules call the items marked
+// The agent's and the vitals service's rules call the items marked
 // `allow(dead_code)`. Take the mark off an item once a rule calls it.
 
 use serde_json::{Map, Value};
@@ -22,7 +22,7 @@ use crate::error::Result;
 use crate::lineage::{self, strip_sidecars};
 use crate::{merkle, proof_json};
 
-/// The largest heartbeat a validator reads, in bytes.
+/// The largest heartbeat a vitals service reads, in bytes.
 pub const MAX_HEARTBEAT_BYTES: usize = 1024 * 1024;
 /// The most actions one heartbeat reports. The rest wait for the next one.
 #[allow(dead_code)]
@@ -300,7 +300,7 @@ pub fn shape_problem(request: &Value) -> Option<ShapeProblem> {
 
 /// Why a well formed heartbeat does not fit its place in its session, or
 /// None: a session's first heartbeat has nothing to reveal, and only that
-/// one names the session it follows. The validator asks this after
+/// one names the session it follows. The vitals service asks this after
 /// [`shape_problem`]. (A proof of a copied key does not: it checks openings
 /// on their own.)
 #[allow(dead_code)]
@@ -420,7 +420,7 @@ pub fn content_digest(d: &Map<String, Value>, include_audience: bool) -> String 
 }
 
 /// A heartbeat as it arrived (its sidecars left out) as JCS text, when that
-/// is at most [`MAX_EVIDENCE_BYTES`] long; else None. A validator keeps it as
+/// is at most [`MAX_EVIDENCE_BYTES`] long; else None. A vitals service keeps it as
 /// evidence of a broken chain.
 #[allow(dead_code)]
 pub fn evidence_text(request: &Value) -> Option<String> {
@@ -684,7 +684,7 @@ mod tests {
             "behavioralDigest": {"apiCalls": 0, "tokensConsumed": 0,
                 "resourcesAccessed": [], "intentDriftScore": 0.0},
             "actionLeafHashes": [],
-            "audience": "did:web:validator.example.com",
+            "audience": "did:web:vitals.example.com",
             "predecessor": "genesis"
         });
         v.as_object().unwrap().clone()

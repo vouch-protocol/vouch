@@ -4,8 +4,8 @@ source, in one ordered timeline, each record checked before it is shown.
 
 An agent leaves traces in many places: the hash-chained audit trail, the
 flight recorder's log, transparency log receipts, the delegation grants it
-issued and received, the revocations a validator saw, and the heartbeat
-sessions, vouchers and equivocation proofs a validator keeps. Answering
+issued and received, the revocations a vitals service saw, and the heartbeat
+sessions, live_passes and equivocation proofs a vitals service keeps. Answering
 "what did this agent do, and can I trust what I am reading" means opening
 each one with its own tool. :func:`build_history` reads them all for one DID
 and merges them by time.
@@ -24,9 +24,9 @@ Every record gets a status:
   holds but no signed head covers it (anyone can write a hash chain, so an
   intact chain proves nothing about who wrote it); or it was signed by a
   did:key that is neither the agent nor a key the caller gave (anyone can
-  make a did:key and sign a grant or a voucher with it).
+  make a did:key and sign a grant or a live pass with it).
 - ``unsigned``: the format carries no signature or hash to check (the
-  flight recorder's log, a validator's local revocation list and journal
+  flight recorder's log, a vitals service's local revocation list and journal
   bookkeeping). It is shown as written.
 
 Nothing here contacts the network: the agent's own did:key is checked from
@@ -76,7 +76,7 @@ class HistoryRecord:
         does not say.
       source: where it came from: ``audit-trail``, ``flight-recorder``,
         ``transparency``, ``grant``, ``revocation``, ``lineage``,
-        ``voucher``.
+        ``live_pass``.
       event: what happened, in a few words (``grant issued``, ``session
         opened``, ``equivocation proven`` ...).
       status: ``verified``, ``failed``, ``unverifiable`` or ``unsigned``.
@@ -762,7 +762,7 @@ def _grants(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
 
 
 def _revocations(did: str, directory: str) -> List[HistoryRecord]:
-    """The validator's revocation list: the operator's own records, unsigned."""
+    """The vitals service's revocation list: the operator's own records, unsigned."""
     path = os.path.join(directory, "revocations.json")
     if not os.path.isfile(path):
         return []
@@ -811,7 +811,7 @@ def _opening_check(opening: Mapping[str, Any], did: str, keys: _Keys) -> Tuple[s
 
 
 def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
-    """The validator's lineage journal: sessions opened (each signed opening
+    """The vitals service's lineage journal: sessions opened (each signed opening
     checked with the agent's key), freezes with their equivocation proofs,
     and the operator's resets."""
     from vouch.heartbeat.lineage import verify_equivocation_proof
@@ -907,7 +907,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                     "lineage",
                     "lineage reset",
                     UNSIGNED,
-                    "the validator dropped its chain head",
+                    "the vitals service dropped its chain head",
                     "journal_entry_has_no_signature",
                     ref,
                 )
@@ -919,7 +919,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                     "lineage",
                     "freeze dropped",
                     UNSIGNED,
-                    "the validator dropped a freeze",
+                    "the vitals service dropped a freeze",
                     "journal_entry_has_no_signature",
                     ref,
                 )
@@ -927,51 +927,51 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
     return out
 
 
-def _vouchers(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
-    """SessionVouchers for ``did``: each proof checked with its validator's
-    key at the voucher's own start time (an old voucher is history, not a
+def _live_passes(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
+    """LivePasses for ``did``: each proof checked with its vitals service's
+    key at the live pass's own start time (an old live pass is history, not a
     failure)."""
     from vouch import timefmt
-    from vouch.heartbeat.voucher import _verify_voucher
+    from vouch.heartbeat.live_pass import _verify_live_pass
 
     out: List[HistoryRecord] = []
     for path in _files(paths):
         for ref, item in _json_items(path):
-            vouchers = item if isinstance(item, list) else [item]
-            for position, voucher in enumerate(vouchers):
-                where = ref if len(vouchers) == 1 else f"{ref}[{position}]"
-                if not isinstance(voucher, dict):
+            live_passes = item if isinstance(item, list) else [item]
+            for position, live_pass in enumerate(live_passes):
+                where = ref if len(live_passes) == 1 else f"{ref}[{position}]"
+                if not isinstance(live_pass, dict):
                     out.append(
                         HistoryRecord(
                             None,
-                            "voucher",
-                            "unreadable voucher",
+                            "livePass",
+                            "unreadable live pass",
                             FAILED,
                             "",
-                            "voucher_malformed",
+                            "live_pass_malformed",
                             where,
                         )
                     )
                     continue
-                subject = voucher.get("credentialSubject")
+                subject = live_pass.get("credentialSubject")
                 if not isinstance(subject, dict) or subject.get("id") != did:
                     continue
-                # A voucher names one validator, or several (a quorum).
-                named_issuers = voucher.get("issuer")
-                issuers = named_issuers if isinstance(named_issuers, list) else [_issuer(voucher)]
+                # A live pass names one vitals service, or several (a quorum).
+                named_issuers = live_pass.get("issuer")
+                issuers = named_issuers if isinstance(named_issuers, list) else [_issuer(live_pass)]
                 issuers = [i for i in issuers if isinstance(i, str)]
                 # Anyone can make a did:key and vouch for the agent with it:
-                # only a validator whose key the caller gave counts.
+                # only a vitals service whose key the caller gave counts.
                 issuer = next((i for i in issuers if keys.given(i) is not None), None)
                 key = keys.given(issuer)
-                start = voucher.get("validFrom")
+                start = live_pass.get("validFrom")
                 if key is None:
-                    status, reason = UNVERIFIABLE, "validator_not_given"
+                    status, reason = UNVERIFIABLE, "vitals_not_given"
                 elif not timefmt.is_protocol_time(start):
-                    status, reason = FAILED, "voucher_malformed"
+                    status, reason = FAILED, "live_pass_malformed"
                 else:
-                    ok, why = _verify_voucher(
-                        voucher,
+                    ok, why = _verify_live_pass(
+                        live_pass,
                         key,
                         at_time=timefmt.parse_protocol_time(start),
                         clock_skew_seconds=0,
@@ -983,12 +983,12 @@ def _vouchers(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord
                 session = subject.get("sessionId")
                 if isinstance(session, str):
                     summary += f", session {_short(session, 40)}"
-                until = _time(voucher.get("validUntil"))
+                until = _time(live_pass.get("validUntil"))
                 if until:
                     summary += f", until {until}"
                 out.append(
                     HistoryRecord(
-                        _time(start), "voucher", "voucher issued", status, summary, reason, where
+                        _time(start), "livePass", "live pass issued", status, summary, reason, where
                     )
                 )
     return out
@@ -1009,8 +1009,8 @@ def build_history(
     flight_recorders: Sequence[str] = (),
     transparency: Sequence[str] = (),
     grants: Sequence[str] = (),
-    validator_dirs: Sequence[str] = (),
-    vouchers: Sequence[str] = (),
+    vitals_dirs: Sequence[str] = (),
+    live_passes: Sequence[str] = (),
     keys: Optional[Mapping[str, Any]] = None,
     key_resolver: Optional[Callable[[str], Any]] = None,
     log_public_key: Any = None,
@@ -1037,14 +1037,14 @@ def build_history(
       transparency: files of transparency log receipts, each
         ``{"entry": <credential>, "index": n, "proof": [...], "sth": <SignedTreeHead>}``.
       grants: grant files or folders of them (a grant, or a grant chain).
-      validator_dirs: heartbeat validator data directories (``revocations.json``
+      vitals_dirs: heartbeat vitals service data directories (``revocations.json``
         and ``lineage.jsonl``).
-      vouchers: SessionVoucher files (one, a list, or JSON lines).
+      live_passes: LivePass files (one, a list, or JSON lines).
       keys: ``{did: public key}`` for the signers you vouch for: grant
-        issuers, validators, log entry issuers, the DIDs in
+        issuers, vitals services, log entry issuers, the DIDs in
         ``audit_head_signers``, and the agent itself when
-        it is not a did:key. A grant from another did:key, or a voucher from
-        a validator, is verified only with a key given here.
+        it is not a did:key. A grant from another did:key, or a live pass from
+        a vitals service, is verified only with a key given here.
       key_resolver: ``did -> public key`` asked after ``keys``.
       log_public_key: the transparency log's key, to check its tree heads.
       mldsa44_keys: ``{did: ML-DSA-44 public key}`` (a Multikey string) for
@@ -1100,11 +1100,13 @@ def build_history(
         jobs.append(("transparency", path, lambda p=path: _transparency(did, p, resolved, log_key)))
     if grants:
         jobs.append(("grant", ", ".join(grants), lambda: _grants(did, grants, resolved)))
-    for directory in validator_dirs:
+    for directory in vitals_dirs:
         jobs.append(("revocation", directory, lambda d=directory: _revocations(did, d)))
         jobs.append(("lineage", directory, lambda d=directory: _lineage(did, d, resolved)))
-    if vouchers:
-        jobs.append(("voucher", ", ".join(vouchers), lambda: _vouchers(did, vouchers, resolved)))
+    if live_passes:
+        jobs.append(
+            ("livePass", ", ".join(live_passes), lambda: _live_passes(did, live_passes, resolved))
+        )
 
     records: List[HistoryRecord] = []
     for source, where, job in jobs:

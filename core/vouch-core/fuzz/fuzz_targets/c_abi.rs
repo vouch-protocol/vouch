@@ -37,10 +37,10 @@ fuzz_target!(|data: &[u8]| {
         c_api::vouch_attenuation_rules,
         c_api::vouch_lineage_rules,
         c_api::vouch_authority_state_rules,
-        c_api::vouch_verify_session_voucher,
+        c_api::vouch_verify_live_pass,
         c_api::vouch_evaluate_trust,
         c_api::vouch_normalize_trusted_root,
-        c_api::vouch_voucher_authority,
+        c_api::vouch_live_pass_authority,
         c_api::vouch_issue_credential,
     ] {
         run(f, &arg);

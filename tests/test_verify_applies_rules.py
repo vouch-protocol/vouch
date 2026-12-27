@@ -399,7 +399,7 @@ def test_a_rule_set_made_in_code_is_written_back():
 
 
 def _tiered(s, tier_settings, rule_tier="critical", default_tier=None):
-    validator = _signer()
+    vitals = _signer()
     freshness = {"tiers": {"critical": tier_settings}}
     if default_tier is not None:
         freshness["defaultTier"] = default_tier
@@ -410,7 +410,7 @@ def _tiered(s, tier_settings, rule_tier="critical", default_tier=None):
         "version": 1,
         "target": "bank",
         "trust": {"issuers": [s.did]},
-        "heartbeat": {"trustedValidators": [validator.did]},
+        "heartbeat": {"vitals": [vitals.did]},
         "freshness": freshness,
         "rules": [{"did": "*", "allow": [entry]}],
     }

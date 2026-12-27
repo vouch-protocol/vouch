@@ -68,7 +68,8 @@ static void history_vector() {
   const std::map<std::string, std::string> names = {
       {"audit_trails", "auditTrails"},   {"audit_heads", "auditHeads"},
       {"audit_head_key", "auditHeadKey"}, {"flight_recorders", "flightRecorders"},
-      {"validator_dirs", "validatorDirs"}, {"log_public_key", "logPublicKey"}};
+      {"vitals_dirs", "vitalsDirs"}, {"live_passes", "livePasses"},
+      {"log_public_key", "logPublicKey"}};
   for (const Json& item : vector.at("cases").as_list()) {
     const std::string name = item.at("name").as_text();
     Json request = Json::object();

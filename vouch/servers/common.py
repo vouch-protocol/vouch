@@ -3,7 +3,7 @@ What the Python servers share: the identity a server signs as, durations,
 and which addresses count as this machine.
 
 The signing sidecar itself is the Go binary (see `vouch.servers.sidecar`);
-the heartbeat validator and the other Python servers use these helpers.
+the heartbeat vitals service and the other Python servers use these helpers.
 """
 
 from __future__ import annotations

@@ -173,9 +173,9 @@ public partial class GuardVectorTests
                     bool valid = said["valid"]!.GetValue<bool>();
                     Telemetry.Verified(valid ? answer : null, said["reason"]?.GetValue<string>(), one["credential"]!.GetValue<string>());
                 }
-                else if (kind == "voucher.verify")
+                else if (kind == "live_pass.verify")
                 {
-                    SessionVoucher.Verify(one["voucher"]!.ToJsonString(), one["validatorKey"]!.GetValue<string>(),
+                    LivePass.Verify(one["livePass"]!.ToJsonString(), one["vitalsKey"]!.GetValue<string>(),
                         DateTimeOffset.Parse(one["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture));
                 }
                 else continue; // guard spans are checked through the guard
@@ -196,7 +196,7 @@ public partial class GuardVectorTests
             JsonObject session = Cases(Vector("telemetry-span/vector.json"), "spans")
                 .Cast<JsonObject>().First(c => c["name"]!.GetValue<string>() == "a session");
             spans.Clear();
-            Assert.True(SessionVoucher.Verify(session["voucher"]!.ToJsonString(), session["validatorKey"]!.GetValue<string>(),
+            Assert.True(LivePass.Verify(session["livePass"]!.ToJsonString(), session["vitalsKey"]!.GetValue<string>(),
                 DateTimeOffset.Parse(session["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).Ok);
             Assert.Contains(spans.ToArray(), s => Same(JsonNode.Parse(s), session["span"]));
         }

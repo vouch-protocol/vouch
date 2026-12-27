@@ -1,10 +1,10 @@
 """
 Tests for Authority Freshness (vouch/status/authority.py) and its wiring into the
-heartbeat channel, the SessionVoucher, and the composed trust check.
+heartbeat channel, the LivePass, and the composed trust check.
 
 Authority Freshness treats freshness as f(elapsed_time, authority_epoch,
 consequence). The heart of the suite is the collapse test: the SAME time-valid
-voucher is accepted for a routine action and rejected for a state-freshness
+live pass is accepted for a routine action and rejected for a state-freshness
 action once the verifier has learned a newer authority epoch.
 """
 
@@ -35,8 +35,8 @@ from vouch.status.list import (
     CONSEQUENCE_SENSITIVE,
 )
 from vouch.heartbeat.session import HeartbeatRequest, HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
-from vouch.credential import build_session_voucher
+from vouch.heartbeat.vitals import HeartbeatVitals
+from vouch.credential import build_live_pass
 from _agent_call import agent_call as verify_agent_call  # noqa: E402
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
 
@@ -154,41 +154,45 @@ def test_read_authority_epoch():
 
 def test_routine_tier_is_time_decay_only():
     # A stale epoch does not matter at the routine tier.
-    v = evaluate_authority_freshness(tier=CONSEQUENCE_ROUTINE, voucher_epoch=1, last_seen_epoch=9)
+    v = evaluate_authority_freshness(tier=CONSEQUENCE_ROUTINE, live_pass_epoch=1, last_seen_epoch=9)
     assert v.allow is True
 
 
 def test_sensitive_tier_allows_current_epoch():
-    v = evaluate_authority_freshness(tier=CONSEQUENCE_SENSITIVE, voucher_epoch=9, last_seen_epoch=9)
+    v = evaluate_authority_freshness(
+        tier=CONSEQUENCE_SENSITIVE, live_pass_epoch=9, last_seen_epoch=9
+    )
     assert v.allow is True
 
 
 def test_sensitive_tier_rejects_stale_epoch():
-    v = evaluate_authority_freshness(tier=CONSEQUENCE_SENSITIVE, voucher_epoch=5, last_seen_epoch=7)
+    v = evaluate_authority_freshness(
+        tier=CONSEQUENCE_SENSITIVE, live_pass_epoch=5, last_seen_epoch=7
+    )
     assert v.allow is False
-    assert v.reason == "authority_epoch_stale:seen=7,voucher=5"
+    assert v.reason == "authority_epoch_stale:seen=7,live_pass=5"
 
 
 def test_sensitive_tier_rejects_unknown_epoch():
     # An absent epoch renders as "?" so the reason code is identical in every
     # language binding. Pinned by the shared interop vector.
     v = evaluate_authority_freshness(
-        tier=CONSEQUENCE_SENSITIVE, voucher_epoch=None, last_seen_epoch=3
+        tier=CONSEQUENCE_SENSITIVE, live_pass_epoch=None, last_seen_epoch=3
     )
     assert v.allow is False
-    assert v.reason == "authority_epoch_unknown:voucher=?,seen=3"
+    assert v.reason == "authority_epoch_unknown:live_pass=?,seen=3"
 
     v2 = evaluate_authority_freshness(
-        tier=CONSEQUENCE_SENSITIVE, voucher_epoch=5, last_seen_epoch=None
+        tier=CONSEQUENCE_SENSITIVE, live_pass_epoch=5, last_seen_epoch=None
     )
     assert v2.allow is False
-    assert v2.reason == "authority_epoch_unknown:voucher=5,seen=?"
+    assert v2.reason == "authority_epoch_unknown:live_pass=5,seen=?"
 
 
 def test_non_active_status_fails_closed():
     v = evaluate_authority_freshness(
         tier=CONSEQUENCE_SENSITIVE,
-        voucher_epoch=9,
+        live_pass_epoch=9,
         last_seen_epoch=9,
         current_status=STATUS_SUSPENDED,
     )
@@ -198,7 +202,7 @@ def test_non_active_status_fails_closed():
 
 def test_unknown_tier_coerces_to_critical():
     v = evaluate_authority_freshness(
-        tier="made-up", voucher_epoch=9, last_seen_epoch=9, live_cosign_ok=None
+        tier="made-up", live_pass_epoch=9, last_seen_epoch=9, live_cosign_ok=None
     )
     assert v.tier == CONSEQUENCE_CRITICAL
     assert v.allow is False  # critical needs a live co-sign
@@ -206,13 +210,13 @@ def test_unknown_tier_coerces_to_critical():
 
 def test_critical_tier_requires_live_cosign():
     denied = evaluate_authority_freshness(
-        tier=CONSEQUENCE_CRITICAL, voucher_epoch=9, last_seen_epoch=9, live_cosign_ok=None
+        tier=CONSEQUENCE_CRITICAL, live_pass_epoch=9, last_seen_epoch=9, live_cosign_ok=None
     )
     assert denied.allow is False
     assert denied.reason.startswith("live_cosign_required")
 
     allowed = evaluate_authority_freshness(
-        tier=CONSEQUENCE_CRITICAL, voucher_epoch=9, last_seen_epoch=9, live_cosign_ok=True
+        tier=CONSEQUENCE_CRITICAL, live_pass_epoch=9, last_seen_epoch=9, live_cosign_ok=True
     )
     assert allowed.allow is True
 
@@ -286,14 +290,14 @@ def test_live_cosign_non_active_status_rejected():
 
 
 # --------------------------------------------------------------------------- #
-# The heartbeat channel and the SessionVoucher carry the epoch
+# The heartbeat channel and the LivePass carry the epoch
 # --------------------------------------------------------------------------- #
 
 
-def test_session_voucher_carries_epoch():
-    v = build_session_voucher(
+def test_live_pass_carries_epoch():
+    v = build_live_pass(
         subject_did="did:web:agent.example.com",
-        validator_dids=["did:web:v.example.com"],
+        vitals_dids=["did:web:v.example.com"],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
@@ -302,9 +306,9 @@ def test_session_voucher_carries_epoch():
     )
     assert v["credentialSubject"]["authorityEpoch"] == 4
     # Omitting it keeps the old shape.
-    v0 = build_session_voucher(
+    v0 = build_live_pass(
         subject_did="did:web:agent.example.com",
-        validator_dids=["did:web:v.example.com"],
+        vitals_dids=["did:web:v.example.com"],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
@@ -323,14 +327,14 @@ def test_heartbeat_request_roundtrips_epoch():
     assert back.authority_epoch == 6
 
 
-def test_heartbeat_validator_never_records_an_epoch_the_agent_reports():
-    validator = HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example.com")
+def test_heartbeat_vitals_never_records_an_epoch_the_agent_reports():
+    vitals = HeartbeatVitals(key_resolver=resolve, vitals_did="did:web:v.example.com")
     session = signed_session("did:web:agent.example.com", authority_epoch=2)
-    res = validator.validate(session.build_request().to_dict())
+    res = vitals.validate(session.build_request().to_dict())
     assert res.ok
     # The agent's own claim goes nowhere: only a verified AuthorityState counts.
-    assert "authorityEpoch" not in res.session_voucher["credentialSubject"]
-    assert validator.highest_authority_epoch("did:web:agent.example.com") is None
+    assert "authorityEpoch" not in res.live_pass["credentialSubject"]
+    assert vitals.highest_authority_epoch("did:web:agent.example.com") is None
 
 
 # --------------------------------------------------------------------------- #
@@ -346,22 +350,22 @@ def agent_call():
     signer = Signer(private_key=ident.private_key_jwk, did=ident.did)
     intent = {"action": "transfer", "target": "vendor-1", "resource": "https://bank.example.com/x"}
     cred = signer.sign(intent=intent, valid_seconds=300)
-    # A voucher minted under authority epoch 5, still well within its time window.
-    # The voucher is signed by its validator; an unsigned voucher never counts.
-    from vouch.credential import sign_session_voucher
+    # A live pass minted under authority epoch 5, still well within its time window.
+    # The live pass is signed by its vitals service; an unsigned live pass never counts.
+    from vouch.credential import sign_live_pass
 
     v_ident = generate_identity(domain="v.example.com")
     v_signer = Signer(private_key=v_ident.private_key_jwk, did=v_ident.did)
-    voucher = sign_session_voucher(
-        build_session_voucher(
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=ident.did,
-            validator_dids=[v_signer.did],
+            vitals_dids=[v_signer.did],
             decay_lambda=0.001,
             initial_trust=1.0,
             max_ttl_seconds=3600,
             scope=["agent_actions"],
             valid_seconds=300,
-            # What a validator records from an AuthorityState it verified.
+            # What a vitals service records from an AuthorityState it verified.
             authority={
                 "digest": "uEiA" + "A" * 43,
                 "epoch": 5,
@@ -372,50 +376,50 @@ def agent_call():
         ),
         v_signer,
     )
-    return signer, cred, voucher, v_signer.get_public_key_multikey()
+    return signer, cred, live_pass, v_signer.get_public_key_multikey()
 
 
-def test_same_voucher_accepted_routine_rejected_when_epoch_moves(agent_call):
-    signer, cred, voucher, vkey = agent_call
+def test_same_live_pass_accepted_routine_rejected_when_epoch_moves(agent_call):
+    signer, cred, live_pass, vkey = agent_call
     pub = signer.get_public_key_multikey()
 
-    # Routine: time-decay only. The voucher is time-valid, so the call passes.
+    # Routine: time-decay only. The live pass is time-valid, so the call passes.
     routine = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_ROUTINE,
     )
     assert routine.ok is True
 
     # Sensitive: the verifier has learned epoch 7 (a mandate suspension bumped
-    # it). The SAME time-valid voucher, minted under epoch 5, now collapses.
+    # it). The SAME time-valid live pass, minted under epoch 5, now collapses.
     sensitive = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_SENSITIVE,
         last_seen_authority_epoch=7,
     )
     assert sensitive.ok is False
     assert sensitive.authority_ok is False
-    assert "authority_epoch_stale:seen=7,voucher=5" in sensitive.reasons
+    assert "authority_epoch_stale:seen=7,live_pass=5" in sensitive.reasons
     # Time-decay trust itself still passed; only the state gate rejected it.
     assert sensitive.trust_ok is True
 
 
 def test_sensitive_passes_when_epoch_current(agent_call):
-    signer, cred, voucher, vkey = agent_call
+    signer, cred, live_pass, vkey = agent_call
     pub = signer.get_public_key_multikey()
     v = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_SENSITIVE,
         last_seen_authority_epoch=5,
@@ -425,7 +429,7 @@ def test_sensitive_passes_when_epoch_current(agent_call):
 
 
 def test_critical_requires_live_cosign(agent_call):
-    signer, cred, voucher, vkey = agent_call
+    signer, cred, live_pass, vkey = agent_call
     pub = signer.get_public_key_multikey()
     # Even with a current epoch, critical demands a live co-sign.
     # The same credential is checked twice below, so replay protection is
@@ -433,8 +437,8 @@ def test_critical_requires_live_cosign(agent_call):
     without = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_CRITICAL,
         last_seen_authority_epoch=5,
@@ -446,8 +450,8 @@ def test_critical_requires_live_cosign(agent_call):
     with_cosign = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_CRITICAL,
         last_seen_authority_epoch=5,
@@ -458,21 +462,21 @@ def test_critical_requires_live_cosign(agent_call):
     assert with_cosign.authority_ok is True
 
 
-def test_voucher_epoch_read_from_credential_subject(agent_call):
-    signer, cred, voucher, vkey = agent_call
+def test_live_pass_epoch_read_from_credential_subject(agent_call):
+    signer, cred, live_pass, vkey = agent_call
     pub = signer.get_public_key_multikey()
-    # Do not pass voucher_authority_epoch explicitly; it is read from the voucher.
+    # Do not pass live_pass_authority_epoch explicitly; it is read from the live pass.
     v = verify_agent_call(
         cred,
         public_key=pub,
-        session_voucher=voucher,
-        voucher_public_key=vkey,
+        live_pass=live_pass,
+        live_pass_public_key=vkey,
         trust_threshold=0.5,
         consequence=CONSEQUENCE_SENSITIVE,
         last_seen_authority_epoch=6,
     )
     assert v.ok is False
-    assert "authority_epoch_stale:seen=6,voucher=5" in v.reasons
+    assert "authority_epoch_stale:seen=6,live_pass=5" in v.reasons
 
 
 def test_cosign_signing_input_is_deterministic():

@@ -21,7 +21,7 @@ final class TrustNative {
         Pointer vouch_proof_rules(String request, PointerByReference err);
         Pointer vouch_root_of_trust_rules(String request, PointerByReference err);
         Pointer vouch_validate_delegation_chain(String request, PointerByReference err);
-        Pointer vouch_verify_session_voucher(String request, PointerByReference err);
+        Pointer vouch_verify_live_pass(String request, PointerByReference err);
         Pointer vouch_evaluate_trust(String request, PointerByReference err);
         Pointer vouch_verify_decision(String request, PointerByReference err);
     }
@@ -53,7 +53,7 @@ final class TrustNative {
     static String proof(String r) { return take(e -> LIB.vouch_proof_rules(r, e)); }
     static String root(String r) { return take(e -> LIB.vouch_root_of_trust_rules(r, e)); }
     static String delegation(String r) { return take(e -> LIB.vouch_validate_delegation_chain(r, e)); }
-    static String voucher(String r) { return take(e -> LIB.vouch_verify_session_voucher(r, e)); }
+    static String livePass(String r) { return take(e -> LIB.vouch_verify_live_pass(r, e)); }
     static String trust(String r) { return take(e -> LIB.vouch_evaluate_trust(r, e)); }
     static String decision(String r) { return take(e -> LIB.vouch_verify_decision(r, e)); }
 

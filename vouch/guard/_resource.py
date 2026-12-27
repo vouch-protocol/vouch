@@ -25,7 +25,7 @@ __all__ = [
     "CREDENTIAL_ARG",
     "CREDENTIAL_META_KEY",
     "INTENT_META_KEY",
-    "SESSION_VOUCHER_META_KEY",
+    "LIVE_PASS_META_KEY",
     "BODY_BOUND_METHODS",
     "call_resource",
     "args_text",
@@ -54,8 +54,8 @@ CREDENTIAL_META_KEY = "com.vouch-protocol/credential"
 #: sign for a call to it: ``{"resource": "reports/{path}"}``.
 INTENT_META_KEY = "com.vouch-protocol/intent"
 
-#: The key in an MCP request's ``_meta`` that carries a SessionVoucher.
-SESSION_VOUCHER_META_KEY = "com.vouch-protocol/session-voucher"
+#: The key in an MCP request's ``_meta`` that carries a LivePass.
+LIVE_PASS_META_KEY = "com.vouch-protocol/live-pass"
 
 #: HTTP methods whose request body is part of the resource by default.
 #: POST, PUT and PATCH are always bound (an empty body binds the digest of

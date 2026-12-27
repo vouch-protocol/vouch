@@ -20,7 +20,7 @@ it is registered (``@mcp.tool()``, ``mcp.add_tool(fn)``, ``FastMCP(tools=[...])`
 The credential travels in the request's ``_meta`` under
 ``com.vouch-protocol/credential``, out of the model's sight; a client that
 cannot set ``_meta`` passes it as the optional ``credential`` argument. A
-SessionVoucher travels in ``_meta`` under ``com.vouch-protocol/session-voucher``.
+LivePass travels in ``_meta`` under ``com.vouch-protocol/live-pass``.
 
 Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
@@ -121,7 +121,7 @@ from vouch.guard._resource import (
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
     INTENT_META_KEY,
-    SESSION_VOUCHER_META_KEY,
+    LIVE_PASS_META_KEY,
     Amount,
     args_digest,
     call_resource,
@@ -1380,7 +1380,7 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                 resource_error=error,
                 target=self._vouch_target,
                 transport="mcp",
-                session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
+                live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
                 log_args=digest,
                 peer_spiffe_id=_peer_of(self._vouch_peer, context),
             )
@@ -1786,7 +1786,7 @@ def _wrap(
             value,
             target=target,
             transport="mcp",
-            session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
+            live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
             log_resource=shown,
             log_args=digest,
             resource_error=error,
@@ -2730,7 +2730,7 @@ def guard_server(
             value,
             target=target,
             transport="mcp",
-            session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
+            live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
             log_resource=_log_resource(value if given and not error else None),
             log_args=digest,
             resource_error=error,

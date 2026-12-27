@@ -127,7 +127,7 @@ codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vou
 ### How it triggers
 
 The skill loads when you mention any of these: `vouch-protocol`, `did:web`, `eddsa-jcs-2022`,
-`mldsa44-jcs-2024`, `BitstringStatusList`, `SessionVoucher`,
+`mldsa44-jcs-2024`, `BitstringStatusList`, `LivePass`,
 `Heartbeat Protocol`, and natural-language variants like "sign a credential
 with Vouch Protocol" or "verify a Vouch Protocol credential".
 

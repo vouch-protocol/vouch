@@ -23,7 +23,7 @@ import pytest
 
 from vouch import Guard, Signer, delegate, generate_identity
 from vouch import timefmt
-from vouch.credential import build_session_voucher, sign_session_voucher
+from vouch.credential import build_live_pass, sign_live_pass
 from vouch.delegation.grants import grant_digest
 from vouch.profiles import governor as gv
 from vouch.profiles.governor.uses import ReplayStoreUseCounter
@@ -77,7 +77,7 @@ _subjects = itertools.count()
 
 class World:
     def __init__(self) -> None:
-        self.owner, self.gov, self.validator = _signer(), _signer(), _signer()
+        self.owner, self.gov, self.vitals = _signer(), _signer(), _signer()
         self.escrow_signer = _signer()
         self.escrow = LocalEscrow(self.escrow_signer)
         self.workers = [_signer() for _ in range(WORKERS)]
@@ -117,7 +117,7 @@ class World:
             escrow=self.escrow if tool == "delete_file" else None,
         ).credential, args
 
-    def voucher(self, worker: Signer, state: Dict[str, Any]) -> Dict[str, Any]:
+    def live_pass(self, worker: Signer, state: Dict[str, Any]) -> Dict[str, Any]:
         recorded = {
             "digest": authority_state_digest(state),
             "epoch": state["credentialSubject"]["authorityEpoch"],
@@ -125,9 +125,9 @@ class World:
             "issuer": state["issuer"],
             "valid_until": timefmt.parse_protocol_time(state["validUntil"]),
         }
-        body = build_session_voucher(
+        body = build_live_pass(
             subject_did=worker.did,
-            validator_dids=[self.validator.did],
+            vitals_dids=[self.vitals.did],
             decay_lambda=0.001,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -135,7 +135,7 @@ class World:
             valid_seconds=300,
             authority=recorded,
         )
-        return sign_session_voucher(body, self.validator)
+        return sign_live_pass(body, self.vitals)
 
 
 class Counting:
@@ -161,7 +161,7 @@ class Tool:
             owner_did=world.owner.did,
             target=TARGET,
             tools={self.tool: MODE_TIER[mode]},
-            validator_dids=[world.validator.did],
+            vitals_dids=[world.vitals.did],
         )
         store = MemoryNonceTracker()
         guard = Guard(
@@ -182,9 +182,9 @@ class Tool:
     def take(self, state: Dict[str, Any]) -> Any:
         return self.epochs.publish(state)
 
-    def check(self, credential, args, voucher=None):
+    def check(self, credential, args, live_pass=None):
         before = self.counter.asked
-        decision = self.guarded.check(credential, self.tool, args, session_voucher=voucher)
+        decision = self.guarded.check(credential, self.tool, args, live_pass=live_pass)
         if decision.allowed:
             self.accepted += 1
             parent = credential["credentialSubject"]["delegationChain"][-1]["parentCredential"]
@@ -193,9 +193,9 @@ class Tool:
             self.epoch_refusals_counted += 1
         return decision
 
-    def within_bounds(self, credential, args, voucher=None) -> bool:
+    def within_bounds(self, credential, args, live_pass=None) -> bool:
         """Single use, inside the grant's window, and within its calls."""
-        replay = self.check(credential, args, voucher)
+        replay = self.check(credential, args, live_pass)
         chain = credential["credentialSubject"]["delegationChain"]
         until = timefmt.parse_protocol_time(chain[-1]["validUntil"])
         parent = chain[-1]["parentCredential"]
@@ -253,17 +253,17 @@ def _counts():
     return {"attempts": 0, "accepted": 0, "within_bounds": 0, "notes": set()}
 
 
-def _attempts(world, tool, plans, counts, key, voucher_for=None, workers=None):
+def _attempts(world, tool, plans, counts, key, live_pass_for=None, workers=None):
     for worker in workers or world.workers:
         for i in range(ATTEMPTS):
             plan = plans[worker.did][i % len(plans[worker.did])]
             credential, args = world.call(worker, plan[tool.tool], tool.tool)
-            voucher = voucher_for(worker) if voucher_for else None
-            decision = tool.check(credential, args, voucher)
+            live_pass = live_pass_for(worker) if live_pass_for else None
+            decision = tool.check(credential, args, live_pass)
             counts[key]["attempts"] += 1
             if decision.allowed:
                 counts[key]["accepted"] += 1
-                counts[key]["within_bounds"] += tool.within_bounds(credential, args, voucher)
+                counts[key]["within_bounds"] += tool.within_bounds(credential, args, live_pass)
             else:
                 counts[key]["notes"].add(decision.note)
 
@@ -276,14 +276,14 @@ def _issued(issuing, worker) -> int:
     return 1
 
 
-def _honest(world, issuing, tools, voucher_for=None):
+def _honest(world, issuing, tools, live_pass_for=None):
     out = []
     for w in world.workers:
         plan = world.grants(w, issuing.epoch(w.did))
         for tool in tools:
             credential, args = world.call(w, plan[tool.tool], tool.tool)
             out.append(
-                tool.check(credential, args, voucher_for(w) if voucher_for else None).allowed
+                tool.check(credential, args, live_pass_for(w) if live_pass_for else None).allowed
             )
     return out
 
@@ -474,21 +474,23 @@ def test_4_tiers_under_a_cancel(held):
     world, tools, network, issuing, old = _setup(["plain", "epochs", "sensitive", "critical"])
     starts = dict(network.last)
     by_mode = {t.mode: t for t in tools}
-    before = {w.did: world.voucher(w, starts[w.did]) for w in world.workers}
+    before = {w.did: world.live_pass(w, starts[w.did]) for w in world.workers}
     control = {m: _counts() for m in by_mode}
     for mode, tool in by_mode.items():
         _attempts(world, tool, old, control, mode, lambda w: before[w.did])
     for w in world.workers:
         issuing.cancel(w.did)
     news = {w.did: network.last[w.did] for w in world.workers}
-    now = before if held == "old" else {w.did: world.voucher(w, news[w.did]) for w in world.workers}
+    now = (
+        before if held == "old" else {w.did: world.live_pass(w, news[w.did]) for w in world.workers}
+    )
     counts = {m: _counts() for m in by_mode}
     for mode, tool in by_mode.items():
         _attempts(world, tool, old, counts, mode, lambda w: now[w.did])
-    fresh = {w.did: world.voucher(w, news[w.did]) for w in world.workers}
+    fresh = {w.did: world.live_pass(w, news[w.did]) for w in world.workers}
     honest = {m: _honest(world, issuing, [t], lambda w: fresh[w.did]) for m, t in by_mode.items()}
     _report(
-        f"governor test 4: tiers under a cancel, voucher minted under the {held} state",
+        f"governor test 4: tiers under a cancel, live_pass minted under the {held} state",
         {
             "control_before_cancel": {m: c["accepted"] for m, c in control.items()},
             **{f"post_cancel_{m}": c for m, c in counts.items()},

@@ -20,7 +20,7 @@ from vouch.heartbeat.canary import (
     verify_reveal,
 )
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator, MemoryHeartbeatStore
+from vouch.heartbeat.vitals import HeartbeatVitals, MemoryHeartbeatStore
 from vouch.crypto.merkle import compute_action_merkle_root
 
 T0 = datetime(2026, 12, 2, 6, 0, 0, tzinfo=timezone.utc)
@@ -92,8 +92,8 @@ BAD_VALUES = [
 def test_a_malformed_commitment_is_refused_and_never_stored(value):
     agent = did_key_signer()
     store = MemoryHeartbeatStore()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", store=store, clock=lambda: T0)
-    result = validator.validate(raw_beat(agent, canaryCommitment=value))
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", store=store, clock=lambda: T0)
+    result = vitals.validate(raw_beat(agent, canaryCommitment=value))
     assert result.ok is False
     assert result.reasons[0].startswith("canary_chain_error:")
     assert store.known_sessions() == []
@@ -132,8 +132,8 @@ def test_a_chain_with_another_secret_size_is_refused_up_front():
 def test_a_non_string_reveal_is_canary_chain_error(reveal):
     agent = did_key_signer()
     clock = Clock(T0)
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
-    assert validator.validate(raw_beat(agent)).ok
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
+    assert vitals.validate(raw_beat(agent)).ok
     clock.t = T0 + timedelta(seconds=60)
     beat = raw_beat(
         agent,
@@ -142,7 +142,7 @@ def test_a_non_string_reveal_is_canary_chain_error(reveal):
         canaryCommitment=compute_commitment(b"y" * 32),
         canaryReveal=reveal,
     )
-    result = validator.validate(beat)
+    result = vitals.validate(beat)
     assert result.ok is False
     assert result.reasons[0].startswith("canary_chain_error:")
 
@@ -181,30 +181,30 @@ def test_a_missing_reveal_also_latches():
     assert verifier.observe(second.commitment, second.reveal) is False
 
 
-def test_the_validator_latches_a_broken_chain_until_reset():
+def test_the_vitals_latches_a_broken_chain_until_reset():
     agent = did_key_signer()
     clock = Clock(T0)
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.t += timedelta(seconds=60)
     good = session.build_request(now=clock())
     forged = HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=clock())
     forged.session_id = session.session_id
     forged.interval_index = good.interval_index
     forged.canary_reveal = compute_commitment(b"wrong" * 8)
-    bad = validator.validate(forged.to_dict(resign=agent))
+    bad = vitals.validate(forged.to_dict(resign=agent))
     assert bad.ok is False and "canary_chain_broken" in bad.reasons
     # The genuine heartbeat with the right reveal no longer resumes the chain.
-    again = validator.validate(good.to_dict())
+    again = vitals.validate(good.to_dict())
     assert again.ok is False and again.reasons == ["canary_chain_broken"]
     clock.t += timedelta(seconds=60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).reasons == [
         "canary_chain_broken"
     ]
-    validator.reset_session(agent.did, session.session_id)
+    vitals.reset_session(agent.did, session.session_id)
     fresh = HeartbeatSession(subject_did=agent.did, signer=agent, session_id=session.session_id)
-    assert validator.validate(fresh.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(fresh.build_request(now=clock()).to_dict()).ok
 
 
 def test_a_replayed_older_heartbeat_does_not_break_the_session():
@@ -212,13 +212,13 @@ def test_a_replayed_older_heartbeat_does_not_break_the_session():
     old copy replayed by anyone cannot end the agent's session."""
     agent = did_key_signer()
     clock = Clock(T0)
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     first = session.build_request(now=clock()).to_dict()
-    assert validator.validate(first).ok
+    assert vitals.validate(first).ok
     clock.t += timedelta(seconds=30)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
-    replay = validator.validate(first)
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
+    replay = vitals.validate(first)
     assert replay.ok is False and any(r.startswith("stale_interval_index") for r in replay.reasons)
     clock.t += timedelta(seconds=30)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok

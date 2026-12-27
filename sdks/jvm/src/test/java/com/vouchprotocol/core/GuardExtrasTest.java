@@ -312,10 +312,10 @@ class GuardExtrasTest {
         }
     }
 
-    private static SessionVoucher.Check checkVoucher(Map<String, Object> c) {
-        SessionVoucher.Options options = new SessionVoucher.Options();
+    private static LivePass.Check checkLivePass(Map<String, Object> c) {
+        LivePass.Options options = new LivePass.Options();
         options.at = Instant.parse((String) c.get("now"));
-        return SessionVoucher.verify(GuardNative.write(c.get("voucher")), (String) c.get("validatorKey"), options);
+        return LivePass.verify(GuardNative.write(c.get("livePass")), (String) c.get("vitalsKey"), options);
     }
 
     @Test
@@ -338,8 +338,8 @@ class GuardExtrasTest {
                     Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
                     Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
                             JsonReader.member(said, "passport"), (String) c.get("credential"));
-                } else if ("voucher.verify".equals(kind)) {
-                    checkVoucher(c);
+                } else if ("live_pass.verify".equals(kind)) {
+                    checkLivePass(c);
                 } else {
                     continue; // guard spans are checked through the guard
                 }
@@ -363,9 +363,9 @@ class GuardExtrasTest {
             Map<String, Object> session = list(vectors("telemetry-span/vector.json").get("spans")).stream()
                     .filter(c -> "a session".equals(c.get("name"))).findFirst().get();
             spans.clear();
-            assertTrue(checkVoucher(session).ok);
+            assertTrue(checkLivePass(session).ok);
             assertEquals(1, spans.size());
-            assertEquals("vouch.voucher.verify", spans.get(0).get("name"));
+            assertEquals("vouch.live_pass.verify", spans.get(0).get("name"));
         } finally {
             Telemetry.disable();
         }

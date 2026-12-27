@@ -321,7 +321,7 @@ def test_only_the_personal_policy_is_the_personal_one(deploy, monkeypatch):
 def test_what_goes_next_to_the_keys_goes_next_to_them(deploy, monkeypatch):
     pytest.importorskip("fastapi")
     from vouch.keys import KeyManager, key_file_path
-    from vouch.servers.validator import server
+    from vouch.servers.vitals import server
 
     keys = os.path.join(str(deploy.work), "current", "..", "keys")
     km = KeyManager(key_dir=keys)
@@ -329,7 +329,7 @@ def test_what_goes_next_to_the_keys_goes_next_to_them(deploy, monkeypatch):
         deploy.real / "keyfiles" / "did-web-a.example.json"
     )
     monkeypatch.setattr("vouch.keys.KeyManager", lambda: KeyManager(key_dir=keys))
-    assert server._default_data_dir() == str(deploy.real / "validator")
+    assert server._default_data_dir() == str(deploy.real / "vitals")
 
 
 def test_a_signer_started_elsewhere_is_told_the_same_folder(deploy, monkeypatch):

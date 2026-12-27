@@ -41,7 +41,7 @@ from vouch.delegation.grants import grant_digest
 from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
@@ -965,16 +965,14 @@ def _validated(change=None, actions=(b"action-0", b"action-1", b"action-2")):
     agent = vouch.Agent(persist=False)
     clock = _Clock()
     session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
-    validator = HeartbeatValidator(
-        validator_did="did:web:validator.example", interval_seconds=60, clock=clock
-    )
+    vitals = HeartbeatVitals(vitals_did="did:web:vitals.example", interval_seconds=60, clock=clock)
     for action in actions:
         session.record_action(action)
     req = session.build_request(now=clock())
     if change is not None:
         change(req)
     body = req.to_dict(resign=agent.signer)
-    return validator.validate(body), body
+    return vitals.validate(body), body
 
 
 def test_a_heartbeat_carries_the_tree_of_the_report():
@@ -1003,7 +1001,7 @@ def _set_root(value):
     ],
     ids=["fewer actions", "last action repeated", "empty", "padded", "hex"],
 )
-def test_a_validator_refuses_a_root_that_is_not_the_one_of_the_leaf_hashes(root):
+def test_a_vitals_refuses_a_root_that_is_not_the_one_of_the_leaf_hashes(root):
     result, _ = _validated(_set_root(root))
     assert not result.ok
     assert result.reasons == ["action_merkle_root_mismatch"]
@@ -1049,7 +1047,7 @@ def _other_last_character(text: str) -> str:
         "empty",
     ],
 )
-def test_a_validator_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url(change, index):
+def test_a_vitals_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url(change, index):
     result, _ = _validated(_respell(change, index))
     assert (result.ok, result.reasons) == (False, ["action_leaf_hashes_invalid"])
 
@@ -1065,8 +1063,8 @@ def test_a_validator_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url(chang
     ],
     ids=["padded", "other characters inside", "standard alphabet", "last character"],
 )
-def test_the_reference_validator_refuses_the_same_bytes_in_another_spelling(change, index):
-    # Section 11.3: a validator MAY refuse these, and the reference one does.
+def test_the_reference_vitals_refuses_the_same_bytes_in_another_spelling(change, index):
+    # Section 11.3: a vitals service MAY refuse these, and the reference one does.
     # It reads each entry only in the spelling it writes, so one list of
     # hashes has one form.
     result, _ = _validated(_respell(change, index))
@@ -1074,7 +1072,7 @@ def test_the_reference_validator_refuses_the_same_bytes_in_another_spelling(chan
     assert "The reference validator refuses such an entry" in _section("11.3 Heartbeat Request")
 
 
-def test_a_validator_refuses_a_heartbeat_without_leaf_hashes_by_default():
+def test_a_vitals_refuses_a_heartbeat_without_leaf_hashes_by_default():
     result, _ = _validated(lambda req: setattr(req, "action_leaf_hashes", None))
     assert (result.ok, result.reasons) == (False, ["action_leaf_hashes_missing"])
 

@@ -15,7 +15,7 @@
  *     one that does not verify gets its verification failure.
  *  6. Verify (proofs, issuer binding, window, chain from the roots, status).
  *  7. Check the verified values again, and ask the rules again.
- *  8. The tier's freshness checks (session voucher, authority state,
+ *  8. The tier's freshness checks (livePass, authority state,
  *     equivocation proofs), grant epochs, the DID revocation registry, the
  *     caller's workspace, then the amount when it is given as a function.
  *
@@ -23,7 +23,7 @@
  * code as every other Vouch Protocol SDK: this engine fetches, keeps the
  * replay store and asks the host's authority source.
  *  9. Read the clock again, since looking things up takes time: a credential,
- *     grant, status list, session voucher, authority state, intent seal or
+ *     grant, status list, live pass, authority state, intent seal or
  *     workspace binding that ended meanwhile is refused.
  *     Mark the credential used, last, then read the clock once more, since
  *     the store takes time too.
@@ -325,7 +325,7 @@ export interface Call {
   /** Mark the credential used when allowed (false only for published documents). */
   consume?: boolean;
   tier?: string;
-  sessionVoucher?: unknown;
+  livePass?: unknown;
   /**
    * The caller's SPIFFE ID, read from its verified mTLS certificate
    * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
@@ -403,9 +403,9 @@ export interface Decision {
  * - `state`: the AuthorityState attached to the call (object or JSON text).
  * - `trustedAuthorities`: `{authority DID: base64 key, or null for a
  *   did:key}` or a list of did:keys; with it, `state` must verify under a
- *   trusted authority and match the voucher's `authorityStateDigest`.
- * - `voucherEpoch`: the epoch the voucher was minted under, when the host
- *   knows it from elsewhere (otherwise it is read from a voucher that records
+ *   trusted authority and match the live pass's `authorityStateDigest`.
+ * - `livePassEpoch`: the epoch the live pass was minted under, when the host
+ *   knows it from elsewhere (otherwise it is read from a live pass that records
  *   a verified state; a lone `authorityEpoch` never counts).
  * - `equivocations`: equivocation proofs the host holds. A proof that holds
  *   for the caller, or for any DID in its delegation chain, refuses the call
@@ -419,12 +419,12 @@ export interface AuthorityFacts {
   liveCosignOk?: boolean | null;
   state?: unknown;
   trustedAuthorities?: unknown;
-  voucherEpoch?: number | null;
+  livePassEpoch?: number | null;
   equivocations?: unknown[];
   equivocationKeys?: Record<string, EquivocationKey>;
 }
 
-export type AuthoritySource = (issuer: string, voucher: unknown) => AuthorityFacts | Promise<AuthorityFacts>;
+export type AuthoritySource = (issuer: string, livePass: unknown) => AuthorityFacts | Promise<AuthorityFacts>;
 
 export interface GuardOptions {
   /** Wins over the policy's network.replayStore (which this package cannot open). */
@@ -456,7 +456,7 @@ export interface GuardOptions {
    * off, when the `authoritySource` serves epochs: it has an `epoch` method
    * (as `AuthorityEpochs.authoritySource` does), or the policy writes a tier
    * that checks the epoch (then the `lastSeenEpoch` it gives for a DID asked
-   * with no voucher is used). Otherwise it runs only when `epochs` is given,
+   * with no live pass is used). Otherwise it runs only when `epochs` is given,
    * so a guard that verifies offline with nothing live needs nothing.
    */
   epochs?: EpochSource;
@@ -702,8 +702,8 @@ export class Guard {
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
   private readonly fenceNotes: Set<string>;
-  /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
-  private readonly validators: Record<string, string>;
+  /** The trusted heartbeat vitals services' keys, `{DID: Multikey}`. */
+  private readonly vitalsServices: Record<string, string>;
   private readonly revokedList: RevokedList | undefined;
   private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
@@ -718,7 +718,7 @@ export class Guard {
     const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
     this.epochs = guardEpochs(policy, options);
-    this.validators = validatorKeys(policy);
+    this.vitalsServices = vitalsKeys(policy);
     this.policy = policy;
     this.options = options;
     if (options.spiffe !== undefined && typeof (options.spiffe as { refusal?: unknown }).refusal !== 'function') {
@@ -1093,7 +1093,7 @@ export class Guard {
     }
 
     // The look-ups take time, and so does the store: a credential, grant,
-    // status list, session voucher, authority state, intent seal or workspace
+    // status list, live pass, authority state, intent seal or workspace
     // binding that ended meanwhile no longer counts. Nothing is fetched again.
     const late = (): Decision | undefined => {
       if (hasEnded(credential, dateToNs(this.now()), p.credential.clockSkew)) {
@@ -1102,7 +1102,7 @@ export class Guard {
       const stopped = statusRefusal(credential, listEnds, dateToNs(this.now()));
       if (stopped !== null) return withExtra(verifyRefusal(stopped), { issuer: shown, passport, note: NOTE_LIST_ENDED });
       const again =
-        (call.sessionVoucher !== undefined && call.sessionVoucher !== null
+        (call.livePass !== undefined && call.livePass !== null
           ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed)
           : undefined) ??
         (authority.facts !== undefined
@@ -1384,23 +1384,23 @@ export class Guard {
       return askRefusal(core().guardSessionRefusal, {
         requireSession: settings.requireSession,
         trustThreshold: settings.trustThreshold,
-        voucher: call.sessionVoucher ?? null,
+        livePass: call.livePass ?? null,
         issuer,
         issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
-        validators: this.validators,
+        vitals: this.vitalsServices,
         quorum: p.heartbeat.quorum,
         revokedList: listed,
         now: this.now().toISOString(),
         clockSkewSeconds: p.credential.clockSkew,
       });
     } catch {
-      // A validator key that cannot be used, or a voucher that cannot be read.
-      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
+      // A vitals service key that cannot be used, or a live pass that cannot be read.
+      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError'];
     }
   }
 
   /**
-   * Step 8: a SessionVoucher when the tier needs one (or one came), its
+   * Step 8: a LivePass when the tier needs one (or one came), its
    * decayed trust, and the authority checks, decided by the core. The host
    * part is asking the authority source.
    */
@@ -1413,12 +1413,12 @@ export class Guard {
     authority: { facts?: AuthorityFacts },
   ): Promise<[string, string] | undefined> {
     const issuer = passport.issuer as string;
-    const voucher = call.sessionVoucher ?? null;
+    const livePass = call.livePass ?? null;
     const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed);
     if (session) return session;
     const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
-    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
+    const one = Array.isArray(livePass) && livePass.length > 0 ? livePass[0] : livePass;
     let facts: AuthorityFacts;
     try {
       facts = await source(issuer, one ?? undefined);
@@ -1443,8 +1443,8 @@ export class Guard {
     const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
     const issuerKey = verifiedKey ?? this.issuerKey(issuer);
-    const voucher = call.sessionVoucher ?? null;
-    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
+    const livePass = call.livePass ?? null;
+    const one = Array.isArray(livePass) && livePass.length > 0 ? livePass[0] : livePass;
     const rule = authorityRule(settings);
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? []).map((link) => ({
       issuer: link?.issuer,
@@ -1455,7 +1455,7 @@ export class Guard {
         tier,
         enforceEpoch: rule.enforceEpoch,
         requireLiveCosign: rule.requireLiveCosign,
-        voucher: one,
+        livePass: one,
         issuer,
         issuerKey: issuerKey ?? null,
         chain,
@@ -1742,8 +1742,8 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
     if (!authoritySource && tier.authority && (tier.authority.enforceEpoch || tier.authority.requireLiveCosign)) {
       throw new PolicyError(`freshness tier "${name}" checks authority state but this component has no authority source`);
     }
-    if (tier.requireSession && policy.heartbeat.trustedValidators.length === 0) {
-      throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.trustedValidators is empty`);
+    if (tier.requireSession && policy.heartbeat.vitals.length === 0) {
+      throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.vitals is empty`);
     }
   }
 }
@@ -1769,14 +1769,14 @@ function keyTexts(keys: Record<string, EquivocationKey>): Record<string, string>
 }
 
 /**
- * `{validator DID: Multikey}` for the trusted heartbeat validators: a key
+ * `{vitals DID: Multikey}` for the trusted heartbeat vitals services: a key
  * pinned in trust.keys, or the key a did:key carries.
  *
- * @throws PolicyError a validator has no usable key.
+ * @throws PolicyError a vitals service has no usable key.
  */
-function validatorKeys(policy: Policy): Record<string, string> {
+function vitalsKeys(policy: Policy): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const did of policy.heartbeat.trustedValidators) {
+  for (const did of policy.heartbeat.vitals) {
     const pinned = policy.trust.keys.get(did)?.ed25519;
     if (pinned) {
       out[did] = pinned;
@@ -1789,11 +1789,11 @@ function validatorKeys(policy: Policy): Record<string, string> {
       } catch {
         usable = false;
       }
-      if (!usable) throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} is not a usable did:key`);
+      if (!usable) throw new PolicyError(`heartbeat.vitals: ${did.slice(0, 80)} is not a usable did:key`);
       out[did] = did;
       continue;
     }
-    throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} has no key; pin it in trust.keys`);
+    throw new PolicyError(`heartbeat.vitals: ${did.slice(0, 80)} has no key; pin it in trust.keys`);
   }
   return out;
 }
@@ -2074,7 +2074,7 @@ function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source:
     }
   };
   return Object.assign(
-    (issuer: string, voucher: unknown) => within(() => (asked as AuthoritySource)(issuer, voucher)),
+    (issuer: string, livePass: unknown) => within(() => (asked as AuthoritySource)(issuer, livePass)),
     { epoch: (did: string) => within(() => (asked as EpochSource).epoch(did)) },
   ) as unknown as T;
 }

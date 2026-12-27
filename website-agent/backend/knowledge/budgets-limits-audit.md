@@ -340,8 +340,8 @@ What to know:
 
 `vouch history <did>` shows one agent's past in a single timeline, and checks
 each record. It puts the audit trail next to the agent's other local records:
-flight recorder, transparency receipts, grants, validator journals and session
-vouchers.
+flight recorder, transparency receipts, grants, vitals service journals and session
+live passes.
 
 - Pass the trail's signed head with `--audit-head` and the keeper's key with
   `--audit-head-key`.

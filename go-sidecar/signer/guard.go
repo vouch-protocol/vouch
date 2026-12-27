@@ -244,12 +244,12 @@ type GuardPolicy struct {
 	// so a DID document or a status list not asked for by then counts as one
 	// that could not be fetched. A fetch already started runs to its end and
 	// its answer is used: your fetch function sets its own time limit.
-	FetchBudget       int64
-	DefaultTier       string
-	Tiers             map[string]GuardTier
-	TrustedValidators []string
-	Quorum            int64
-	Rules             RuleCheck
+	FetchBudget   int64
+	DefaultTier   string
+	Tiers         map[string]GuardTier
+	TrustedVitals []string
+	Quorum        int64
+	Rules         RuleCheck
 	// ChainRules, when set, is asked in place of Rules, with the DIDs of the
 	// caller's delegation chain (policy.Policy.GuardPolicy sets both). It is
 	// asked first with none, before the chain is verified. A Rules on its own
@@ -275,9 +275,9 @@ type GuardCall struct {
 	Target string
 	// Tier overrides the rule's freshness tier.
 	Tier string
-	// SessionVoucher is the voucher that came with the call (a JSON object,
+	// LivePass is the live pass that came with the call (a JSON object,
 	// or a list of copies), or nil.
-	SessionVoucher any
+	LivePass any
 	// Presentation marks a credential that is shown again and again (an
 	// agent card): it is not marked used, and the presentation lifetime cap
 	// applies.
@@ -523,7 +523,7 @@ var ErrGuardPolicy = errors.New("guard policy")
 
 // NewGuard builds a guard. It refuses a policy that cannot protect anything
 // as written (nobody trusted, no rules, a chain required with no roots, a
-// tier that needs a session with no validators).
+// tier that needs a session with no vitals services).
 func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if len(p.Issuers) == 0 && len(p.Keys) == 0 && len(p.Roots) == 0 && !p.AllowAnyIssuer {
 		return nil, fmt.Errorf("%w: the guard needs to know who may call it, and the policy trusts nobody yet: run "+
@@ -617,8 +617,8 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		if tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
 			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
 		}
-		if tier.RequireSession && len(p.TrustedValidators) == 0 {
-			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.trustedValidators is empty", ErrGuardPolicy, name)
+		if tier.RequireSession && len(p.TrustedVitals) == 0 {
+			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
 	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
@@ -803,7 +803,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		tier = p.DefaultTier
 	}
 
-	// 8. Freshness for the tier: a session voucher when the tier needs one
+	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
 	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
@@ -866,7 +866,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// The look-ups take time, and so does the store: a credential, grant,
-	// status list, session voucher, intent seal or workspace binding that
+	// status list, live pass, intent seal or workspace binding that
 	// ended meanwhile no longer counts. Nothing is fetched again.
 	ended := GuardDecision{
 		Reason: GuardReasonDidNotVerify, Detail: GuardDetailFailed,
@@ -881,7 +881,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			d.Note, d.Issuer, d.Passport = noteListEnded, shown, passport
 			return d, true
 		}
-		if call.SessionVoucher != nil {
+		if call.LivePass != nil {
 			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
 			}
@@ -1578,20 +1578,20 @@ func guardVerifyRefusal(reason string) GuardDecision {
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
 // verifiedKey is the key the credential was checked with.
 func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
-	// As VerifySessionVoucher: a voucher read with json.Unmarshal that holds a
+	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
 	// whole float outside the 64-bit range has no exact reading, so the
 	// signature would be checked over another number than its text holds.
-	if call.SessionVoucher != nil && core.CheckExactJSON(call.SessionVoucher) != nil {
-		return GuardReasonNoSession, "voucher_malformed:ValueError"
+	if call.LivePass != nil && core.CheckExactJSON(call.LivePass) != nil {
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
 	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
-	validators := map[string]any{}
-	for _, did := range p.TrustedValidators {
+	vitalsServices := map[string]any{}
+	for _, did := range p.TrustedVitals {
 		if key, pinned := p.Keys[did]; pinned {
-			validators[did] = key.Ed25519
+			vitalsServices[did] = key.Ed25519
 		} else {
-			validators[did] = nil
+			vitalsServices[did] = nil
 		}
 	}
 	var issuerKey any
@@ -1601,21 +1601,21 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 	request := map[string]any{
 		"requireSession":   settings.RequireSession,
 		"trustThreshold":   settings.TrustThreshold,
-		"voucher":          call.SessionVoucher,
+		"livePass":         call.LivePass,
 		"issuer":           issuer,
 		"issuerKey":        issuerKey,
-		"validators":       validators,
+		"vitals":           vitalsServices,
 		"quorum":           p.Quorum,
 		"now":              formatProtocolTime(g.now()),
 		"clockSkewSeconds": g.skew,
 	}
 	if listed.there {
-		// A validator this server revoked does not count.
+		// A vitals service this server revoked does not count.
 		request["revokedList"] = listed.text
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
-		return GuardReasonNoSession, "voucher_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
 	}
 	var out struct {
 		Refusal *struct {
@@ -1624,7 +1624,7 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 		} `json:"refusal"`
 	}
 	if err := core.Into(answer, &out); err != nil {
-		return GuardReasonNoSession, "voucher_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
 	}
 	if out.Refusal == nil {
 		return "", ""

@@ -17,7 +17,7 @@ public final class Telemetry {
 
     /**
      * Give each span of a {@link VouchAgent} sign, delegate or verify, and of a
-     * {@link SessionVoucher} check, in this process to {@code onSpan}: {@code name}, {@code attributes} and {@code events}. A span
+     * {@link LivePass} check, in this process to {@code onSpan}: {@code name}, {@code attributes} and {@code events}. A span
      * never changes a result.
      *
      * @param onSpan your tracer
@@ -71,8 +71,8 @@ public final class Telemetry {
         }
     }
 
-    /** The span of a session voucher check, with the voucher as its text. */
-    static void voucherChecked(boolean ok, String reason, String voucher) {
+    /** The span of a live pass check, with the live pass as its text. */
+    static void livePassChecked(boolean ok, String reason, String livePass) {
         if (!enabled()) {
             return;
         }
@@ -81,9 +81,9 @@ public final class Telemetry {
         decision.put("reason", reason);
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("fn", "span");
-        request.put("kind", "voucher.verify");
+        request.put("kind", "live_pass.verify");
         request.put("decision", decision);
-        request.put("voucher", voucher);
+        request.put("livePass", livePass);
         emit(request);
     }
 

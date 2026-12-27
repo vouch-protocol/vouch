@@ -19,7 +19,7 @@ from vouch.exceptions import PolicyError
 from vouch.policy import (
     Policy,
     check_signer,
-    check_validator,
+    check_vitals,
     load_policy,
     policy_schema,
     resolve_policy,
@@ -82,10 +82,10 @@ def test_worked_example_b_loads_with_its_meaning():
     payer = p.trust.keys["did:web:agents.example.org:payer"]
     assert payer.mldsa44 is not None
     assert p.freshness.tier("critical").require_session
-    assert p.heartbeat.trusted_validators == ("did:web:validator.example.org",)
-    v = check_validator(p)
-    assert (v.interval, v.voucher_validity, v.require_audience) == (30, 45, True)
-    assert p.network.allowed_hosts == ("validator.example.org",)
+    assert p.heartbeat.trusted_vitals == ("did:web:vitals.example.org",)
+    v = check_vitals(p)
+    assert (v.interval, v.live_pass_validity, v.require_audience) == (30, 45, True)
+    assert p.network.allowed_hosts == ("vitals.example.org",)
     decision = p.rules.check(
         "did:web:agents.example.org:payer",
         "pay_invoice",
@@ -99,7 +99,7 @@ def test_the_smallest_policy_is_just_the_version():
     p = Policy.from_dict({"version": 1}, env={})
     assert p.credential.max_lifetime == 3600
     assert p.signing.default_validity == 300 and p.signing.max_validity == 3600
-    assert p.heartbeat.validator is None
+    assert p.heartbeat.vitals_service is None
 
 
 def test_defaults_are_filled_in_and_the_effective_policy_loads_again():
@@ -283,8 +283,10 @@ def test_duplicate_keys_are_named_by_pointer(tmp_path):
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity", "1e999"])
 def test_nan_and_infinity_are_refused_with_their_pointer(tmp_path, constant):
-    body = '{"version": 1, "heartbeat": {"validator": {"initialTrust": %s}}}' % constant
-    with pytest.raises(PolicyError, match="/heartbeat/validator/initialTrust: NaN and Infinity"):
+    body = '{"version": 1, "heartbeat": {"vitalsService": {"initialTrust": %s}}}' % constant
+    with pytest.raises(
+        PolicyError, match="/heartbeat/vitalsService/initialTrust: NaN and Infinity"
+    ):
         load_policy(write(tmp_path, "p.json", body), env={})
 
 
@@ -373,7 +375,7 @@ def test_a_policy_must_be_an_object(document):
         ("checks", "revocations"),
         ("freshness", "tier"),
         ("network", "replay"),
-        ("heartbeat", "validators"),
+        ("heartbeat", "trustedValidators"),
         ("signing", "allowAny"),
     ],
 )
@@ -392,7 +394,7 @@ def test_unknown_keys_in_every_section_are_refused(section, key):
         ),
         ("/freshness/tiers", {"freshness": {"tiers": {"urgent": {}}}}),
         ("/heartbeat/client", {"heartbeat": {"client": {"url": "x"}}}),
-        ("/heartbeat/validator", {"heartbeat": {"validator": {"agent": []}}}),
+        ("/heartbeat/vitalsService", {"heartbeat": {"vitalsService": {"agent": []}}}),
         (
             "/trust/keys/did:web:a.example",
             {"trust": {"keys": {"did:web:a.example": {"ed25519": ED, "rsa": "z1"}}}},
@@ -485,33 +487,33 @@ def test_unknown_keys_in_nested_objects_are_refused(where, document):
         ),
         ({"heartbeat": {"quorum": 17}}, "/heartbeat/quorum", "must be between 1 and 16"),
         (
-            {"heartbeat": {"client": {"validator": "ftp://v"}}},
-            "/heartbeat/client/validator",
+            {"heartbeat": {"client": {"vitals": "ftp://v"}}},
+            "/heartbeat/client/vitals",
             "must be an http:// or https:// URL",
         ),
         (
-            {"heartbeat": {"validator": {"maxMissed": 1001}}},
-            "/heartbeat/validator/maxMissed",
+            {"heartbeat": {"vitalsService": {"maxMissed": 1001}}},
+            "/heartbeat/vitalsService/maxMissed",
             "must be between 0 and 1000",
         ),
         (
-            {"heartbeat": {"validator": {"decayLambda": 0}}},
-            "/heartbeat/validator/decayLambda",
+            {"heartbeat": {"vitalsService": {"decayLambda": 0}}},
+            "/heartbeat/vitalsService/decayLambda",
             "must be between more than 0 and 10",
         ),
         (
-            {"heartbeat": {"validator": {"initialTrust": 2}}},
-            "/heartbeat/validator/initialTrust",
+            {"heartbeat": {"vitalsService": {"initialTrust": 2}}},
+            "/heartbeat/vitalsService/initialTrust",
             "must be between 0 and 1",
         ),
         (
-            {"heartbeat": {"validator": {"scope": []}}},
-            "/heartbeat/validator/scope",
+            {"heartbeat": {"vitalsService": {"scope": []}}},
+            "/heartbeat/vitalsService/scope",
             "must name at least one scope",
         ),
         (
-            {"heartbeat": {"validator": {"agents": ["x"]}}},
-            "/heartbeat/validator/agents/0",
+            {"heartbeat": {"vitalsService": {"agents": ["x"]}}},
+            "/heartbeat/vitalsService/agents/0",
             "is not a DID",
         ),
         (
@@ -657,20 +659,20 @@ def test_a_rule_with_no_target_needs_a_top_level_target():
             "accepting delegates needs trust.roots",
         ),
         (
-            {"heartbeat": {"trustedValidators": ["did:web:v.example"], "quorum": 2}},
+            {"heartbeat": {"vitals": ["did:web:v.example"], "quorum": 2}},
             "/heartbeat/quorum",
-            "quorum is larger than the number of trusted validators",
+            "quorum is larger than the number of trusted vitals services",
         ),
         ({"heartbeat": {"quorum": 2}}, "/heartbeat/quorum", "quorum is larger"),
         (
-            {"heartbeat": {"validator": {"interval": "60s", "voucherValidity": "30s"}}},
-            "/heartbeat/validator/voucherValidity",
-            "a voucher must last at least one interval",
+            {"heartbeat": {"vitalsService": {"interval": "60s", "livePassValidity": "30s"}}},
+            "/heartbeat/vitalsService/livePassValidity",
+            "a live pass must last at least one interval",
         ),
         (
-            {"heartbeat": {"validator": {"quorumMembers": ["did:web:v.example"]}}},
-            "/heartbeat/validator/quorumMembers",
-            "must name no validators, or 2 to 16",
+            {"heartbeat": {"vitalsService": {"quorumMembers": ["did:web:v.example"]}}},
+            "/heartbeat/vitalsService/quorumMembers",
+            "must name no vitals services, or 2 to 16",
         ),
         (
             {"signing": {"defaultValidity": "2h", "maxValidity": "1h"}},
@@ -820,11 +822,11 @@ def test_a_star_rule_is_for_callers_and_not_for_the_signer():
     assert rooted.rules_naming("*").by_did == {}
 
 
-def test_the_validator_needs_its_section():
-    with pytest.raises(PolicyError, match="the validator needs heartbeat.validator"):
-        check_validator(Policy.from_dict({"version": 1}, env={}))
-    v = check_validator(Policy.from_dict({"version": 1, "heartbeat": {"validator": {}}}, env={}))
-    assert v.require_audience is True and v.voucher_validity == 120
+def test_the_vitals_needs_its_section():
+    with pytest.raises(PolicyError, match="the vitals service needs heartbeat.vitalsService"):
+        check_vitals(Policy.from_dict({"version": 1}, env={}))
+    v = check_vitals(Policy.from_dict({"version": 1, "heartbeat": {"vitalsService": {}}}, env={}))
+    assert v.require_audience is True and v.live_pass_validity == 120
 
 
 # ---------------------------------------------------------------------------
@@ -852,7 +854,7 @@ SCHEMA_CASES = [
     (base(network={"replayStore": "http://x"}), False),
     (base(checks={"chain": "always"}), False),
     (base(signing={"consent": "sometimes"}), False),
-    (base(heartbeat={"validator": {"quorumMembers": ["did:web:v.example"]}}), False),
+    (base(heartbeat={"vitalsService": {"quorumMembers": ["did:web:v.example"]}}), False),
     (base(trust={"issuers": [AGENT, AGENT]}), False),
     (base(network={"allowedOrigins": ["app.example.com"]}), False),
 ]

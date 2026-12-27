@@ -1095,12 +1095,12 @@ def test_a_grant_with_an_odd_proof_is_refused_in_words(world, run):
     assert code == 1 and "nothing was revoked" in said and world.agent in said
 
 
-def test_a_validator_that_was_revoked_vouches_for_nobody(world, run):
-    from vouch.credential import build_session_voucher, sign_session_voucher
+def test_a_vitals_that_was_revoked_vouches_for_nobody(world, run):
+    from vouch.credential import build_live_pass, sign_live_pass
 
     names = [identity() for _ in range(2)]
     document = json.loads(world.policy.read_text())
-    document["heartbeat"] = {"trustedValidators": [did for did, _ in names]}
+    document["heartbeat"] = {"vitals": [did for did, _ in names]}
     document["freshness"] = {"tiers": {"critical": {"requireSession": True}}}
     document["rules"][0]["allow"][0]["tier"] = "critical"
     world.policy.write_text(json.dumps(document))
@@ -1108,17 +1108,17 @@ def test_a_validator_that_was_revoked_vouches_for_nobody(world, run):
 
     def says(which):
         did, signer = names[which]
-        voucher = build_session_voucher(
+        live_pass = build_live_pass(
             subject_did=world.agent,
-            validator_dids=[did],
+            vitals_dids=[did],
             decay_lambda=0.0001,
             initial_trust=1.0,
             max_ttl_seconds=600,
             scope=["agent_actions"],
             valid_seconds=600,
         )
-        voucher = sign_session_voucher(voucher, signer)
-        call = Call("read", "reports/q3", session_voucher=voucher)
+        live_pass = sign_live_pass(live_pass, signer)
+        call = Call("read", "reports/q3", live_pass=live_pass)
         return guard.check(world.by_agent(), call)
 
     assert says(0).allowed and says(1).allowed
@@ -1340,12 +1340,12 @@ def test_the_signer_server_signs_nothing_for_who_is_revoked(world, run, monkeypa
         assert "this server revoked the grant" in under
         monkeypatch.delenv("VOUCH_GRANT")
         signed = mcp_signer.sign("read", "files", "reports")
-        voucher = mcp_signer.create_session("reports")
-        assert mcp_signer.check_trust(voucher).startswith("ALLOW"), voucher
+        live_pass = mcp_signer.create_session("reports")
+        assert mcp_signer.check_trust(live_pass).startswith("ALLOW"), live_pass
         assert mcp_signer.check_revocation(signed).startswith("NOT REVOCABLE")
         assert run("revoke", keys.did)[0] == 0
         assert mcp_signer.check_revocation(signed).startswith("REVOKED: this server revoked")
-        said = mcp_signer.check_trust(voucher)
+        said = mcp_signer.check_trust(live_pass)
         assert said.startswith("DENY") and "this server revoked the agent" in said
         said = mcp_signer.verify(signed)
         assert said.startswith("REJECTED: this server revoked the agent"), said
@@ -1362,27 +1362,27 @@ def test_the_signer_server_signs_nothing_for_who_is_revoked(world, run, monkeypa
         reset_default_signer()
 
 
-def test_the_heartbeat_validator_vouches_for_nobody_who_is_revoked(world, run, monkeypatch):
+def test_the_heartbeat_vitals_vouches_for_nobody_who_is_revoked(world, run, monkeypatch):
     pytest.importorskip("fastapi")
-    from test_validator_cli import TestClient, beat, did_key_agent, parse
-    from vouch.servers.validator import server
+    from test_vitals_cli import TestClient, beat, did_key_agent, parse
+    from vouch.servers.vitals import server
 
-    keys = vouch.generate_identity("validator.example")
+    keys = vouch.generate_identity("vitals.example")
     monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", keys.did)
     agent, other = did_key_agent(), did_key_agent()
     document = {
         "version": 1,
-        "heartbeat": {"validator": {"acceptAnyDidKey": True, "requireAudience": False}},
+        "heartbeat": {"vitalsService": {"acceptAnyDidKey": True, "requireAudience": False}},
     }
     world.policy.write_text(json.dumps(document))
-    app, _ = server.build_validator(parse("--dev", "--policy", str(world.policy)))
+    app, _ = server.build_vitals(parse("--dev", "--policy", str(world.policy)))
     client = TestClient(app)
     first = client.post("/heartbeat", json=beat(agent)).json()
     assert first["ok"] is True, first
     assert run("revoke", agent.did)[0] == 0
     refused = client.post("/heartbeat", json=beat(agent)).json()
-    assert refused["ok"] is False and "session_voucher" not in refused
+    assert refused["ok"] is False and "live_pass" not in refused
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is True
     Path(LIST).write_text("x")
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is False

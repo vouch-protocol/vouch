@@ -30,8 +30,8 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 
 - Stopping an agent refuses every call it signs, and every call under a grant
   it gave or was given.
-- A heartbeat validator can be stopped in the same way. A guard then takes no
-  session voucher from it.
+- A heartbeat vitals service can be stopped in the same way. A guard then takes no
+  live pass from it.
 - An escrow can be stopped too. The intent seals it witnessed then no longer
   count. Use the `did:key` of its key: that works under any name it takes.
 - An authority can be stopped too. What it says about an agent then no longer
@@ -289,14 +289,14 @@ does not start, and its message has the line to write. In a custom backend,
 `is_revoked` may be a plain function or an async one, and it answers `True` or
 `False`. Any other answer refuses the call.
 
-The reference validator server (`vouch.servers.validator.server`) offers
+The reference vitals service server (`vouch.servers.vitals.server`) offers
 `POST /revoke`, and accepts it only from an authorized caller:
 
 - Configure `revoke_token` (sent as `Authorization: Bearer <token>`) or a
   `revoke_authorizer` callable.
 - With neither set, revocation over HTTP is off, and the endpoint answers 403.
-- When you run the service with `vouch validator`, set
-  `VOUCH_VALIDATOR_REVOKE_TOKEN` to turn it on.
+- When you run the service with `vouch vitals`, set
+  `VOUCH_VITALS_REVOKE_TOKEN` to turn it on.
 
 ## Credential-level revocation: BitstringStatusList
 
@@ -612,7 +612,7 @@ itself is `revocation-registry-worker/` in the repository.
     string, or
   - the entry is of a type the verifier can't check.
 - **`revocation_unavailable`**: a DID revocation registry couldn't answer (a
-  guard given `revocation_registry=`, or the validator service). The call is
+  guard given `revocation_registry=`, or the vitals service). The call is
   refused.
 - **Issuer re-allocates the same index after restart**: the issuer didn't save
   `nextIndex`. Use the `to_state_dict` / `from_state_dict` pattern, or use
@@ -665,5 +665,5 @@ matching proof-of-freshness on the presenter's side: a relay-issued
 
 - Make a shared list once: `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`. For every other server, run it without `--new-list`.
 - A shared list that goes missing makes every call refused until you put it back.
-- You can stop a helper of your server too: a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.
+- You can stop a helper of your server too: a heartbeat vitals service, an escrow or an authority. What it says then no longer counts, and neither does what it said before.
 - If only that authority had suspended an agent or ended its grants, stop the agent yourself.
