@@ -53,7 +53,22 @@ test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 test_audit: test_audit.cpp ../include/vouch_audit.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -Werror test_audit.cpp -o test_audit $(LDFLAGS)
 
-run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_revoke
+# Replica identities, live authority co-signs and making a did:webvh log,
+# with every warning an error, and then with the checks for memory faults.
+REPLICA_DEPS = test_replica_cosign_webvh.cpp ../include/vouch.hpp ../include/vouch_live_cosign.hpp \
+	../include/vouch_did_webvh.hpp ../include/vouch_trust.hpp ../include/vouch_core.h
+
+test_replica_cosign_webvh: $(REPLICA_DEPS)
+	$(CXX) $(CXXFLAGS) -Werror test_replica_cosign_webvh.cpp -o $@ $(LDFLAGS)
+
+test_replica_cosign_webvh_memory: $(REPLICA_DEPS)
+	$(CXX) $(CXXFLAGS) -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	  test_replica_cosign_webvh.cpp -o $@ $(LDFLAGS)
+
+replica_cosign_webvh_memory: test_replica_cosign_webvh_memory
+	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh_memory
+
+run: test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_revoke
 	LD_LIBRARY_PATH=../lib ./test_audit
 	LD_LIBRARY_PATH=../lib ./test_trust
 	LD_LIBRARY_PATH=../lib ./test_agent
@@ -65,11 +80,12 @@ run: test_audit test_agent test_identity test_agent_verify test_robotics test_he
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_robotics_names
 	LD_LIBRARY_PATH=../lib ./test_revoke
+	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh
 
 clean:
-	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_revoke
+	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory
 
-.PHONY: run guard clean
+.PHONY: run guard clean replica_cosign_webvh_memory
 
 test_identity: test_identity.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_identity.cpp -o test_identity $(LDFLAGS)
