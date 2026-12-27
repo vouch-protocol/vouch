@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.List;
 
 /** A limit refused a change or could not answer (new in the next release). */
-public final class LimitRefusedException extends RuntimeException {
+public class LimitRefusedException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
