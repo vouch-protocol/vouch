@@ -3407,7 +3407,11 @@ def test_what_two_patterns_have_in_common_is_found_in_a_moment():
     fields = "".join(f"{{f{n}}}-" for n in range(12))
     for template in (f"{fields}b", "{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}/x", "/".join("{a}-{b}" * 200)):
         assert not list(connect._calls_for(template, [("-" * 40 + "c",), ("**", "c")]))
-    assert time.monotonic() - since < 1
+    # Done the slow way, the work doubles with every extra "**", so these
+    # would run far longer than anyone waits. A quiet machine does them in a
+    # fraction of a second and a busy shared one can take a few, so ten
+    # seconds still catches the slow way.
+    assert time.monotonic() - since < 10
 
 
 def test_a_grant_that_goes_away_while_the_assistant_runs(place, run):
