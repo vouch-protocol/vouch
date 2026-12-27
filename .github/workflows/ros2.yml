@@ -184,7 +184,7 @@ jobs:
           # One copy of the package, the one in the checkout, so every test
           # counts towards the same files.
           export PYTHONPATH="$PWD/integrations/ros2:$PYTHONPATH"
-          pytest -c integrations/ros2/pytest.ini --rootdir . --noconftest \
+          pytest-3 -c integrations/ros2/pytest.ini --rootdir . --noconftest \
             --import-mode=importlib -p no:cacheprovider -q \
             tests/test_ros2_action_gate.py \
             integrations/ros2/test/test_gate_graph.py \
