@@ -95,6 +95,8 @@ The license is Apache-2.0. It is declared in [`package.xml`](package.xml) and th
 
 Each Python source file carries a copyright statement and the Apache-2.0 header. `ament_copyright` checks this in CI.
 
+The authors are named in the Contributors lines of [`CHANGELOG.rst`](CHANGELOG.rst) and in the git history.
+
 ## Testing [4]
 
 ### Feature Testing [4.i]
@@ -102,6 +104,7 @@ Each Python source file carries a copyright statement and the Apache-2.0 header.
 - [`tests/test_ros2_action_gate.py`](https://github.com/vouch-protocol/vouch/blob/main/tests/test_ros2_action_gate.py) tests the gate logic without ROS.
 - [`test/test_gate_graph.py`](test/test_gate_graph.py) runs the gate and a test planner as two nodes on a ROS graph.
 - [`test/test_replaystore.py`](test/test_replaystore.py) tests the file that remembers accepted requests.
+- [`test/test_owner_only.py`](test/test_owner_only.py) checks that only its owner can change that file. On Windows it reads the file's real access list.
 - The CI job also starts the gate with `ros2 launch` and drives it from a separate process.
 
 ### Public API Testing [4.ii]

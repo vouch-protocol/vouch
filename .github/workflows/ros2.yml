@@ -189,6 +189,7 @@ jobs:
             tests/test_ros2_action_gate.py \
             integrations/ros2/test/test_gate_graph.py \
             integrations/ros2/test/test_replaystore.py \
+            integrations/ros2/test/test_owner_only.py \
             --cov=integrations/ros2/vouch_ros2 --cov-report=term | tee coverage.txt
           {
             echo "### Coverage of vouch_ros2 ($ROS_DISTRO, ${{ matrix.arch }})"
@@ -326,6 +327,7 @@ jobs:
         uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           manifest-path: C:\pixi_ws\pixi.toml
+          pixi-version: v0.87.0
           cache: false
 
       - name: Install vouch-protocol from this commit
