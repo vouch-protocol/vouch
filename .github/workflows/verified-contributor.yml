@@ -22,8 +22,12 @@ name: Verified Contributor credential
 # scripts/remint_root_grants.py).
 #
 # Trigger: a push to main. The job looks up the pull request whose merge made
-# the pushed commit and does nothing when there is none (a direct push, or the
-# certificate and deploy commits this workflow makes itself). Only trusted code
+# the pushed commit and does nothing when there is none (a direct push). The
+# certificate commit this workflow pushes, and the docs/ commit of the deploy it
+# starts, both carry [skip ci], so neither starts this workflow again; were one
+# to run anyway, no pull request made that commit and it would stop at once.
+# Pushes to main use the main deploy key (see .github/scripts/main-push-key.sh),
+# given only to the step that publishes the certificate. Only trusted code
 # from main runs, and the contributor's pull request code is never checked out
 # or executed. GitHub blocks pull_request_target on public repositories by
 # default, so this workflow does not use it.
@@ -52,9 +56,10 @@ on:
         required: false
         type: string
 
+# The push uses the deploy key, so the token only needs to read.
 permissions:
   pull-requests: write
-  contents: write
+  contents: read
   actions: write
 
 jobs:
@@ -143,6 +148,7 @@ jobs:
         if: steps.resolve.outputs.should_run == 'true'
         with:
           ref: main
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         if: steps.resolve.outputs.should_run == 'true'
@@ -199,7 +205,7 @@ jobs:
       - name: Publish the certificate and list the contributor
         if: hashFiles('credential.json') != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
           PR_AUTHOR: ${{ steps.resolve.outputs.login }}
           PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
           PR_TITLE: ${{ steps.resolve.outputs.pr_title }}
@@ -209,7 +215,9 @@ jobs:
           # each attempt re-syncs to the latest main and rebuilds its files on
           # top of it. Rendering the page and adding the index entry are both
           # idempotent, so a retry after a rejected push is safe and concurrent
-          # certificate jobs cannot overwrite each other.
+          # certificate jobs cannot overwrite each other. The commit carries
+          # [skip ci]; the next step starts the one deploy that is needed.
+          . .github/scripts/main-push-key.sh
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -247,7 +255,7 @@ jobs:
               break
             fi
 
-            git commit -q -m "chore(contributors): certificate for @${PR_AUTHOR} (#${PR_NUMBER})"
+            git commit -q -m "chore(contributors): certificate for @${PR_AUTHOR} (#${PR_NUMBER})" -m "[skip ci]"
             if git push origin HEAD:main; then
               published=1
               break
@@ -269,8 +277,8 @@ jobs:
           PR_AUTHOR: ${{ steps.resolve.outputs.login }}
           PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
         run: |
-          # The certificate commit was pushed with GITHUB_TOKEN, which does not
-          # trigger the on:push deploy. Dispatch the deploy and wait until the
+          # The certificate commit carries [skip ci], so it does not start the
+          # on:push deploy. Dispatch the deploy and wait until the
           # rebuilt docs/ output on main actually contains the certificate page.
           # A deploy can race an older commit, so re-dispatch if the page does
           # not appear. This keeps the live site from briefly serving (and edge

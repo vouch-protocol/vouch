@@ -27,8 +27,9 @@ on:
         type: boolean
         default: false
 
+# The push uses the deploy key, so the token only needs to read.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bootstrap:
@@ -42,6 +43,8 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -69,17 +72,19 @@ jobs:
             python scripts/bootstrap_adopter_authority.py
           fi
 
+      # Runs only git, so it is the one step that gets the main deploy key.
+      # [skip ci]: the rest of CI has nothing to check on this commit.
       - name: Commit the public DID document and delegation
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add website/public/adopters/did.json adopters/delegation.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(adopters): publish adopter authority DID and delegation"
-            for i in 1 2 3; do
-              git pull --rebase origin main && git push origin HEAD:main && break
-              sleep $((2 ** i))
-            done
+            git commit -m "chore(adopters): publish adopter authority DID and delegation" -m "[skip ci]"
+            . .github/scripts/main-push-key.sh
+            push_to_main
           fi
 
       - name: Store the adopter signing key as a secret

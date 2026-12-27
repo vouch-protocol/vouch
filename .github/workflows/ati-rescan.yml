@@ -4,17 +4,21 @@ name: Agent Trust Index rescan
 # (numbers and the as-of date), rebuilds the static site into docs/, and pushes.
 # GitHub Pages serves from main:/docs, so the page updates on its own.
 #
-# Note: this workflow builds and publishes the site itself rather than relying
-# on deploy-website.yml. A push made with GITHUB_TOKEN does not trigger other
-# workflows, so deploy-website would not fire; building docs/ here avoids that.
+# Note: this workflow builds and publishes the site itself, so the data and the
+# rebuilt docs/ land in one commit. That commit carries [skip ci]: it is pushed
+# with the main deploy key, and a deploy-key push does start other workflows,
+# so without it deploy-website would rebuild the same site and the rest of CI
+# would run on a data-only commit. This workflow has no push trigger, so its
+# own push cannot start it again.
 
 on:
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
 
+# The push uses the deploy key, so the token only needs to read.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ati-rescan
@@ -26,6 +30,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -78,9 +84,12 @@ jobs:
 
       - name: Commit and publish
         if: steps.diff.outputs.changed == 'true'
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add website/src/app/agent-trust-index/ati-data.ts website/public/assets/ati-card.png website/public/assets/ati-card.svg docs
-          git commit -m "data(ati): weekly Agent Trust Index re-scan"
-          git push
+          git commit -m "data(ati): weekly Agent Trust Index re-scan" -m "[skip ci]"
+          . .github/scripts/main-push-key.sh
+          push_to_main

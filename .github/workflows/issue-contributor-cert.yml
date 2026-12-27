@@ -20,8 +20,9 @@ on:
         description: "What the certificate recognises (shown on the page)"
         required: true
 
+# The push uses the deploy key, so the token only needs to read.
 permissions:
-  contents: write
+  contents: read
   actions: write
 
 jobs:
@@ -29,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -71,8 +74,8 @@ jobs:
           fi
 
       - name: Publish the certificate and list the contributor
+        id: publish
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LOGIN: ${{ inputs.login }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
@@ -100,10 +103,19 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "website/public/c/${LOGIN}/${PR}/index.html" website/src/data/contributors.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(contributors): certificate for @${LOGIN} (#${PR})"
-            for i in 1 2 3; do
-              git pull --rebase origin main && git push origin HEAD:main && break
-              sleep $((2 ** i))
-            done
-            gh workflow run deploy-website.yml --ref main
+            git commit -m "chore(contributors): certificate for @${LOGIN} (#${PR})" -m "[skip ci]"
+            echo "committed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Only this step gets the main deploy key. The commit carries [skip ci],
+      # so the push starts no workflow on its own; the site is redeployed by
+      # the one explicit dispatch below.
+      - name: Push to main and redeploy the site
+        if: steps.publish.outputs.committed == 'true'
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          . .github/scripts/main-push-key.sh
+          push_to_main
+          gh workflow run deploy-website.yml --ref main
