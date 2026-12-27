@@ -417,7 +417,7 @@ public final class Guard: @unchecked Sendable {
             try core.askAudit([
                 Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
                 Json.Member("policyFile", .text(policy.file)),
-                Json.Member("folder", .text(Guard.workingFolder())),
+                Json.Member("folder", .text(OwnFile.workingFolder())),
                 Json.Member("given", audit?.given ?? .null),
             ])
         }
@@ -427,15 +427,6 @@ public final class Guard: @unchecked Sendable {
         return Recording(
             path: path, required: isTrue(answer["required"]), policyId: answer["policyId"]?.string ?? "",
             on: isTrue(answer["ok"]))
-    }
-
-    /// The working directory, or nil when it cannot be read, as when it was
-    /// removed. It counts only for a policy with no file, and the core refuses
-    /// only there.
-    private static func workingFolder() -> String? {
-        guard let path = getcwd(nil, 0) else { return nil }
-        defer { free(path) }
-        return String(cString: path)
     }
 
     private static func isTrue(_ value: Json?) -> Bool {

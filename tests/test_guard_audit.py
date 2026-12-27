@@ -297,6 +297,31 @@ def test_required_refuses_a_call_whose_entry_is_not_written(here):
 
 
 @posix
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes anywhere")
+def test_a_call_refused_for_its_entry_leaves_the_credential_unused(here, caplog):
+    did, signer = identity()
+    credential = _signed(signer)
+    guard = _guard(did, audit={"required": True})
+    (here / TRAIL).unlink()
+    os.chmod(here, 0o500)
+    try:
+        with caplog.at_level(logging.INFO, logger="vouch.guard"):
+            decision = guard.check(credential, Call("read_events", "calendar/work"))
+    finally:
+        os.chmod(here, 0o700)
+    assert (decision.reason, decision.note) == ("audit not written", "audit_not_written")
+    # One line for the call: the refusal.
+    lines = [r for r in caplog.records if r.name == "vouch.guard"]
+    assert len(lines) == 1 and "audit not written" in lines[0].getMessage()
+    # The same credential goes through once its entry can be written, and
+    # only once: a replay is one refused entry.
+    assert guard.check(credential, Call("read_events", "calendar/work")).allowed
+    again = guard.check(credential, Call("read_events", "calendar/work"))
+    assert again.reason == "credential already used"
+    assert [e["decision"] for e in _entries(here / TRAIL)] == ["allowed", "denied"]
+
+
+@posix
 def test_a_planted_link_is_never_followed(here, caplog):
     did, signer = identity()
     elsewhere = here / "elsewhere.jsonl"
@@ -421,3 +446,33 @@ def test_a_policy_read_by_python_has_the_id_the_core_gives():
             {"fn": "place", "policy": _policy_text(read), "folder": "/srv/app", "given": None},
         )
         assert got["policyId"] == case["policyId"]
+
+
+# -- refusals an adapter gives before it asks the guard ------------------------
+
+
+def test_an_http_refusal_before_the_guard_is_asked_is_recorded(here, caplog):
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, _signer = identity()
+    route_guard = RouteGuard(_guard(did, credential={"maxBytes": 2048}))
+    api = FastAPI()
+
+    @api.post("/charge")
+    async def charge(passport=Depends(route_guard())):  # noqa: B008
+        return {"iss": passport.iss}
+
+    secret = "4111-1111-1111-1111"
+    with caplog.at_level(logging.INFO, logger="vouch.guard"):
+        r = TestClient(api).post("/charge", headers={"Vouch-Credential": secret + "a" * 5000})
+    assert r.status_code == 413
+    entries = _entries(here / TRAIL)
+    assert [(e["decision"], e["metadata"]["reason"]) for e in entries] == [
+        ("denied", "credential not readable")
+    ]
+    assert "resource" not in entries[0] and secret not in (here / TRAIL).read_text()
+    assert len([r for r in caplog.records if r.name == "vouch.guard"]) == 1

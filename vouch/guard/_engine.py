@@ -504,9 +504,9 @@ class Guard:
         says. This wins over the policy: ``False`` records nothing, a path
         (or a :class:`vouch.AuditTrail` kept in a file) records there, and
         ``{"file": ..., "required": True}`` also refuses a call whose entry
-        could not be written (``audit not written``). Read it with
-        ``vouch history <DID>``. Entries never hold call arguments or
-        secrets.
+        could not be written (``audit not written``), and waits until each
+        entry is saved to disk. Read it with ``vouch history <DID>``. Entries
+        never hold call arguments or secrets.
 
     Raises:
       PolicyError: the policy cannot protect anything as written, or a file
@@ -792,6 +792,19 @@ class Guard:
             decision = self._decide(credential, call, single_use=single_use, then=then)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
+        recorded = self._recorded(decision, call)
+        if decision.allowed and not recorded.allowed and (call.consume or single_use):
+            # Refused because its entry could not be written: the call never
+            # ran, so the credential is left unused, to be sent again.
+            self._unmark(credential)
+        decision = recorded
+        self._log(decision, call)
+        return decision
+
+    def _refused_early(self, decision: Decision, call: Call) -> Decision:
+        """A refusal an adapter gives before it asks this guard (a request or
+        tool call it cannot read): recorded in the audit trail and logged as
+        one line, as the guard's own refusals are."""
         decision = self._recorded(decision, call)
         self._log(decision, call)
         return decision
@@ -1451,6 +1464,24 @@ class Guard:
         if callable(close):
             close()
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(first_use).__name__)
+
+    def _unmark(self, raw: Any) -> None:
+        """Take back the mark of a credential whose call was refused after it
+        was marked. A replay store without ``_release_sync`` (one of your own)
+        keeps it marked."""
+        from vouch.verifier import replay_identity
+
+        release = getattr(self._store, "_release_sync", None)
+        credential, _problem = _parse_credential(raw, self._policy.credential.max_bytes)
+        if not callable(release) or credential is None:
+            return
+        try:
+            key, _until = replay_identity(
+                credential, self._policy.credential.clock_skew, self._now()
+            )
+            release(key)
+        except Exception as exc:  # noqa: BLE001 - the refusal stands either way
+            logger.debug("the credential stays marked used: %s", type(exc).__name__)
 
     def _log(self, decision: Decision, call: Call) -> None:
         args = call.log_args

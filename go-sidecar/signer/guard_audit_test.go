@@ -317,6 +317,26 @@ func TestAnEntryNeverHoldsTheArgumentsOrTheCredential(t *testing.T) {
 	}
 }
 
+func TestALongTemplateResourceIsLeftOutOfTheTrail(t *testing.T) {
+	s := newAuditServer(t, nil)
+	g := s.mustGuard()
+	body := strings.Repeat("b", 200)
+	params, _ := json.Marshal(map[string]any{"name": "note", "arguments": map[string]any{"body": body}})
+	g.CheckToolCall(params, signer.ToolCallOptions{Resource: "notes/{body}"})
+	short, _ := json.Marshal(map[string]any{"name": "note", "arguments": map[string]any{"body": "hi"}})
+	g.CheckToolCall(short, signer.ToolCallOptions{Resource: "notes/{body}"})
+	got := entries(t, filepath.Join(s.dir, auditTrail))
+	if len(got) != 2 {
+		t.Fatalf("%d entries", len(got))
+	}
+	if _, has := got[0]["resource"]; has {
+		t.Fatalf("a resource over 128 characters is shown: %v", got[0])
+	}
+	if got[1]["resource"] != "notes/hi" {
+		t.Fatalf("a short one is shown: %v", got[1])
+	}
+}
+
 func TestALinkPlantedAtTheTrailIsNeverFollowed(t *testing.T) {
 	s := newAuditServer(t, nil)
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere.jsonl")

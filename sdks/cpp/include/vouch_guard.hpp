@@ -316,7 +316,20 @@ class RevokedList {
   RevokedList() = default;  // a policy written in code that names no list
   RevokedList(std::string policy_file, std::string named)
       : policy_file_(std::move(policy_file)), named_(std::move(named)) {
-    if (!policy_file_.empty() || !named_.empty()) folder_ = std::filesystem::current_path();
+    if (policy_file_.empty() && named_.empty()) return;
+    std::error_code problem;
+    folder_ = std::filesystem::current_path(problem);
+    if (!problem) return;
+    // The working folder was removed: a list found from an absolute path
+    // does not need it.
+    const std::filesystem::path name(named_), policy(policy_file_);
+    if (name.is_absolute()) {
+      folder_ = name.parent_path();
+    } else if (policy.is_absolute()) {
+      folder_ = policy.parent_path();
+    } else {
+      throw std::filesystem::filesystem_error("the working directory is not known", problem);
+    }
   }
 
   // The list's text, or nothing when this server has no list. It throws when

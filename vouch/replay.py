@@ -311,6 +311,12 @@ class MemoryNonceTracker(NonceTrackerInterface):
         """Atomically record ``key``; False when it was already recorded."""
         return self.check_and_mark_sync(key, expires_at, now)
 
+    def _release_sync(self, key: str) -> None:
+        """Forget ``key``, which this guard marked for a call it then refused
+        (its audit entry could not be written). Not part of the public API."""
+        with self._lock:
+            self._nonces.pop(_store_key(key), None)
+
     async def is_used(self, jti: str) -> bool:
         """Check if a nonce was already used (not atomic with mark_used).
 
@@ -498,6 +504,14 @@ class RedisNonceTracker(NonceTrackerInterface):
         except Exception as exc:  # noqa: BLE001 - any store failure fails closed
             raise NonceStoreError("replay store unavailable") from exc
         return bool(created)
+
+    def _release_sync(self, key: str) -> None:
+        """Forget ``key``, which this guard marked for a call it then refused
+        (its audit entry could not be written). Not part of the public API."""
+        gone = self._redis.delete(self._key(key))
+        close = getattr(gone, "close", None)
+        if inspect.isawaitable(gone) and callable(close):
+            close()  # an async client: the key stays until its time ends
 
     async def is_used(self, jti: str) -> bool:
         """Check if a key exists in Redis (not atomic with mark_used).

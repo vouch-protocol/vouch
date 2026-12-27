@@ -373,6 +373,10 @@ prints where a guard records.
   whole is read from the policy file's folder.
 - `"audit": {"required": true}` refuses a call whose entry could not be
   written, with the reason `audit not written`. Use it for strict compliance.
+  A required trail also waits until each entry is saved to disk before the
+  caller gets the answer, so each call takes a few milliseconds longer.
+  Without `required`, the guard hands each entry to the system, which saves
+  it to disk soon after.
 - They combine: `"audit": {"file": "logs/audit.jsonl", "required": true}`.
 
 Or in code, which wins over the policy:

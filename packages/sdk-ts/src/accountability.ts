@@ -505,6 +505,9 @@ interface Seen {
   dev: bigint;
   ino: bigint;
   size: bigint;
+  /** When the file was last changed, to tell a file written over from one left alone. */
+  mtimeNs: bigint;
+  ctimeNs: bigint;
   /** The last line of the file, with its newline. */
   last: Buffer;
 }
@@ -525,7 +528,7 @@ function byteAt(fd: number, at: number): number {
 /**
  * Where to read on from when the trail is as this writer left it, give or
  * take what other writers added after it; undefined to read it all. It is
- * when the file is the same one and no shorter, and this writer's last line
+ * when the file is the same one, longer or untouched, and this writer's last line
  * is still at its old place, byte for byte, as the entry that brought the
  * chain to `state`. A rewrite that keeps a valid chain changes that line,
  * because each entry's hash feeds the next.
@@ -533,6 +536,9 @@ function byteAt(fd: number, at: number): number {
 function readOnFrom(fd: number, now: fs.BigIntStats, seen: Seen | undefined, state: Answer): number | undefined {
   if (seen === undefined) return undefined;
   if (now.dev !== seen.dev || now.ino !== seen.ino || now.size < seen.size) return undefined;
+  // Another writer only ever adds: the same size after a change means the
+  // file was written over, so it is all read again.
+  if (now.size === seen.size && (now.mtimeNs !== seen.mtimeNs || now.ctimeNs !== seen.ctimeNs)) return undefined;
   if (seen.size === 0n) return state.count === 0 ? 0 : undefined;
   const size = Number(seen.size);
   const length = seen.last.length;
@@ -748,7 +754,7 @@ export class AuditTrail {
       this.provenCount = answer.provenCount ?? 0;
       // The file as it was read: whole lines, and every byte of it.
       if (end === 0 || last[last.length - 1] === 0x0a) {
-        this.seen = { dev: stat.dev, ino: stat.ino, size: BigInt(end), last };
+        this.seen = { dev: stat.dev, ino: stat.ino, size: BigInt(end), mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, last };
       }
     } finally {
       fs.closeSync(fd);
@@ -818,7 +824,7 @@ export class AuditTrail {
         throw new Error('another program wrote to the trail at the same moment');
       }
       this.current = got.state;
-      this.seen = { dev: after.dev, ino: after.ino, size: after.size, last: line };
+      this.seen = { dev: after.dev, ino: after.ino, size: after.size, mtimeNs: after.mtimeNs, ctimeNs: after.ctimeNs, last: line };
       return got;
     } finally {
       fs.closeSync(fd);

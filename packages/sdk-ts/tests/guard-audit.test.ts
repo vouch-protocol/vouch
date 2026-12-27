@@ -655,6 +655,18 @@ describe('a trail on by default', () => {
     expect(AuditTrail.read(file).state.count).toBe(5);
   });
 
+  test('reads it all and refuses an earlier line edited in place', () => {
+    const file = path.join(newFolder(), 'audit.jsonl');
+    const trail = new AuditTrail(file);
+    for (const action of ['a1', 'a2', 'a3']) trail.append({ action });
+    const edited = fs.readFileSync(file, 'utf8').replace('"a1"', '"a9"');
+    fs.writeFileSync(file, edited);
+    // Times a whole second back, so the change shows within one clock tick too.
+    fs.utimesSync(file, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
+    expect(() => trail.append({ action: 'x' })).toThrow(/does not verify/);
+    expect(fs.readFileSync(file, 'utf8')).toBe(edited);
+  });
+
   test('refuses a chain another writer did not keep', () => {
     const file = path.join(newFolder(), 'audit.jsonl');
     const trail = new AuditTrail(file);

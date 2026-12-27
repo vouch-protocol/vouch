@@ -362,24 +362,41 @@ fn entry_json(request: &Value) -> Result<Value> {
 mod writing {
     use std::collections::{HashMap, HashSet};
     use std::io::ErrorKind;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     use super::*;
 
     /// What this process knows about each trail it writes: the writer's
-    /// text from [`crate::trail_file`], and whether the last write failed.
+    /// text from [`crate::trail_file`], whether the last write failed, and
+    /// whether a guard requires its entries (then each one is synced to disk
+    /// before the answer goes back).
     #[derive(Default)]
     struct Known {
         file: Option<String>,
         failing: bool,
+        required: bool,
     }
 
-    static TRAILS: Mutex<Option<HashMap<String, Known>>> = Mutex::new(None);
+    /// One lock for each trail, so guards that write different trails never
+    /// wait for each other. The map's own lock is held only to find a trail.
+    type Trail = Arc<Mutex<Known>>;
+
+    static TRAILS: Mutex<Option<HashMap<String, Trail>>> = Mutex::new(None);
     /// The trails this process has said it records in.
     static SAID: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-    fn trails() -> MutexGuard<'static, Option<HashMap<String, Known>>> {
-        TRAILS.lock().unwrap_or_else(|e| e.into_inner())
+    /// The lock of the trail at `path`.
+    fn trail(path: &str) -> Trail {
+        let mut trails = TRAILS.lock().unwrap_or_else(|e| e.into_inner());
+        trails
+            .get_or_insert_with(HashMap::new)
+            .entry(path.to_string())
+            .or_default()
+            .clone()
+    }
+
+    fn held(trail: &Trail) -> MutexGuard<'_, Known> {
+        trail.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// True the first time this process says something about `path`.
@@ -427,10 +444,33 @@ mod writing {
         }
     }
 
+    /// A folder others may write to lets them swap the trail for a file of
+    /// their own between two writes. Such a folder is refused, unless only a
+    /// file's owner may remove or rename it there (the sticky bit, as on
+    /// /tmp).
+    fn folder_kept_to_its_owner(path: &Path) -> std::result::Result<(), String> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = match path.parent() {
+                Some(f) if !f.as_os_str().is_empty() => f,
+                _ => Path::new("."),
+            };
+            let mode = std::fs::metadata(folder).map_err(|e| why(&e))?.permissions().mode();
+            if mode & 0o002 != 0 && mode & 0o1000 == 0 {
+                return Err("other users can write to its folder".into());
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = path;
+        Ok(())
+    }
+
     /// Open the trail for this process: make it when it is not there, check
     /// every line, and check that this user can write it.
     fn open(path: &str) -> std::result::Result<String, String> {
         make(Path::new(path))?;
+        folder_kept_to_its_owner(Path::new(path))?;
         let opened = crate::trail_file::rules_json(&json!({"fn": "open", "path": path}))
             .map_err(|e| e.to_string())?;
         // Opening reads. Writing is checked on its own: a read-only disk or a
@@ -463,21 +503,19 @@ mod writing {
             answer_map.insert("error".into(), Value::Null);
             return Ok(answer);
         };
-        let mut known = trails();
-        let map = known.get_or_insert_with(HashMap::new);
-        let opened = match map.get(&path).and_then(|k| k.file.clone()) {
+        let trail = trail(&path);
+        let mut known = held(&trail);
+        if place.required {
+            known.required = true;
+        }
+        let opened = match known.file.clone() {
             Some(file) => Ok(file),
             None => open(&path),
         };
         let (ok, say, error) = match opened {
             Ok(file) => {
-                map.insert(
-                    path.clone(),
-                    Known {
-                        file: Some(file),
-                        failing: false,
-                    },
-                );
+                known.file = Some(file);
+                known.failing = false;
                 let say = first_time(&path, "info")
                     .then(|| json!({"level": "info", "text": records_in(&path)}));
                 (true, say, None)
@@ -487,7 +525,7 @@ mod writing {
                 match place.named {
                     true => (false, None, Some(text)),
                     false => {
-                        map.entry(path.clone()).or_default().failing = true;
+                        known.failing = true;
                         let say = first_time(&path, "warning")
                             .then(|| json!({"level": "warning", "text": text}));
                         (false, say, None)
@@ -514,16 +552,16 @@ mod writing {
             .ok_or_else(|| refused("path is required"))?
             .to_string();
         let entry = entry(members)?;
-        let mut known = trails();
-        let map = known.get_or_insert_with(HashMap::new);
-        let state = map.entry(path.clone()).or_default();
+        let trail = trail(&path);
+        let mut state = held(&trail);
+        let sync = state.required;
         let written = (|| {
             let file = match state.file.take() {
                 Some(file) => file,
                 None => open(&path)?,
             };
             let appended = crate::trail_file::rules_json(
-                &json!({"fn": "append", "file": file, "entry": entry}),
+                &json!({"fn": "append", "file": file, "entry": entry, "sync": sync}),
             )
             .map_err(|e| e.to_string())?;
             match appended["file"].as_str() {

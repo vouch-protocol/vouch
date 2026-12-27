@@ -355,7 +355,8 @@ class AuditPolicy:
     Recording is on by default, in ``vouch-audit.jsonl`` next to the policy
     file. ``"audit": false`` turns it off, ``{"file": ...}`` names the file,
     and ``{"required": true}`` refuses a call whose entry could not be
-    written."""
+    written. A required trail waits until each entry is saved to disk; any
+    other hands it to the system, which saves it soon after."""
 
     on: bool = True
     #: The file as the policy names it; None means ``vouch-audit.jsonl``.

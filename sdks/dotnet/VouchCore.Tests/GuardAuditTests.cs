@@ -273,7 +273,7 @@ public sealed class GuardAuditTests : IDisposable
         Assert.Equal("read", entries[0]["action"]!.GetValue<string>());
         Assert.Equal("allowed", entries[0]["decision"]!.GetValue<string>());
         Assert.False(entries[0].ContainsKey("resource")); // the core's OpenAI call names no resource for the trail
-        Assert.Null(entries[2]["action"]);
+        Assert.Equal("-", entries[2]["action"]!.GetValue<string>()); // a call not read names no action
         Assert.Equal("operate", entries[3]["action"]!.GetValue<string>());
         Assert.Equal("hasura.request", entries[4]["action"]!.GetValue<string>());
         Assert.Equal("allowed", entries[4]["decision"]!.GetValue<string>());

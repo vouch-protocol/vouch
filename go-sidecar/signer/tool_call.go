@@ -130,18 +130,19 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 		})
 		return out
 	}
+	// The arguments the tool runs with, read before the decision, so that the
+	// decision recorded and logged is the one the caller gets.
+	counted, countedErr := core.Marshal(args.counted())
+	if countedErr != nil && args.problem == nil { // they were read from JSON a moment ago
+		args.problem = countedErr
+	}
 	out.GuardDecision = g.checkArguments(read.credential, call, args, func(d *GuardDecision) {
 		if read.laterRound && (d.Reason == GuardReasonNoCredential || d.Reason == GuardReasonAlreadyUsed) {
 			d.Detail = strings.TrimPrefix(d.Detail+"; "+GuardDetailNewRound, "; ")
 		}
 	})
 	if out.Allowed {
-		text, err := core.Marshal(args.counted())
-		if err != nil { // they were read from JSON a moment ago
-			out.GuardDecision = guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
-			return out
-		}
-		out.Arguments = text
+		out.Arguments = counted
 	}
 	return out
 }
@@ -209,10 +210,11 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 		spends := args.spends()
 		call.Amount = &spends
 	}
-	// The audit trail shows the resource a template made, and never the
-	// arguments themselves.
+	// The audit trail shows the resource a template made when it is short
+	// plain text, as the core's rule for every SDK says (at most 128
+	// printable characters), and never the arguments themselves.
 	var made *string
-	if err == nil && args.resource != "" {
+	if err == nil && args.resource != "" && len(text) <= 128 && printableASCII(text) {
 		made = &text
 	}
 	return g.concluded(call, shown, made, func() GuardDecision {

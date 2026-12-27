@@ -317,7 +317,7 @@ static void test_every_door() {
               got[0].find("resource") == nullptr,
           "the openai call shows no resource: the core sets none: " + got[0].dump());
     const Json* unread = got[2].find("action");
-    check(unread == nullptr || unread->is_null(), "a call not read shows no action: " + got[2].dump());
+    check(unread != nullptr && unread->as_text() == "-", "a call not read shows no action: " + got[2].dump());
     check(got[3].at("action").as_text() == "operate", "the card's action: " + got[3].dump());
     check(got[4].at("action").as_text() == "hasura.request" && got[4].at("decision").as_text() == "allowed",
           "the hasura request: " + got[4].dump());

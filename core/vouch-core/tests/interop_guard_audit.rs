@@ -101,6 +101,55 @@ fn a_default_place_that_cannot_be_written_is_a_warning_and_a_named_one_an_error(
 }
 
 #[test]
+fn a_folder_others_can_write_to_is_refused_unless_it_is_sticky() {
+    let dir = folder("open");
+    mode(&dir, 0o777);
+    let default = start(&dir, Value::Null);
+    let named = start(&dir, json!("named.jsonl"));
+    assert_eq!(default["ok"], false);
+    let text = default["say"]["text"].as_str().unwrap();
+    assert!(text.contains("other users can write to its folder"), "{text}");
+    assert!(named["error"].as_str().unwrap().contains("other users can write to its folder"));
+    // Only a file's owner may remove or rename it in a sticky folder.
+    let sticky = folder("sticky");
+    mode(&sticky, 0o1777);
+    assert_eq!(start(&sticky, json!("trail.jsonl"))["ok"], true);
+    mode(&dir, 0o700);
+    mode(&sticky, 0o700);
+}
+
+#[test]
+fn concurrent_guards_writing_two_trails_lose_nothing() {
+    let (a, b) = (folder("two-a").join("t.jsonl"), folder("two-b").join("t.jsonl"));
+    let handles: Vec<_> = (0..4)
+        .map(|n| {
+            let path = if n % 2 == 0 { a.clone() } else { b.clone() };
+            std::thread::spawn(move || {
+                for i in 0..25 {
+                    let request = json!({
+                        "fn": "record", "path": path.display().to_string(),
+                        "now": "2026-12-27T00:00:00Z", "policyId": "sha256:00",
+                        "call": {"action": format!("a{n}-{i}")},
+                        "decision": {"allowed": true},
+                    });
+                    assert_eq!(rules_json(&request).unwrap()["written"], true);
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    for path in [a, b] {
+        let opened = vouch_core::trail_file::rules_json(
+            &json!({"fn": "open", "path": path.display().to_string()}),
+        )
+        .unwrap();
+        assert_eq!(opened["state"]["count"], 50);
+    }
+}
+
+#[test]
 fn a_planted_link_is_refused_and_never_followed() {
     let dir = folder("link");
     let elsewhere = dir.join("elsewhere");

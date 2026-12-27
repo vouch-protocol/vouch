@@ -973,7 +973,7 @@ Read it with \`vouch history <DID>\`. \`vouch policy check --show\` prints where
 
 - \`"audit": false\` turns recording off.
 - \`"audit": {"file": "logs/audit.jsonl"}\` uses that file. A path that is not whole is read from the policy file's folder.
-- \`"audit": {"required": true}\` refuses a call whose entry could not be written, with the reason \`audit not written\`. Use it for strict compliance.
+- \`"audit": {"required": true}\` refuses a call whose entry could not be written, with the reason \`audit not written\`. Use it for strict compliance. A required trail also waits until each entry is saved to disk before the caller gets the answer, so each call takes a few milliseconds longer. Without it, the guard hands each entry to the system, which saves it to disk soon after.
 
 You can also set it in code, and code wins over the policy. In Python: \`Guard(policy, audit=False)\`. In TypeScript: \`new Guard(policy, { audit: false })\`. Every SDK has the same option.`,
         helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
