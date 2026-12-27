@@ -122,6 +122,10 @@ public final class Call {
         return action;
     }
 
+    String resource() {
+        return resource;
+    }
+
     /** The call as the core reads it. The guard takes this once, so a later change counts for nothing. */
     Map<String, Object> toJson() {
         Map<String, Object> call = new LinkedHashMap<>();

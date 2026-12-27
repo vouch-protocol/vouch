@@ -39,6 +39,7 @@ export const REASONS: ReadonlyArray<readonly [string, string]> = [
   ["tool is not protected", "This tool is not covered by the server's checks, so the server will not run it. Call a tool that is protected, or ask the owner of this server to protect this one."],
   ["too many credential checks in progress", "This server is busy checking other calls right now. Wait a moment, then send the call again."],
   ["too many credential checks in progress for this issuer", "This server is busy checking other calls from the same issuer. Wait a moment, then send the call again."],
+  ["audit not written", "This server must record every call in its audit trail, and it could not record this one, so the call did not run. Try again later, and if it keeps happening, ask the owner of this server to check where its audit trail is kept."],
   ["no live session", "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call."],
   ["trust below threshold", "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call."],
   ["authority not fresh", "The authority behind this credential is not recent enough for this action. Ask the agent's authority to publish its current state, then sign and send the call again."],

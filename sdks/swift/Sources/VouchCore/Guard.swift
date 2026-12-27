@@ -115,6 +115,21 @@ public struct Decision: Sendable {
         passport = nil
     }
 
+    /// The refusal when the policy requires an entry in the audit trail and it
+    /// could not be written.
+    fileprivate init(auditNotWrittenAfter was: Decision) {
+        allowed = false
+        reason = GuardReason.auditNotWritten
+        detail = nil
+        help = Vouch.help(forReason: GuardReason.auditNotWritten, detail: nil)
+        code = nil
+        note = "audit_not_written"
+        issuer = was.issuer
+        ruleId = nil
+        tier = was.tier
+        passport = nil
+    }
+
     /// A text that is safe in a log: one short line, or a stand-in for it.
     private static func oneLine(_ text: String) -> String {
         let plain = text.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value < 0x7F }
@@ -172,12 +187,15 @@ public enum GuardReason {
     public static let outsideScope = "resource outside scope"
     public static let invalidResource = "invalid resource"
     public static let malformedRules = "malformed rules"
+    /// The policy requires an entry in the audit trail for every call, and this
+    /// one could not be written.
+    public static let auditNotWritten = "audit not written"
 
     public static let all = [
         noCredential, notReadable, bodyTooLarge, untrustedIssuer, didNotVerify, mismatch, alreadyUsed, revoked,
         suspended, statusUnavailable, grantRevoked, grantSuspended, grantStatusUnavailable, notProtected, busy,
         busyIssuer, noSession, lowTrust, authority, intent, unknownDid, noMatchingRule, outsideScope,
-        invalidResource, malformedRules,
+        invalidResource, malformedRules, auditNotWritten,
     ]
 }
 
@@ -226,6 +244,21 @@ public final class Guard: @unchecked Sendable {
     private let versions: SeenVersions
     private let listLock = NSLock()
     private var listProblem: String?
+    private let recording: Recording?
+    private let say: (_ level: String, _ text: String) -> Void
+
+    /// Where a guard records: the file, whether an entry is required, the
+    /// policy's id, and whether the file could be written at the start.
+    private struct Recording {
+        let path: String
+        let required: Bool
+        let policyId: String
+        let on: Bool
+    }
+
+    /// The file this guard records each decision in (new in 4.5.0). Nil when
+    /// recording is off.
+    public var auditPath: String? { recording?.path }
 
     /// - Parameters:
     ///   - policy: what it decides by, a ``Policy`` or ``Rules``.
@@ -256,7 +289,13 @@ public final class Guard: @unchecked Sendable {
     ///   - clock: the time, for tests.
     ///   - log: gets one safe line for each decision. The default writes it to
     ///     standard error.
-    /// - Throws: ``PolicyError`` when this policy cannot guard anything.
+    ///   - audit: where the guard records each decision (new in 4.5.0): `.off`,
+    ///     `.file("logs/audit.jsonl")`, `.file(..., required: true)` or `.required`.
+    ///     Leave it out for the policy's `"audit"`, and without that for
+    ///     `vouch-audit.jsonl` next to the policy file. Where it records, and when
+    ///     it cannot, goes to standard error.
+    /// - Throws: ``PolicyError`` when this policy cannot guard anything, or when a
+    ///   file named for the audit trail cannot be written.
     public convenience init(
         _ policy: PolicySource, replayStore: ReplayStore? = nil, fetchDocument: Fetch? = nil,
         fetchDidLog: Fetch? = nil, fetchStatusList: Fetch? = nil,
@@ -266,7 +305,7 @@ public final class Guard: @unchecked Sendable {
         authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
         onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() },
-        log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }
+        log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }, audit: Audit? = nil
     ) throws {
         var sources = Guard.sources(
             fetchDocument, fetchDidLog, fetchStatusList, authoritySource, lastPulse, epochs, .shared)
@@ -281,8 +320,9 @@ public final class Guard: @unchecked Sendable {
             }))
         }
         try self.init(
-            policy: policy.policy(), core: GuardCore(), replayStore: replayStore, sources: sources,
-            escrowKey: escrowKey, spiffe: spiffe, onSpan: onSpan, spanPartners: spanPartners, clock: clock, log: log)
+            policy: policy.policy(), core: .native, replayStore: replayStore, sources: sources,
+            escrowKey: escrowKey, spiffe: spiffe, onSpan: onSpan, spanPartners: spanPartners, clock: clock, log: log,
+            audit: audit)
     }
 
     /// The functions a developer gave, each with the form its answers take. A text
@@ -324,7 +364,8 @@ public final class Guard: @unchecked Sendable {
         policy: Policy, core: GuardCore, replayStore: ReplayStore? = nil, sources: [Source] = [],
         versions: SeenVersions = .shared, escrowKey: String? = nil, spiffe: SpiffeBindings? = nil,
         onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
-        clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in }
+        clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
+        audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError
     ) throws {
         guard replayStore != nil || policy.replayStore == "memory" else {
             throw PolicyError(
@@ -342,6 +383,8 @@ public final class Guard: @unchecked Sendable {
         self.partners = spanPartners
         self.clock = clock
         self.log = log
+        self.say = say
+        recording = core.guardAudit == nil ? nil : try Guard.startRecording(core, policy, audit, say)
         versions.neverForget(policy.trusted)
 
         let list = try policy.revokedList?.read()
@@ -355,6 +398,69 @@ public final class Guard: @unchecked Sendable {
         guard answer["errors"] != nil else {
             throw PolicyError("\(policy.source): the core gave no usable answer about this policy")
         }
+    }
+
+    // MARK: The audit trail
+
+    /// A note from the guard itself, such as where it records: to standard
+    /// error, apart from the log of decisions, which keeps one line for each.
+    static func toStandardError(_ level: String, _ text: String) {
+        FileHandle.standardError.write(Data((text + "\n").utf8))
+    }
+
+    /// Where this guard records, from the setting in code or the policy. A file
+    /// named on purpose that cannot be written stops the start.
+    private static func startRecording(
+        _ core: GuardCore, _ policy: Policy, _ audit: Audit?, _ say: (String, String) -> Void
+    ) throws -> Recording? {
+        let answer = try Policy.asked(policy.source) {
+            try core.askAudit([
+                Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
+                Json.Member("policyFile", .text(policy.file)),
+                Json.Member("folder", .text(OwnFile.workingFolder())),
+                Json.Member("given", audit?.given ?? .null),
+            ])
+        }
+        if let error = answer["error"]?.string { throw PolicyError(error) }
+        if let text = answer["say"]?["text"]?.string { say(answer["say"]?["level"]?.string ?? "info", text) }
+        guard let path = answer["path"]?.string else { return nil }
+        return Recording(
+            path: path, required: isTrue(answer["required"]), policyId: answer["policyId"]?.string ?? "",
+            on: isTrue(answer["ok"]))
+    }
+
+    private static func isTrue(_ value: Json?) -> Bool {
+        if case .bool(true)? = value { return true }
+        return false
+    }
+
+    /// Write the decision to the audit trail, before it goes back. When the
+    /// policy requires an entry and it could not be written, gives the refusal
+    /// to answer instead. A clock or a writer that fails is an entry not written.
+    private func recorded(_ call: [Json.Member], _ decision: Decision) -> Decision? {
+        guard let recording = recording, recording.on || recording.required else { return nil }
+        var written = false
+        do {
+            let answer = try core.askAudit([
+                Json.Member("fn", .string("record")), Json.Member("path", .string(recording.path)),
+                Json.Member("now", .string(Guard.exactTime(try time()))),
+                Json.Member("policyId", .string(recording.policyId)), Json.Member("call", .object(call)),
+                Json.Member(
+                    "decision",
+                    .object([
+                        Json.Member("allowed", .bool(decision.allowed)), Json.Member("reason", .text(decision.reason)),
+                        Json.Member("code", .text(decision.code)), Json.Member("issuer", .text(decision.issuer)),
+                        Json.Member("ruleId", .text(decision.ruleId)),
+                        Json.Member("passport", try decision.passport.map(JsonReader.read) ?? .null),
+                    ])),
+            ])
+            written = Guard.isTrue(answer["written"])
+            if let text = answer["say"]?["text"]?.string { say(answer["say"]?["level"]?.string ?? "info", text) }
+        } catch {
+            // Not written.
+        }
+        if written || !recording.required { return nil }
+        return Decision(auditNotWrittenAfter: decision)
     }
 
     private var can: Json { .array(sources.map { .string($0.kind) }) }
@@ -380,8 +486,9 @@ public final class Guard: @unchecked Sendable {
     /// text you received. A card is shown to many, so its credential is not used
     /// up, unless `singleUse` is true.
     public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision {
-        spanned("a2a", .object([Json.Member("action", .string("a2a.agent_card"))])) {
-            settled {
+        let call = Json.object([Json.Member("action", .string("a2a.agent_card"))])
+        return spanned("a2a", call) {
+            settled({ Guard.shown(call) }) {
                 try decide(
                     input: [Json.Member("card", .string(card)), Json.Member("singleUse", .bool(singleUse))],
                     consume: singleUse, livePass: nil, amount: nil)
@@ -396,8 +503,10 @@ public final class Guard: @unchecked Sendable {
     public func checkOpenAIToolCall(
         _ toolCall: String, credential: String?, resource: String? = nil, amount: String? = nil
     ) -> Decision {
-        spanned("openai", .null) {
-            settled {
+        // The call as the trail shows it: never its arguments. The core sets its logResource.
+        var seen = Guard.shown(nil)
+        return spanned("openai", .null) {
+            settled({ seen }) {
                 let read = try core.askGuard([
                     Json.Member("fn", .string("openaiCall")), Json.Member("toolCall", .string(toolCall)),
                     Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
@@ -405,6 +514,7 @@ public final class Guard: @unchecked Sendable {
                 guard let call = read["call"], call.members != nil, let arguments = read["arguments"] else {
                     throw GuardFailure.badAnswer
                 }
+                seen = Guard.shown(tool: call)
                 var (decision, line) = try decide(credential, call)
                 if decision.allowed { decision.arguments = arguments.text }
                 return (decision, line)
@@ -414,7 +524,8 @@ public final class Guard: @unchecked Sendable {
 
     private func checked(_ credential: String?, _ call: Call, amount: (() -> Double?)?) -> Decision {
         var sent = Json.null
-        let decision = settled {
+        let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
+        let decision = settled({ seen }) {
             guard call.amount?.isFinite != false || amount != nil else { throw GuardFailure.badAmount }
             var members = [
                 Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource)),
@@ -481,8 +592,10 @@ public final class Guard: @unchecked Sendable {
         _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
         schemaDefaults: String? = nil
     ) -> Decision {
-        spanned("mcp", .null) {
-            settled {
+        // The call as the trail shows it: never its arguments.
+        var seen = Guard.shown(nil)
+        return spanned("mcp", .null) {
+            settled({ seen }) {
             let read = try core.askGuard([
                 Json.Member("fn", .string("toolCall")), Json.Member("params", try JsonReader.read(paramsJson)),
                 Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
@@ -493,6 +606,7 @@ public final class Guard: @unchecked Sendable {
                 let call = read["call"], call.members != nil,
                 let arguments = read["arguments"], arguments.members != nil
             else { throw GuardFailure.badAnswer }
+            seen = Guard.shown(tool: call)
             var (decision, line) = try decide(credential.string, call)
             if decision.allowed { decision.arguments = arguments.text }
             return (decision, line)
@@ -546,22 +660,58 @@ public final class Guard: @unchecked Sendable {
 
     // MARK: Deciding
 
-    /// The decision `work` reaches, once it is in the log. Anything thrown on the
-    /// way, by the log too, is a refusal.
-    func settled(_ work: () throws -> (Decision, line: String)) -> Decision {
+    /// The decision `work` reaches, recorded in the audit trail and then logged
+    /// as one line. `seen` gives the call as the trail shows it, once the work is
+    /// done. Anything thrown on the way, by the log too, is a refusal.
+    func settled(
+        _ seen: () -> [Json.Member] = { Guard.shown(nil) }, _ work: () throws -> (Decision, line: String)
+    ) -> Decision {
+        var decision: Decision
+        var line: String
         do {
-            let (decision, line) = try work()
-            do {
-                try log(line)
-            } catch where !decision.allowed {
-                // It was refused already. The caller still hears why.
-            }
-            return decision
+            (decision, line) = try work()
         } catch {
-            let refusal = Decision(failure: error)
-            try? log("DENY   -  -  -  \(refusal.reason ?? "") [\(refusal.note ?? "")]")
-            return refusal
+            decision = Decision(failure: error)
+            line = Guard.failureLine(decision)
         }
+        // Recorded first, then logged once: a refusal for the trail is the one line.
+        if let refused = recorded(seen(), decision) {
+            decision = refused
+            line = Guard.failureLine(refused)
+        }
+        do {
+            try log(line)
+        } catch where !decision.allowed {
+            // It was refused already. The caller still hears why.
+        } catch {
+            decision = Decision(failure: error)
+            try? log(Guard.failureLine(decision))
+        }
+        return decision
+    }
+
+    /// The log line of a refusal of this SDK's own.
+    private static func failureLine(_ refusal: Decision) -> String {
+        "DENY   -  -  -  \(refusal.reason ?? "") [\(refusal.note ?? "")]"
+    }
+
+    /// What the audit trail shows of a call: its action, and the resource a tool
+    /// call's template made (`logResource`, never its arguments) or else the
+    /// resource. A call not read yet shows neither.
+    static func shown(_ call: Json?) -> [Json.Member] {
+        guard let call = call, call.members != nil else {
+            return [Json.Member("action", .null), Json.Member("logResource", .null)]
+        }
+        if call["logResource"] != nil { return shown(tool: call) }
+        return [
+            Json.Member("action", .text(call["action"]?.string)), Json.Member("resource", .text(call["resource"]?.string)),
+        ]
+    }
+
+    /// A tool call as the audit trail shows it: never its arguments, only the
+    /// resource its template made, or null.
+    static func shown(tool call: Json) -> [Json.Member] {
+        [Json.Member("action", .text(call["action"]?.string)), Json.Member("logResource", .text(call["logResource"]?.string))]
     }
 
     /// Ask the core, fetch what it wants, and ask again, until it is done. `call` is

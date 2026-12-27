@@ -1,6 +1,11 @@
 package policy
 
-import "github.com/vouch-protocol/vouch/go-sidecar/signer"
+import (
+	"strings"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
 
 // PinnedKeys is trust.keys, by DID, as the signer package takes them.
 func (p *Policy) PinnedKeys() map[string]signer.GuardKey {
@@ -77,6 +82,8 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		},
 		Source:      p.Source,
 		ReplayStore: p.Network.ReplayStore,
+		PolicyText:  string(p.text),
+		PolicyFile:  p.policyFile(),
 	}
 	if list := p.RevokedList(); list != nil {
 		list.sayMountedAlone()
@@ -86,6 +93,18 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		out.Revoked = list
 	}
 	return out
+}
+
+// policyFile is the whole path of the policy's file, as the revoked list
+// finds it, or "" for a policy built in code.
+func (p *Policy) policyFile() string {
+	if p.file != "" {
+		return p.file
+	}
+	if p.Source != "" && !strings.HasPrefix(p.Source, "<") {
+		return paths.AsWritten(p.Source)
+	}
+	return ""
 }
 
 // Guard builds the guard this policy describes (signer.NewGuard).
