@@ -1,7 +1,7 @@
 {
   "name": "@vouch-protocol-official/mcp-guard",
   "version": "4.4.1",
-  "description": "Vouch Protocol guarded MCP servers: change one import and every tool checks a credential before it acts. A thin adapter over the SDK's guard engine.",
+  "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -10,12 +10,15 @@
   },
   "homepage": "https://vouch-protocol.org",
   "keywords": [
-    "mcp",
-    "model-context-protocol",
-    "authorization",
-    "verifiable-credentials",
+    "vouch-protocol",
     "ai-agents",
-    "vouch-protocol"
+    "agent-identity",
+    "mcp",
+    "verifiable-credentials",
+    "delegation",
+    "authorization",
+    "did",
+    "robotics"
   ],
   "type": "module",
   "main": "./dist/index.cjs",

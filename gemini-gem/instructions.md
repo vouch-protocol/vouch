@@ -126,6 +126,11 @@ One line each:
 - Session lineage: each heartbeat session names the one before it; two sessions
   with the same key naming the same earlier one prove a copied key, and the agent
   is frozen everywhere.
+- Copies of one agent: each gets its own DID and a replica grant
+  (`issue_replica_identity`, `issueReplicaIdentity`). A copy cannot pass it on.
+- Live co-sign: for the most serious actions the authority's group signs its
+  current state with the verifier's nonce (in every language).
+- Creating a did:webvh identity works in every language.
 - Grant epochs: each grant carries `intent.delegateeEpoch`; raising the number
   ends all of that agent's grants at once (Python, TypeScript, Go).
 - Python: by default a risky action that waits needs a witness, such as `seen_at=`, and a

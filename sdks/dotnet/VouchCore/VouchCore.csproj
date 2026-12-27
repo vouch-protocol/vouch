@@ -13,11 +13,12 @@
     <Authors>Ramprasad Anandam Gaddam</Authors>
     <Company>Vouch Protocol</Company>
     <Product>Vouch Protocol Core</Product>
-    <Description>Vouch Protocol .NET SDK: JCS, Ed25519, did:key/multikey, Data Integrity (eddsa-jcs-2022), credentials, delegation, dual-proof ML-DSA-44, and BitstringStatusList revocation, over the canonical Rust core via C-FFI.</Description>
+    <Title>Vouch Protocol .NET SDK</Title>
+    <Description>Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://vouch-protocol.org</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>vouch;verifiable-credentials;did;ed25519;ml-dsa;post-quantum;agents;data-integrity</PackageTags>
+    <PackageTags>vouch-protocol;ai-agents;agent-identity;mcp;verifiable-credentials;delegation;authorization;did;robotics</PackageTags>
     <RepositoryUrl>https://github.com/vouch-protocol/vouch</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
