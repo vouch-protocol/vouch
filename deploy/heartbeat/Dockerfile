@@ -53,6 +53,6 @@ ENV HOME=/data VOUCH_POLICY=/etc/vouch/vouch-policy.json PYTHONUNBUFFERED=1 PYTH
 WORKDIR /data
 VOLUME /data
 EXPOSE 8088
-ENTRYPOINT ["vouch", "vitals service"]
+ENTRYPOINT ["vouch", "vitals"]
 # The agents to accept are named in the policy file's heartbeat.vitalsService section.
 CMD ["--host", "0.0.0.0", "--create-identity"]
