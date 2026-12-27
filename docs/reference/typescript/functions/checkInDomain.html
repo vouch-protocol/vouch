@@ -17,11 +17,14 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Check observed operating parameters against a certified domain. Every
 constrained dimension must be observed; malformed domain or observation
-values are out of domain; an empty time-window list allows no time; an
-absent domain dimension is unconstrained. A domain dimension this checker
-does not know (a misspelt cap, or one it cannot measure) is out of domain
-(<code>unknown_dimension</code>): a limit that is silently ignored limits nothing.
-The core checks.</p>
+values are out of domain; an empty observed zone list counts as not
+observed; an empty time-window list allows no time; an absent domain
+dimension is unconstrained, but a domain must limit at least one thing: an
+empty domain (or one whose only member is an empty conditions object) is
+out of domain (<code>domain_malformed: the domain sets no limit</code>). A domain
+dimension this checker does not know (a misspelt cap, or one it cannot
+measure) is out of domain (<code>unknown_dimension</code>): a limit that is silently
+ignored limits nothing. The core checks.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

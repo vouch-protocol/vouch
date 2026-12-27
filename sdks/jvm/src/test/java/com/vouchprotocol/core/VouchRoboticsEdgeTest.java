@@ -75,7 +75,7 @@ class VouchRoboticsEdgeTest {
             // Java's JSON reader keeps 9.0 and 9 as the same double, so an
             // integral float cannot reach the core from here; the Rust tests
             // check that case (the core refuses it).
-            if (Boolean.TRUE.equals(params.get("jsonNumberGrammar"))) continue;
+            if (Boolean.TRUE.equals(c.get("jsonNumberGrammar"))) continue;
             if (!params.containsKey("created")) params.putIfAbsent("now", doc.get("now"));
             Object got;
             try {

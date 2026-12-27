@@ -17,8 +17,10 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Decide, offline, whether a resource lets a robot in: the grant verifies, the
 request is self-signed by the granted robot, fresh, carries an unused nonce,
-and matches the grant's robot, resource and operations. On success the
-nonce is added to <code>seenNonces</code>. The rules run in the core.</p>
+and matches the grant's robot, resource and operations. A grant limited to
+a zone needs a request that names that same zone; a request that names no
+zone is refused. On success the nonce is added to <code>seenNonces</code>. The rules
+run in the core.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

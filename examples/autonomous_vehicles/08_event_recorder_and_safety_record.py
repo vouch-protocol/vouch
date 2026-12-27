@@ -100,7 +100,7 @@ def main() -> None:
     # 3. A heartbeat every 60 s: what the car did physically, against its limits.
     limits = {"maxSpeedMps": 20.0, "maxSpeedNearHumansMps": 8.0}
     motion = MotionCollector(scope=limits)
-    motion.record(speed_mps=13.0)
+    motion.record(speed_mps=13.0, near_humans=False)
     motion.record(speed_mps=6.5, near_humans=True)
     beat = build_robot_heartbeat(
         car,
@@ -113,7 +113,7 @@ def main() -> None:
     print("3. heartbeat verifies:", ok, "| car counts as live:", is_live(beat))
 
     fast = MotionCollector(scope=limits)
-    fast.record(speed_mps=13.0)
+    fast.record(speed_mps=13.0, near_humans=False)
     fast.record(speed_mps=11.0, near_humans=True)  # too fast near people
     beat2 = build_robot_heartbeat(
         car,

@@ -478,11 +478,48 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 }
 
 // VerifyGeoscopedGrant verifies the proof, the validity window (a grant with no
-// validUntil is refused) and (when parentRegion != nil) attenuation.
+// validUntil is refused), a credentialSubject with no member besides id,
+// grantId, region, physicalScope and parentGrantId, and (when parentRegion !=
+// nil) a region inside parentRegion.
 func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
 	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parentRegion": jsonOrEmpty(parentRegion),
 	}})
+	if err != nil || out == nil {
+		return nil
+	}
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return own
+	}
+	return out
+}
+
+// VerifyGeoscopedSubGrant verifies a geoscoped sub-grant against its parent
+// grant credential (the signed parent grant).
+//
+// Two key sources, for two different jobs. rootKeys holds the parties you
+// trust to issue a root grant: the parent must verify under it and must be a
+// root grant itself (no parentGrantId of its own). Only the parent's issuer is
+// looked up in it. holderKeys (may be empty) holds the key of the party the
+// parent grants to (its credentialSubject id); a did:key holder needs no
+// entry. A holder key is never used to check a root grant.
+//
+// The sub-grant must be signed by the parent's issuer or by the parent's
+// holder. It must name the parent's grantId as its parentGrantId (with a
+// grantId of its own), end no later than the parent, sit inside the parent's
+// region, and, when the parent carries a physicalScope, carry one of its own
+// that is no broader. Anything else gives nil.
+func VerifyGeoscopedSubGrant(cred, parent map[string]any, rootKeys, holderKeys Keys, now time.Time) map[string]any {
+	if cred == nil || parent == nil {
+		return nil
+	}
+	params := map[string]any{
+		"credential": cred, "parent": parent, "rootKeys": keyMap(rootKeys, parent),
+	}
+	if !NoKeySource(holderKeys) {
+		params["holderKeys"] = keyMap(holderKeys, cred)
+	}
+	out, err := rcallObject("verify_geoscoped_sub_grant", map[string]any{"now": nowArg(now), "params": params})
 	if err != nil || out == nil {
 		return nil
 	}
@@ -1110,9 +1147,10 @@ func VerifyKeyContinuity(c KeyContinuityCheck) bool {
 //   - the issuer is the original's (absent in both counts as the same), or
 //     authorityDID when it is not "" (the authority that pre-delegated it);
 //   - the same subject party and the same types;
-//   - every field of the reissued subject exists in the original and is no
-//     broader (a physicalScope must attenuate the original's, a list must be
-//     a subset, anything else must be equal);
+//   - the reissued subject has exactly the original's fields (a dropped
+//     field could be a dropped limit), each no broader (a physicalScope must
+//     attenuate the original's, a list must be a subset, anything else must
+//     be equal);
 //   - credentialStatus is kept unchanged (same value, or absent in both), so
 //     the re-issued credential stays revocable;
 //   - when the original has a validFrom, the reissued one has one, no earlier;

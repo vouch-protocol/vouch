@@ -401,7 +401,7 @@ describe('robotics edge vector (Python reference) through the TS SDK', () => {
     // JSON.parse turns 9.0 into 9, so TS cannot see the integral-float grammar
     // these cases test. JCS signs 9.0 and 9 as the same bytes; Python and Rust
     // refuse 9.0 because their parsers keep the distinction.
-    const run = c.params?.jsonNumberGrammar ? it.skip : it;
+    const run = c.jsonNumberGrammar ? it.skip : it;
     run(c.name, async () => {
       if (c.seed !== undefined) {
         const did = c.fn === 'build_robot_identity' ? (c.expect.issuer as string) : c.params[SIGNER_FIELD[c.fn]];

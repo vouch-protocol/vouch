@@ -114,9 +114,9 @@ export function roboticsCall<T = unknown>(
   request: Record<string, unknown>,
   limits?: RoboticsLimitsSource,
 ): T {
-  if (!limits) return JSON.parse(core().roboticsCall(name, toJsonText(request))) as T;
+  if (!limits) return JSON.parse(core().roboticsCall(name, roboticsRequestText(request))) as T;
   const l = 'robotics' in limits ? limits.robotics : limits;
-  return JSON.parse(core().roboticsCallLimited(name, toJsonText(request), l.maxInputBytes, l.maxItems)) as T;
+  return JSON.parse(core().roboticsCallLimited(name, roboticsRequestText(request), l.maxInputBytes, l.maxItems)) as T;
 }
 
 /**
@@ -308,9 +308,30 @@ export function wideNumbersAsZero(value: unknown, depth = 0): unknown {
  * grant's digest).
  */
 export function toJsonText(value: unknown, exact = true): string {
+  return jsonText(value, null, exact);
+}
+
+/**
+ * A robotics request as JSON text. The request's own members and the members
+ * of its `params` object are the call's arguments: one set to undefined is
+ * left out, as an argument that was not given. Deeper down, inside an
+ * argument (a scope, a domain, an envelope, a grant subject), a member set to
+ * undefined is sent as null, the way Python (None) and Go (nil) send it. So
+ * a cap written `{maxSpeedMps: undefined}` reads as a cap the check cannot
+ * read, never as "no cap". This holds for any object, a class instance too.
+ */
+function roboticsRequestText(request: unknown): string {
+  return jsonText(request, request, true);
+}
+
+/** `value` as JSON text; with `request` (an object), the robotics rule above. */
+function jsonText(value: unknown, request: unknown, exact: boolean): string {
+  const rule = request !== null && typeof request === 'object';
+  const params = rule ? (request as { params?: unknown }).params : undefined;
   const text = JSON.stringify(value, function (this: unknown, _key: string, given: unknown) {
     const v = unboxed(given);
     if (v === undefined && Array.isArray(this)) throw new TypeError('undefined in a list has no JSON form');
+    if (v === undefined && rule && this !== request && this !== params) return null;
     if (typeof v === 'number') {
       if (!Number.isFinite(v)) throw new RangeError('a number is not finite');
       if (exact) {

@@ -236,7 +236,7 @@ class TestRequirementStrength(unittest.TestCase):
         self.assertTrue(self._satisfied(creds, "iso-10218", "iso10218-records"))
 
     def test_a_breaching_heartbeat_does_not_evidence_monitoring(self):
-        def heartbeat(within_envelope):
+        def heartbeat(within_envelope, checked=True):
             return [
                 {
                     "type": ["VerifiableCredential", "RobotHeartbeatCredential"],
@@ -250,6 +250,7 @@ class TestRequirementStrength(unittest.TestCase):
                             "zoneBreaches": 0 if within_envelope else 7,
                             "breachCount": 0 if within_envelope else 7,
                             "withinEnvelope": within_envelope,
+                            **({"scopeChecked": True} if checked else {}),
                         },
                     },
                 }
@@ -257,6 +258,9 @@ class TestRequirementStrength(unittest.TestCase):
 
         self.assertFalse(self._satisfied(heartbeat(False), "iso-ts-15066", "iso15066-monitoring"))
         self.assertTrue(self._satisfied(heartbeat(True), "iso-ts-15066", "iso15066-monitoring"))
+        # No breach from a collector that had no scope is not evidence.
+        unchecked = heartbeat(True, checked=False)
+        self.assertFalse(self._satisfied(unchecked, "iso-ts-15066", "iso15066-monitoring"))
 
     def test_identity_without_an_attestation_is_not_hardware_bound(self):
         kind_only = [

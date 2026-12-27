@@ -54,25 +54,53 @@ func TestBuildVerifyPhysicalScope(t *testing.T) {
 func TestCheckPhysicalAction(t *testing.T) {
 	scope := buildScope(t)
 
-	if r := CheckPhysicalAction(scope, PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30"}); !r.OK {
+	if r := CheckPhysicalAction(scope, PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30", NoHumansNear: true}); !r.OK {
 		t.Fatalf("expected within-scope action to pass: %v", r.Reasons)
 	}
-	if r := CheckPhysicalAction(scope, PhysicalAction{ForceN: fptr(120)}); r.OK {
-		t.Fatal("expected force over the cap to fail")
+	base := func() PhysicalAction {
+		return PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30", NoHumansNear: true}
+	}
+	over := base()
+	over.ForceN = fptr(120)
+	if r := CheckPhysicalAction(scope, over); r.OK || len(r.Reasons) != 1 {
+		t.Fatalf("expected force over the cap to fail with one reason: %v", r.Reasons)
 	}
 	// Near humans the tighter 0.5 m/s cap applies; 1.5 m/s is fine far from
 	// humans but not near them.
-	if r := CheckPhysicalAction(scope, PhysicalAction{SpeedMps: fptr(1.5), NearHumans: true}); r.OK {
+	near := base()
+	near.NearHumans = true
+	if r := CheckPhysicalAction(scope, near); r.OK {
 		t.Fatal("expected near-humans speed over 0.5 m/s to fail")
 	}
-	if r := CheckPhysicalAction(scope, PhysicalAction{SpeedMps: fptr(1.5), NearHumans: false}); !r.OK {
+	if r := CheckPhysicalAction(scope, base()); !r.OK {
 		t.Fatalf("expected 1.5 m/s away from humans to pass: %v", r.Reasons)
 	}
-	if r := CheckPhysicalAction(scope, PhysicalAction{Zone: "loading-bay-9"}); r.OK {
+	away := base()
+	away.Zone = "loading-bay-9"
+	if r := CheckPhysicalAction(scope, away); r.OK {
 		t.Fatal("expected a disallowed zone to fail")
 	}
-	if r := CheckPhysicalAction(scope, PhysicalAction{TimeHm: "23:00"}); r.OK {
+	late := base()
+	late.TimeHm = "23:00"
+	if r := CheckPhysicalAction(scope, late); r.OK {
 		t.Fatal("expected a time outside the shift window to fail")
+	}
+	// A value the scope limits that the action leaves out is refused.
+	r := CheckPhysicalAction(scope, PhysicalAction{})
+	want := []string{"field_missing: force_n", "field_missing: speed_mps", "field_missing: zone", "field_missing: time_hm"}
+	if r.OK || len(r.Reasons) != len(want) {
+		t.Fatalf("expected every missing value to be named: %v", r.Reasons)
+	}
+	for i := range want {
+		if r.Reasons[i] != want[i] {
+			t.Fatalf("reason %d: got %q want %q", i, r.Reasons[i], want[i])
+		}
+	}
+	loud := PhysicalAction{ForceN: fptr(5000), SpeedMps: fptr(50), NearHumans: true}
+	for _, s := range []map[string]any{{"allowedZones": []any{}}, {"shiftWindows": []any{}}} {
+		if r := CheckPhysicalAction(s, loud); r.OK {
+			t.Fatalf("an empty list allowed a motion that left the value out: %v", s)
+		}
 	}
 }
 
@@ -136,7 +164,7 @@ func TestCheckAfterJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if r := CheckPhysicalAction(decoded, PhysicalAction{SpeedMps: fptr(0.4), NearHumans: true, Zone: "dock-3", TimeHm: "10:00"}); !r.OK {
+	if r := CheckPhysicalAction(decoded, PhysicalAction{ForceN: fptr(10), SpeedMps: fptr(0.4), NearHumans: true, Zone: "dock-3", TimeHm: "10:00"}); !r.OK {
 		t.Fatalf("decoded scope should still pass a valid action: %v", r.Reasons)
 	}
 	if r := CheckPhysicalAction(decoded, PhysicalAction{ForceN: fptr(200)}); r.OK {
