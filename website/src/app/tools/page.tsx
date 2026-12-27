@@ -147,7 +147,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS peer certificate itself. In all eight SDKs.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the Python, TypeScript and Go guards read the caller’s SPIFFE ID from its TLS certificate themselves. The others check the ID you hand them.',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
@@ -239,7 +239,7 @@ const GROUPS: Group[] = [
             { name: 'Python', blurb: 'The full reference implementation, running on the shared core.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node, running on the shared core.', start: 'npm i @vouch-protocol-official/sdk' },
             { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core. Ready-made binaries for Linux, macOS and Windows, or the container image.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
-            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. Its sdk feature adds AgentIdentity, a guard and rules in code. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
+            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. Its sdk feature (new in the next release) adds AgentIdentity, a guard and rules in code. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
             {
                 name: 'Raspberry Pi',
                 blurb: 'Ready-made wheels for 64-bit and 32-bit Raspberry Pi OS, so the install needs no compiler. Covers the Pi 2, 3, 4, 5 and Zero 2 W.',
@@ -254,10 +254,10 @@ const GROUPS: Group[] = [
                 href: '/help/#microcontrollers',
                 hrefLabel: 'Microcontroller guide →',
             },
-            { name: 'Java and Kotlin', blurb: 'On the JVM: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'io.github.vouch-protocol:vouch-core' },
-            { name: '.NET', blurb: 'For C#: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'VouchProtocol.Core', tag: 'Preview' },
-            { name: 'Swift', blurb: 'For iOS and macOS: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
-            { name: 'C, C++ and WebAssembly', blurb: 'For native, embedded, browser, and edge. In C++, vouch::AgentIdentity and vouch::Guard.', tag: 'Preview' },
+            { name: 'Java and Kotlin', blurb: 'On the JVM. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'io.github.vouch-protocol:vouch-core' },
+            { name: '.NET', blurb: 'For C#. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'VouchProtocol.Core', tag: 'Preview' },
+            { name: 'Swift', blurb: 'For iOS and macOS. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
+            { name: 'C, C++ and WebAssembly', blurb: 'For native, embedded, browser, and edge. In C++, vouch::AgentIdentity and vouch::Guard (new in the next release).', tag: 'Preview' },
         ],
     },
     {

@@ -353,7 +353,7 @@ A signed document holds whole numbers from -9223372036854775808 to 1844674407370
 
 Say no identity is saved on the computer, or the key is locked. In Python, a signed tool then stops with \`SigningRefusedError\`, and the message says what to fix, often in one command: \`vouch init\`. It never runs unsigned by surprise.
 
-At a terminal, the first such call asks once whether to make an identity now. On your own computer, the admin account can let such Python calls run unsigned: \`vouch unsigned run\` prints the one line to run. TypeScript always refuses.
+At a terminal, the first such call asks once whether to make an identity now. On your own computer, the admin can let such Python calls run unsigned, with a warning. \`vouch unsigned run\` prints the one line to run, and that line asks for the admin password. TypeScript always refuses.
 
 ## Other things you can sign
 
@@ -480,7 +480,7 @@ Each server keeps its own short list, on its own machine:
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
 - **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
-- **In another language:** the same word, in that language's spelling. \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go, and \`trustedRoot\` in the options of C++, .NET, Java and Swift. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
+- **In another language:** the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
 
 Nobody else can add to your list.
 
@@ -628,9 +628,9 @@ Amounts work the same way. They are compared exactly, to the last digit, and a n
 
 ## Check a grant yourself
 
-\`vouch verify grant.json\` reads a grant, or a whole chain of them. It says in words who lets whom do what, until when, and whether you trust whoever gave it. When you don't, it shows the command that would.
+\`vouch verify grant.json\` reads a grant, or a whole chain of them. It shows who gave the grant, what it allows and until when, and whether you trust whoever gave it. When you don't, it shows the command to trust them.
 
-Add \`--policy vouch-policy.json\`, and you get the same answer a server with that policy would give.
+Add \`--policy vouch-policy.json\` to check it against that policy's trust and limits too.
 
 In code, \`check_parent_grants\` checks a grant or a chain the same way, without signing anything. It is in every SDK.
 
@@ -949,13 +949,14 @@ The key never enters your program. Every credential is checked against the publi
 vouch scan: 1 finding detected
 
 ## CRITICAL (1)
-  [vouch_ed25519_private_jwk] config.py:2:15
+  [vouch_ed25519_private_jwk] config.py:2:8
     description: Ed25519 private JWK detected (JWK with crv=Ed25519 and private 'd' field)
     match:       "d": [hidden]
-    hash:        sha256:ce59ec3ad4c3762c
+    hash:        sha256:5b8cea7a8168c022
+    remediation: Rotate the corresponding DID immediately. Generate a new Ed25519 keypair, update the DID Document, and revoke the leaked DID via the revocation registry.
 \`\`\`
 
-A build that runs \`vouch scan\` stops when it finds one.
+It exits with 1 when it finds a critical key like this one, so a build that runs \`vouch scan\` stops.
 
 ## An everyday picture
 
@@ -1197,7 +1198,7 @@ A grant made for a year is a risk if it leaks. So a server can say how long it a
 "credential": { "maxGrantLifetime": "30d" }
 \`\`\`
 
-A call is then refused when any grant in its chain lasts longer than 30 days, or has no end date, even when the last grant is short. The refusal reads \`a grant in the chain lasts longer than this server accepts\`. The MCP signer and the sidecar won't make a longer grant.
+A call is then refused when any grant in its chain lasts longer than 30 days, or has no end date, even when the last grant is short. The refusal is \`credential did not verify\`, and its detail says \`a grant in the chain lasts longer than this server accepts\`. The MCP signer and the sidecar won't make a longer grant.
 
 ## Rules in code
 
@@ -1331,15 +1332,15 @@ A guarded tool can name what each call acts on, filled in from its arguments:
 def read_report(path: str) -> str: ...
 \`\`\`
 
-A grant for \`reports\` then covers the tool, and a rule can match the path. A value can't lead out of the template: one with a \`..\` part, or a whole address of its own, is refused.
+A grant for \`reports\` then covers the tool, and a rule can match the path. A value can't escape the template. One that holds \`..\`, or a full web address, is refused.
 
-The server publishes this in its list of tools. A tool with no template says it signs all its arguments. So a caller always knows exactly what to sign, and \`agent.call\` can sign for any guarded tool. See [vouch connect](/concepts/connect/).
+The server publishes this in its list of tools. A tool with no template asks the caller to sign all its arguments. So a caller always knows exactly what to sign, and \`agent.call\` can sign for any guarded tool. See [vouch connect](/concepts/connect/).
 
 ## More than MCP
 
 The same guard, and the same policy file, checks other kinds of calls too:
 
-- **An A2A agent card,** before you talk to that agent. Every address in the card must be a plain https address that belongs to the agent that signed it. A card that also lists an address on someone else's host is refused, unless your policy trusts its signer.
+- **An A2A agent card,** before you talk to that agent. Every address the card tells you to call must be a plain https address on the signer's own host. A card that sends calls to someone else's host is refused, unless your policy trusts its signer.
 - **An OpenAI tool call,** in the shape the OpenAI API gives it. A call that names an argument twice, such as \`{"amount": 1, "amount": 1000}\`, is refused.
 - **A Hasura request,** which gets a Hasura role only when its credential passes.
 - **A web route,** in FastAPI or with \`checkRequest\` in TypeScript.
@@ -1975,7 +1976,7 @@ A signed record proves who wrote it, and that nobody changed it. It does not pro
 
 ## In every language
 
-Python, TypeScript, Go, Rust, C++, .NET, Java and Swift can each keep an audit trail, commit to an outcome before an action, and read an agent's history. For example, \`new AuditTrail('audit.jsonl')\` in TypeScript. Writers in different languages take turns on one file, so a Node program and a Python program can share a trail.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift can each keep an audit trail, say what they expect before an action and sign what came of it, and read an agent's history. For example, \`new AuditTrail('audit.jsonl')\` in TypeScript. Writers in different languages take turns on one file, so a Node program and a Python program can share a trail.
 `,
     related: [
       { label: 'Help: audit trails', href: '/help/#audit-trails' },
@@ -2085,7 +2086,7 @@ The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 - **A new setup:** \`vouch onboard --post-quantum\`.
 - **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
 
-In Go, Rust, C++, .NET, Java and Swift, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both.
+In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both.
 
 ## Grants and status lists too
 
@@ -2162,7 +2163,7 @@ For a request that ran out, it also names the time it was signed with:
 This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-12-27T13:41:50Z.
 \`\`\`
 
-It names a time only when the signature checks out. Otherwise the time could have been changed too, so the help says the request was changed after it was signed, or signed with another key. Code can read the same time as \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go.
+It names the time only when the signature checks out. If the signature fails, the time can't be trusted either. Then the help says the request was changed after it was signed, or was signed with another key. Code can read the same time as \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go.
 
 ## A tool that exists, but is not allowed
 
@@ -2180,7 +2181,7 @@ A card machine that says "Card expired. Use another card" in place of a plain "D
 
 ## The same in every language
 
-Python, TypeScript and Go give the same words. C, C++, .NET, Java and Swift have the same \`help\` and \`code\`.
+Python, TypeScript and Go give the same words. Rust, C, C++, .NET, Java and Swift have the same \`help\` and \`code\`.
 `,
     related: [
       { label: 'Help: reading a refusal', href: '/help/#reading-a-refusal' },
@@ -2395,7 +2396,7 @@ It prints this, after the guard's own log lines:
       { lane: 'owner', text: 'A person named in it can sign a veto during the wait.', sends: 'veto, if they object' },
       { lane: 'agent', text: 'After the wait, the agent signs the action, for that announcement.', sends: 'the action' },
       { lane: 'server', text: 'The verifier counts the wait from when it first saw the announcement, on its own clock.', no: ['challenge_window_not_elapsed', 'window_not_witnessed'] },
-      { lane: 'server', text: 'It checks nobody vetoed, and the action is marked at least as risky as your own rule says.', no: ['vetoed', 'class_below_minimum'] },
+      { lane: 'server', text: 'It checks that nobody said no, and that the agent did not call the action safer than your own rule says.', no: ['vetoed', 'class_below_minimum'] },
       { lane: 'server', text: 'The action runs.' },
     ],
     body: `
