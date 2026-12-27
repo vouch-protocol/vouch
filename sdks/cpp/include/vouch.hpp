@@ -509,6 +509,110 @@ class Credential {
   std::string json_;
 };
 
+// Trace spans for signing and checking, for your own tracer. Off by default.
+// The names and fields are those of the Python SDK. A guard gives its own spans
+// to GuardOptions::on_span.
+namespace telemetry {
+
+// Gets one span as JSON: {"name", "attributes", "events"}.
+using Hook = std::function<void(const std::string& span_json)>;
+
+}  // namespace telemetry
+
+namespace detail {
+
+struct SpanState {
+  std::mutex mutex;
+  telemetry::Hook hook;
+};
+inline SpanState& span_state() {
+  static SpanState kept;
+  return kept;
+}
+inline telemetry::Hook span_hook() {
+  std::lock_guard<std::mutex> lock(span_state().mutex);
+  return span_state().hook;
+}
+
+// Ask the core what may go on the span, and hand it over. A span, and a tracer
+// that fails, change nothing.
+inline void emit_span(const telemetry::Hook& to, const std::string& request) noexcept {
+  try {
+    char* err = nullptr;
+    const std::string span = take(vouch_guard_rules(cstr(request), &err), err);
+    to(span);
+  } catch (...) {
+  }
+}
+
+// The span of a signing, or of a grant when there is a delegatee. A null
+// credential is one that was refused, and then no text the caller chose goes on it.
+inline void signed_span(const std::string& did, const std::string* action, const std::string* delegatee,
+                        const std::string* credential) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    std::string intent;
+    if (action) intent = "\"action\":\"" + json_escape(credential ? *action : std::string("<action>")) + "\"";
+    if (delegatee) {
+      if (!intent.empty()) intent += ",";
+      intent += "\"delegatee\":\"" + json_escape(credential ? *delegatee : std::string("<did>")) + "\"";
+    }
+    std::string request =
+        "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) + "\",\"intent\":{" + intent + "}";
+    if (credential) {
+      // Under VOUCH_GRANT the answer is the whole chain: the new grant is its last link.
+      std::string grant = *credential;
+      if (!grant.empty() && grant.front() == '[') {
+        const Json chain = Json::parse(grant);
+        if (!chain.as_list().empty()) grant = chain.as_list().back().dump();
+      }
+      request += ",\"credential\":\"" + json_escape(grant) + "\"";
+    }
+    emit_span(to, request + "}");
+  } catch (...) {
+  }
+}
+
+// `decision` is the core's answer as JSON, or {"valid":false,"reason":...}.
+inline void verified_span(const std::string& decision, const std::string& credential) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    emit_span(to, "{\"fn\":\"span\",\"kind\":\"verify\",\"decision\":" + decision + ",\"credential\":\"" +
+                 json_escape(credential) + "\"}");
+  } catch (...) {
+  }
+}
+
+inline void voucher_span(const std::string& request_json, const std::string& answer) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    const auto asked = Json::parse(request_json);
+    const auto* voucher = asked.find("voucher");
+    emit_span(to, "{\"fn\":\"span\",\"kind\":\"voucher.verify\",\"decision\":" + answer +
+                 (voucher ? ",\"voucher\":" + voucher->dump() : std::string()) + "}");
+  } catch (...) {
+  }
+}
+
+}  // namespace detail
+
+namespace telemetry {
+
+// Give each span of a sign, delegate, verify or session voucher check in this
+// process to `hook`.
+inline void enable(Hook hook) {
+  std::lock_guard<std::mutex> lock(detail::span_state().mutex);
+  detail::span_state().hook = std::move(hook);
+}
+
+// Turn the spans off again.
+inline void disable() { enable(nullptr); }
+
+}  // namespace telemetry
+
 // What Agent::verify answers: good or not, and why not.
 struct VerifyOutcome {
   VerifyOutcome(bool is_valid, std::string why) : valid(is_valid), reason(std::move(why)) {}
@@ -639,6 +743,12 @@ struct AgentVerifyOptions {
 
 struct ReplicaOptions;
 struct ReplicaIdentity;
+// Defined in vouch_call.hpp: calling tools on a guarded MCP server.
+struct McpSession;
+struct CallOptions;
+namespace detail {
+struct CallAccess;
+}  // namespace detail
 
 // An identity bundled with its signer.
 class Agent {
@@ -730,6 +840,14 @@ class Agent {
     return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
+
+  // Call `tool` on a guarded MCP server: sign exactly what the server publishes
+  // for it, then send it. arguments is a JSON object. Returns the result of
+  // tools/call; a call that is not sent throws CallNotSent. Include
+  // vouch_call.hpp to use it.
+  std::string call(McpSession& session, const std::string& tool, const std::string& arguments = "{}") const;
+  std::string call(McpSession& session, const std::string& tool, const std::string& arguments,
+                   const CallOptions& options) const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
@@ -892,10 +1010,18 @@ class Agent {
         build_credential(did_, action, target, resource, valid_from, valid_until, credential_id);
     std::string vm = detail::signer_method(did_);
     char* err = nullptr;
-    return detail::take(
-        vouch_sign(detail::cstr(unsigned_cred), detail::cstr(seed_b64_), detail::cstr(vm),
-                              detail::cstr(valid_from), &err),
-        err);
+    std::string signed_cred;
+    try {
+      signed_cred = detail::take(
+          vouch_sign(detail::cstr(unsigned_cred), detail::cstr(seed_b64_), detail::cstr(vm),
+                     detail::cstr(valid_from), &err),
+          err);
+    } catch (...) {
+      detail::signed_span(did_, &action, nullptr, nullptr);
+      throw;
+    }
+    detail::signed_span(did_, &action, nullptr, &signed_cred);
+    return signed_cred;
   }
 
  public:
@@ -959,11 +1085,22 @@ class Agent {
     try {
       answer = detail::take(vouch_verify_decision(detail::cstr(request), &err), err);
     } catch (const VouchError& e) {
-      return {false, e.what()};
+      answer.clear();
+      return spanned({false, e.what()}, answer, credential_json);
     }
-    return detail::accept_answer(answer, *seen_, *mutex_);
+    return spanned(detail::accept_answer(answer, *seen_, *mutex_), answer, credential_json);
   }
 
+ private:
+  // Put the outcome on a span, and give it back unchanged.
+  static VerifyOutcome spanned(VerifyOutcome out, const std::string& answer, const std::string& credential) {
+    if (!detail::span_hook()) return out;
+    detail::verified_span(
+        out.valid ? answer : "{\"valid\":false,\"reason\":\"" + detail::json_escape(out.reason) + "\"}", credential);
+    return out;
+  }
+
+ public:
   // Check a credential's signature and validity window under one key, with
   // no issuer check, no replay memory and no look at a status list. Prefer
   // verify(), which pins the issuer.
@@ -977,6 +1114,8 @@ class Agent {
   }
 
  private:
+  friend struct detail::CallAccess;
+
   Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),
         seed_b64_(std::move(seed_b64)),
@@ -985,16 +1124,16 @@ class Agent {
 
   // One call of the core's identity rules; a refusal is thrown.
   static Json rules(const Json& request) {
-    Json answer = call(vouch_identity_rules, request);
+    Json answer = ask_core(vouch_identity_rules, request);
     if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
     return answer;
   }
   static Json store(const Json& request) {
-    Json answer = call(vouch_identity_store, request);
+    Json answer = ask_core(vouch_identity_store, request);
     if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
     return answer;
   }
-  static Json call(char* (*fn)(const char*, char**), const Json& request) {
+  static Json ask_core(char* (*fn)(const char*, char**), const Json& request) {
     char* err = nullptr;
     const std::string out = detail::take(fn(detail::cstr(request.dump()), &err), err);
     try {
@@ -1050,6 +1189,36 @@ class Agent {
   // names, with this identity's key or with the function that holds it.
   std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
                    const std::string& parent_credential, bool post_quantum) const {
+    std::string action, delegatee;
+    const bool has_action = said(sign, "action", action);
+    const bool has_delegatee = said(sign, "delegatee", delegatee);
+    const std::string* shown_action = has_action ? &action : nullptr;
+    const std::string* shown_delegatee = has_delegatee ? &delegatee : nullptr;
+    std::string signed_cred;
+    try {
+      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum);
+    } catch (...) {
+      detail::signed_span(did_, shown_action, shown_delegatee, nullptr);
+      throw;
+    }
+    detail::signed_span(did_, shown_action, shown_delegatee, &signed_cred);
+    return signed_cred;
+  }
+
+  // A text member of what is to be signed, for its span. False when there is none.
+  static bool said(const Json& sign, const char* name, std::string& text) noexcept {
+    try {
+      const Json* value = sign.find(name);
+      if (value == nullptr) return false;
+      text = value->as_text();
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  std::string signing(Json sign, int64_t valid_seconds, const Amount& reputation_score,
+                      const std::string& parent_credential, bool post_quantum) const {
     try {
       sign.set("defaultValidSeconds", Json::integer(default_expiry_));
       if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
@@ -1088,7 +1257,7 @@ class Agent {
           chain.set("fn", Json::text("grantChain"));
           chain.set("parent", *parent);
           chain.set("grant", credential);
-          const Json answer = call(vouch_grant_chain_rules, chain);
+          const Json answer = ask_core(vouch_grant_chain_rules, chain);
           if (const Json* error = answer.find("error")) throw IdentityError(error->as_text());
           return answer.at("ok").dump();
         }
@@ -1508,7 +1677,9 @@ inline std::string verify_delegation_chain_request(const std::string& request_js
 
 // A SessionVoucher (one validator, or M of N): {"ok", "reason"}.
 inline std::string verify_session_voucher(const std::string& request_json) {
-  return detail::json_call(vouch_verify_session_voucher, request_json);
+  std::string answer = detail::json_call(vouch_verify_session_voucher, request_json);
+  detail::voucher_span(request_json, answer);
+  return answer;
 }
 
 // The core version.

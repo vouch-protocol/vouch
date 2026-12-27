@@ -62,6 +62,7 @@ def _ssrf_transport(url: str, timeout: float, max_bytes: int) -> bytes:
         max_bytes=max_bytes,
         max_redirects=0,
         accept=STATUS_LIST_ACCEPT,
+        framed=True,
     )
 
 

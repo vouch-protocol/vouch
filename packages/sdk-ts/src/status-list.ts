@@ -834,7 +834,7 @@ export async function checkCredentialStatus(
   if (!issuer) return { ok: false, reason: STATUS_UNAVAILABLE, detail: 'credential has no issuer' };
 
   const fetchList: JsonFetcher =
-    opts.fetchStatusList ?? ((url: string) => safeFetchJson(url, { maxBytes: MAX_STATUS_LIST_BYTES, maxValues: MAX_LIST_VALUES }));
+    opts.fetchStatusList ?? ((url: string) => safeFetchJson(url, { maxBytes: MAX_STATUS_LIST_BYTES, maxValues: MAX_LIST_VALUES, framed: true }));
   let resolver = opts.keyResolver;
   if (resolver === undefined) {
     // Keys come from the issuer's DID document, so the post-quantum keys it

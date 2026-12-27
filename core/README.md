@@ -53,6 +53,10 @@ applies).
   equivocation proofs, SessionVoucher checks (one validator or M of N) and
   decayed trust
 
+## Revoked DIDs and trace spans in the Rust SDK
+
+`RevocationRegistry` (feature `sdk`) keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, implement `RevocationStore` and pass it to `RevocationRegistry::with_store`. `sdk::telemetry::enable` gives your tracer one span for each sign, delegate and verify.
+
 ## Who calls it
 
 - The Python SDK (`vouch-protocol`) runs these rules through `core/python`, a

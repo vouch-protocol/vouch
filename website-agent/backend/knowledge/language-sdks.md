@@ -167,6 +167,17 @@ same key, domain, path and time always give the same DID in every language.
 Later changes to the log, such as a new key, are made with the DIF did:webvh
 tools.
 
+## Signed media, envelopes and tool checks
+
+Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
+
+```typescript
+const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });
+console.log(verifyImageNative(data, record).valid);
+```
+
+Your own code opens the pictures and sound and connects to the network. See `media.md` for the names and a short example in each language.
+
 ## Robotics in every language
 
 All twenty-one robotics primitives work in every language. They run from

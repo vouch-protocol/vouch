@@ -185,6 +185,9 @@ export {
   checkAmount,
   callSpend,
   GRANT_EPOCH_KEY,
+  checkAgentCard,
+  checkToolCall,
+  HasuraWebhook,
 } from './guard/index';
 export type {
   AuthorityFacts,
@@ -199,7 +202,22 @@ export type {
   Resource,
   Amount,
   EpochSource,
+  RevocationCheck,
+  CheckAgentCardOptions,
+  CheckToolCallOptions,
+  HasuraHeaders,
+  HasuraWebhookOptions,
+  RoleMapping,
 } from './guard/index';
+// Which DIDs are revoked: a registry of your own and the domain's published list.
+export {
+  RevocationRegistry,
+  MemoryRevocationStore,
+  HTTPRevocationStore,
+  RevocationUnavailable,
+} from './revocation-registry';
+export type { RevocationRecord, RevocationStore } from './revocation-registry';
+
 // Stop an agent, or one grant, at this server from code, and let it in again
 // (new in 4.5.0, Node only): the same list `vouch revoke` changes.
 export { revoke, unrevoke, revoked } from './guard/index';
@@ -1068,6 +1086,7 @@ export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integra
 // Mastra tools, signed before they run (`@mastra/core` is an optional peer
 // dependency; this module never imports it).
 export { signMastraTools } from './integrations/mastra';
+export { signTools, type SignableTool } from './sign-tools';
 export type { MastraSignOptions } from './integrations/mastra';
 
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.
@@ -1113,3 +1132,7 @@ export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from '.
 // The audit trail, outcomes, history, limits on a permission and actions that wait.
 export * from './accountability';
 export * from './reasoning';
+// Media, transport and tool checks (also at ./media, ./transport and ./tools).
+export * from './media';
+export * from './transport';
+export * from './tools';

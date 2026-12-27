@@ -744,13 +744,13 @@ fn function(request: Value) -> Result<Value, String> {
 }
 
 #[test]
-fn a_function_signs_all_its_arguments_unless_it_names_a_resource() {
+fn a_function_signs_what_python_derives_unless_it_names_them() {
     let args = json!({"to": "acme", "cost": 5});
     let answer = function(json!({"name": "charge", "arguments": args})).unwrap();
     assert_eq!(
         answer,
         json!({
-            "sign": {"action": "charge", "target": "agent:tool-call", "resource": canonicalize_to_string(&args)},
+            "sign": {"action": "charge", "target": "acme", "resource": "charge"},
             "arguments": args,
         })
     );
@@ -783,10 +783,10 @@ fn a_function_reads_its_own_defaults_for_templates_and_the_amount() {
     assert_eq!(answer["sign"]["target"], "api/eu");
     assert_eq!(answer["sign"]["resource"], "pay/acme");
     assert_eq!(answer["sign"]["amount"], 3);
-    // The resource of all the arguments is the arguments as passed.
+    // A default never names the resource of a call that did not pass it.
     let answer =
-        function(json!({"name": "f", "arguments": {"a": 1}, "defaults": {"b": 2}})).unwrap();
-    assert_eq!(answer["sign"]["resource"], r#"{"a":1}"#);
+        function(json!({"name": "f", "arguments": {"a": 1}, "defaults": {"id": 2}})).unwrap();
+    assert_eq!(answer["sign"]["resource"], "f");
 }
 
 #[test]
@@ -883,8 +883,8 @@ fn arguments_nested_too_deep_are_refused() {
         );
     }
     let fine = json!({"a": nested(400, json!(1))});
-    let answer = function(json!({"name": "f", "arguments": fine.clone()})).unwrap();
-    assert_eq!(answer["sign"]["resource"], canonicalize_to_string(&fine));
+    let answer = function(json!({"name": "f", "arguments": fine})).unwrap();
+    assert_eq!(answer["sign"]["resource"], "f");
 }
 
 #[test]

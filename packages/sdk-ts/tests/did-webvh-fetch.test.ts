@@ -73,11 +73,11 @@ describe('the default did:webvh fetch', () => {
     expect(fetchMock.mock.calls).toEqual([
       [
         'https://example.com:8443/dids/issuer/did.jsonl',
-        { timeoutMs: 7000, maxBytes: 1024 * 1024, accept: DID_WEBVH_ACCEPT },
+        { timeoutMs: 7000, maxBytes: 1024 * 1024, accept: DID_WEBVH_ACCEPT, framed: true },
       ],
     ]);
     await resolveDidWebvh(log.did, { now: NOW, limits: { maxBytes: 4096 } });
-    expect(fetchMock.mock.calls[1][1]).toEqual({ timeoutMs: 10_000, maxBytes: 4096, accept: DID_WEBVH_ACCEPT });
+    expect(fetchMock.mock.calls[1][1]).toEqual({ timeoutMs: 10_000, maxBytes: 4096, accept: DID_WEBVH_ACCEPT, framed: true });
   });
 
   it('is what the verifier uses when no log fetcher is given', async () => {
@@ -91,7 +91,7 @@ describe('the default did:webvh fetch', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe('https://example.com/.well-known/did.jsonl');
-    expect(opts).toMatchObject({ maxBytes: 1024 * 1024, accept: DID_WEBVH_ACCEPT });
+    expect(opts).toMatchObject({ maxBytes: 1024 * 1024, accept: DID_WEBVH_ACCEPT, framed: true });
     expect(opts!.timeoutMs).toBeGreaterThan(0);
     expect(opts!.timeoutMs).toBeLessThanOrEqual(10_000);
   });

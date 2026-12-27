@@ -202,12 +202,34 @@ def _as_sent(given: Dict[str, Any], not_sent: str) -> Dict[str, Any]:
         ) from e
     sent: Dict[str, Any] = json.loads(text)
     try:
-        check_whole_numbers(sent)
+        # The rule a signed document and the audit trail keep, floats too:
+        # JSON writes a whole float such as 1e20 with every digit. A whole
+        # float from 1e21 up is refused here as well, as TypeScript refuses
+        # it: JavaScript and Go read it as the same number as its digits.
+        check_whole_numbers(sent, floats=True)
+        if _whole_float_past_64_bits(sent):
+            raise WholeNumberError("a whole float outside the 64-bit range")
     except WholeNumberError:
         # The core's message holds the number's first digits; this one goes
         # into a log, so it leaves the value out.
         raise CallNotSent(f"{not_sent}: an argument {WIDE_FIELD}") from None
     return sent
+
+
+def _whole_float_past_64_bits(value: Any) -> bool:
+    """Whether ``value``, read from JSON, holds a whole float outside the
+    64-bit range, such as ``1e21``."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, float):
+            if item.is_integer() and not -(2.0**63) <= item < 2.0**64:
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
 
 
 # -- the session ------------------------------------------------------------------

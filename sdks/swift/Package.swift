@@ -70,6 +70,8 @@ let package = Package(
                 .process("Resources/replica-identity.json"),
                 .process("Resources/live-cosign.json"),
                 .process("Resources/did-webvh.json"),
+                .process("Resources/mt-vec1.json"),
+                .process("Resources/mt-vec2.json"),
             ]
         ),
     ]

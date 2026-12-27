@@ -1,5 +1,6 @@
 //! `AgentIdentity`: one value that signs and verifies.
 
+use super::telemetry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -403,7 +404,7 @@ impl AgentIdentity {
     }
 
     /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
-    fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
+    pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
         if let Some(grant) = given {
             return Ok(Some(read(grant, "parent_credential")?));
         }
@@ -468,7 +469,7 @@ impl AgentIdentity {
         }
     }
 
-    fn issue(
+    pub(super) fn issue(
         &self,
         intent: Value,
         valid_seconds: Option<i64>,
@@ -488,6 +489,7 @@ impl AgentIdentity {
         post_quantum: bool,
         credential_status: Option<Value>,
     ) -> Result<String> {
+        let said = telemetry::enabled().then(|| intent.clone());
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -501,6 +503,14 @@ impl AgentIdentity {
             },
             ..Default::default()
         };
+        let issued = self.sign_request(request, post_quantum);
+        if let Some(intent) = said {
+            telemetry::signed(&self.did, intent, issued.as_deref().ok());
+        }
+        issued
+    }
+
+    fn sign_request(&self, request: IssueRequest, post_quantum: bool) -> Result<String> {
         match &self.key {
             Key::Here(key) if !post_quantum => {
                 Ok(issue_credential(&request, &key.seed())?.to_string())
@@ -693,6 +703,17 @@ impl AgentIdentity {
     }
 
     fn checked(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
+        let outcome = self.decided(credential, clock);
+        telemetry::verified(
+            outcome.valid,
+            outcome.reason.as_deref(),
+            outcome.passport.as_ref(),
+            credential,
+        );
+        outcome
+    }
+
+    fn decided(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
         let keys: serde_json::Map<String, Value> = self
             .keys()
             .into_iter()

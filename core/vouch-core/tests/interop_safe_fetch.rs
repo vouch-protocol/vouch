@@ -391,7 +391,8 @@ fn an_answer_is_read_by_length_by_chunks_or_to_the_end() {
     );
     assert_eq!(
         answer("document", b"HTTP/1.0 200\r\n\r\n{\"a\":1}", false),
-        json!({"more": null})
+        // Up to one byte past the limit, unless the answer ends first.
+        json!({"more": 1_048_576 + 1 - 7})
     );
     // Bytes after a complete answer are not read.
     assert_eq!(
@@ -410,6 +411,15 @@ fn an_answer_is_read_by_length_by_chunks_or_to_the_end() {
         ),
         json!({"status": 200, "text": "ab\n"})
     );
+    // A log or a status list must say where it ends.
+    for kind in ["log", "statusList"] {
+        for ended in [false, true] {
+            assert_eq!(
+                answer(kind, b"HTTP/1.1 200 OK\r\n\r\n{}", ended),
+                json!({"refusal": "the answer has no Content-Length and is not chunked"})
+            );
+        }
+    }
 }
 
 #[test]
@@ -1285,9 +1295,9 @@ fn the_shared_sidecar_requests() {
         }));
         let expect = &case["expect"];
         if expect.get("refusal").is_some() {
-            return match refused(&got) {
+            return match got["refusal"] == expect["refusal"] {
                 true => Ok(()),
-                false => Err(format!("taken: {got}")),
+                false => Err(format!("not Python's words: {got}")),
             };
         }
         if refused(&got) {

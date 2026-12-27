@@ -122,13 +122,17 @@ public struct VouchAgent {
         let validFrom = VouchAgent.iso(now)
         let validUntil = VouchAgent.iso(now.addingTimeInterval(TimeInterval(validSeconds ?? defaultExpirySeconds)))
         let credentialId = "urn:uuid:\(UUID().uuidString.lowercased())"
+        var signed: String?
+        defer { Telemetry.signed(did: did, action: action, delegatee: nil, credential: signed) }
         let unsigned = try VouchCredentials.build(
             issuerDid: did, action: action, target: target, resource: resource,
             validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
-        return try Vouch.sign(
+        let credential = try Vouch.sign(
             unsigned, seed: seedData, verificationMethod: VouchAgent.signerMethod(did), created: validFrom
         )
+        signed = credential
+        return credential
     }
 
     /// Trust another issuer: its DID and its Ed25519 public key. Only this
@@ -193,10 +197,17 @@ public struct VouchAgent {
             "checkStatus": checkStatus,
         ] as [String: Any])
         do {
-            return accept(try Vouch.verifyDecision(
-                "\(request.dropLast()),\"statusLists\":{\(lists.joined(separator: ","))}}"))
+            let answer = try Vouch.verifyDecision(
+                "\(request.dropLast()),\"statusLists\":{\(lists.joined(separator: ","))}}")
+            let outcome = accept(answer)
+            Telemetry.verified(
+                answer: outcome.valid ? answer : nil, reason: outcome.reason, credential: credentialJson)
+            return outcome
         } catch {
-            if case CoreError.Core(let message) = error { return .refused(message) }
+            var message: String?
+            if case CoreError.Core(let said) = error { message = said }
+            Telemetry.verified(answer: nil, reason: message, credential: credentialJson)
+            if let message = message { return .refused(message) }
             return .refused()
         }
     }
@@ -430,7 +441,24 @@ public struct VouchAgent {
 
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
-    private func made(
+    func made(
+        _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
+        parentCredential: String?, postQuantum: Bool
+    ) throws -> String {
+        var signed: String?
+        defer {
+            Telemetry.signed(
+                did: did, action: what["action"] as? String, delegatee: what["delegatee"] as? String,
+                credential: signed)
+        }
+        let credential = try signing(
+            what, validSeconds: validSeconds, reputationScore: reputationScore,
+            parentCredential: parentCredential, postQuantum: postQuantum)
+        signed = credential
+        return credential
+    }
+
+    private func signing(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
         parentCredential: String?, postQuantum: Bool
     ) throws -> String {
@@ -532,6 +560,15 @@ public struct VouchAgent {
         ])
         guard let made = answer["credential"] else { throw CoreError.Core(message: "nothing was signed") }
         return try VouchAgent.jsonValue(made)
+    }
+
+    /// Call `tool` on a guarded MCP server: sign exactly what the server
+    /// publishes for it, then send it. `arguments` is a JSON object. Returns the
+    /// result of tools/call; a refusal by the server comes back the same way.
+    /// A call that is not sent throws ``CallNotSent``.
+    public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
+                     target: String? = nil, parentCredential: String? = nil) throws -> String {
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential)
     }
 
     /// Verify with whom you trust named: a chain of grants must start at

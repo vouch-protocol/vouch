@@ -28,6 +28,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::agent_card::{AgentCard, CARD_ACTION, CARD_RESOURCE};
 use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
 use crate::call_text::{tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
 use crate::decision;
@@ -47,6 +48,7 @@ use crate::revoked_list::RevokedList;
 use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
 use crate::session_voucher::{self, key_from_json};
+use crate::spiffe_binding::{self, Workspace};
 use crate::status_list;
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
@@ -57,16 +59,34 @@ pub use crate::session_voucher::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_S
 /// one for all status lists, one for all facts, and the last.
 pub const MAX_ROUNDS: usize = 64;
 
-const RULES: &[&str] = &["start", "reasons", "toolCall", "step"];
+const RULES: &[&str] = &[
+    "start",
+    "reasons",
+    "toolCall",
+    "step",
+    "openaiCall",
+    "hasuraCall",
+    "hasuraSession",
+    "span",
+    "registryAddress",
+    "registryRead",
+];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
-/// "toolCall" | "step", ...}`.
+/// "toolCall" | "step" | ..., ...}`. The last six are the guard's extras:
+/// see [`crate::other_calls`], [`crate::span`] and [`crate::did_registry`].
 pub fn rules_json(request: &Value) -> Result<Value> {
     match rule_name(request)? {
         "start" => start_json(request),
         "reasons" => reasons_json(request),
         "toolCall" => tool_call_json(request),
         "step" => step_json(request),
+        "openaiCall" => crate::other_calls::openai_call_json(request),
+        "hasuraCall" => crate::other_calls::hasura_call_json(request),
+        "hasuraSession" => crate::other_calls::hasura_session_json(request),
+        "span" => crate::span::span_json(request),
+        "registryAddress" => crate::did_registry::registry_address_json(request),
+        "registryRead" => crate::did_registry::registry_read_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -312,7 +332,10 @@ impl From<Halt> for Stop {
 /// there is no guard. `can` is what the host will say in `step`, and may be
 /// left out when it can fetch no authority facts.
 fn start_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "policy", "revokedList", "can"])?;
+    let members = object(
+        request,
+        &["fn", "policy", "revokedList", "can", "workspace"],
+    )?;
     let can = match members.get("can") {
         None => Vec::new(),
         Some(v) => kinds(v)?,
@@ -330,6 +353,13 @@ fn start_json(request: &Value) -> Result<Value> {
             .into_iter()
             .collect(),
     };
+    let mut errors = errors;
+    if let Some(workspace) = members.get("workspace").filter(|v| !v.is_null()) {
+        match Workspace::read(workspace) {
+            Ok(workspace) => errors.extend(workspace.problems()),
+            Err(problem) => errors.push(problem.to_string()),
+        }
+    }
     Ok(json!({ "errors": errors }))
 }
 
@@ -415,13 +445,15 @@ fn needs_authority(tier: &TierPolicy) -> bool {
 // ---------------------------------------------------------------------------
 
 /// What a host may be asked to fetch.
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 8] = [
     "documents",
     "logs",
     "statusLists",
     "authority",
     "lastPulse",
     "epochs",
+    "registry",
+    "amount",
 ];
 
 /// What a host may answer besides: a status list it had kept, fetched again.
@@ -491,6 +523,10 @@ struct Call<'a> {
     log_args: Option<&'a str>,
     /// The call answers a question the tool asked.
     later_round: bool,
+    /// A `VouchSpiffeBinding` that came with the call.
+    spiffe_binding: Option<&'a Value>,
+    /// The server looked which workload is calling, whatever it found.
+    peer_read: bool,
 }
 
 impl<'a> Call<'a> {
@@ -511,6 +547,8 @@ impl<'a> Call<'a> {
                 "logResource",
                 "logArgs",
                 "laterRound",
+                "spiffeBinding",
+                "peerRead",
             ],
         )?;
         let text = |name: &str| match members.contains_key(name) {
@@ -536,6 +574,8 @@ impl<'a> Call<'a> {
             log_resource: text("logResource")?,
             log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
+            spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
+            peer_read: flag("peerRead", false)?,
         })
     }
 }
@@ -951,15 +991,50 @@ fn step_json(request: &Value) -> Result<Value> {
             "can",
             "answers",
             "escrowKey",
+            "workspace",
+            "card",
+            "singleUse",
         ],
     )?;
     let now = needed_text(members, "now")?;
     let now_ns = parse_protocol_time_ns(now)?.div_euclid(1000) * 1000;
     let policy = policy::load(needed_text(members, "policy")?, "policy")
         .map_err(|_| bad("the policy did not load"))?;
+    // An agent card brings its own credential, and says which call it is.
+    let card = match members.get("card").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(text)) => Some(AgentCard::read(text)),
+        Some(_) => return Err(bad("\"card\" must be the text of the card")),
+    };
+    let single_use = match members.get("singleUse") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("\"singleUse\" must be true or false")),
+    };
+    let unread = card.as_ref().and_then(|c| c.as_ref().err());
+    let card = card.as_ref().and_then(|c| c.as_ref().ok());
+    let (card_credential, card_call) = match card {
+        Some(card) => (
+            card.credential().map_or(Value::Null, Value::String),
+            card.call(single_use),
+        ),
+        None => (
+            Value::Null,
+            json!({"action": CARD_ACTION, "resource": CARD_RESOURCE}),
+        ),
+    };
+    let has_card = card.is_some() || unread.is_some();
+    let (credential, call) = match has_card {
+        true => (&card_credential, &card_call),
+        false => (needed(members, "credential")?, needed(members, "call")?),
+    };
+    let workspace = match members.get("workspace").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(Workspace::read(v).map_err(bad)?),
+    };
     let mut check = Check {
         policy: &policy,
-        call: Call::read(needed(members, "call")?)?,
+        call: Call::read(call)?,
         now: decision::format_time_micros(now_ns)?,
         host: Host {
             now_ns,
@@ -972,8 +1047,17 @@ fn step_json(request: &Value) -> Result<Value> {
         revoked: text_or_null(members, "revokedList")?,
         escrow_key: members.get("escrowKey").filter(|v| !v.is_null()),
         known: Known::default(),
+        workspace,
+        card,
+        bound_until: None,
     };
-    let mut reply = match check.decide(needed(members, "credential")?) {
+    if let Some(problem) = unread {
+        let (reason, detail, _) = problem.refusal();
+        let why = Refusal::new(reason).detail(detail.unwrap_or_default());
+        let decision = check.refused(why).to_json();
+        return Ok(json!({ "next": "done", "decision": decision, "seen": {} }));
+    }
+    let mut reply = match check.decide(credential) {
         Err(Stop::Fetch(wanted)) => json!({ "next": "fetch", "fetch": wanted }),
         Err(Stop::Refuse(why)) => {
             json!({ "next": "done", "decision": check.refused(why).to_json() })
@@ -982,13 +1066,22 @@ fn step_json(request: &Value) -> Result<Value> {
         Ok((allowed, Some(replay))) => {
             let used = check.refused(Refusal::new(REASON_ALREADY_USED));
             let failed = Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_STORE_UNAVAILABLE);
-            json!({
+            let mut reply = json!({
                 "next": "mark",
                 "replay": replay,
                 "ifFirst": allowed.to_json(),
                 "ifUsed": used.to_json(),
                 "ifFailed": check.refused(failed).to_json(),
-            })
+            });
+            // A binding may end while the replay store is asked. The host
+            // then gives this answer instead.
+            if let Some(until) = check.bound_until {
+                let ended = Refusal::new(REASON_UNTRUSTED_ISSUER)
+                    .detail(spiffe_binding::DETAIL_BINDING_INVALID);
+                reply["bindingUntil"] = json!(until as f64 / 1e9);
+                reply["ifBindingEnded"] = check.refused(ended).to_json();
+            }
+            reply
         }
     };
     if reply["next"] != "fetch" {
@@ -1053,6 +1146,12 @@ struct Check<'a> {
     revoked: Option<&'a str>,
     escrow_key: Option<&'a Value>,
     known: Known,
+    /// The SPIFFE bindings, when this guard checks which workload calls.
+    workspace: Option<Workspace<'a>>,
+    /// The agent card whose credential this is.
+    card: Option<&'a AgentCard>,
+    /// The last moment the binding that counted still counts.
+    bound_until: Option<i128>,
 }
 
 /// A credential that verified.
@@ -1202,13 +1301,10 @@ impl<'a> Check<'a> {
         let tier = self.tier_for(&rule);
         self.known.tier = Some(tier.clone());
         self.freshness(&tier, issuer, links, &verified)?;
-        if self.call.peer_spiffe_id.is_some() {
-            // The server read the caller's workspace, and nothing here checks
-            // it.
-            return Err(Refusal::new(REASON_UNTRUSTED_ISSUER)
-                .detail(DETAIL_NO_WORKSPACE_CHECK)
-                .into());
-        }
+        self.registry(issuer, links)?;
+        self.workspace_check(text, issuer, &verified.issuer_key)?;
+        self.card_check(passport)?;
+        self.spent_amount(&passport["intent"])?;
         self.host.answers.only_what_was_asked()?;
 
         // 9. and 10. Allow, once the store says that this is the first use.
@@ -1223,6 +1319,126 @@ impl<'a> Check<'a> {
             log: self.allowed_line(),
         };
         Ok((allowed, self.call.consume.then_some(verified.replay)))
+    }
+
+    // -- the last checks, each only when the guard is told to make it ------
+
+    /// Is the agent, or anybody who gave or got a grant of its chain, on a
+    /// DID revocation registry? All are asked in one round. The first answer
+    /// that is not a clear no decides.
+    fn registry(&mut self, issuer: &str, links: &[Value]) -> core::result::Result<(), Stop> {
+        if !self.host.can.contains(&"registry") {
+            return Ok(());
+        }
+        let mut dids = vec![issuer.to_string()];
+        let chain = links.iter().flat_map(|l| [&l["issuer"], &l["subject"]]);
+        for did in chain.filter_map(Value::as_str) {
+            if !did.is_empty() && !dids.iter().any(|d| d == did) {
+                dids.push(did.to_string());
+            }
+        }
+        let wanted = dids.iter().map(|did| ("registry", did.clone()));
+        self.host.answers.ask(wanted.collect())?;
+        for did in &dids {
+            match self.host.answers.get("registry", did) {
+                Some(Value::Bool(false)) => {}
+                Some(Value::Bool(true)) => {
+                    return Err(Refusal::new(REASON_REVOKED)
+                        .note(Some("issuer_revoked"))
+                        .into())
+                }
+                _ => {
+                    return Err(Refusal::new(REASON_STATUS_UNAVAILABLE)
+                        .note(Some("revocation_unavailable"))
+                        .into())
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Is the caller the workload its signer bound itself to?
+    fn workspace_check(
+        &mut self,
+        text: &str,
+        issuer: &str,
+        issuer_key: &Value,
+    ) -> core::result::Result<(), Refusal> {
+        let refuse = |detail: &str| Refusal::new(REASON_UNTRUSTED_ISSUER).detail(detail);
+        let Some(workspace) = &self.workspace else {
+            // The server read the caller's workspace, and nothing here checks
+            // it.
+            return match self.call.peer_spiffe_id.is_some() || self.call.peer_read {
+                true => Err(refuse(DETAIL_NO_WORKSPACE_CHECK)),
+                false => Ok(()),
+            };
+        };
+        let p = self.policy;
+        let claimed = read_claims(text, p.credential.max_bytes)?;
+        // Any suite other than Ed25519 is a post-quantum one, and a binding
+        // carries an Ed25519 proof alone.
+        let post_quantum = p.credential.require_post_quantum
+            || p.credential
+                .require_suites
+                .iter()
+                .map(String::as_str)
+                .chain(crate::proof_json::proof_suites(&claimed))
+                .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
+            || p.trust
+                .key(issuer)
+                .is_some_and(|k| k.mldsa44.is_some() || k.slhdsa128.is_some());
+        let until = workspace
+            .check(
+                issuer,
+                self.call.peer_spiffe_id,
+                self.call.spiffe_binding,
+                post_quantum,
+                issuer_key.as_str(),
+                self.host.now_ns,
+            )
+            .map_err(refuse)?;
+        self.bound_until = Some(until);
+        Ok(())
+    }
+
+    /// Is the verified credential good for the agent card it came on?
+    fn card_check(&mut self, passport: &Value) -> core::result::Result<(), Refusal> {
+        let problem = self
+            .card
+            .and_then(|c| c.problem(passport, &self.policy.trust));
+        let Some(problem) = problem else {
+            return Ok(());
+        };
+        let (reason, detail, note) = problem.refusal();
+        // A signer that may not speak for the card shows no passport.
+        if reason == REASON_UNTRUSTED_ISSUER {
+            self.known.passport = None;
+        }
+        let mut why = Refusal::new(reason).note(note);
+        why.detail = detail
+            .map(String::from)
+            .or_else(|| self.known.issuer.clone());
+        Err(why)
+    }
+
+    /// An amount that only the tool can say, asked for once all else passed.
+    fn spent_amount(&mut self, intent: &Value) -> core::result::Result<(), Stop> {
+        if !self.host.can.contains(&"amount") {
+            return Ok(());
+        }
+        self.host
+            .answers
+            .ask(vec![("amount", "call".to_string())])?;
+        let said = self.host.answers.get("amount", "call");
+        let Some(spends) = said.and_then(comparable_amount) else {
+            return Err(Refusal::new(REASON_MISMATCH)
+                .detail(DETAIL_CALL_AMOUNT)
+                .into());
+        };
+        if intent.get("amount").and_then(comparable_amount) != Some(spends) {
+            return Err(Refusal::new(REASON_MISMATCH).detail(DETAIL_AMOUNT).into());
+        }
+        Ok(())
     }
 
     fn refused(&self, mut why: Refusal) -> Decision {
@@ -2209,12 +2425,12 @@ const ADDED_DETAILS: &[&str] = &[
 
 /// The SPIFFE details, which are fixed words too.
 const SPIFFE_DETAILS: &[&str] = &[
-    "no SPIFFE ID from the mTLS peer",
-    "the mTLS peer SPIFFE ID is malformed",
-    "the mTLS peer trust domain is not accepted",
-    "no SPIFFE binding for this issuer",
-    "the SPIFFE binding did not verify",
-    "the mTLS peer SPIFFE ID does not match the binding",
+    spiffe_binding::DETAIL_NO_PEER,
+    spiffe_binding::DETAIL_PEER_MALFORMED,
+    spiffe_binding::DETAIL_TRUST_DOMAIN,
+    spiffe_binding::DETAIL_NO_BINDING,
+    spiffe_binding::DETAIL_BINDING_INVALID,
+    spiffe_binding::DETAIL_MISMATCH,
 ];
 
 /// A refused line's detail in fixed words, or None. A detail built from the

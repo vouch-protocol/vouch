@@ -46,6 +46,7 @@ use crate::nesting::Nested;
 use crate::py_json_line::{self, Style};
 use crate::py_printable::is_printable;
 use crate::rule_request::object;
+use crate::rule_text::py_str;
 use crate::text_form::{text_problem, TextProblem};
 
 /// Where a listed tool says what to sign for a call to it.
@@ -90,6 +91,8 @@ const SAY_TARGET: &str = "say which server this is, with target= (the name its p
                           from the server, so that a credential for one server cannot be used \
                           at another";
 const TOO_DEEP: &str = "an argument has no JSON form (maximum recursion depth exceeded)";
+const WIDE_ARGUMENT: &str = "an argument holds a whole number outside the 64-bit range, which has \
+                             no exact JSON reading: write it as text";
 const CREDENTIAL_GIVEN: &str = "it has an argument named 'credential', which is where a guarded \
                                 server reads a credential. The credential goes in the call's \
                                 _meta by itself";
@@ -456,6 +459,9 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if given.nests_past(MAX_NESTING) {
         return Ok(refusal(&not_sent, TOO_DEEP));
     }
+    if given.values().any(wide_argument) {
+        return Ok(refusal(&not_sent, WIDE_ARGUMENT));
+    }
     let Some(entry) = seen.tools.get(tool) else {
         if listed_now {
             let why = format!("the server lists no tool named {}", py_repr_str(tool));
@@ -508,6 +514,24 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
                 },
             }))
         }
+    }
+}
+
+/// Whether an argument holds a float JSON cannot send as it is signed: the
+/// rule of a signed document and the audit trail (Python's
+/// `check_whole_numbers(..., floats=True)`), and a whole float from 1e21 up
+/// too, as TypeScript refuses it: JavaScript and Go read it as the same
+/// number as its digits. A whole number past 64 bits never gets this far.
+fn wide_argument(value: &Value) -> bool {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            let f = n.as_f64().unwrap_or(0.0);
+            crate::audit_trail::first_wide_float(value).is_some()
+                || (f.fract() == 0.0 && !(-(2f64.powi(63))..2f64.powi(64)).contains(&f))
+        }
+        Value::Array(items) => items.iter().any(wide_argument),
+        Value::Object(members) => members.values().any(wide_argument),
+        _ => false,
     }
 }
 
@@ -656,11 +680,14 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 /// "validSeconds"?}, "arguments": {...}}` or `{"refusal": text}`.
 ///
 /// - The target is `target` filled from the arguments, else the grant's
-///   target, else `agent:tool-call`.
-/// - The resource is `resource` filled from the arguments, else the canonical
-///   JSON (JCS) of all the arguments, which is what a guard checks by default.
+///   target, else the first of the arguments `target`, `url`, `endpoint`,
+///   `to`, `host` and `service` that is text, else `agent:tool-call`.
+/// - The resource is `resource` filled from the arguments, else the first of
+///   the arguments `resource`, `path`, `id`, `invoice_id`, `query` and `table`
+///   that is not null, as Python's `str()` writes it, else `name`. These are
+///   the defaults of Python's `sign_tools`.
 /// - `defaults` are the function's own defaults: a template or the amount may
-///   read them. The resource of all the arguments does not.
+///   read them. The derived target and resource do not.
 /// - `grantFromEnvironment` says the grant is the one `VOUCH_GRANT` names, for
 ///   the words of a refusal.
 pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
@@ -730,7 +757,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "its arguments nest more than {MAX_NESTING} levels deep"
         ))
     } else {
-        function_intent(&filled, &given, target, resource, amount, parent)
+        function_intent(name, &filled, &given, target, resource, amount, parent)
     };
     match worked_out {
         Err(why) => {
@@ -761,6 +788,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
 /// The target, resource and amount of one function call, or why it cannot be
 /// signed.
 fn function_intent(
+    name: &str,
     filled: &Map<String, Value>,
     given: &Map<String, Value>,
     target: Option<&str>,
@@ -772,12 +800,12 @@ fn function_intent(
         Some(text) if !text.is_empty() => Value::String(text),
         _ => match granted_intent(parent).and_then(|intent| intent.get("target")) {
             Some(granted) if truthy(Some(granted)) => granted.clone(),
-            _ => Value::String(DEFAULT_TARGET.into()),
+            _ => Value::String(derived_target(given)),
         },
     };
     let resource = match resource.map(|r| fill_template(r, filled)).transpose()? {
         Some(text) if !text.is_empty() => text,
-        _ => jcs::canonicalize_to_string(&Value::Object(given.clone())),
+        _ => derived_resource(given, name),
     };
     let spend = call_amount(amount, filled, parent, false)?;
     if !scope_value(&target) {
@@ -786,7 +814,30 @@ fn function_intent(
             shown(&target)
         ));
     }
+    if resource.is_empty() {
+        return Err("its resource must be a non-empty string, not ''".into());
+    }
     Ok((target, resource, spend))
+}
+
+/// The target a call's own arguments name, else `agent:tool-call`. Mirrors
+/// `_derive_target` in vouch/autosign.py.
+fn derived_target(arguments: &Map<String, Value>) -> String {
+    ["target", "url", "endpoint", "to", "host", "service"]
+        .iter()
+        .find_map(|key| arguments.get(*key).and_then(Value::as_str))
+        .filter(|text| !text.is_empty())
+        .unwrap_or(DEFAULT_TARGET)
+        .into()
+}
+
+/// The resource a call's own arguments name, else the function's name. Mirrors
+/// `_derive_resource` in vouch/autosign.py.
+fn derived_resource(arguments: &Map<String, Value>, name: &str) -> String {
+    ["resource", "path", "id", "invoice_id", "query", "table"]
+        .iter()
+        .find_map(|key| arguments.get(*key).filter(|value| !value.is_null()))
+        .map_or_else(|| name.into(), |value| py_str(Some(value)))
 }
 
 /// A non-empty string, or a non-empty list of non-empty strings: what a target

@@ -812,6 +812,11 @@ const PY_NOT_PRINTABLE: readonly number[] = [
 ];
 
 /** Python's `str.isprintable()` for one code point at or above U+0080. */
+export function isPrintableChar(char: string): boolean {
+  const code = char.codePointAt(0) as number;
+  return code < 0x80 ? code >= 0x20 && code !== 0x7f : pyPrintable(code);
+}
+
 function pyPrintable(code: number): boolean {
   let lo = 0;
   let hi = PY_NOT_PRINTABLE.length / 2 - 1;
