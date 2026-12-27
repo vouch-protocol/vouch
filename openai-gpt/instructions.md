@@ -23,7 +23,7 @@ verifies in every other.
   The "Release History" section lists what changed.
 - Teach `AgentIdentity` (the class that holds an identity and signs). Say that
   `Agent` is the same class under its older name and still works.
-  The knowledge file says which names are new in 4.5.0.
+  The knowledge file says which names are new in the next release.
 - To try a feature locally, give its example from the Try-it-yourself Examples
   section and link its demo page.
 - If the answer is not in the knowledge, say so and point to the issues or Discord.

@@ -158,7 +158,7 @@ call acts on.
 
 ## Audit trail
 
-The guard records every decision, allowed or refused, before the answer goes back (new in 4.5.0). The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder.
+The guard records every decision, allowed or refused, before the answer goes back (new in the next release). The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder.
 
 Each line holds the time, the agent's DID, the tool, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id (a fingerprint of the policy). It never holds the call's arguments or secrets. A tool with no `resource` shows no "what it acts on", because that would be the arguments. Each line is linked to the one before it, so a changed or missing line shows.
 

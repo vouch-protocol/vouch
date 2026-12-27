@@ -126,7 +126,7 @@ What to know:
   memory serves the whole process, and it ends with the process. It is for one
   process. To keep the totals over a restart, or to share them between
   processes on one computer, pass
-  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in 4.5.0; not in 4.4.1) (from
+  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in the next release; not in 4.4.1) (from
   `vouch.limit_store`). For several computers, write your own store. It has
   two methods, `read` and `swap`. A payment is allowed only once it is
   counted. When the store can't answer, the payment is refused
@@ -336,7 +336,7 @@ What to know:
   reviewed the action. Check one with
   `verify_human_oversight_attestation(attestation, key)`, with its issuer's key.
 
-### Every guard records by itself (new in 4.5.0)
+### Every guard records by itself (new in the next release)
 
 Yes, it is automatic. Each guard writes one entry for each decision, allowed or
 refused, before the answer goes back to the caller. Guards in all 8 SDKs and

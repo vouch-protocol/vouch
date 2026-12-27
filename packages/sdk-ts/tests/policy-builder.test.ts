@@ -306,3 +306,21 @@ describe('in place of a policy', () => {
     expect((await guard.check(outside, other)).reason).toBe('resource outside scope');
   });
 });
+
+describe('except', () => {
+  const base = new Rules({ target: 'crm', trustedRoot: DID });
+
+  it('carves a path out of what the rule allows', () => {
+    const rules = base.allow('*', { resource: 'reports/**', except: ['reports/private/**'] });
+    expect(decide(rules, DID, 'read', 'crm', 'reports/q3.txt').allow).toBe(true);
+    expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+  });
+
+  it.each([[[]], [['']], [['reports/a?b']], ['reports/private/**']])('refuses except %j', (except) => {
+    const error = thrown(() =>
+      base.allow('read', { resource: 'reports/**', except: except as unknown as string[] }),
+    );
+    expect(error).toBeInstanceOf(PolicyError);
+    expect(error.message).toContain('<rules>: /rules/0/allow/0/except');
+  });
+});

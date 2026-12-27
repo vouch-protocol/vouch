@@ -138,6 +138,20 @@ func ForTarget(target string) RuleOption { return func(e *ruleEntry) { e.entry["
 // WithTier is the rule's tier: "routine", "sensitive" or "critical".
 func WithTier(tier string) RuleOption { return func(e *ruleEntry) { e.entry["tier"] = tier } }
 
+// WithExcept is what the rule leaves out of its resource: 1 to 64 patterns,
+// such as "reports/private/**". No other rule opens them. Given more than once,
+// the patterns add up.
+func WithExcept(patterns ...string) RuleOption {
+	return func(e *ruleEntry) {
+		held, _ := e.entry["except"].([]any)
+		list := append([]any{}, held...)
+		for _, pattern := range patterns {
+			list = append(list, pattern)
+		}
+		e.entry["except"] = list
+	}
+}
+
 // WithID is a name for the rule, shown in each decision it makes.
 func WithID(id string) RuleOption { return func(e *ruleEntry) { e.entry["id"] = id } }
 

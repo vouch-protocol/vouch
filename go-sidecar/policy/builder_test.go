@@ -21,6 +21,18 @@ const builderDID = "did:key:z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
 func ruleOf(did any, entry map[string]any) (action, resource string, opts []RuleOption, ok bool) {
 	text := map[string]string{}
 	for key, value := range entry {
+		if list, isList := value.([]any); isList && key == "except" {
+			var patterns []string
+			for _, item := range list {
+				pattern, isText := item.(string)
+				if !isText {
+					return "", "", nil, false
+				}
+				patterns = append(patterns, pattern)
+			}
+			opts = append(opts, WithExcept(patterns...))
+			continue
+		}
 		s, isText := value.(string)
 		if !isText {
 			return "", "", nil, false
@@ -100,6 +112,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 			Action   string         `json:"action"`
 			Target   string         `json:"target"`
 			Resource any            `json:"resource"`
+			Chain    []string       `json:"chain"`
 			Expect   struct {
 				Allow  bool   `json:"allow"`
 				Reason string `json:"reason"`
@@ -132,7 +145,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 			continue
 		}
 		ran++
-		d := p.Rules.Check(did, c.Action, c.Target, resource)
+		d := p.Rules.CheckChain(did, c.Chain, c.Action, c.Target, resource)
 		if d.Allow != c.Expect.Allow || d.Reason != c.Expect.Reason {
 			t.Errorf("%s: got %v %q, want %v %q", c.Name, d.Allow, d.Reason, c.Expect.Allow, c.Expect.Reason)
 		}
@@ -387,5 +400,33 @@ func TestTheEnvironmentsReplayStoreCounts(t *testing.T) {
 	t.Setenv("VOUCH_REPLAY_STORE", "nonsense")
 	if p, err := rules.Policy(); p != nil || err == nil {
 		t.Fatal("a bad replay store gave a policy")
+	}
+}
+
+func TestRulesExcept(t *testing.T) {
+	base := NewRules(WithTarget("crm"), WithTrustedRoot(builderDID))
+	rules := base.Allow("*", "reports/**", WithExcept("reports/private/**"))
+	p, err := rules.Policy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Rules.Check(builderDID, "read", "crm", "reports/q3.txt"); !d.Allow {
+		t.Errorf("outside the except: %+v", d)
+	}
+	for _, resource := range []string{"reports/private/pay.txt", "Reports/Private/pay.txt"} {
+		if d := p.Rules.Check(builderDID, "read", "crm", resource); d.Allow {
+			t.Errorf("%s is left out, got %+v", resource, d)
+		}
+	}
+
+	for name, bad := range map[string]*Rules{
+		"no pattern":   base.Allow("read", "reports/**", WithExcept()),
+		"empty":        base.Allow("read", "reports/**", WithExcept("")),
+		"with a query": base.Allow("read", "reports/**", WithExcept("reports/a?b")),
+		"too many":     base.Allow("read", "reports/**", WithExcept(make([]string, 65)...)),
+	} {
+		if err := bad.Err(); err == nil || !strings.Contains(err.Error(), "/rules/0/allow/0/except") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
