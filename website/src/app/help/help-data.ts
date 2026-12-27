@@ -3512,7 +3512,7 @@ pip install "vouch-protocol[crewai]"
 from vouch.integrations.langchain import sign_tools
 \`\`\`
 
-Did you use the earlier packages named \`vouch-langchain\`, \`vouch-langgraph\`, \`vouch-crewai\`, \`vouch-openai\`, \`vouch-a2a\`, \`vouch-mlflow\` or \`vouch-safetensors\`? Install the extra of the same name instead, and import from \`vouch.integrations.<name>\`. The function that wrapped tools, \`protect\`, is now \`sign_tools\` in every framework module.
+Did you use the earlier packages named \`vouch-langchain\`, \`vouch-langgraph\`, \`vouch-crewai\`, \`vouch-openai\`, \`vouch-a2a\`, \`vouch-goose\`, \`vouch-mlflow\` or \`vouch-safetensors\`? Install the extra of the same name instead, and import from \`vouch.integrations.<name>\`. The function that wrapped tools, \`protect\`, is now \`sign_tools\` in every framework module.
 
 Each integration issues a signed credential for every call. If you like, the call can carry a permission chain back to the person in charge.
 

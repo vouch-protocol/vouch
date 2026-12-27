@@ -1,7 +1,7 @@
 {
   "name": "vouch-vscode",
-  "displayName": "Vouch Protocol",
-  "description": "Sign AI agent actions with verifiable credentials. Local-first quickstarts, identity scaffolding, and a one-click link to the Vouch Protocol AI Assistant - without leaving VS Code.",
+  "displayName": "Vouch Protocol for VS Code",
+  "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "version": "0.1.0",
   "publisher": "vouch-protocol",
   "license": "Apache-2.0",
@@ -22,15 +22,15 @@
     "Other"
   ],
   "keywords": [
-    "vouch",
+    "vouch-protocol",
     "ai-agents",
+    "agent-identity",
+    "mcp",
     "verifiable-credentials",
+    "delegation",
+    "authorization",
     "did",
-    "post-quantum",
-    "ed25519",
-    "ml-dsa",
-    "signing",
-    "identity"
+    "robotics"
   ],
   "icon": "images/icon.png",
   "galleryBanner": {
