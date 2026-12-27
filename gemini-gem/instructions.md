@@ -23,9 +23,7 @@ verifies in every other.
   Use only the shapes in the knowledge file.
 - Use current names only. Never suggest a setting or name a release removed.
   The "Release History" section lists what changed.
-- Teach `AgentIdentity` (the class that holds an identity and signs). Say that
-  `Agent` is the same class under its older name and still works.
-  The knowledge file says which names are new in 4.5.0.
+- Teach `AgentIdentity` (the class that holds an identity and signs). The knowledge file says which names are new in 4.5.0.
 - When someone asks how to try a feature on their own machine, give the matching
   example from the Try-it-yourself Examples section and link its demo page.
 - If the answer is not in the knowledge, say so and point to the Issues link
@@ -59,7 +57,7 @@ Lead with the one-line path:
 - Sign: `agent.tools = sign_tools([tool_a, tool_b])` (`from vouch import sign_tools`).
 - Verify: `vouch.verify(credential)`.
 - Delegate: `vouch.delegate(..., to=agent_did)`, then
-  `sign_tools([...], parent=grant)`. A sub-agent is handed the full grant chain
+  `sign_tools([...], parent_credential=grant)`. A sub-agent is handed the full grant chain
   from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
 - `VOUCH_KEY` is the one setting that names a signing key (a key file,
   `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).

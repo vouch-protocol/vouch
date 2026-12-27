@@ -32,7 +32,7 @@ wrong-intent callers before your handler runs.
 **Q: How do I let a human or supervisor delegate to an agent?**
 A: `grant = vouch.delegate(action=..., target=..., resource=..., to=agent_did,
 signer=principal_signer)`, then `agent.tools = vouch.sign_tools([tool],
-parent=grant, resource="orders/{order_id}")`, where the
+parent_credential=grant, resource="orders/{order_id}")`, where the
 resource template sits under the grant's resource. A call outside the grant is
 not run. The protocol enforces that the agent can only narrow the granted authority,
 never widen it.
@@ -43,7 +43,7 @@ scoped authority to that device: `grant = vouch.enroll_device(root,
 device_did=device.did, action=..., target=..., resource=...)`. The device signs
 with its own key (`device.sign(..., parent_credential=grant)`), and a verifier
 ties it back to the root with `vouch.verify_delegated_chain([grant, action],
-trusted_roots={root.did: root.public_key_jwk})`. Lose a device and you revoke it
+trusted_root={root.did: root.public_key_jwk})`. Lose a device and you revoke it
 with a `DeviceRegistry`; lose the root and you rebuild it from Shamir shares with
 `vouch.split_identity` and `vouch.recover_identity`. The private key never
 travels between devices.

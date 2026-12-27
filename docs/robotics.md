@@ -295,7 +295,7 @@ authorized, who = verify_action_authorization(approvals, action_id="weld-7", rob
 
 A robot outlives its first owner, so its transitions are made cryptographically
 accountable. The current owner signs an ownership transfer to a new owner, and
-linking each transfer forms a chain of custody (`verify_custody_chain`). The
+linking each transfer forms a chain of custody (`verify_ownership_chain`). The
 robot's current key authorizes a successor, forming a key history
 (`verify_key_history`), for a routine rotation or after a compromise. An owner or
 authority signs a decommission credential retiring the robot, after which a
@@ -339,13 +339,13 @@ an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof over the same document
 Each proof verifies on its own and both must verify for the credential to be
 accepted. `verify_robot_credential` verifies a credential whether it carries a
 classical proof or the proof set, detected from the credential, so a fleet moves
-to post-quantum without breaking the credentials already in the field. `migrate_to_pq` re-signs a fielded robot's classical credential under a
+to post-quantum without breaking the credentials already in the field. `migrate_to_post_quantum` re-signs a fielded robot's classical credential under a
 post-quantum key.
 
 ```python
-from vouch.profiles.robotics import sign_pq, verify_robot_credential, mint_robot_identity
+from vouch.profiles.robotics import sign_robot_post_quantum, verify_robot_credential, mint_robot_identity
 
-identity = sign_pq(mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-1"), robot)
+identity = sign_robot_post_quantum(mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-1"), robot)
 ok = verify_robot_credential(identity, robot_ed25519_public_key,
                              mldsa44_public_key=robot.public_key_mldsa44_multikey())
 ```

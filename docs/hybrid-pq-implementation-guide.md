@@ -98,7 +98,6 @@ credential = signer.sign_post_quantum(
 # credential["proof"] is an array of Data Integrity proofs over the same
 # document: one "eddsa-jcs-2022" and one "mldsa44-jcs-2024", and one
 # "slhdsa128-jcs-2024" too when the signer holds an SLH-DSA key.
-# sign_post_quantum was called sign_hybrid before; that name still works.
 
 # To check it, the verifier needs the ML-DSA-44 key as well as the Ed25519 key.
 # A did:web DID lists it in its DID document; for a local check, pass it:
@@ -291,8 +290,7 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 ```
 
 A signer that holds the key adds the third proof on its own. To choose the
-post-quantum proofs by name, pass `post_quantum_suites=` (earlier name
-`suites=`) to `sign_post_quantum` in Python,
+post-quantum proofs by name, pass `post_quantum_suites=` to `sign_post_quantum` in Python,
 `postQuantumSuites` to `signPostQuantum` in TypeScript, or `PostQuantumSuites` in
 Go's `SignOptions`.
 

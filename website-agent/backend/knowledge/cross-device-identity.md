@@ -32,7 +32,6 @@ Think of a company credit card. The company never hands out its master account. 
 
 ## Enroll a device
 
-(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity
@@ -51,7 +50,7 @@ grant = enroll_device(
 )
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 ## Sign and verify
 
@@ -154,7 +153,7 @@ It's different from threshold signing, where the key is never put back together.
 
 ## Security notes
 
-- Trust is anchored only in `trusted_root` (earlier name `trusted_roots`, which still works). The root credential's issuer must appear there. Other links find their key from that map, then did:key, then did:web.
+- Trust is anchored only in `trusted_root`. The root credential's issuer must appear there. Other links find their key from that map, then did:key, then did:web.
 - Resolving a did:key proves the key matches the name. It doesn't prove who someone is in the real world. So the root anchor is what establishes trust.
 - Revocation is checked at verify time, against the revocation source the verifier supplies. So the relying party decides what counts as revoked.
 - Recovery checks its input:

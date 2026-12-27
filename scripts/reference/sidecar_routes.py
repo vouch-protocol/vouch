@@ -62,12 +62,7 @@ SIGN_REQUEST: Dict[str, Any] = {
             "type": "integer",
             "minimum": 1,
             "description": "How long the credential lasts, in seconds. Left out, the policy's "
-            "signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field.",
-        },
-        "valid_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Another name for validSeconds.",
+            "signing.defaultValidity. At most signing.maxValidity.",
         },
         "reputationScore": {
             "type": "integer",
@@ -81,15 +76,8 @@ SIGN_REQUEST: Dict[str, Any] = {
         "parentCredential": {
             "description": "The grant this agent signs under: a grant object, or a grant chain (a list of "
             "grants, root first). The sidecar checks the intent against it and builds the chain links. "
-            "parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: "
+            "Leave it out while the sidecar runs with VOUCH_GRANT: "
             "every credential is then signed under that grant.",
-            "oneOf": [
-                {"type": "object"},
-                {"type": "array", "items": {"type": "object"}, "minItems": 1},
-            ],
-        },
-        "parent_credential": {
-            "description": "Another name for parentCredential.",
             "oneOf": [
                 {"type": "object"},
                 {"type": "array", "items": {"type": "object"}, "minItems": 1},

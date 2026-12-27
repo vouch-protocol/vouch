@@ -32,7 +32,7 @@ def card_digest(card: Dict[str, Any]) -> str:
 
 #: Where an a2a-sdk 1.x card (A2A 1.0) lists its endpoints, the first one
 #: preferred: the card has no top-level ``url``.
-_INTERFACE_FIELD = "supportedInterfaces"
+_INTERFACE_FIELDS = ("supportedInterfaces", "supported_interfaces")
 
 
 def card_url(card: Dict[str, Any]) -> Optional[str]:
@@ -42,13 +42,15 @@ def card_url(card: Dict[str, Any]) -> Optional[str]:
     url = card.get("url")
     if isinstance(url, str) and url:
         return url
-    interfaces = card.get(_INTERFACE_FIELD)
-    if isinstance(interfaces, list) and interfaces:
-        first = interfaces[0]
-        if isinstance(first, dict):
-            url = first.get("url")
-            if isinstance(url, str) and url:
-                return url
+    for field in _INTERFACE_FIELDS:
+        interfaces = card.get(field)
+        if isinstance(interfaces, list) and interfaces:
+            first = interfaces[0]
+            if isinstance(first, dict):
+                url = first.get("url")
+                if isinstance(url, str) and url:
+                    return url
+            return None
     return None
 
 
@@ -199,7 +201,7 @@ _TENANT = re.compile(r"[A-Za-z0-9._~!$&'()*+,=-]+")
 
 def _folded(name: str) -> str:
     """A member's name as the loosest reader takes it: some do not look at
-    case, and some read ``_`` or ``-`` as nothing."""
+    case, and A2A readers take ``supported_interfaces`` too."""
     return name.casefold().replace("_", "").replace("-", "")
 
 
@@ -207,7 +209,7 @@ def card_addresses(card: Dict[str, Any]) -> List[CardAddress]:
     """Every address in the card where the agent may be called.
 
     Those are its ``url``, the ``url`` of each entry of ``supportedInterfaces``
-    and ``additionalInterfaces``, and the addresses in
+    and ``additionalInterfaces`` (in either spelling), and the addresses in
     members A2A does not define: text that starts as an address does (a scheme
     such as ``https://``, or ``//``), a host and a port, and any text in a
     member whose name ends in url, uri or endpoint. An interface that names no

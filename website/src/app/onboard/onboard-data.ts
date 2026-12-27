@@ -433,9 +433,9 @@ agent = create_agent(model, tools=tools)`,
     artifact: 'delegate.py',
     previewLanguage: 'python',
     preview: `import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -450,7 +450,7 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_roots=[company.did])
+ok, passport = vouch.verify(action, trusted_root=[company.did])
 print(ok, passport.iss == worker.did)   # True True`,
     eta: '10 minutes',
     afterWizard: true,

@@ -246,7 +246,7 @@ fn settings_are_checked_before_the_credential() {
     };
     wrong(json!({"own": me}));
     wrong(json!({"trusted": {me["did"].as_str().unwrap(): {"ed25519": me["ed25519PublicKey"]}}}));
-    wrong(json!({"trustedRoot": me["did"], "trustedRoots": [me["did"]]}));
+    wrong(json!({"trustedRoots": [me["did"]]}));
     wrong(json!({"trustedRoot": null}));
     wrong(json!({"checkStatus": "yes"}));
     wrong(json!({"can": ["documents", "everything"]}));

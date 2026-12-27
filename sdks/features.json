@@ -112,8 +112,8 @@
         "swift": "AgentIdentity.issueReplica(action:target:resource:options:)"
       },
       "also": [
-        "vouch.delegation.replica.*", "VouchAgent.IssueReplica", "VouchAgent.issueReplica",
-        "VouchAgent.issueReplica(action:target:resource:options:)", "Replica", "Replica.grant",
+        "vouch.delegation.replica.*", "AgentIdentity.IssueReplica", "AgentIdentity.issueReplica",
+        "AgentIdentity.issueReplica(action:target:resource:options:)", "Replica", "Replica.grant",
         "Replica.identity", "ReplicaOptions", "ReplicaOptions.credentialStatus",
         "ReplicaOptions.replica", "ReplicaOptions.validSeconds"
       ]
@@ -152,17 +152,16 @@
         "AgentIdentity.sign", "build_credential", "buildVouchCredential", "CheckLifetime",
         "checkValidSeconds", "credentials::*", "issuance::*", "issue_credential", "sign",
         "sign_intent", "Signer", "Signer.attach_hybrid_proof", "Signer.attachProof",
-        "Signer.attachProofHybrid", "Signer.AttachProofSet", "Signer.CheckSignOptions",
-        "Signer.DID", "Signer.from_keypair", "Signer.get_did", "Signer.get_public_key_jwk",
-        "Signer.get_public_key_multikey", "Signer.has_saved_mldsa44_key",
-        "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
+        "Signer.AttachProofSet", "Signer.CheckSignOptions", "Signer.DID", "Signer.from_keypair",
+        "Signer.get_did", "Signer.get_public_key_jwk", "Signer.get_public_key_multikey",
+        "Signer.has_saved_mldsa44_key", "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
         "Signer.mldsa44_verification_method_id", "Signer.public_key_mldsa44",
         "Signer.public_key_mldsa44_multikey", "Signer.public_key_slhdsa128",
         "Signer.public_key_slhdsa128_multikey", "Signer.PublicKeyEd25519",
-        "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_hybrid", "Signer.sign_json",
-        "Signer.sign_status_list", "Signer.SignBytes", "Signer.SignToken",
-        "Signer.slhdsa128_verification_method_id", "Signer.verification_method_id",
-        "vouch.signer.*", "VouchCredentials.Build", "AgentIdentity::sign_with"
+        "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_json", "Signer.sign_status_list",
+        "Signer.SignBytes", "Signer.SignToken", "Signer.slhdsa128_verification_method_id",
+        "Signer.verification_method_id", "vouch.signer.*", "VouchCredentials.Build",
+        "AgentIdentity::sign_with"
       ]
     },
     {
@@ -180,7 +179,7 @@
       },
       "also": [
         "callSpend", "checkAmount", "SignOptions", "AgentIdentity.SignOptions",
-        "VouchAgent.SignOptions", "VouchAgent.SignOptions.*"
+        "AgentIdentity.SignOptions.*"
       ]
     },
     {
@@ -204,8 +203,7 @@
         "isGrantIntent", "isReplicaGrant", "knownGrantKeys", "parentGrants", "parentProofBinding",
         "presentedChainProblem", "UncheckedGrant", "UncheckedGrant.String",
         "vouch.delegation.grants.*", "WithGrantRole", "AgentIdentity::delegate_with",
-        "DelegateOptions", "AgentIdentity.DelegateOptions", "VouchAgent.DelegateOptions",
-        "VouchAgent.DelegateOptions.*"
+        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*"
       ]
     },
     {
@@ -239,7 +237,7 @@
         "go": "signer.AgentIdentity.Call",
         "rust": "sdk::AgentIdentity::call",
         "cpp": "vouch::AgentIdentity::call",
-        "dotnet": "VouchAgent.CallAsync",
+        "dotnet": "AgentIdentity.CallAsync",
         "java": "AgentIdentity.call",
         "swift": "AgentIdentity.call(_:_:arguments:target:parentCredential:)"
       },
@@ -260,7 +258,7 @@
         "cpp": "vouch::build_proof",
         "dotnet": "Vouch.BuildProof",
         "java": "Vouch.buildProof",
-        "swift": "Vouch.sign(_:seed:verificationMethod:created:)"
+        "swift": "Vouch.attachProof(_:seed:verificationMethod:created:)"
       },
       "also": [
         "build_proof", "data_integrity::*", "hashData", "legacyProofDigest", "proof_json::*",
@@ -295,7 +293,7 @@
       "names": {
         "python": "vouch.verifier.verify",
         "typescript": "verify",
-        "go": "signer.WithTrustedRoots",
+        "go": "signer.WithTrustedRoot",
         "rust": "sdk::AgentIdentity::verify_with",
         "cpp": "vouch::AgentIdentity::verify",
         "dotnet": "AgentIdentity.VerifyWithOptions",
@@ -315,9 +313,8 @@
         "WithExpectedResource", "WithKeyResolver", "WithMaxDepth", "WithNow", "WithPublicKey",
         "WithRequirePostQuantum", "WithRequireSuites", "WithTrustedRootKeys", "TrustedRoot",
         "TrustedRoot.*", "AgentVerifyOptions", "AgentIdentity.VerifyWithOptions",
-        "VouchAgent.VerifyWithOptions", "AgentIdentity.verifyWithOptions",
-        "VouchAgent.verifyWithOptions", "AgentIdentity.AgentVerifyOptions",
-        "VouchAgent.AgentVerifyOptions", "VouchAgent.AgentVerifyOptions.*"
+        "AgentIdentity.verifyWithOptions", "AgentIdentity.AgentVerifyOptions",
+        "AgentIdentity.AgentVerifyOptions.*"
       ]
     },
     {
@@ -335,8 +332,7 @@
       },
       "also": [
         "check_structure_only", "CheckStructureOnly", "checkStructureOnly",
-        "AgentIdentity.CheckStructureOnly", "VouchAgent.CheckStructureOnly",
-        "AgentIdentity.checkStructureOnly", "VouchAgent.checkStructureOnly"
+        "AgentIdentity.CheckStructureOnly", "AgentIdentity.checkStructureOnly"
       ]
     },
     {
@@ -390,7 +386,7 @@
       "id": "replay.store",
       "what": "Remember which credentials were used, in a store you can share or replace.",
       "names": {
-        "python": "vouch.replay.MemoryNonceTracker",
+        "python": "vouch.replay.MemoryReplayStore",
         "typescript": "MemoryReplayStore",
         "go": "signer.MemoryReplayStore",
         "rust": "sdk::MemoryReplayStore",
@@ -401,29 +397,28 @@
       },
       "also": [
         "check_replay_window", "credentials::replay_key", "DefaultReplayStore",
-        "MemoryNonceTracker.check_and_mark", "MemoryNonceTracker.check_and_mark_sync",
-        "MemoryNonceTracker.cleanup_expired", "MemoryNonceTracker.is_used",
-        "MemoryNonceTracker.mark_used", "MemoryReplayStore.checkAndMark",
+        "MemoryReplayStore.check_and_mark", "MemoryReplayStore.check_and_mark_sync",
+        "MemoryReplayStore.cleanup_expired", "MemoryReplayStore.is_used",
+        "MemoryReplayStore.mark_used", "MemoryReplayStore.checkAndMark",
         "MemoryReplayStore.CheckAndMarkAt", "MemoryReplayStore.Len", "NewMemoryReplayStore",
-        "NonceEntry", "NonceTrackerFactory", "NonceTrackerFactory.create_memory",
-        "NonceTrackerInterface", "NonceTrackerInterface.check_and_mark",
-        "NonceTrackerInterface.check_and_mark_sync", "NonceTrackerInterface.cleanup_expired",
-        "NonceTrackerInterface.is_used", "NonceTrackerInterface.mark_used", "replay_expiry",
-        "replay_identity", "replay_key", "replay_store_for", "replayExpiryMs",
+        "NonceEntry", "NonceTrackerFactory", "NonceTrackerFactory.create_memory", "ReplayStore",
+        "ReplayStore.check_and_mark", "ReplayStore.check_and_mark_sync",
+        "ReplayStore.cleanup_expired", "ReplayStore.is_used", "ReplayStore.mark_used",
+        "replay_expiry", "replay_identity", "replay_key", "replay_store_for", "replayExpiryMs",
         "robotics_dtn::Replay::remembering", "vouch.profiles.governor.uses.ReplayStoreUseCounter",
         "vouch.profiles.governor.uses.ReplayStoreUseCounter.check_and_increment_sync",
         "vouch.verifier.default_replay_store", "vouch.verifier.replay_identity",
         "vouch.verifier.replay_window_too_long", "WithMaxReplayWindow", "WithoutReplayStore",
         "WithReplayStore", "AgentIdentity::replay_store", "MemoryReplayStore.size",
-        "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "ReplayStore",
-        "ReplayStore.check_and_mark", "MemoryReplayStore", "check_clock", "MemoryNonceTracker"
+        "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "MemoryReplayStore",
+        "check_clock"
       ]
     },
     {
       "id": "replay.redis",
       "what": "Remember used credentials in Redis, with the store that comes with the SDK.",
       "names": {
-        "python": "vouch.replay.RedisNonceTracker",
+        "python": "vouch.replay.RedisReplayStore",
         "typescript": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
         "go": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
         "rust": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
@@ -433,10 +428,10 @@
         "swift": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."}
       },
       "also": [
-        "NonceTrackerFactory.create_redis", "RedisNonceTracker.check_and_mark",
-        "RedisNonceTracker.check_and_mark_sync", "RedisNonceTracker.cleanup_expired",
-        "RedisNonceTracker.is_used", "RedisNonceTracker.mark_used", "RedisNonceTracker.ping",
-        "RedisNonceTracker"
+        "NonceTrackerFactory.create_redis", "RedisReplayStore.check_and_mark",
+        "RedisReplayStore.check_and_mark_sync", "RedisReplayStore.cleanup_expired",
+        "RedisReplayStore.is_used", "RedisReplayStore.mark_used", "RedisReplayStore.ping",
+        "RedisReplayStore"
       ]
     },
     {
@@ -642,12 +637,12 @@
         "MemoryRevocationStore", "MemoryRevocationStore.addRevocation",
         "MemoryRevocationStore.getRevocation", "MemoryRevocationStore.isRevoked",
         "MemoryRevocationStore.listRevocations", "MemoryRevocationStore.removeRevocation",
-        "RevocationUnavailable", "HTTPRevocationStore", "HTTPRevocationStore.IsRevoked",
-        "MemoryRevocationStore", "MemoryRevocationStore.AddRevocation",
-        "MemoryRevocationStore.GetRevocation", "MemoryRevocationStore.IsRevoked",
-        "MemoryRevocationStore.ListRevocations", "MemoryRevocationStore.RemoveRevocation",
-        "NewHTTPRevocationStore", "NewMemoryRevocationStore", "NewRevocationRegistry",
-        "RevocationRecord", "RevocationRecord.InEffect", "WithGuardRevocationRegistry",
+        "RevocationUnavailable", "HTTPRevocationStore.IsRevoked",
+        "MemoryRevocationStore.AddRevocation", "MemoryRevocationStore.GetRevocation",
+        "MemoryRevocationStore.IsRevoked", "MemoryRevocationStore.ListRevocations",
+        "MemoryRevocationStore.RemoveRevocation", "NewHTTPRevocationStore",
+        "NewMemoryRevocationStore", "NewRevocationRegistry", "RevocationRecord",
+        "RevocationRecord.InEffect", "WithGuardRevocationRegistry",
         "GuardOptions::revocation_registry", "RevocationRegistry::domain_lists",
         "RevocationRegistry::new", "Guard.Options.revocationRegistry",
         "RevocationRegistry.ListResponse", "RevocationRegistry.export_for_wellknown",
@@ -787,7 +782,7 @@
         "Rules.Err", "Rules.Guard", "Rules.MarshalJSON", "Rules.ToPolicy", "Rules.from_json",
         "Rules.issuers", "Rules.section", "Rules.target", "Rules.to_json", "Rules.trusted_root",
         "Rules.trusted_roots", "Rules::allow_with", "Rules::new", "WithID", "WithIssuers",
-        "WithSection", "WithTarget", "WithTier", "WithTrustedRoot", "WithTrustedRoots"
+        "WithSection", "WithTarget", "WithTier", "WithTrustedRoot"
       ]
     },
     {
@@ -1039,8 +1034,7 @@
         "HeartbeatSession.record_action", "HeartbeatSession.retry_request",
         "HeartbeatSession.set_authority_state", "HeartbeatSession.start_new_session",
         "HeartbeatSession.take_opening_resend", "StripHeartbeatSidecars",
-        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "Agent.heartbeat",
-        "Agent.start_heartbeats", "Agent.stop_heartbeats", "AgentIdentity.heartbeat",
+        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "AgentIdentity.heartbeat",
         "AgentIdentity.start_heartbeats", "AgentIdentity.stop_heartbeats"
       ]
     },
@@ -1328,14 +1322,13 @@
         "swift": "RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)"
       },
       "also": [
-        "buildAgentIdentity", "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
+        "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
         "registerRecognizedIssuer", "root_of_trust::*", "root_of_trust::rules_json",
         "root_of_trust::rules_json_text", "root_of_trust_rules", "vouch.identity.root_of_trust.*",
         "WalkRootOfTrust", "build_agent_identity_credential",
-        "root_of_trust.build_agent_identity", "root_of_trust.build_agent_identity_credential",
-        "root_of_trust.build_recognized_issuer", "root_of_trust.build_root_of_trust",
-        "root_of_trust.generate_did_key_identity", "RootOfTrust", "RootOfTrust.BuildOptions",
-        "RootOfTrust.ChainOptions"
+        "root_of_trust.build_agent_identity_credential", "root_of_trust.build_recognized_issuer",
+        "root_of_trust.build_root_of_trust", "root_of_trust.generate_did_key_identity",
+        "RootOfTrust", "RootOfTrust.BuildOptions", "RootOfTrust.ChainOptions"
       ]
     },
     {
@@ -1399,8 +1392,8 @@
         "ed25519", "Ed25519FromDIDKey", "ed25519KeyFromDocument", "IsDIDKey", "keys::*",
         "mldsa44KeyFromDocument", "parseDidWeb", "publishesMlDsa44Key", "resolveDidWebDocument",
         "verification_method::*", "vouch.did.key.*", "vouch.did.web.*", "WithoutPinnedDidKey",
-        "VouchAgent.PublicKeyForIssuer", "VouchAgent.publicKeyForIssuer", "didKey",
-        "ed25519_public_from_did_key", "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
+        "AgentIdentity.publicKeyForIssuer", "didKey", "ed25519_public_from_did_key",
+        "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
       ]
     },
     {
@@ -1517,10 +1510,10 @@
         "typescript": "mintRobotIdentity",
         "go": "robotics.MintRobotIdentity",
         "rust": "robotics::mint_robot_identity",
-        "cpp": "vouch::robotics::mint_identity",
-        "dotnet": "VouchRobotics.MintIdentity",
-        "java": "VouchRobotics.mintIdentity",
-        "swift": "VouchRobotics.mintIdentity(robotSeed:paramsJson:)"
+        "cpp": "vouch::robotics::mint_robot_identity",
+        "dotnet": "VouchRobotics.MintRobotIdentity",
+        "java": "VouchRobotics.mintRobotIdentity",
+        "swift": "VouchRobotics.mintRobotIdentity(robotSeed:paramsJson:)"
       },
       "also": [
         "robotics*::*", "robotics.*", "robotics.NewTrustPolicy", "robotics.TrustPolicy",

@@ -964,12 +964,8 @@ fn unsigned_link(did: &str, link: &NewLink) -> Result<Value> {
 // ---------------------------------------------------------------------------
 
 /// The trusted starting points: `rootIssuer`, and `trustedRoot` (one DID or
-/// domain, or a list). `trustedRoots` is the same as `trustedRoot`; giving
-/// both is refused. Each is made a DID ([`crate::did_web::normalize_root`]).
+/// domain, or a list). Each is made a DID ([`crate::did_web::normalize_root`]).
 fn trusted_starts(request: &Map<String, Value>) -> Result<Vec<String>> {
-    if request.contains_key("trustedRoot") && request.contains_key("trustedRoots") {
-        return Err(refused("give trustedRoot or trustedRoots, not both"));
-    }
     let mut names: Vec<&str> = Vec::new();
     match request.get("rootIssuer") {
         None | Some(Value::Null) => {}
@@ -977,10 +973,7 @@ fn trusted_starts(request: &Map<String, Value>) -> Result<Vec<String>> {
         Some(_) => return Err(refused("rootIssuer must be a DID")),
     }
     let not_roots = || refused("trustedRoot must be a DID or domain name, or a list of them");
-    match request
-        .get("trustedRoot")
-        .or_else(|| request.get("trustedRoots"))
-    {
+    match request.get("trustedRoot") {
         None | Some(Value::Null) => {}
         Some(Value::String(s)) => names.push(s),
         Some(Value::Array(items)) => {
@@ -1063,7 +1056,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"chain": [text], "context": text, "now", "clockSkewSeconds"?,
-/// "rootIssuer"?, "trustedRoot"? (or "trustedRoots"), "maxCaveats"?,
+/// "rootIssuer"?, "trustedRoot"?, "maxCaveats"?,
 /// "answers"?: {"keys"?: {did: key}, "revoked"?: {id: bool}}}` to
 /// `{"ok", "reason"}`, or to `{"ask": {"keys": [did], "revoked": [id]}}`
 /// when the host must look something up first. The host adds what it found to
@@ -1083,7 +1076,6 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
             "clockSkewSeconds",
             "rootIssuer",
             "trustedRoot",
-            "trustedRoots",
             "maxCaveats",
             "answers",
         ],

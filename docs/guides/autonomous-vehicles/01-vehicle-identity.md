@@ -38,7 +38,7 @@ from vouch.profiles.robotics import (
     ACTION_ISSUE_ROBOT_IDENTITY,
     SoftwareRootOfTrust,
     build_passport,
-    build_robot_identity,
+    build_robot_identity_credential,
     encode_passport,
     mint_robot_identity,
     verify_passport,
@@ -80,7 +80,7 @@ print(
 
 ```python
 # The manufacturer vouches for this car, its key and its secure element.
-maker_cred = build_robot_identity(
+maker_cred = build_robot_identity_credential(
     maker,
     robot_did=car.did,
     hardware_key_multibase=car.get_public_key_multikey(),

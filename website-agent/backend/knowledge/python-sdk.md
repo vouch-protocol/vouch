@@ -2,7 +2,7 @@
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 46 names most programs need (`AgentIdentity` (new in 4.5.0; on 4.4.1 use `Agent`), `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 46 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -65,7 +65,7 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
+For everyday use, `AgentIdentity` keeps the identity for you.:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
 - `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
@@ -106,7 +106,7 @@ signed = signer.sign(
 
 ## Post-quantum issuance
 
-Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
+Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key.
 
 ```python
 keys_pq = generate_identity("agent.example.com", post_quantum=True)
@@ -131,11 +131,11 @@ ok, passport = vouch.verify(
 )
 ```
 
-An `Agent` signs with the post-quantum key its identity holds, so every run signs
+An `AgentIdentity` signs with the post-quantum key its identity holds, so every run signs
 with the same key:
 
 ```python
-agent = Agent()
+agent = AgentIdentity()
 signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
 agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second post-quantum key, same DID
 signed = agent.sign_post_quantum(
@@ -147,15 +147,15 @@ ok, passport = agent.verify(signed, require_post_quantum=True)
 
 `agent.verify(...)` checks what the agent signed itself, and takes
 `mldsa44_public_key=`, `slhdsa128_public_key=`, `require_post_quantum=` and
-`require_suites=` for what others signed. A new `Agent` holds its post-quantum key
+`require_suites=` for what others signed. A new `AgentIdentity` holds its post-quantum key
 from the start, and saves it with the identity. An identity loaded without one gets
 one with `agent.add_post_quantum_key()`, which saves it where the identity is saved
-and keeps its DID. `Agent.from_backend(did, public_key, sign)` is an identity whose
+and keeps its DID. `AgentIdentity.from_backend(did, public_key, sign)` is an identity whose
 Ed25519 key stays in a cloud key service or a hardware key: `sign` gets the bytes and
-gives back the signature, and each credential is checked against `public_key`. In the Windows Credential Manager a new `Agent` is saved with its
+gives back the signature, and each credential is checked against `public_key`. In the Windows Credential Manager a new `AgentIdentity` is saved with its
 Ed25519 key alone, since one entry there holds about 2.5 KB; set
 `VOUCH_KEY_PASSPHRASE` to save it in an encrypted key file with both keys. A governed
-worker can be an `Agent`: its governed calls carry the Ed25519 signature.
+worker can be an `AgentIdentity`: its governed calls carry the Ed25519 signature.
 
 ## Verification
 
@@ -183,9 +183,9 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_root=` (new in 4.5.0; on 4.4.1 use `trusted_roots=`), or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_root=`, or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
-  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`). The earlier name, `RedisNonceTracker`, still works.
+  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))`.
   - Turn it off for one check with `replay_store=False`.
   - Single use covers credentials valid for 12 hours or less. A longer-lived one, such as a badge, is meant to be shown many times and isn't remembered (`max_replay_window=` moves that line).
 
@@ -434,7 +434,6 @@ You can put a spending cap in a grant, and every call under it must state its am
 - The signing wrappers take `amount=`: the name of the argument that holds the amount, or a function of the arguments. It's signed as `intent.amount`. An argument the call leaves out counts with the function's own default. A decorator that fills in the amount from inside its body can't be seen, so let the call pass it.
 - Under a capped grant, a call that states no amount, or one over the cap, doesn't run.
 
-(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 tools = vouch.sign_tools([charge], signer=agent, parent_credential=grant,

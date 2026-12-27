@@ -163,7 +163,7 @@ pip install "vouch-protocol[langchain,mcp]"
 - guard adapters `vouch.guard` के अंतर्गत
 - फ़्रेमवर्क `vouch.integrations` के अंतर्गत
 
-`import vouch` इनमें से कुछ भी लोड नहीं करता, इसलिए पैकेज छोटा और तेज़ रहता है। ज़्यादातर प्रोग्रामों को जिन नामों की ज़रूरत होती है, उन्हें आप सीधे `vouch` से import कर सकते हैं: `Agent`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` और कुछ और भी। बाकी किसी भी चीज़ को उसके मॉड्यूल से import करें, जैसे `from vouch.crypto import jcs`।
+`import vouch` इनमें से कुछ भी लोड नहीं करता, इसलिए पैकेज छोटा और तेज़ रहता है। ज़्यादातर प्रोग्रामों को जिन नामों की ज़रूरत होती है, उन्हें आप सीधे `vouch` से import कर सकते हैं: `AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` और कुछ और भी। बाकी किसी भी चीज़ को उसके मॉड्यूल से import करें, जैसे `from vouch.crypto import jcs`।
 
 जो framework पैकेज पहले अलग से इंस्टॉल होते थे, वे अब उन्हीं नामों के extras हैं। MCP signer `pip install vouch-mcp-signer` है, जो `pip install "vouch-protocol[mcp-signer]"` जैसा ही है।
 

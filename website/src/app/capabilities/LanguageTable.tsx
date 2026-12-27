@@ -41,7 +41,7 @@ export default function LanguageTable() {
         Every feature, and the languages it works in today. The SDKs run one shared core, so a feature gives the same
         answer in each of them. The name to use in each language is in the{' '}
         <Link href="/help/#shared-names" className="text-burgundy no-underline border-b border-burgundy">
-          list of shared names
+          list of names
         </Link>
         .
       </p>

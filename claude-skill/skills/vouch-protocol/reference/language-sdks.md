@@ -207,10 +207,9 @@ per-capability API and worked examples.
 
 ## Verifying in the native wrappers
 
-`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in (new in 4.5.0; on 4.4.1 use `Agent::verify`)
-C++) checks a credential. The decision is made on the Rust core.
+`AgentIdentity.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in C++) checks a credential. The decision is made on the Rust core.
 
-`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). Every language has the name `AgentIdentity`: `vouch::AgentIdentity` in C++ (the same type as `vouch::Agent`), `sdk::AgentIdentity` in Rust, `signer.NewAgentIdentity` in Go, and `AgentIdentity` in .NET, Java and Swift. In .NET and Java it is a small class on top of `VouchAgent`, and in Swift another name for `VouchAgent`, so `VouchAgent` keeps working there.
+Every language has the name `AgentIdentity`: `vouch::AgentIdentity` in C++, `sdk::AgentIdentity` in Rust, `signer.NewAgentIdentity` in Go, and `AgentIdentity` in Python, TypeScript, .NET, Java and Swift.
 
 It accepts the agent's own credentials and those of issuers it trusts. You name
 those issuers with `Trust(did, publicKey)` (`trust` on the JVM,
@@ -258,49 +257,39 @@ build would fail.
 
 ## One name in every language
 
-Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots` and `trustedRoots`), but it is the same word.
+Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript), but it is the same word.
 
-The earlier names keep working. They give the same answer as the new ones, for a good credential and for a bad one. Nothing about the credentials changes: the same bytes, the same checks, the same reasons. You can move to the new names whenever it suits you.
+### Trusted roots
 
-The new names in the tables here are new in 4.5.0 (TypeScript: the next release). On 4.4.1 (SDK 5.4.1) use the name after "was". For `vouch.CredentialPassport`, import it from `vouch.verifier`.
+An empty list trusts nobody. `trusted_root=[]` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-### Three rules for every pair
+The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both.
 
-- **Old and new give the same answer.** A call with the earlier name and a call with the new name accept and refuse the same credentials.
-- **Give one of them, not both.** A call that gets both names is refused before anything is checked: a `TypeError` in Python and TypeScript. In Go, `VerifyWith` returns an error, and the fleet check and the identity chain check answer with OK false and the message as the reason. The message says which two names it got, for example "name the trusted root once, as trusted_root or trusted_roots, not both". In C++, .NET, Java and Swift the two names sit on different calls, so you cannot give both. One small case: `hybrid` set to false counts as left out, in Python and TypeScript, so `post_quantum=True, hybrid=False` is fine.
-- **An empty list trusts nobody.** `trusted_root=[]` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
-
-One place takes two names on purpose: the identity chain check (`verify_identity_chain`). There `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both.
-
-### The shared names
-
-"was" gives the earlier name, which still works.
+### The names
 
 | What it is | Python | TypeScript | Go | C++, .NET, Java, Swift |
 |---|---|---|---|---|
-| Who may start a chain of grants, in verify | `trusted_root` (was `trusted_roots`) | `trustedRoot` (was `trustedRoots`) | `WithTrustedRoot` (was `WithTrustedRoots`) | the `trustedRoot` option of `verifyWithKeys` (C++ `trusted_root`, .NET `TrustedRoot`; Swift was `trustedRoots`) |
-| Who may issue the first credential, in the fleet check | `trusted_root` (was `trusted_roots`) | `trustedRoot` (was `trustedRoots`) | `TrustedRoot` (was `TrustedRoots`) | .NET `VerifyDelegatedChainOptions.TrustedRoot`, Swift `trustedRoot:` (was `trustedRoots:`); Java and C++ pass it by position |
-| Keys you already hold, in the identity chain check | `pinned_keys` (was `trusted_roots`) | `pinnedKeys` (was `trustedRoots`) | `PinnedKeys` (was `TrustedRoots`) | none |
-| Build a credential that says who an agent is | `build_agent_identity_credential` (was `build_agent_identity`) | `buildAgentIdentityCredential` (was `buildAgentIdentity`) | `BuildAgentIdentityCredential` (was `BuildAgentIdentity`) | none; the Rust core has `build_agent_identity_credential` |
+| Who may start a chain of grants, in verify | `trusted_root` | `trustedRoot` | `WithTrustedRoot` | the `trustedRoot` option of `verifyWithKeys` (C++ `trusted_root`, .NET `TrustedRoot`) |
+| Who may issue the first credential, in the fleet check | `trusted_root` | `trustedRoot` | `TrustedRoot` | .NET `VerifyDelegatedChainOptions.TrustedRoot`, Swift `trustedRoot:`; Java and C++ pass it by position |
+| Keys you already hold, in the identity chain check | `pinned_keys` | `pinnedKeys` | `PinnedKeys` | none |
+| Build a credential that says who an agent is | `build_agent_identity_credential` | `buildAgentIdentityCredential` | `BuildAgentIdentityCredential` | none; the Rust core has `build_agent_identity_credential` |
 | What verify tells you about an accepted credential | `vouch.CredentialPassport` (new at the top level) | `CredentialPassport` | `CredentialPassport` | none |
-| Sign an intent with post-quantum signatures too | `sign_post_quantum` (was `sign_hybrid`) | `signPostQuantum` (was `signHybrid`) | `SignPostQuantum` (was `SignHybrid`) | none |
-| Add those signatures to a finished credential | `attach_proof_set` (was `attach_hybrid_proof`) | `attachProofSet` (was `attachProofHybrid`) | `AttachProofSet` | none |
-| Which post-quantum signatures to make | `post_quantum_suites` (was `suites`) | `postQuantumSuites` | `PostQuantumSuites` | none |
-| Ask a helper for post-quantum signatures | `post_quantum` (was `hybrid` on the sidecar client, `sign_agent_card`, `sign_model` and `sign_safetensors`) | `postQuantum` (was `hybrid` on the sidecar client) | none | none |
-| Verify with keys you hold | `verify` with `public_key=` | `verify` with a key | `VerifyWith` with `WithPublicKey` | `verifyWithKeys(credential, options)` (C++ `verify_with_keys`, .NET `VerifyWithKeys`); the earlier forms take their inputs in order: `VerifyWithKeys`, `VerifyWithRoots`, `VerifyWithRootKeys` |
-| The grant you sign under | `parent_credential` (was `parent`) | `parentCredential` (was `parent` in the AI SDK helper) | none | none |
-| Memory of used credentials | `MemoryReplayStore`, `RedisReplayStore`, `ReplayStore`, `ReplayStoreError`, `ReplayStoreFullError` (were `MemoryNonceTracker`, `RedisNonceTracker`, `NonceTrackerInterface`, `NonceStoreError`, `NonceStoreFullError`) | `MemoryReplayStore`, `ReplayStore`, `ReplayStoreError` | `MemoryReplayStore`, `ReplayStore` | none |
-| The answer of verify | `valid`, `reason` | `valid`, `reason` (were `isValid`, `error`); the type `VerifyOutcome` (was `CredentialVerificationResult`) | `Valid`, `Reason` | none |
-| How long to wait for the sidecar | `timeout_seconds` (was `timeout`, also in seconds) | `timeoutSeconds` (was `timeout`, in milliseconds) | none | none |
-| Make an SLH-DSA key pair | `generate_slhdsa128_keypair` | `generateSLHDSA128KeyPair` | `GenerateSLHDSA128KeyPair` | `generateSlhdsa128` (C++ `generate_slhdsa128`, .NET `GenerateSlhdsa128`; was `slhdsa128Generate`) |
-| Add one signature to a finished credential | `build_proof` returns the proof | `attachProof` | `AttachProof` | `attachProof` (C++ `attach_proof`, .NET `AttachProof`; was `Vouch.sign`) |
-| Options of a proof set | none | `BuildProofSetOptions` | `BuildProofSetOptions` (was `BuildDualProofOptions`) | none |
-| Error from the core | none | none | none | Swift `VouchError` (was `CoreError`); C++ `VouchError` |
+| Sign an intent with post-quantum signatures too | `sign_post_quantum` | `signPostQuantum` | `SignPostQuantum` | none |
+| Add those signatures to a finished credential | `attach_proof_set` | `attachProofSet` | `AttachProofSet` | none |
+| Which post-quantum signatures to make | `post_quantum_suites` | `postQuantumSuites` | `PostQuantumSuites` | none |
+| Ask a helper for post-quantum signatures | `post_quantum` | `postQuantum` | none | none |
+| Verify with keys you hold | `verify` with `public_key=` | `verify` with a key | `VerifyWith` with `WithPublicKey` | `verifyWithKeys(credential, options)` (C++ `verify_with_keys`, .NET `VerifyWithKeys`) |
+| The grant you sign under | `parent_credential` | `parentCredential` | none | none |
+| Memory of used credentials | `MemoryReplayStore`, `RedisReplayStore`, `ReplayStore`, `ReplayStoreError`, `ReplayStoreFullError` | `MemoryReplayStore`, `ReplayStore`, `ReplayStoreError` | `MemoryReplayStore`, `ReplayStore` | none |
+| The answer of verify | `valid`, `reason` | `valid`, `reason`; the type `VerifyOutcome` | `Valid`, `Reason` | none |
+| How long to wait for the sidecar | `timeout_seconds` | `timeoutSeconds` | none | none |
+| Make an SLH-DSA key pair | `generate_slhdsa128_keypair` | `generateSLHDSA128KeyPair` | `GenerateSLHDSA128KeyPair` | `generateSlhdsa128` (C++ `generate_slhdsa128`, .NET `GenerateSlhdsa128`) |
+| Add one signature to a finished credential | `build_proof` returns the proof | `attachProof` | `AttachProof` | `attachProof` (C++ `attach_proof`, .NET `AttachProof`) |
+| Options of a proof set | none | `BuildProofSetOptions` | `BuildProofSetOptions` | none |
+| Error from the core | none | none | none | Swift `VouchError`; C++ `VouchError` |
 | Version of the TypeScript SDK | none | `VERSION` now says the package's own version | none | none |
 
-`timeoutSeconds` is seconds in both languages. The earlier `timeout` keeps its own unit, so code that uses it does not change.
-
-In TypeScript, `valid` and `reason` read `isValid` and `error`, and they are left out when a result is copied. A spread copy, a JSON round trip or `structuredClone` keeps `isValid` and `error` only. So accept a credential only when `valid === true` (or `isValid === true`). Anything else means refused, and that includes `valid` being missing on a copy.
+`timeoutSeconds` is seconds in both languages.
 
 In the fleet check, a trusted root named by its DID alone works only for a did:key, because a did:key carries its own key. Give any other root's key in the map, for example `{"did:web:yourcompany.com": key}`. You can name a root by its DID alone in Python, TypeScript, .NET and Swift. All four answer the same way: a did:web root with no key, a did:key whose key does not read back, or text that is not a DID at all, is refused with "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold". A value that is not text, a list or a map, such as a number, raises a TypeError in Python and TypeScript. In both, a set of DIDs works the same as a list. In Go, Java and C++ the fleet check takes the map of keys only.
 

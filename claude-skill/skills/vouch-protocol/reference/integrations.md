@@ -76,13 +76,13 @@ When no identity is saved at all and you're at a terminal, the first signed call
 
 Refusing is the default. Calls that can't be signed can run unsigned on a computer whose admin account turned that on. Only your computer's admin account can turn it on: `vouch unsigned run` prints the one line to run with `sudo`. Such a call then runs with no credential and one warning in the log for each kind of reason, such as no identity saved or a signer that fails. A call under a grant, or one refused for its own arguments (such as a path with a `..` part or an amount below zero), is still refused. `vouch unsigned refuse` prints the line that turns it back, and `vouch unsigned` prints which one is on. No code argument and no environment variable turns it on. The choice is a file only the admin account can write, named after your user in `/etc/vouch/unsigned-calls`. The question and `vouch unsigned` apply to the Python helpers; the TypeScript helpers always refuse.
 
-With `parent=grant` (a delegation grant from someone above you):
+With `parent_credential=grant` (a delegation grant from someone above you):
 
 - A call outside the grant doesn't run. It raises `SigningRefusedError`.
 - Each call is signed for its own arguments, never for the whole grant.
 - Name what a call acts on with a template such as `resource="invoices/{invoice_id}"`.
-- Without a `resource=`, `sign_tools(parent=...)` raises `SigningRefusedError`. That's because the call's resource then defaults to its first argument, which doesn't sit under the grant's resource.
-- `VOUCH_GRANT=grant.json` in the agent's environment does the same as `parent=`, with no change to the code.
+- Without a `resource=`, `sign_tools(parent_credential=...)` raises `SigningRefusedError`. That's because the call's resource then defaults to its first argument, which doesn't sit under the grant's resource.
+- `VOUCH_GRANT=grant.json` in the agent's environment does the same as `parent_credential=`, with no change to the code.
 
 Inside `create_agent`, a refused call raises `SigningRefusedError` out of `agent.invoke` and `agent.ainvoke`. It isn't handed back to the model as a tool error, so catch it around the invoke call.
 
@@ -307,7 +307,7 @@ What every one of them does on a call:
    - The action is the tool's name.
    - The target is the one you give, else the granted target, else `<framework>:tool` (for example `strands:tool`, `mastra:tool`).
    - The resource is the one you give, else the JCS form of the call's arguments, which is what a guard compares by default.
-2. Under a grant (`parent=`), signs the call as a link of the grant's chain. So the grant can only narrow what the agent may do.
+2. Under a grant (`parent_credential=`), signs the call as a link of the grant's chain. So the grant can only narrow what the agent may do.
 3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with `Refused by Vouch Protocol, so the tool did not run:`. Pass `on_refused="raise"` to raise `SigningRefusedError` instead. In TypeScript, the AI SDK wrapper's `onRefused: 'throw'` throws `AiSdkSigningRefused`.
 
 A function you signed yourself with `@signed`, passed in with no settings of its own, is left as it is. It signs, or refuses, each call itself. Its refusal is an error from inside the tool, so the framework reports it like any tool error, and Pydantic AI stops the run. `on_refused` doesn't apply to it.
@@ -323,7 +323,7 @@ Anything a wrapper doesn't know how to sign is refused with `TypeError` when you
 
 Every wrapper takes the same options:
 
-- `signer`, `parent`,
+- `signer`, `parent_credential`,
 - `action` (a name, or a function of the tool's name),
 - `target` and `resource` (a string, a template such as `"calendar:{user}/{day}"` filled from the arguments, or a function),
 - `amount` (the argument that holds what a call spends),
@@ -339,7 +339,7 @@ from vouch.integrations.strands import sign_tools
 
 grant = vouch.delegate(action="read_day", target="calendar",
                        resource="calendar:alice", to=agent_did, signer=person)
-tools = sign_tools([read_day], parent=grant, resource="calendar:{user}/{day}")
+tools = sign_tools([read_day], parent_credential=grant, resource="calendar:{user}/{day}")
 ```
 
 Framework notes:
@@ -363,7 +363,6 @@ Offline examples for each are `examples/05_integrations/11_agent_framework.py` t
 
 Verification is one line too. It's the other half of `sign_tools`.
 
-(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 
 ```python
 import vouch
@@ -432,7 +431,6 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 ### Guard a plain function
 
-(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 import json
@@ -465,7 +463,7 @@ except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
 - The credential comes in the `credential` keyword.
@@ -545,7 +543,6 @@ A person or supervisor (the principal) grants an agent narrow authority. Every a
 
 The protocol makes sure a worker can only narrow the authority, never widen it. A call outside the grant doesn't run: it raises `SigningRefusedError`.
 
-(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 import vouch
@@ -562,7 +559,7 @@ agent.tools = vouch.sign_tools(
 )
 ```
 
-`parent_credential=` (earlier name `parent=`) also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
+`parent_credential=` also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
 
 ## Policy rules: action, target, resource
 
@@ -754,7 +751,7 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 In Python, one line signs a call and sends it:
 
-(new in 4.5.0: `AgentIdentity` and `call`; on 4.4.1 use `Agent`, and there is no `call`)
+(`call` is new in 4.5.0.)
 
 ```python
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
@@ -1053,9 +1050,9 @@ Each of these checks something specific. For each one, here's whom you trust and
 
 - `amount=` signs what each call spends (`intent.amount`). It's on `vouch.signed`, `vouch.sign_tools`, the LangChain, LangGraph, CrewAI and AutoGen wrappers, the OpenAI wrappers, the Google ADK `VouchIntegrator` and `SignEachCall`. Under a grant with `policy.maxSpend`, a call must state its amount, and a call over the cap doesn't run.
 - OpenAI: `signed_tool` and `sign_tools` take `target` and `resource` as a string, a template filled from the call's arguments (such as `calendar:{user}/{day}`) or a function. Under a grant, the target defaults to the granted target. A `FunctionTool` call that can't be signed answers the model with the refusal.
-- Google ADK: `VouchIntegrator` takes `parent`, `resource`, `target`, `amount` and `valid_seconds`. It doesn't run a tool unsigned on its own: a call that can't be signed raises `SigningRefusedError`. Cloud Logging is off unless you pass `enable_cloud_logging=True`.
+- Google ADK: `VouchIntegrator` takes `parent_credential`, `resource`, `target`, `amount` and `valid_seconds`. It doesn't run a tool unsigned on its own: a call that can't be signed raises `SigningRefusedError`. Cloud Logging is off unless you pass `enable_cloud_logging=True`.
 - TypeScript: `signAiSdkTools` for the Vercel AI SDK and `signMastraTools` for Mastra (see the TypeScript SDK reference).
-- Agent Framework, Pydantic AI, Strands, LlamaIndex and the Claude Agent SDK take `amount=`, `parent=`, `target=` and `resource=` the same way, and don't run a tool unsigned on their own.
+- Agent Framework, Pydantic AI, Strands, LlamaIndex and the Claude Agent SDK take `amount=`, `parent_credential=`, `target=` and `resource=` the same way, and don't run a tool unsigned on their own.
 
 ## Goose
 
@@ -1111,7 +1108,7 @@ const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'c
 
 `call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in the next release, in every language.
 
-Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `VouchAgent.CallAsync`, Java and Swift `AgentIdentity.call`.
+Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `AgentIdentity.CallAsync`, Java and Swift `AgentIdentity.call`.
 
 ## What a guarded server says to sign
 

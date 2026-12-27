@@ -192,8 +192,7 @@ def test_card_url_reads_both_card_shapes():
 
     assert card_url(_helper_card()) == HELPER_URL
     assert card_url(_helper_card(one_x=True)) == HELPER_URL
-    assert card_url({"supportedInterfaces": [{"url": HELPER_URL}]}) == HELPER_URL
-    assert card_url({"supported_interfaces": [{"url": HELPER_URL}]}) is None
+    assert card_url({"supported_interfaces": [{"url": HELPER_URL}]}) == HELPER_URL
     assert card_url({"name": "x", "supportedInterfaces": []}) is None
     assert card_url({"name": "x", "supportedInterfaces": [{"url": 5}]}) is None
     assert card_url({"url": ""}) is None

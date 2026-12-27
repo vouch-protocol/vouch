@@ -54,7 +54,6 @@ A worker that tries to sign for a resource outside its grant (here, `orders/HC-0
 
 The same flow in one Python file, with three in-memory identities:
 
-(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 import vouch
@@ -79,7 +78,7 @@ ok, passport = vouch.verify(action, trusted_root=[company.did])
 print(ok, passport.iss == worker.did)   # True True
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
 
@@ -154,7 +153,7 @@ Chains built the older nested way (a grant that embeds its own chain) still veri
 
 ## Construction (one line)
 
-The one-line path uses `vouch.delegate` on the principal side and a `parent_credential=` argument on the agent side (its earlier name, `parent=`, still works). The agent's tools are then chained under the grant automatically.
+The one-line path uses `vouch.delegate` on the principal side and a `parent_credential=` argument on the agent side. The agent's tools are then chained under the grant automatically.
 
 The protocol makes sure each link can only narrow the authority, never widen it. Name the delegate with `to=` (its DID). A child credential can only be issued by the delegate the grant names.
 
@@ -184,7 +183,7 @@ VOUCH_GRANT=grant.json python3 agent.py
 
 Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
 
-- Each tool says what a call acts on, as it does under `parent=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
+- Each tool says what a call acts on, as it does under `parent_credential=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
 - It works with every wrapper that signs a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it, and so do the helpers that sign a model or an agent card.
 - The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
 - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
@@ -344,7 +343,7 @@ vouch verify credential.json
 Where the trusted roots come from:
 
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
-- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0, and in the next TypeScript release); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot`), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
@@ -503,7 +502,7 @@ Set `validUntil` on the delegation link to the expiry you want. Even if the agen
 ### Single-use delegation
 Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
 
-If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`)).
+If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore`).
 
 ## End every grant an agent holds, at once (grant epochs)
 

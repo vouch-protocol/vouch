@@ -52,12 +52,12 @@ final class FeatureNamesTests: XCTestCase {
         _ = SpiffeBindings.self
         _ = StatusList.self
         _ = TransportManager.self
+        _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
-        _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)
         _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
         _ = Vouch.verifyDidWebvhLog(_:)

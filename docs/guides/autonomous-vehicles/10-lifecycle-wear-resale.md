@@ -38,18 +38,18 @@ from vouch.profiles.robotics import (
     SoftwareRootOfTrust,
     attenuate_for_wear,
     attenuates,
-    build_custody_head,
+    build_ownership_head,
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
     build_wear_attestation,
-    is_pq,
+    is_post_quantum,
     mint_robot_identity,
-    sign_pq,
-    verify_custody_chain,
+    sign_robot_post_quantum,
+    verify_ownership_chain,
     verify_decommission,
     verify_key_history,
-    verify_pq,
+    verify_robot_post_quantum,
     verify_robot_credential,
     verify_wear_chain,
 )
@@ -99,7 +99,7 @@ ok, _ = verify_wear_chain([w1, w2], car_key, challenge="buyer-check-4821")
 print("   history cut before the newest reading:", ok)
 ```
 
-**2. Pass ownership along.** `verify_custody_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. Then it checks the car's own custody head: it must name the last sale and its buyer, be fresh, and carry the verifier's challenge. Only then does it name a current owner. To audit past sales alone, pass `history_only=True`; the result then names no current owner.
+**2. Pass ownership along.** `verify_ownership_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. Then it checks the car's own custody head: it must name the last sale and its buyer, be fresh, and carry the verifier's challenge. Only then does it name a current owner. To audit past sales alone, pass `history_only=True`; the result then names no current owner.
 
 ```python
 # 2. Ownership: fleet -> leasing company -> private buyer. Each sale is
@@ -111,10 +111,10 @@ t2 = build_ownership_transfer(
     lessor, robot_did=car.did, to_owner=buyer.did, prev_transfer_id=t1["id"]
 )
 owner_keys = {s.did: s.get_public_key_multikey() for s in (fleet, lessor, buyer)}
-head = build_custody_head(
+head = build_ownership_head(
     car, robot_did=car.did, owner=buyer.did, head_transfer_id=t2["id"], challenge="reg-77"
 )
-ok, owner = verify_custody_chain(
+ok, owner = verify_ownership_chain(
     [t1, t2],
     owner_keys,
     robot_did=car.did,
@@ -123,7 +123,7 @@ ok, owner = verify_custody_chain(
     challenge="reg-77",
 )
 print("2. ownership verifies:", ok, "| the car confirms the buyer owns it:", owner == buyer.did)
-ok, _ = verify_custody_chain(
+ok, _ = verify_ownership_chain(
     [t1],
     owner_keys,
     robot_did=car.did,
@@ -141,7 +141,7 @@ t_fake = build_ownership_transfer(
     prev_transfer_id=t1["id"],
 )
 keys_with_scammer = dict(owner_keys, **{scammer.did: scammer.get_public_key_multikey()})
-ok, _ = verify_custody_chain(
+ok, _ = verify_ownership_chain(
     [t1, t_fake],
     keys_with_scammer,
     robot_did=car.did,
@@ -201,7 +201,7 @@ ok, _ = verify_decommission(
 print("   from a facility the verifier does not recognise:", ok)
 ```
 
-**5. Make long-lived records last.** `sign_pq` adds an ML-DSA-44 proof next to the Ed25519 proof. `verify_pq` requires both. `verify_robot_credential` accepts a classical credential or the proof set, so a fleet can move over gradually, and `migrate_to_pq` re-signs credentials already in the field.
+**5. Make long-lived records last.** `sign_robot_post_quantum` adds an ML-DSA-44 proof next to the Ed25519 proof. `verify_robot_post_quantum` requires both. `verify_robot_credential` accepts a classical credential or the proof set, so a fleet can move over gradually, and `migrate_to_post_quantum` re-signs credentials already in the field.
 
 ```python
 # 5. A 15-year credential carries an Ed25519 proof and an ML-DSA-44 proof.
@@ -212,13 +212,13 @@ identity = mint_robot_identity(
     model="RT-1",
     serial="VIN-EXAMPLE-0001",
 )
-pq_identity = sign_pq(copy.deepcopy(identity), car)
+pq_identity = sign_robot_post_quantum(copy.deepcopy(identity), car)
 ml_key = car.public_key_mldsa44()
 print(
     "5. carries a post-quantum proof:",
-    is_pq(pq_identity),
+    is_post_quantum(pq_identity),
     "| both proofs verify:",
-    verify_pq(pq_identity, car.get_public_key_multikey(), ml_key),
+    verify_robot_post_quantum(pq_identity, car.get_public_key_multikey(), ml_key),
 )
 print(
     "   older classical credential still verifies:",
@@ -228,7 +228,7 @@ tampered = copy.deepcopy(pq_identity)
 tampered["credentialSubject"]["serial"] = "VIN-CLONED"
 print(
     "   post-quantum credential with an edited serial:",
-    verify_pq(tampered, car.get_public_key_multikey(), ml_key),
+    verify_robot_post_quantum(tampered, car.get_public_key_multikey(), ml_key),
 )
 ```
 

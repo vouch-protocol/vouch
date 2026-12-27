@@ -196,11 +196,9 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-`sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) always makes the Ed25519 proof and the ML-DSA-44 proof. A
-signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
-earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
-choose the post-quantum proofs by name with `post_quantum_suites=` (new in 4.5.0; on 4.4.1 use `suites=`) (earlier
-name `suites=`):
+`sign_post_quantum` always makes the Ed25519 proof and the ML-DSA-44 proof. A
+signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. You can also
+choose the post-quantum proofs by name with `post_quantum_suites=`:
 
 ```python
 signed = signer.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
@@ -213,21 +211,21 @@ signed = signer.sign_post_quantum(
 # proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
 ```
 
-With an `Agent`, the short way is one call. `agent.add_post_quantum_key()` adds
+With an `AgentIdentity`, the short way is one call. `agent.add_post_quantum_key()` adds
 a post-quantum key to an identity that has none, saves it where the identity is
-saved and keeps the DID. A new `Agent` holds its ML-DSA-44 key from the start.
+saved and keeps the DID. A new `AgentIdentity` holds its ML-DSA-44 key from the start.
 
 ```python
-agent = Agent()
+agent = AgentIdentity()
 agent.add_post_quantum_key("slhdsa128-jcs-2024")
 signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
 ok, passport = agent.verify(signed, require_post_quantum=True)
 ```
 
-`Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
+`AgentIdentity.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
 in a cloud key service or a hardware key. Each credential is checked against
 `public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
-`sign_post_quantum` and `from_backend` on an `Agent`.
+`sign_post_quantum` and `from_backend` on an `AgentIdentity`.
 
 In other languages:
 

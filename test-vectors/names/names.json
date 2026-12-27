@@ -93,7 +93,7 @@
       "swift": [
         {"name": "trustedRoot", "kind": "option", "of": "VouchFleet.verifyDelegatedChain"}
       ],
-      "note": "Java and C++ pass this by position, so their calls do not change."
+      "note": "Java and C++ pass this by position."
     },
     {
       "row": 3,
@@ -188,7 +188,7 @@
       "takes": "mldsa44-jcs-2024, slhdsa128-jcs-2024, or both; an empty list or a repeat is refused",
       "default": "none given: the choice signPostQuantum makes on its own",
       "python": [
-        {"name": "post_quantum_suites", "kind": "option", "of": "vouch.signer.Signer.sign_hybrid"}
+        {"name": "post_quantum_suites", "kind": "option", "of": "vouch.signer.Signer.sign_post_quantum"}
       ],
       "typescript": [
         {"name": "postQuantumSuites", "kind": "option", "of": "SignOptions", "already": true}
@@ -323,8 +323,8 @@
         {"name": "reason", "kind": "field", "of": "vouch.verifier.VerifyOutcome", "already": true}
       ],
       "typescript": [
-        {"name": "valid", "kind": "field", "of": "CredentialVerificationResult"},
-        {"name": "reason", "kind": "field", "of": "CredentialVerificationResult"},
+        {"name": "valid", "kind": "field", "of": "VerifyOutcome"},
+        {"name": "reason", "kind": "field", "of": "VerifyOutcome"},
         {"name": "VerifyOutcome", "kind": "type"}
       ],
       "go": [
@@ -445,7 +445,7 @@
     {"row": 14, "names": ["python, typescript sign", "Vouch.Sign in .NET, Java, Swift"], "difference": "The first makes a credential from an intent. The second signs a credential you already built, which is attachProof."},
     {"row": 15, "names": ["sign_dual in typescript and go", "sign_dual elsewhere"], "difference": "In TypeScript and Go a third key in the options gives a third signature (SLH-DSA). The others make two (Ed25519 and ML-DSA-44)."},
     {"row": 16, "names": ["Passport", "CredentialPassport"], "difference": "Passport belongs to the earlier token format. CredentialPassport is what verify returns."},
-    {"row": 17, "names": ["AgentIdentity", "AgentIdentityCredential", "go AgentIdentityOptions"], "difference": "The object that signs; a credential about an agent; the options of that credential."},
+    {"row": 17, "names": ["AgentIdentity", "AgentIdentityCredential", "go BuildAgentIdentityCredentialOptions"], "difference": "The object that signs; a credential about an agent; the options of that credential."},
     {"row": 18, "names": ["go Signer", "go Identity", "AgentIdentity"], "difference": "Go's Signer signs. Identity is a key and a DID. AgentIdentity signs, verifies and saves, so the name stays with it."},
     {"row": 19, "names": ["typescript checkCredentialStatus", "check_credential_status elsewhere"], "difference": "In TypeScript it is the robotics check and answers yes or no. The match for the others is TypeScript verifyCredentialStatus."},
     {"row": 20, "names": ["verify_status", "check_credential_status"], "difference": "The first reads one bit of a status list. The second does the whole status check."},
@@ -469,9 +469,6 @@
     ],
     "go": [
       {"name": "VerifyDual", "why": "VerifyDualProof keeps its current name"}
-    ],
-    "dotnet": [
-      {"name": "VouchFleet.VerifyDelegatedChain with a positional TrustedRoot", "why": "the options form carries trustedRoot, so earlier calls that pass a dictionary keep compiling"}
     ]
   }
 }

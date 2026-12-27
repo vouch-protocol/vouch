@@ -226,7 +226,7 @@ Once it is on, a signed call that cannot be signed runs with no credential:
 `current_credential()` is `None`, and `on_signed` is not called. The log gets
 one warning for each kind of reason, for example no identity saved or a signer
 that fails, however many calls it covers. A call under a
-grant (`parent=` or `VOUCH_GRANT`) is still refused, because a grant needs the
+grant (`parent_credential=` or `VOUCH_GRANT`) is still refused, because a grant needs the
 signature to mean anything. Every Python framework helper does the same as
 `@signed`. The TypeScript helpers always refuse.
 
@@ -349,7 +349,7 @@ grant = vouch.delegate(
 # Name the action, the target and what each call acts on. The resource sits
 # under the grant's resource and is filled from the call's own arguments.
 agent.tools = vouch.sign_tools(
-    [charge_invoice], parent=grant,
+    [charge_invoice], parent_credential=grant,
     action="charge", target="api.payments.example.com",
     resource="invoices/{invoice_id}",
 )
@@ -365,7 +365,7 @@ minted. Leave out `resource=` and the call's resource defaults to its first argu
 which does not sit under the grant, so `sign_tools` raises `SigningRefusedError` there too.
 Inside LangChain's `create_agent`, the refusal raises out of `agent.invoke` and
 `agent.ainvoke`. It is not handed back to the model as a tool error, so catch it
-around the invoke call. `parent=` works on `sign_tools`,
+around the invoke call. `parent_credential=` works on `sign_tools`,
 `@signed`, and `sign_intent` alike. See `examples/05_integrations/04_delegation.py`.
 
 You can also leave the agent's code as it is. Save the grant in a file and start the agent with

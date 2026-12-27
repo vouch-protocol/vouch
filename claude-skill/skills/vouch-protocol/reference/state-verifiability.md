@@ -18,10 +18,10 @@ guard at each door only looks at the badge.
 ## The short way (release 4.5.0 or later)
 
 ```python
-from vouch import Agent, Call, Vitals
+from vouch import AgentIdentity, Call, Vitals
 
-agent = Agent(persist=False)
-vitals = Vitals(Agent(persist=False))   # the vitals service has an identity of its own
+agent = AgentIdentity(persist=False)
+vitals = Vitals(AgentIdentity(persist=False))   # the vitals service has an identity of its own
 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
@@ -220,7 +220,6 @@ comes from an authority source you give the guard. That's a function that return
 `AuthorityFacts` (`last_seen_epoch`, `current_status`, or the attached `state`
 with `trusted_authorities`).
 
-(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatVitals, generate_identity
@@ -286,7 +285,7 @@ d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive
 print(d3.allowed, d3.reason)
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 The same credential passes a guard once. A second check of it is refused with
 `credential already used`. Sign a fresh credential for each call.

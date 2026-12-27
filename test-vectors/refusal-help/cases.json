@@ -3714,11 +3714,6 @@
       "why": "template, odd value"
     },
     {
-      "reason": "send the lifetime once, as validSeconds or valid_seconds, not both",
-      "help": "The lifetime was sent twice, under two names. Send it once, as validSeconds or valid_seconds.",
-      "code": null
-    },
-    {
       "reason": "validity must be between 1 and x seconds; leave it out for the default of x",
       "help": "The lifetime asked for is outside what this sidecar signs. Ask for a shorter lifetime, or leave it out for the default.",
       "code": null,
@@ -3733,11 +3728,6 @@
     {
       "reason": "reputationScore must be a whole number",
       "help": "reputationScore is not a whole number. Send it as a whole number, or leave it out.",
-      "code": null
-    },
-    {
-      "reason": "send the grant once, as parentCredential or parent_credential, not both",
-      "help": "The grant was sent twice, under two names. Send it once, as parentCredential or parent_credential.",
       "code": null
     },
     {

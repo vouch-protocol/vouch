@@ -281,7 +281,6 @@ fn read_listing(session: &mut McpSession, tool: &str) -> Result<(), CallError> {
         })?;
         let next = page
             .get("nextCursor")
-            .or_else(|| page.get("next_cursor"))
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .map(String::from);

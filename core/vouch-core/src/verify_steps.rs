@@ -37,14 +37,13 @@ use crate::pq::MLDSA44_PUBLIC_LEN;
 use crate::slh::SLHDSA128_PUBLIC_LEN;
 use crate::time::{clock_skew_from_json, parse_protocol_time_ns};
 
-const MEMBERS: [&str; 15] = [
+const MEMBERS: [&str; 14] = [
     "fn",
     "credential",
     "now",
     "own",
     "trusted",
     "trustedRoot",
-    "trustedRoots",
     "checkStatus",
     "requirePostQuantum",
     "requireSuites",
@@ -415,15 +414,14 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     }
 
     // The trusted roots: the ones named, else this identity and the trusted.
-    let named_roots = match (m.get("trustedRoot"), m.get("trustedRoots")) {
-        (Some(_), Some(_)) => return Err(bad("give trustedRoot or trustedRoots, not both")),
-        (Some(Value::Null), _) | (_, Some(Value::Null)) => {
+    let named_roots = match m.get("trustedRoot") {
+        Some(Value::Null) => {
             return Err(bad(
                 "trustedRoot must not be null: leave it out for the default",
             ))
         }
-        (Some(v), None) | (None, Some(v)) => Some(root_keys_as_multikeys(v)?),
-        (None, None) => None,
+        Some(v) => Some(root_keys_as_multikeys(v)?),
+        None => None,
     };
     let roots = match &named_roots {
         Some(v) => trusted_roots_from_json(v)?.unwrap_or_default(),

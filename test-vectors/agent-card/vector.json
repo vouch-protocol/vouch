@@ -1627,7 +1627,7 @@
   {
    "name": "a card of A2A 1.0, as Python programs write it",
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"allowAnyIssuer\":true},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"operate\",\"target\":\"*\",\"resource\":\"a2a:agent-card\"}]}]}",
-   "card": "{\"name\":\"x\",\"supported_interfaces\":[{\"url\":\"https://agents.acme.example/a2a\",\"protocolBinding\":\"JSONRPC\"}],\"vouchCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000029\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agents.acme.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-02T10:00:00Z\",\"credentialSubject\":{\"id\":\"did:web:agents.acme.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"operate\",\"target\":\"x\",\"resource\":\"a2a:agent-card\",\"cardDigest\":\"sha256:a592717bbc57574aa7b51e28e80a0d4e6cbb40d4dcbcfe574afb855bb47b734c\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:agents.acme.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5TS6X1Q2kNRnWc8XfijpxQHqaPcCXzGtpKRcGFGDmmzPHFX8nyycg29carNJ2oiHiFmhtKERzoR6mwpw5ARf7Y5p\"}}}",
+   "card": "{\"name\":\"x\",\"supported_interfaces\":[{\"url\":\"https://agents.acme.example/a2a\",\"protocolBinding\":\"JSONRPC\"}],\"vouchCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000029\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agents.acme.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-02T10:00:00Z\",\"credentialSubject\":{\"id\":\"did:web:agents.acme.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"operate\",\"target\":\"https://agents.acme.example/a2a\",\"resource\":\"a2a:agent-card\",\"cardDigest\":\"sha256:a592717bbc57574aa7b51e28e80a0d4e6cbb40d4dcbcfe574afb855bb47b734c\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:agents.acme.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5H3GjEVz8Lj62WXqUk3uFGJqGBinH9XN25YYLmpkm5QwMuJ8urGgFELm9HvtPWcyNr3uPpJoANJ9HJeKtiyw3FjS\"}}}",
    "singleUse": false,
    "now": "2026-12-01T10:01:00Z",
    "can": [
@@ -1658,16 +1658,31 @@
    },
    "store": "first",
    "expect": {
-    "allowed": false,
-    "reason": "untrusted issuer",
-    "detail": "did:web:agents.acme.example",
+    "allowed": true,
+    "reason": null,
+    "detail": null,
     "issuer": "did:web:agents.acme.example",
-    "ruleId": null,
+    "ruleId": "*#0",
     "tier": "routine",
     "note": null,
-    "log": "DENY   sha256:7a4211a10bbd44eb  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  untrusted issuer",
+    "log": "ALLOW  did:web:agents.acme.example  operate  a2a:agent-card",
     "code": null,
-    "passport": null
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000029",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:a592717bbc57574aa7b51e28e80a0d4e6cbb40d4dcbcfe574afb855bb47b734c"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
    "seen": {},
