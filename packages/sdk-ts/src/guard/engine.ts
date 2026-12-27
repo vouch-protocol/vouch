@@ -713,6 +713,9 @@ export class Guard {
   private pending = 0;
   /** The actions whose spending cap rests on the caller's word, said once each. */
   private readonly uncounted = new Set<string>();
+  // The replay key each allowed decision marked, to take back when its entry
+  // could not be written.
+  private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
@@ -915,7 +918,15 @@ export class Guard {
         code: codeFor(reason, detail),
       });
     }
-    decision = this.recorded(decision, call);
+    const recorded = this.recorded(decision, call);
+    const key = this.marked.get(decision);
+    if (key !== undefined && !recorded.allowed) {
+      // Refused because its entry could not be written: the call never ran,
+      // so the credential is left unused, to be sent again. A replay store of
+      // your own keeps it marked.
+      (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+    }
+    decision = recorded;
     this.log(decision, call);
     return decision;
   }
@@ -1181,6 +1192,7 @@ export class Guard {
         const nowMs = this.now().getTime();
         const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
         first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
+        if (first === true) this.marked.set(allowed, replay.key);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,
@@ -1672,14 +1684,17 @@ function refusedResource(call: Call): string {
 }
 
 /**
- * What an allowed log line shows a call acts on: the text when it is plain
- * printable ASCII of at most 128 characters, else undefined. Every adapter in
- * this package uses this one rule. (Python also shows printable letters from
- * other languages.)
+ * What an allowed log line and an audit entry show a call acts on: the text
+ * when it is at most 128 printable characters (letters of any language count;
+ * tabs, line breaks and invisible format marks do not), else undefined. The
+ * same rule as the core and every SDK (test-vectors/guard-audit, "shown").
  */
 export function shortResource(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length <= 128 && /^[\x20-\x7e]*$/.test(value) ? value : undefined;
+  return typeof value === 'string' && [...value].length <= 128 && PRINTABLE.test(value) ? value : undefined;
 }
+
+/** Letters, marks, numbers, punctuation, symbols and the plain space: what Python's isprintable takes. */
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
 
 /**
  * A refused line's detail in fixed words, or undefined. The details built from

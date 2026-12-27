@@ -151,6 +151,15 @@ export class MemoryReplayStore implements ReplayStore {
     return this.seen.size;
   }
 
+  /**
+   * Forget `key`, which a guard marked for a call it then refused because its
+   * audit entry could not be written. Not part of the public API.
+   * @internal
+   */
+  releaseKey(key: string): void {
+    this.seen.delete(key);
+  }
+
   private purge(now: number): void {
     while (this.heap.length && this.heap[0][0] <= now) {
       const [at, key] = this.pop();

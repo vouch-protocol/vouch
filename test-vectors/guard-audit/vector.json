@@ -1,5 +1,5 @@
 {
-  "about": "The audit entry a guard writes for one decision (entries), and where its trail is (places), as the Rust core gives them (core/vouch-core/src/guard_audit.rs). Each entry case: the request to the guard_audit rule 'entry' (now, policyId, call, decision), the entry it gives, and the first line of a trail that holds it. Each place case: the request to 'place' and its path, required, named and policyId.",
+  "about": "The audit entry a guard writes for one decision (entries), and where its trail is (places), as the Rust core gives them (core/vouch-core/src/guard_audit.rs). Each entry case: the request to the guard_audit rule 'entry' (now, policyId, call, decision), the entry it gives, and the first line of a trail that holds it. Each place case: the request to 'place' and its path, required, named and policyId. Each shown case: a resource a template made, and whether an entry shows it.",
   "version": 1,
   "entries": [
     {
@@ -320,6 +320,56 @@
       "required": false,
       "named": true,
       "policyId": "sha256:c1dc067c3c6027909b2ee4e17b52a8448b612bed575e79dcf72e7096375a9aa7"
+    }
+  ],
+  "shown": [
+    {
+      "resource": "notes/hi",
+      "shown": true
+    },
+    {
+      "resource": "notes/café",
+      "shown": true
+    },
+    {
+      "resource": "notes/日本語",
+      "shown": true
+    },
+    {
+      "resource": "notes/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "shown": false
+    },
+    {
+      "resource": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "shown": true
+    },
+    {
+      "resource": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "shown": false
+    },
+    {
+      "resource": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "shown": true
+    },
+    {
+      "resource": "notes/a\tb",
+      "shown": false
+    },
+    {
+      "resource": "notes/a\nb",
+      "shown": false
+    },
+    {
+      "resource": "notes/‏x",
+      "shown": false
+    },
+    {
+      "resource": "notes/",
+      "shown": false
+    },
+    {
+      "resource": "",
+      "shown": true
     }
   ]
 }

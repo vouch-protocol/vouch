@@ -642,7 +642,9 @@ async function decide(
   // The log shows what the call acts on when the tool says and it is short
   // plain text; the digest of the arguments follows it on the line.
   const shown =
-    resourceOf !== undefined && !resourceError && resource.length <= 128 && /^[\x20-\x7e]*$/.test(resource) ? resource : undefined;
+    resourceOf !== undefined && !resourceError && [...resource].length <= 128 && /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u.test(resource)
+      ? resource
+      : undefined;
   return guard.check(credential, {
     action: tool,
     resource,

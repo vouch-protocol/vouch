@@ -430,6 +430,8 @@ mod writing {
                 builder.create(folder).map_err(|e| why(&e))?;
             }
         }
+        // Checked before the file is made, so a refused folder gets nothing.
+        folder_kept_to_its_owner(path)?;
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -470,7 +472,6 @@ mod writing {
     /// every line, and check that this user can write it.
     fn open(path: &str) -> std::result::Result<String, String> {
         make(Path::new(path))?;
-        folder_kept_to_its_owner(Path::new(path))?;
         let opened = crate::trail_file::rules_json(&json!({"fn": "open", "path": path}))
             .map_err(|e| e.to_string())?;
         // Opening reads. Writing is checked on its own: a read-only disk or a

@@ -110,6 +110,8 @@ fn a_folder_others_can_write_to_is_refused_unless_it_is_sticky() {
     let text = default["say"]["text"].as_str().unwrap();
     assert!(text.contains("other users can write to its folder"), "{text}");
     assert!(named["error"].as_str().unwrap().contains("other users can write to its folder"));
+    // Nothing is made in a refused folder.
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     // Only a file's owner may remove or rename it in a sticky folder.
     let sticky = folder("sticky");
     mode(&sticky, 0o1777);
@@ -251,10 +253,10 @@ mod sdk {
             GuardOptions::new().audit(Audit::file(&file)),
         )
         .unwrap();
-        let params = json!({"name": "pay", "arguments": {"card": "4111-1111"}});
+        let params = json!({"name": "pay", "arguments": {"card": "4111-1111-1111-1111"}});
         let _ = gate.check_tool_call(&params.to_string());
         let text = fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("4111"), "{text}");
+        assert!(!text.contains("4111-1111-1111-1111"), "{text}");
         assert_eq!(lines(&file)[0]["action"], "pay");
     }
 

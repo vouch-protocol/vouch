@@ -211,10 +211,10 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 		call.Amount = &spends
 	}
 	// The audit trail shows the resource a template made when it is short
-	// plain text, as the core's rule for every SDK says (at most 128
-	// printable characters), and never the arguments themselves.
+	// plain text, as the core's rule for every SDK says, and never the
+	// arguments themselves.
 	var made *string
-	if err == nil && args.resource != "" && len(text) <= 128 && printableASCII(text) {
+	if err == nil && args.resource != "" && shownResource(text) {
 		made = &text
 	}
 	return g.concluded(call, shown, made, func() GuardDecision {

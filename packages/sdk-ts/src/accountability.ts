@@ -5,6 +5,7 @@
 // seed}, the seed in standard base64. A request that cannot be used, or a rule
 // that refuses to sign, throws.
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -510,6 +511,19 @@ interface Seen {
   ctimeNs: bigint;
   /** The last line of the file, with its newline. */
   last: Buffer;
+  /** The hash of the last TAIL_BYTES of the file: an edit there within one clock tick changes it. */
+  tail: string;
+}
+
+/** How much of the end of the trail each append compares byte for byte, as the core does. */
+const TAIL_BYTES = 16 * 1024;
+
+/** The SHA-256 of the last TAIL_BYTES of the first `size` bytes of the file (all of them when there are fewer). */
+function tailOf(fd: number, size: number): string {
+  const length = Math.min(size, TAIL_BYTES);
+  const bytes = Buffer.alloc(length);
+  if (length > 0 && trailFileIo.readAt(fd, bytes, size - length) !== length) return '';
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /** The last line of whole lines of text, with its newline; empty for no text. */
@@ -546,6 +560,7 @@ function readOnFrom(fd: number, now: fs.BigIntStats, seen: Seen | undefined, sta
   if (byteAt(fd, size - 1) !== 0x0a) return undefined;
   const last = Buffer.alloc(length);
   if (trailFileIo.readAt(fd, last, size - length) !== length) return undefined;
+  if (tailOf(fd, size) !== seen.tail) return undefined;
   return last.equals(seen.last) && isLastEntry(last, state) ? size : undefined;
 }
 
@@ -754,7 +769,7 @@ export class AuditTrail {
       this.provenCount = answer.provenCount ?? 0;
       // The file as it was read: whole lines, and every byte of it.
       if (end === 0 || last[last.length - 1] === 0x0a) {
-        this.seen = { dev: stat.dev, ino: stat.ino, size: BigInt(end), mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, last };
+        this.seen = { dev: stat.dev, ino: stat.ino, size: BigInt(end), mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, last, tail: tailOf(fd, end) };
       }
     } finally {
       fs.closeSync(fd);
@@ -824,7 +839,7 @@ export class AuditTrail {
         throw new Error('another program wrote to the trail at the same moment');
       }
       this.current = got.state;
-      this.seen = { dev: after.dev, ino: after.ino, size: after.size, mtimeNs: after.mtimeNs, ctimeNs: after.ctimeNs, last: line };
+      this.seen = { dev: after.dev, ino: after.ino, size: after.size, mtimeNs: after.mtimeNs, ctimeNs: after.ctimeNs, last: line, tail: tailOf(fd, Number(after.size)) };
       return got;
     } finally {
       fs.closeSync(fd);

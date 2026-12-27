@@ -14,6 +14,7 @@ from pathlib import Path
 
 from vouch import AuditTrail
 from vouch._corecall import call
+from vouch.guard._engine import short_resource
 
 HERE = Path(__file__).resolve().parent
 NOW = "2026-12-27T08:30:00Z"
@@ -103,6 +104,25 @@ PLACES = [
 ]
 
 
+#: Resources a template made, and whether an entry shows them: at most 128
+#: printable characters (letters of any language count; tabs, line breaks and
+#: invisible format marks do not), else the entry leaves the resource out.
+SHOWN = [
+    "notes/hi",
+    "notes/café",
+    "notes/日本語",
+    "notes/" + "b" * 200,
+    "n" * 128,
+    "n" * 129,
+    "é" * 128,
+    "notes/a\tb",
+    "notes/a\nb",
+    "notes/\u200fx",
+    "notes/\x7f",
+    "",
+]
+
+
 def build():
     entries = []
     for case in ENTRIES:
@@ -151,11 +171,13 @@ def build():
             "(places), as the Rust core gives them (core/vouch-core/src/guard_audit.rs). Each "
             "entry case: the request to the guard_audit rule 'entry' (now, policyId, call, "
             "decision), the entry it gives, and the first line of a trail that holds it. Each "
-            "place case: the request to 'place' and its path, required, named and policyId."
+            "place case: the request to 'place' and its path, required, named and policyId. "
+            "Each shown case: a resource a template made, and whether an entry shows it."
         ),
         "version": 1,
         "entries": entries,
         "places": places,
+        "shown": [{"resource": r, "shown": short_resource(r) is not None} for r in SHOWN],
     }
 
 

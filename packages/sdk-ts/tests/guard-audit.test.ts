@@ -25,6 +25,7 @@ import {
   policyFromObject,
   requireGuard,
 } from '../src/index';
+import { shortResource } from '../src/guard/engine';
 import { trailFileIo } from '../src/trail-lock';
 import { core, coreJson, ruleCall } from '../src/core';
 
@@ -281,6 +282,41 @@ describe.skipIf(ROOT)('a place it cannot write', () => {
     expect(entries(path.join(dir, 'vouch-audit.jsonl'))).toHaveLength(2);
   });
 
+  test.skipIf(process.platform === 'win32')('a folder other users can write to is refused, as the core does', async () => {
+    const open = path.join(dir, 'open');
+    fs.mkdirSync(open);
+    fs.chmodSync(open, 0o777);
+    const openPolicy = path.join(open, 'vouch-policy.json');
+    writePolicy({}, openPolicy);
+    // The default place: a warning, and nothing written.
+    const guard = guardOf(openPolicy);
+    expect(warnings.join('\n')).toContain('other users can write to its folder');
+    expect(await ask(guard)).toBe('allowed');
+    expect(fs.existsSync(path.join(open, 'vouch-audit.jsonl'))).toBe(false);
+    // A file named on purpose: the guard does not start.
+    expect(() => guardOf(policyFile, { audit: path.join(open, 'named.jsonl') })).toThrow(/other users can write to its folder/);
+    // Required: each call is refused.
+    const required = guardOf(openPolicy, { audit: { required: true } });
+    expect(await ask(required)).toBe(REASON_AUDIT_NOT_WRITTEN);
+    expect(fs.readdirSync(open)).toEqual(['vouch-policy.json']);
+    // A sticky folder, as /tmp is, is fine.
+    fs.chmodSync(open, 0o1777);
+    expect(await ask(guardOf(openPolicy, { audit: path.join(open, 'sticky.jsonl') }))).toBe('allowed');
+    fs.chmodSync(open, 0o700);
+  });
+
+  test.skipIf(ROOT)('a call refused for its entry leaves the credential unused', async () => {
+    fs.chmodSync(dir, 0o500);
+    const guard = guardOf(policyFile, { audit: { required: true } });
+    const credential = await agent.sign({ intent } as never);
+    expect(await ask(guard, credential)).toBe(REASON_AUDIT_NOT_WRITTEN);
+    fs.chmodSync(dir, 0o700);
+    // Sent again once the entry can be written, it goes through, and only once.
+    expect(await ask(guard, credential)).toBe('allowed');
+    expect(await ask(guard, credential)).toBe('credential already used');
+    expect(entries(path.join(dir, 'vouch-audit.jsonl')).map((e) => e.decision)).toEqual(['allowed', 'denied']);
+  });
+
   test.skipIf(ROOT)('a required entry not written is one refusal, with its note, on one log line', async () => {
     const said: string[] = [];
     fs.chmodSync(dir, 0o500);
@@ -294,6 +330,16 @@ describe.skipIf(ROOT)('a place it cannot write', () => {
     expect(said).toHaveLength(2);
     for (const line of said) expect(line).toMatch(/^DENY .*audit not written \[audit_not_written\]$/);
     fs.chmodSync(dir, 0o700);
+  });
+});
+
+describe('what an entry shows', () => {
+  test('a resource as the shared vector says', () => {
+    const vector = JSON.parse(fs.readFileSync(path.join(SDK, '..', '..', 'test-vectors', 'guard-audit', 'vector.json'), 'utf8')) as {
+      shown: { resource: string; shown: boolean }[];
+    };
+    expect(vector.shown.length).toBeGreaterThanOrEqual(10);
+    for (const c of vector.shown) expect([c.resource, shortResource(c.resource) !== undefined]).toEqual([c.resource, c.shown]);
   });
 });
 
@@ -665,6 +711,19 @@ describe('a trail on by default', () => {
     fs.utimesSync(file, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
     expect(() => trail.append({ action: 'x' })).toThrow(/does not verify/);
     expect(fs.readFileSync(file, 'utf8')).toBe(edited);
+  });
+
+  test('refuses an edit made within one clock tick of its last write', () => {
+    const file = path.join(newFolder(), 'audit.jsonl');
+    const trail = new AuditTrail(file);
+    for (const action of ['a1', 'a2', 'a3']) trail.append({ action });
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"a1"', '"a9"'));
+    // As if the edit came within the tick: the times this writer saw are the file's.
+    const now = fs.statSync(file, { bigint: true });
+    const seen = (trail as unknown as { seen: { mtimeNs: bigint; ctimeNs: bigint } }).seen;
+    seen.mtimeNs = now.mtimeNs;
+    seen.ctimeNs = now.ctimeNs;
+    expect(() => trail.append({ action: 'x' })).toThrow(/does not verify/);
   });
 
   test('refuses a chain another writer did not keep', () => {

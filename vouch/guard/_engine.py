@@ -1774,8 +1774,9 @@ def _start_audit(policy: Policy, audit: Any) -> Optional[_Recording]:
 def short_resource(value: Any) -> Optional[str]:
     """What an allowed log line shows a call acts on: ``value`` when it is
     printable text of at most 128 characters, else None. Every Python adapter
-    uses this one rule. Printable letters from any language are shown (the
-    TypeScript guard shows plain ASCII only)."""
+    uses this one rule, the same as the core and every SDK
+    (test-vectors/guard-audit, "shown"): printable letters from any language
+    are shown."""
     if isinstance(value, str) and len(value) <= 128 and value.isprintable():
         return value
     return None

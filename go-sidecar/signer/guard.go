@@ -1824,6 +1824,21 @@ func printableASCII(s string) bool {
 	return true
 }
 
+// shownResource is the core's rule for whether an audit entry shows a
+// resource a template made: at most 128 printable characters, letters of any
+// language included (test-vectors/guard-audit, "shown").
+func shownResource(s string) bool {
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // printableDID is the DID for a log line or refusal detail, or "" when it is
 // not a plain DID.
 func printableDID(value string) string {

@@ -139,6 +139,14 @@ function openTrail(fs: Fs, file: string): AuditTrail {
     isFolder = false;
   }
   if (!isFolder) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // A folder others may write to lets them swap the trail for a file of their
+  // own between two writes: refused, as the core does, unless only a file's
+  // owner may remove or rename it there (the sticky bit, as on /tmp). Checked
+  // before the file is made, so a refused folder gets nothing.
+  if (process.platform !== 'win32') {
+    const mode = fs.statSync(folder).mode;
+    if (mode & 0o002 && !(mode & 0o1000)) throw new Error('other users can write to its folder');
+  }
   try {
     fs.closeSync(fs.openSync(file, 'wx', 0o600));
   } catch (error) {

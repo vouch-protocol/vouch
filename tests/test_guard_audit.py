@@ -476,3 +476,14 @@ def test_an_http_refusal_before_the_guard_is_asked_is_recorded(here, caplog):
     ]
     assert "resource" not in entries[0] and secret not in (here / TRAIL).read_text()
     assert len([r for r in caplog.records if r.name == "vouch.guard"]) == 1
+
+
+def test_a_resource_is_shown_as_the_shared_vector_says():
+    from vouch.guard._engine import short_resource
+
+    vector = json.loads(
+        (Path(__file__).parent.parent / "test-vectors/guard-audit/vector.json").read_text("utf-8")
+    )
+    assert len(vector["shown"]) >= 10
+    for case in vector["shown"]:
+        assert (short_resource(case["resource"]) is not None) == case["shown"], case["resource"]

@@ -37,7 +37,7 @@ const RULES: &[(&str, Rule)] = &[
 ];
 
 /// The form of the `"file"` text. Any other number is refused.
-const FILE_TEXT_VERSION: u64 = 1;
+const FILE_TEXT_VERSION: u64 = 2;
 
 /// How much of the end of a file is read at a time, to find its last line.
 const TAIL_BLOCK: u64 = 64 * 1024;
@@ -87,8 +87,8 @@ fn open_json(request: &Value) -> Result<Value> {
     };
     let marks: Vec<u64> = head.iter().map(|h| h.count).collect();
 
-    let (scan, identity, seen, exists) = match open_existing(&path, false)? {
-        None => (Scan::empty(marks.len()), None, None, false),
+    let (scan, identity, seen, exists, tail) = match open_existing(&path, false)? {
+        None => (Scan::empty(marks.len()), None, None, false, LastLine::of(b"")),
         Some(file) => {
             let held = Held::shared(&file)?;
             let meta = file
@@ -96,6 +96,7 @@ fn open_json(request: &Value) -> Result<Value> {
                 .map_err(|e| io_refusal("look at", &path, &e))?;
             check_writable(&meta, &path)?;
             let scan = scan(&file, &marks, u64::MAX)?;
+            let tail = tail_of(&file, scan.size, &path)?;
             let after = file
                 .metadata()
                 .map_err(|e| io_refusal("look at", &path, &e))?;
@@ -104,7 +105,7 @@ fn open_json(request: &Value) -> Result<Value> {
                 true => fingerprint(&after),
                 false => None,
             };
-            (scan, identity(&after), seen, true)
+            (scan, identity(&after), seen, true, tail)
         }
     };
 
@@ -141,6 +142,7 @@ fn open_json(request: &Value) -> Result<Value> {
         size: scan.size,
         ends_newline: scan.ends_newline,
         last: LastLine::of(&scan.last),
+        tail,
         chain: scan.chain.clone(),
         opened: scan.chain.clone(),
     };
@@ -422,6 +424,10 @@ struct Tracked {
     size: u64,
     ends_newline: bool,
     last: LastLine,
+    /// The last TAIL_BYTES of what this writer checked (all of it when it is
+    /// shorter): an edit there made within one clock tick of the last write
+    /// changes it, even when the file keeps its size and times.
+    tail: LastLine,
     /// Where the chain stands now.
     chain: ChainState,
     /// Where the chain stood at open. A file that no longer holds it was
@@ -440,6 +446,8 @@ const FILE_TEXT_MEMBERS: &[&str] = &[
     "endsNewline",
     "lastLength",
     "lastHash",
+    "tailLength",
+    "tailHash",
     "count",
     "head",
     "openedCount",
@@ -458,6 +466,8 @@ impl Tracked {
             "endsNewline": self.ends_newline,
             "lastLength": self.last.len,
             "lastHash": self.last.hash,
+            "tailLength": self.tail.len,
+            "tailHash": self.tail.hash,
             "count": self.chain.count,
             "head": self.chain.head,
             "openedCount": self.opened.count,
@@ -518,6 +528,10 @@ impl Tracked {
                 len: number("lastLength")?,
                 hash: hash("lastHash")?,
             },
+            tail: LastLine {
+                len: number("tailLength")?,
+                hash: hash("tailHash")?,
+            },
             chain: ChainState {
                 count: number("count")?,
                 head: hash("head")?,
@@ -541,6 +555,7 @@ impl Tracked {
             && self.opened.count <= self.chain.count
             && (self.opened.count != self.chain.count || self.opened.head == self.chain.head)
             && self.last.len <= self.size
+            && self.tail.len == self.size.min(TAIL_BYTES)
             && self.last.len <= MAX_TRAIL_BYTES
             && (self.chain.count == 0 || self.size > 0)
             && (self.exists || not_made_yet)
@@ -678,6 +693,7 @@ fn append_locked(
     tracked.size += bytes.len() as u64;
     tracked.ends_newline = true;
     tracked.last = LastLine::of(&bytes[bytes.len() - line.len() - 1..]);
+    tracked.tail = tail_of(file, tracked.size, &path)?;
     tracked.chain = next;
     tracked.exists = true;
     tracked.identity = id;
@@ -710,7 +726,8 @@ fn unchanged(tracked: &Tracked, file: &File, meta: &Metadata) -> Result<bool> {
         .map_err(|e| io_refusal("read", &tracked.path, &e))?;
     Ok(LastLine::of(&last) == tracked.last
         && tracked.ends_newline == last.ends_with(b"\n")
-        && is_last_entry(&last, &tracked.chain))
+        && is_last_entry(&last, &tracked.chain)
+        && tail_of(file, tracked.size, &tracked.path)? == tracked.tail)
 }
 
 /// Whether a line is the entry that brought a chain to `chain`: its `seq` is
@@ -755,6 +772,7 @@ fn read_again(tracked: &mut Tracked, file: &File) -> Result<()> {
     tracked.size = scan.size;
     tracked.ends_newline = scan.ends_newline;
     tracked.last = LastLine::of(&scan.last);
+    tracked.tail = tail_of(file, scan.size, &tracked.path)?;
     tracked.chain = scan.chain;
     Ok(())
 }
@@ -787,6 +805,7 @@ fn read_tail(tracked: &mut Tracked, file: &File, meta: &Metadata) -> Result<bool
     if LastLine::of(&last) != tracked.last
         || !last.ends_with(b"\n")
         || !is_last_entry(&last, &tracked.chain)
+        || tail_of(file, tracked.size, &tracked.path)? != tracked.tail
     {
         return Ok(false);
     }
@@ -796,8 +815,21 @@ fn read_tail(tracked: &mut Tracked, file: &File, meta: &Metadata) -> Result<bool
         tracked.ends_newline = added.ends_newline;
     }
     tracked.size = added.size;
+    tracked.tail = tail_of(file, added.size, &tracked.path)?;
     tracked.chain = added.chain;
     Ok(true)
+}
+
+/// How much of the end of the trail each append compares byte for byte.
+const TAIL_BYTES: u64 = 16 * 1024;
+
+/// The last TAIL_BYTES of the first `size` bytes of the file (all of them
+/// when there are fewer), as a length and a hash.
+fn tail_of(file: &File, size: u64, path: &str) -> Result<LastLine> {
+    let len = size.min(TAIL_BYTES);
+    let mut bytes = vec![0u8; len as usize];
+    read_at(file, size - len, &mut bytes).map_err(|e| io_refusal("read", path, &e))?;
+    Ok(LastLine::of(&bytes))
 }
 
 /// Write every byte and sync. On any failure the bytes are taken off again
@@ -2065,19 +2097,43 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn an_edit_within_one_clock_tick_is_still_refused() {
+        let dir = tail_dir("tick");
+        let path = dir.join("trail.jsonl");
+        let mut one = opened(&path);
+        for n in 0..3 {
+            one = appended(&one, &format!("one-{n}"), None).unwrap();
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("\"one-0\"", "\"one-Y\"", 1)).unwrap();
+        // As if the edit came within the clock tick of the last write: the
+        // file's size and times are the ones this writer saw.
+        let mut tracked = Tracked::from_text(&one).unwrap();
+        tracked.seen = fingerprint(&std::fs::metadata(&path).unwrap());
+        assert!(appended(&tracked.to_text(), "next", None).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn after_another_writer_only_the_lines_it_added_are_checked() {
         let dir = tail_dir("added");
         let path = dir.join("trail.jsonl");
         let mut one = appended(&opened(&path), "one-1", None).unwrap();
+        // More than the end each append compares, so the first line is out of it.
+        for n in 0..120 {
+            one = appended(&one, &format!("pad-{n}"), Some(false)).unwrap();
+        }
         let mut two = opened(&path);
         for n in 0..3 {
             two = appended(&two, &format!("two-{n}"), None).unwrap();
             one = appended(&one, &format!("one-{n}"), Some(false)).unwrap();
         }
-        // Change a line before the first writer's last one, keeping its
+        // Change a line well before the first writer's last one, keeping its
         // length. The first writer goes on from its own last line, which is
         // still in place, and checks only what was added after it.
         let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.len() as u64 > TAIL_BYTES);
         let changed = text.replacen("\"one-1\"", "\"one-X\"", 1);
         assert_eq!(changed.len(), text.len());
         std::fs::write(&path, &changed).unwrap();
@@ -2243,6 +2299,7 @@ mod tests {
             size: 10,
             ends_newline: true,
             last: LastLine::of(b"abc\n"),
+            tail: LastLine::of(b"0123456abc"),
             chain: ChainState {
                 count: 1,
                 head: "a".repeat(64),
@@ -2256,7 +2313,7 @@ mod tests {
         let back = Tracked::from_text(&text).unwrap();
         assert_eq!(back.to_text(), text);
         for bad in [
-            text.replace("\"version\":1", "\"version\":2"),
+            text.replace("\"version\":2", "\"version\":1"),
             text.replace("\"count\":1", "\"count\":0"),
             text.replace("\"openedCount\":0", "\"openedCount\":2"),
             text.replace("\"size\":10", "\"size\":11"),
@@ -2264,7 +2321,7 @@ mod tests {
             text.replace("\"exists\":true", "\"exists\":false"),
             text.replace("\"path\":\"/tmp/x\"", "\"path\":\"\""),
             text.replacen('}', ",\"more\":1}", 1),
-            text.replace("\"version\":1,", ""),
+            text.replace("\"version\":2,", ""),
             "{}".into(),
             "[]".into(),
             String::new(),

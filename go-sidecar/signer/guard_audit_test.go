@@ -337,6 +337,37 @@ func TestALongTemplateResourceIsLeftOutOfTheTrail(t *testing.T) {
 	}
 }
 
+func TestAResourceIsShownAsTheSharedVectorSays(t *testing.T) {
+	var vector struct {
+		Shown []struct {
+			Resource string `json:"resource"`
+			Shown    bool   `json:"shown"`
+		} `json:"shown"`
+	}
+	if err := json.Unmarshal(readVector(t, "guard-audit", "vector.json"), &vector); err != nil {
+		t.Fatal(err)
+	}
+	if len(vector.Shown) < 10 {
+		t.Fatalf("%d cases", len(vector.Shown))
+	}
+	for _, c := range vector.Shown {
+		if got := signer.ShownResource(c.Resource); got != c.Shown {
+			t.Errorf("%q: shown %v, the vector says %v", c.Resource, got, c.Shown)
+		}
+	}
+}
+
+func TestATemplateResourceInAnyLanguageIsShown(t *testing.T) {
+	s := newAuditServer(t, nil)
+	g := s.mustGuard()
+	params, _ := json.Marshal(map[string]any{"name": "note", "arguments": map[string]any{"body": "café"}})
+	g.CheckToolCall(params, signer.ToolCallOptions{Resource: "notes/{body}"})
+	got := entries(t, filepath.Join(s.dir, auditTrail))
+	if len(got) != 1 || got[0]["resource"] != "notes/café" {
+		t.Fatalf("the entry: %v", got)
+	}
+}
+
 func TestALinkPlantedAtTheTrailIsNeverFollowed(t *testing.T) {
 	s := newAuditServer(t, nil)
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere.jsonl")
