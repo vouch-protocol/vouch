@@ -18,6 +18,8 @@ public final class SignatureCheck {
     }
 
     /**
+     * The signature algorithm.
+     *
      * @return "ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256",
      *     "rsa-sha384", "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
      *     "rsa-pss-sha512". Ed25519 is checked in the core.
@@ -26,17 +28,29 @@ public final class SignatureCheck {
         return algorithm;
     }
 
-    /** @return the signer's key, a DER SubjectPublicKeyInfo */
+    /**
+     * The signer's key.
+     *
+     * @return a DER SubjectPublicKeyInfo
+     */
     public byte[] publicKey() {
         return publicKey.clone();
     }
 
-    /** @return what was signed */
+    /**
+     * What was signed.
+     *
+     * @return the bytes
+     */
     public byte[] message() {
         return message.clone();
     }
 
-    /** @return the signature as the certificate holds it (ECDSA in DER) */
+    /**
+     * The signature to check.
+     *
+     * @return it as the certificate holds it (ECDSA in DER)
+     */
     public byte[] signature() {
         return signature.clone();
     }

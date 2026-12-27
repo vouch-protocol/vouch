@@ -303,6 +303,10 @@
             {
               "signature": "public bool PeerRead",
               "summary": "Your server looked which workload calls, whatever it found."
+            },
+            {
+              "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`GuardOptions.PeerCertificate`), the workload comes from it alone and `PeerSpiffeId` is ignored."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -432,6 +436,10 @@
               "summary": "Check which workload calls, against these bindings."
             },
             {
+              "signature": "public PeerCertificate? PeerCertificate",
+              "summary": "Read each caller's workload from its client certificate (`Call.PeerCertificate`). Then an ID your code passes in never counts."
+            },
+            {
               "signature": "public Action<string>? OnSpan",
               "summary": "Takes one span for each decision, as JSON {\"name\", \"attributes\", \"events\"}, to put on your tracer. A span never changes a decision."
             },
@@ -509,7 +517,7 @@
               "summary": "Whether a tool call an OpenAI model asked for may run. Run the function with `Decision.Arguments`, which is what was checked."
             },
             {
-              "signature": "public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)",
+              "signature": "public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null, IReadOnlyList<byte[]>? peerCertificate = null)",
               "summary": "Decide one MCP tools/call. The credential is read from the call itself. Run the tool with `Decision.Arguments`, which is what was checked."
             },
             {
@@ -527,6 +535,10 @@
             {
               "signature": "public async Task RunAsync(string? credential, Call call, Func<Task> body)",
               "summary": "Check a call on another thread, and run body only on a yes."
+            },
+            {
+              "signature": "public static string CallResource(string argumentsJson, string? template = null)",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. argumentsJson is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without template it is the canonical text of all of them; with one, such as \"reports/{path}\", the template filled from them."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -818,6 +830,48 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/LiveCosign.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignatureCheck",
+          "kind": "record",
+          "summary": "One question the certificate check asks: did this key sign these bytes?",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateException",
+          "kind": "class",
+          "summary": "Why a certificate names no workload. `Reason` is a fixed code, the same in every SDK: \"svid_unavailable\", \"svid_malformed\", \"svid_expired\", \"svid_not_yet_valid\", \"svid_untrusted\" or \"trust_domain_not_accepted\".",
+          "members": [
+            {
+              "signature": "public string Reason",
+              "summary": "The fixed code."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names. The certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `GuardOptions.PeerCertificate` and set `Call.PeerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public PeerCertificate(IReadOnlyDictionary<string, string> bundles, Func<SignatureCheck, bool>? verify = null)",
+              "summary": "bundles holds, for each trust domain you accept, the PEM text of its certificate authorities. ECDSA and RSA signatures are checked with .NET's own cryptography; give verify to check them yourself."
+            },
+            {
+              "signature": "public string Read(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
+              "summary": "The SPIFFE ID. chain is what the client showed, in DER (X509Certificate2.RawData), leaf first."
+            },
+            {
+              "signature": "public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
+              "summary": "`Read`, but null on any refusal, said once on standard error."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
           "newIn": "4.5.0"
         },
         {
@@ -3547,7 +3601,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 692,
+      "memberCount": 699,
       "undocumented": 128
     },
     {
@@ -3849,6 +3903,10 @@
             {
               "signature": "public Call spiffeBinding(String bindingJson)",
               "summary": "A `VouchSpiffeBinding` that came with the call."
+            },
+            {
+              "signature": "public Call peerCertificate(List<byte[]> chain)",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`Guard.Options#peerCertificate`), the workload comes from it alone and `#peerSpiffeId` is ignored."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java",
@@ -4054,6 +4112,14 @@
             {
               "signature": "public Decision checkToolCall(String paramsJson, Tool tool)",
               "summary": "Decide one MCP `tools/call`, with more said about the tool."
+            },
+            {
+              "signature": "public static String callResource(String argumentsJson, String template)",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. An argument named \"credential\" is left out. Without a template it is the canonical text of all of them; with one, such as \"reports/{path}\", the template filled from them."
+            },
+            {
+              "signature": "public static String callResource(String argumentsJson)",
+              "summary": "`#callResource(String, String)` for all the arguments."
             },
             {
               "signature": "public interface Action<T, E extends Exception>",
@@ -4417,6 +4483,48 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Multikey.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\n<p>The certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `new Guard.Options().peerCertificate(reader)` and set `Call#peerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public PeerCertificate(Map<String, String> bundles)",
+              "summary": "ECDSA and RSA signatures are checked with Java's own cryptography.\n\ncertificate authorities"
+            },
+            {
+              "signature": "public PeerCertificate(Map<String, String> bundles, Predicate<SignatureCheck> verify)",
+              "summary": "certificate authorities"
+            },
+            {
+              "signature": "public String read(List<byte[]> chain)",
+              "summary": ""
+            },
+            {
+              "signature": "public String read(List<byte[]> chain, Instant at)",
+              "summary": "`#read(List)` at a time of your choosing."
+            },
+            {
+              "signature": "public String readOrNull(List<byte[]> chain, Instant at)",
+              "summary": "`#read(List)`, but null on any refusal, said once to the log."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificate.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateException",
+          "kind": "class",
+          "summary": "Why a certificate names no workload. `#reason` is a fixed code, the same in every SDK: \"svid_unavailable\", \"svid_malformed\", \"svid_expired\", \"svid_not_yet_valid\", \"svid_untrusted\" or \"trust_domain_not_accepted\".",
+          "members": [
+            {
+              "signature": "public String reason()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificateException.java",
           "newIn": "4.5.0"
         },
         {
@@ -4918,6 +5026,31 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SidecarClient.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignatureCheck",
+          "kind": "class",
+          "summary": "One question the certificate check of `PeerCertificate` asks: did this key sign these bytes?",
+          "members": [
+            {
+              "signature": "public String algorithm()",
+              "summary": "The signature algorithm.\n\n\"rsa-sha384\", \"rsa-sha512\", \"rsa-pss-sha256\", \"rsa-pss-sha384\" or \"rsa-pss-sha512\". Ed25519 is checked in the core."
+            },
+            {
+              "signature": "public byte[] publicKey()",
+              "summary": "The signer's key."
+            },
+            {
+              "signature": "public byte[] message()",
+              "summary": "What was signed."
+            },
+            {
+              "signature": "public byte[] signature()",
+              "summary": "The signature to check."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SignatureCheck.java",
           "newIn": "4.5.0"
         },
         {
@@ -6975,8 +7108,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 725,
-      "undocumented": 93
+      "memberCount": 738,
+      "undocumented": 95
     },
     {
       "id": "swift",
@@ -7263,7 +7396,24 @@
               "summary": "A `VouchSpiffeBinding` that came with the call, as JSON."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil)",
+              "signature": "public var peerCertificate: [Data]?",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates, the workload comes from it alone and `peerSpiffeId` is ignored."
+            },
+            {
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CallResourceError",
+          "kind": "struct",
+          "summary": "Why `Guard/callResource(_:template:)` could not make a resource.",
+          "members": [
+            {
+              "signature": "public let problem: String",
               "summary": ""
             }
           ],
@@ -7495,8 +7645,8 @@
               "summary": "Whether a tool call an OpenAI model asked for may run. `toolCall` is the call as JSON text, and `credential` came beside it. `resource` and `amount` are as in `checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)`. Run the function with `Decision/arguments`."
             },
             {
-              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil) -> Decision",
-              "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two."
+              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil, peerCertificate: [Data]? = nil) -> Decision",
+              "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two. - peerCertificate: the client certificate of the caller's connection, in DER, leaf first, for a guard that reads certificates."
             },
             {
               "signature": "public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T",
@@ -7511,8 +7661,12 @@
               "summary": "The same check for `async` code. The work, and any wait in your fetch functions, happens on another thread."
             },
             {
-              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil) async -> Decision",
+              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil, peerCertificate: [Data]? = nil) async -> Decision",
               "summary": "The same check of an MCP `tools/call`, for `async` code."
+            },
+            {
+              "signature": "public static func callResource(_ argumentsJson: String, template: String? = nil) throws -> String",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. `argumentsJson` is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without `template` it is the canonical text of all of them; with one, such as `\"reports/{path}\"`, the template filled from them. - Throws: `CallResourceError` when the arguments cannot make one."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Guard.swift",
@@ -7801,6 +7955,65 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/McpCall.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignatureCheck",
+          "kind": "struct",
+          "summary": "One question the certificate check of `PeerCertificate` asks: did this key sign these bytes?",
+          "members": [
+            {
+              "signature": "public let algorithm: String",
+              "summary": "`\"ecdsa-sha256\"`, `\"ecdsa-sha384\"`, `\"ecdsa-sha512\"`, `\"rsa-sha256\"`, `\"rsa-sha384\"`, `\"rsa-sha512\"`, `\"rsa-pss-sha256\"`, `\"rsa-pss-sha384\"` or `\"rsa-pss-sha512\"`. Ed25519 is checked in the core."
+            },
+            {
+              "signature": "public let publicKey: Data",
+              "summary": "The signer's key, a DER SubjectPublicKeyInfo."
+            },
+            {
+              "signature": "public let message: Data",
+              "summary": "What was signed."
+            },
+            {
+              "signature": "public let signature: Data",
+              "summary": "The signature as the certificate holds it (ECDSA in DER)."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateError",
+          "kind": "struct",
+          "summary": "Why a certificate names no workload. `reason` is a fixed code, the same in every SDK: `\"svid_unavailable\"`, `\"svid_malformed\"`, `\"svid_expired\"`, `\"svid_not_yet_valid\"`, `\"svid_untrusted\"` or `\"trust_domain_not_accepted\"`.",
+          "members": [
+            {
+              "signature": "public let reason: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\nThe certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `Guard(policy, peerCertificate: reader)` and set `Call/peerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public init(bundles: [String: String], verify: Verify? = nil) throws",
+              "summary": "- Parameters: - bundles: for each trust domain you accept, the PEM text of its certificate authorities. - verify: checks an ECDSA or RSA signature. On Apple platforms leave it out, and the Security framework checks them. Elsewhere give one, or a certificate signed with ECDSA or RSA is refused. - Throws: when a bundle cannot be used."
+            },
+            {
+              "signature": "public func read(_ chain: [Data], at: Date = Date()) throws -> String",
+              "summary": "The SPIFFE ID. `chain` is what the client showed, in DER (`SecCertificateCopyData`), leaf first. - Throws: `PeerCertificateError` when the certificate names no workload."
+            },
+            {
+              "signature": "public func readOrNil(_ chain: [Data], at: Date = Date()) -> String?",
+              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
           "newIn": "4.5.0"
         },
         {
@@ -10416,8 +10629,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 670,
-      "undocumented": 162
+      "memberCount": 681,
+      "undocumented": 164
     }
   ],
   "released": {
