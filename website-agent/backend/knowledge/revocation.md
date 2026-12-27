@@ -70,7 +70,7 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 - A call the server already let through runs to its end. The next one is
   refused.
 
-**From code (new in the next release).** The server's owner can do the same from Python:
+**From code (new in 4.5.0).** The server's owner can do the same from Python:
 
 ```python
 from pathlib import Path
@@ -154,7 +154,7 @@ did:key identities, with nothing hosted.
 3. `verify_delegated_chain` then refuses every chain issued by, or delegated
    to, a revoked device.
 
-(new in the next release: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity

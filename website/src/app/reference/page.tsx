@@ -22,9 +22,9 @@ export const metadata: Metadata = {
         'The Vouch Protocol developer reference: every policy setting, command, sidecar route and refusal message, and the Python, TypeScript, Go, Rust, .NET, JVM and Swift APIs.',
 };
 
-/** The kind of an entry, with its "new in the next release" mark when it has one. */
+/** The kind of an entry, with its "new in 4.5.0" mark when it has one. */
 function kindOf(kind: string, newIn?: string): string {
-    return newIn ? `${kind} · new in the next release` : kind;
+    return newIn ? `${kind} · new in ${newIn}` : kind;
 }
 
 /** One searchable line per policy key, command, flag, route, code and reason. */
@@ -87,7 +87,7 @@ export default function ReferencePage() {
                         {released && (
                             <>
                                 {' '}
-                                Anything marked &quot;new in the next release&quot; is not in {releasedPackages(released)}.
+                                Anything marked &quot;new in {released.next}&quot; is not in {releasedPackages(released)}.
                             </>
                         )}{' '}
                         Search it all below, or open a section. New to Vouch Protocol? Start with the{' '}

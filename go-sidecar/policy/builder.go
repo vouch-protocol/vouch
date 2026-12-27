@@ -142,13 +142,13 @@ func WithTier(tier string) RuleOption { return func(e *ruleEntry) { e.entry["tie
 // such as "reports/private/**". No other rule opens them. Given more than once,
 // the patterns add up.
 func WithExcept(patterns ...string) RuleOption {
+	given := make([]any, 0, len(patterns))
+	for _, pattern := range patterns {
+		given = append(given, pattern)
+	}
 	return func(e *ruleEntry) {
 		held, _ := e.entry["except"].([]any)
-		list := append([]any{}, held...)
-		for _, pattern := range patterns {
-			list = append(list, pattern)
-		}
-		e.entry["except"] = list
+		e.entry["except"] = append(append([]any{}, held...), given...)
 	}
 }
 

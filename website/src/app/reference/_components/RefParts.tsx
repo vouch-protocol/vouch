@@ -57,14 +57,14 @@ export function RefHero({
 }
 
 /**
- * A small "new in the next release" mark for an entry the last release did not have.
- * Entries are marked by the generated data (scripts/reference/released.json).
+ * A small "new in 4.5.0" mark for an entry the last release did not have.
+ * The number comes from the generated data (scripts/reference/released.json).
  */
 export function NewBadge({ version, className = 'ml-2' }: { version?: string; className?: string }) {
     if (!version) return null;
     return (
         <span className={`inline-block align-middle ${className} px-1.5 py-px border border-burgundy text-burgundy font-mono font-normal uppercase text-[0.62rem] tracking-[0.12em] leading-normal whitespace-nowrap`}>
-            new in the next release
+            new in {version}
         </span>
     );
 }
@@ -111,7 +111,7 @@ export function NewNote({ released, marked, not = releasedPackages(released) }: 
     return (
         <>
             {' '}
-            Anything marked &quot;new in the next release&quot; is not in {not}.
+            Anything marked &quot;new in {released.next}&quot; is not in {not}.
         </>
     );
 }

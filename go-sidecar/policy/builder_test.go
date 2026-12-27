@@ -2,6 +2,7 @@ package policy
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -419,11 +420,56 @@ func TestRulesExcept(t *testing.T) {
 		}
 	}
 
+	// A second rule for the whole folder, before or after, does not open the
+	// part left out: an except can only take away.
+	for _, opened := range []*Rules{
+		rules.Allow("read", "reports/**"),
+		base.Allow("read", "reports/**").Allow("*", "reports/**", WithExcept("reports/private/**")),
+	} {
+		p, err := opened.Policy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := p.Rules.Check(builderDID, "read", "crm", "reports/private/pay.txt"); d.Allow {
+			t.Errorf("another rule opened the part left out: %+v", d)
+		}
+	}
+
+	// Given twice, the patterns add up.
+	twice, err := base.Allow("*", "reports/**", WithExcept("reports/a/**"), WithExcept("reports/b/**")).Policy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"reports/a/x", "reports/b/x"} {
+		if d := twice.Rules.Check(builderDID, "read", "crm", resource); d.Allow {
+			t.Errorf("%s is left out, got %+v", resource, d)
+		}
+	}
+
+	// The patterns are copied: changing the slice later changes nothing.
+	given := []string{"reports/private/**"}
+	option := WithExcept(given...)
+	given[0] = "reports/other/**"
+	held := base.Allow("*", "reports/**", option)
+	if p, err := held.Policy(); err != nil {
+		t.Fatal(err)
+	} else if d := p.Rules.Check(builderDID, "read", "crm", "reports/private/pay.txt"); d.Allow {
+		t.Errorf("a changed slice opened the part left out: %+v", d)
+	}
+
+	many := make([]string, 65)
+	for i := range many {
+		many[i] = fmt.Sprintf("reports/p%d", i)
+	}
 	for name, bad := range map[string]*Rules{
-		"no pattern":   base.Allow("read", "reports/**", WithExcept()),
-		"empty":        base.Allow("read", "reports/**", WithExcept("")),
-		"with a query": base.Allow("read", "reports/**", WithExcept("reports/a?b")),
-		"too many":     base.Allow("read", "reports/**", WithExcept(make([]string, 65)...)),
+		"no pattern":          base.Allow("read", "reports/**", WithExcept()),
+		"empty":               base.Allow("read", "reports/**", WithExcept("")),
+		"with a query":        base.Allow("read", "reports/**", WithExcept("reports/a?b")),
+		"too many":            base.Allow("read", "reports/**", WithExcept(many...)),
+		"all of the resource": base.Allow("read", "reports/**", WithExcept("reports/**")),
+		"the folder itself":   base.Allow("read", "reports/**", WithExcept("reports")),
+		"wider than the rule": base.Allow("read", "reports/q3/**", WithExcept("reports/**")),
+		"outside the rule":    base.Allow("read", "reports/**", WithExcept("mail/**")),
 	} {
 		if err := bad.Err(); err == nil || !strings.Contains(err.Error(), "/rules/0/allow/0/except") {
 			t.Errorf("%s: %v", name, err)

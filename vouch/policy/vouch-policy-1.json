@@ -745,7 +745,7 @@
       "description": "Limits for the robotics log checks and the fork check: how much one call may read. A longer log is checked in segments, whose memory does not grow with the log."
     },
     "audit": {
-      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in the next release). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
       "oneOf": [
         {
           "type": "boolean"

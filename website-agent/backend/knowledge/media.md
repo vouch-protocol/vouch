@@ -1,6 +1,6 @@
 # Signed Media, Envelopes and Tool Checks Reference
 
-You can sign a picture or a sound and check who made it, in every Vouch Protocol SDK: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release outside Python). The same goes for sealed envelopes, signed routes, the transport manager and signed tools.
+You can sign a picture or a sound and check who made it, in every Vouch Protocol SDK: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The same goes for sealed envelopes, signed routes, the transport manager and signed tools.
 
 Your own code opens the pictures and sound and connects to the network. Vouch Protocol signs and checks the bytes you give it.
 

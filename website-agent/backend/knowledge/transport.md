@@ -23,7 +23,7 @@ UDNA's baseline lands.
 
 ## In every language
 
-Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
+Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
 
 ```typescript
 const { wire } = buildEnvelope({ from: did, to: peerDid, payload: JSON.stringify(credential) });

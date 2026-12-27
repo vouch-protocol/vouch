@@ -1,7 +1,7 @@
 # guard-audit
 
 What a guard writes in its audit trail for one decision, and where the trail
-is, in every SDK (new in the next release). Every guard records each decision, allowed or
+is, in every SDK (new in 4.5.0). Every guard records each decision, allowed or
 refused, before its answer goes back. The entry and the place come from the
 Rust core (`core/vouch-core/src/guard_audit.rs`), so the bytes are the same in
 every language.

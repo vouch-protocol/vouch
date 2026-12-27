@@ -41,7 +41,7 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                                 {' '}
                                 The <code>code</code> field, and the lookup that gives the code for a reason (<code>code_for</code> from{' '}
                                 <code>vouch.refusals</code> in Python, <code>codeFor</code> in TypeScript and Java,{' '}
-                                <code>CodeFor</code> in Go and .NET, <code>code(forReason:)</code> in Swift), are new in the next release. Most code words below
+                                <code>CodeFor</code> in Go and .NET, <code>code(forReason:)</code> in Swift), are new in {data.released.next}. Most code words below
                                 were already in refusal text before. The ones marked new were not.
                             </>
                         )}

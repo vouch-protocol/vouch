@@ -316,10 +316,40 @@ describe('except', () => {
     expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
   });
 
-  it.each([[[]], [['']], [['reports/a?b']], ['reports/private/**']])('refuses except %j', (except) => {
-    const error = thrown(() =>
-      base.allow('read', { resource: 'reports/**', except: except as unknown as string[] }),
-    );
+  it('is never opened by another rule, before or after', () => {
+    const after = base
+      .allow('*', { resource: 'reports/**', except: ['reports/private/**'] })
+      .allow('read', { resource: 'reports/**' });
+    const before = base
+      .allow('read', { resource: 'reports/**' })
+      .allow('*', { resource: 'reports/**', except: ['reports/private/**'] });
+    for (const rules of [after, before]) {
+      expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+      expect(decide(rules, DID, 'read', 'crm', 'Reports/Private/pay.txt').allow).toBe(false);
+    }
+  });
+
+  it('keeps what it was given, whatever happens to the list later', () => {
+    const given = ['reports/private/**'];
+    const rules = base.allow('*', { resource: 'reports/**', except: given });
+    given[0] = 'reports/other/**';
+    expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+  });
+
+  const many = Array.from({ length: 65 }, (_, i) => `reports/p${i}`);
+  it.each([
+    ['reports/**', []],
+    ['reports/**', ['']],
+    ['reports/**', ['reports/a?b']],
+    ['reports/**', 'reports/private/**'],
+    ['reports/**', [7]],
+    ['reports/**', many],
+    ['reports/**', ['reports/**']],
+    ['reports/**', ['reports']],
+    ['reports/q3/**', ['reports/**']],
+    ['reports/**', ['mail/**']],
+  ])('refuses %j except %j', (resource, except) => {
+    const error = thrown(() => base.allow('read', { resource, except: except as unknown as string[] }));
     expect(error).toBeInstanceOf(PolicyError);
     expect(error.message).toContain('<rules>: /rules/0/allow/0/except');
   });
