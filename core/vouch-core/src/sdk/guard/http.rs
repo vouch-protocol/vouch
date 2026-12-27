@@ -1,0 +1,249 @@
+//! Check an HTTP request a server received, before its handler runs.
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Map, Value};
+
+use super::{Decision, Guard};
+use crate::help::{code_for, help_for};
+
+/// One HTTP request, as your server received it.
+#[derive(Debug, Clone, Default)]
+pub struct HttpCall<'a> {
+    /// `"GET"`, `"POST"` and so on.
+    pub method: &'a str,
+    /// `"http"` or `"https"`.
+    pub scheme: &'a str,
+    /// The path and query as the client sent them, such as `/items?page=2`.
+    pub target: &'a str,
+    /// The path your router matched, decoded. `None` reads it from `target`.
+    pub route_path: Option<&'a str>,
+    /// Every header line, in order.
+    pub headers: Vec<(String, String)>,
+    /// Your server's own host and port, for a request with no `Host` header.
+    pub server: Option<(&'a str, u16)>,
+    /// The body's bytes. `None` when something read it before the guard.
+    pub body: Option<&'a [u8]>,
+}
+
+/// What a route asks for.
+#[derive(Debug, Clone)]
+pub struct HttpRoute<'a> {
+    /// The action a credential must name.
+    pub action: &'a str,
+    /// What the route acts on, such as `"reports"` or `"reports/{name}"`.
+    /// `None` binds the method, the URL and, for a method that carries one,
+    /// the body.
+    pub resource: Option<&'a str>,
+    /// The route's path parameters, for `resource` and `amount`.
+    pub params: BTreeMap<String, String>,
+    /// Whether the default resource binds the body.
+    pub bind_body: bool,
+    /// What the request spends: a path parameter, a member of the JSON body,
+    /// a query parameter, or `"query:name"`.
+    pub amount: Option<&'a str>,
+    /// The header that carries the credential.
+    pub header: &'a str,
+    /// The header that carries a LivePass.
+    pub live_pass_header: &'a str,
+}
+
+impl<'a> HttpRoute<'a> {
+    pub fn new(action: &'a str) -> Self {
+        HttpRoute {
+            action,
+            resource: None,
+            params: BTreeMap::new(),
+            bind_body: true,
+            amount: None,
+            header: "Vouch-Credential",
+            live_pass_header: "Vouch-Live-Pass",
+        }
+    }
+}
+
+/// The answer on one request.
+#[derive(Debug, Clone)]
+pub struct HttpDecision {
+    /// Whether the handler may run, and why not.
+    pub decision: Decision,
+    /// The status to answer with: 200 when allowed, else 401, 403, 413 or 503.
+    pub status: u16,
+    /// The type of `body`.
+    pub content_type: String,
+    /// The refusal to send back, as JSON text. Empty when allowed.
+    pub body: String,
+}
+
+impl HttpDecision {
+    /// Whether the handler may run.
+    pub fn allowed(&self) -> bool {
+        self.decision.allowed
+    }
+}
+
+/// Checks HTTP requests with a [`Guard`].
+///
+/// ```
+/// use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let agent = AgentIdentity::create()?;
+/// let gate = Guard::new(Rules::new("api").trusted_root(agent.did()).allow("read", "**")?)?;
+/// let http = HttpGuard::new(&gate);
+///
+/// let credential = agent.sign("read", "api", "GET https://api.example/items")?;
+/// let call = HttpCall {
+///     method: "GET",
+///     scheme: "https",
+///     target: "/items",
+///     headers: vec![
+///         ("Host".into(), "api.example".into()),
+///         ("Vouch-Credential".into(), credential),
+///     ],
+///     body: Some(b""),
+///     ..Default::default()
+/// };
+/// assert!(http.check(&call, &HttpRoute::new("read")).allowed());
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct HttpGuard<'g> {
+    guard: &'g Guard,
+}
+
+/// What a route's owner is told once.
+fn say_once(guard: &Guard, text: &str) {
+    static SAID: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let said = SAID.get_or_init(Default::default);
+    let new = said
+        .lock()
+        .is_ok_and(|mut s| s.len() < 1000 && s.insert(text.into()));
+    if new {
+        guard.say(&format!("Vouch Protocol: {text}"));
+    }
+}
+
+impl<'g> HttpGuard<'g> {
+    pub fn new(guard: &'g Guard) -> Self {
+        HttpGuard { guard }
+    }
+
+    /// Whether `call` may run on `route`.
+    pub fn check(&self, call: &HttpCall<'_>, route: &HttpRoute<'_>) -> HttpDecision {
+        let seen = json!({
+            "action": route.action,
+            "resource": "",
+            "logResource": format!("{} {}", call.method, call.target.split('?').next().unwrap_or("")),
+        });
+        let decision = self.guard.spanned_seen("http", &seen, |shown| {
+            let asked = self.ask(call, route)?;
+            for advice in asked["advice"].as_array().into_iter().flatten() {
+                say_once(self.guard, advice.as_str().unwrap_or_default());
+            }
+            if asked["next"] == "done" {
+                return Ok(refused_early(route.action, &asked["decision"]));
+            }
+            *shown = super::shown_call(&asked["call"]);
+            let credential = asked["credential"].as_str().unwrap_or_default();
+            self.guard.decide(credential, &asked["call"])
+        });
+        self.answer(decision, route.action)
+    }
+
+    /// The core's reading of the request.
+    fn ask(&self, call: &HttpCall<'_>, route: &HttpRoute<'_>) -> Result<Value, String> {
+        let limit = self.guard.policy.read.credential.max_bytes as usize;
+        let mut body = json!("unread");
+        for _ in 0..2 {
+            let params: Map<String, Value> = route
+                .params
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone().into()))
+                .collect();
+            let asked = (self.guard.core)(&json!({
+                "fn": "httpCall",
+                "policy": self.guard.policy.text,
+                "action": route.action,
+                "request": {
+                    "method": call.method,
+                    "scheme": call.scheme,
+                    "target": call.target,
+                    "routePath": call.route_path,
+                    "headers": call.headers,
+                    "server": call.server.map(|(host, port)| json!({"host": host, "port": port})),
+                    "body": body,
+                },
+                "route": {
+                    "resource": route.resource,
+                    "params": params,
+                    "bindBody": route.bind_body,
+                    "amount": route.amount,
+                    "header": route.header,
+                    "livePassHeader": route.live_pass_header,
+                },
+            }))
+            .map_err(|e| format!("the request cannot be read: {e}"))?;
+            if asked["next"] != "body" {
+                return Ok(asked);
+            }
+            body = match call.body {
+                None => json!("gone"),
+                Some(b) if b.len() > limit => json!("tooLarge"),
+                Some(b) => json!({ "b64": STANDARD.encode(b) }),
+            };
+        }
+        Err("the core asked for the body twice".into())
+    }
+
+    fn answer(&self, decision: Decision, action: &str) -> HttpDecision {
+        if decision.allowed {
+            return HttpDecision {
+                decision,
+                status: 200,
+                content_type: "application/json".into(),
+                body: String::new(),
+            };
+        }
+        let answer = (self.guard.core)(&json!({
+            "fn": "httpAnswer",
+            "decision": {"reason": decision.reason, "detail": decision.detail},
+            "action": action,
+        }))
+        .unwrap_or(Value::Null);
+        HttpDecision {
+            status: answer["status"].as_u64().map_or(403, |s| s as u16),
+            content_type: answer["contentType"]
+                .as_str()
+                .unwrap_or("application/json")
+                .into(),
+            body: answer["body"].as_str().unwrap_or_default().into(),
+            decision,
+        }
+    }
+}
+
+/// A refusal made before any check, and its log line.
+fn refused_early(action: &str, made: &Value) -> (Decision, Option<String>) {
+    let text = |name: &str| made[name].as_str().map(str::to_string);
+    let reason = text("reason").unwrap_or_default();
+    let detail = text("detail");
+    let line = format!("DENY   -  -  {action}  {reason}");
+    let decision = Decision {
+        allowed: false,
+        help: help_for(&reason, detail.as_deref()).map(Into::into),
+        code: code_for(&reason, detail.as_deref()).map(Into::into),
+        reason: Some(reason),
+        detail,
+        note: None,
+        issuer: None,
+        rule_id: None,
+        tier: None,
+        passport: None,
+        arguments: None,
+    };
+    (decision, Some(line))
+}

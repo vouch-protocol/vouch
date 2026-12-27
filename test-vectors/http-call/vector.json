@@ -1,0 +1,2189 @@
+{
+  "description": "Guarding an HTTP request: a request as received, what the route asks for, and the answer of the Python guard. README.md says what each member is.",
+  "version": "1.0",
+  "action": "call",
+  "target": "api",
+  "maxBytes": 4096,
+  "cases": [
+    {
+      "name": "a GET that is allowed",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a query is part of the address",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items?page=2",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items?page=2",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a POST binds its body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":1}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a PUT with no body binds the digest of no bytes",
+      "request": {
+        "method": "PUT",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "PUT https://api.example/items#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a DELETE with no body binds no digest",
+      "request": {
+        "method": "DELETE",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "DELETE https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a lower-case method is read in upper case",
+      "request": {
+        "method": "get",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "plain http is allowed, with its own address",
+      "request": {
+        "method": "GET",
+        "scheme": "http",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET http://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a scheme that is not http or https",
+      "request": {
+        "method": "GET",
+        "scheme": "ftp",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's scheme is not http or https",
+        "status": 403
+      }
+    },
+    {
+      "name": "a credential for https does not cover http",
+      "request": {
+        "method": "GET",
+        "scheme": "http",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "a credential for another path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/other",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "a POST whose body was changed",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":2}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "no credential",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "two credential headers",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "twice",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "not valid JSON",
+        "status": 401
+      }
+    },
+    {
+      "name": "a host the rules do not list",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "evil.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://evil.example/items",
+      "allow": [
+        "GET https://api.example/**",
+        "POST https://api.example/**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "resource outside scope",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "name": "a host the rules list",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "GET https://api.example/**",
+        "POST https://api.example/**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a private address the rules do not list",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "10.0.0.5"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://10.0.0.5/items",
+      "allow": [
+        "GET https://api.example/**",
+        "POST https://api.example/**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "resource outside scope",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "name": "a loopback address",
+      "request": {
+        "method": "GET",
+        "scheme": "http",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "127.0.0.1:8080"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET http://127.0.0.1:8080/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a short form of a loopback address",
+      "request": {
+        "method": "GET",
+        "scheme": "http",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "127.1"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a hex form of a loopback address",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "0x7f.0.0.1"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a number that reads as an address",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "2130706433"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "an IPv6 loopback address",
+      "request": {
+        "method": "GET",
+        "scheme": "http",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "[::1]:8080"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET http://[::1]:8080/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an IPv6 address that is not in its short form",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "[0:0::1]"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "an IPv6 address with a zone",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "[fe80::1%25eth0]"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a user name in the Host header",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "user@api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a host that hides another after @",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example@evil.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a host that holds a path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "evil.example/api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a backslash in the host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example\\@evil.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "an upper-case host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "API.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header must be in lower case",
+        "status": 403
+      }
+    },
+    {
+      "name": "an upper-case host with a port",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "Api.Example:8443"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header must be in lower case",
+        "status": 403
+      }
+    },
+    {
+      "name": "a punycode host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "xn--caf-dma.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://xn--caf-dma.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a punycode label that is plain ASCII",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "xn--abc-.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a punycode label that decodes to nothing",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "xn--a.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a punycode label that is an upper-case letter",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "xn--dca.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a host written with letters outside ASCII",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "caf\u00e9.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "a dot at the end of the host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example."
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example./items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an empty label in the host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api..example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "an empty host",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            ""
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "the default port written out",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example:443"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header must leave out the default port, 80 for http and 443 for https",
+        "status": 403
+      }
+    },
+    {
+      "name": "a port with a leading zero",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example:0443"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header must write its port without leading zeros",
+        "status": 403
+      }
+    },
+    {
+      "name": "port zero",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example:0"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "another port",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example:8443"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example:8443/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "two Host headers",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Host",
+            "evil.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's Host header is not a plain host and port",
+        "status": 403
+      }
+    },
+    {
+      "name": "no Host header, so the server's own address",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "no Host header and another port",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 8443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example:8443/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a path that climbs",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a/../b",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "an escaped climb",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a/%2e%2e/b",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "a climb escaped twice",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a/%252e%252e/b",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "an empty piece in the path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a//b",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "a trailing slash",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a/b/",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/a/b/",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a climb in the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a?next=/..&b=1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "two dots inside a name are fine",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a..b?range=1..5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/a..b?range=1..5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a fragment in the target",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a#b",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/a%23b",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "name": "an escape that is not UTF-8",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a/%ff",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "an escaped letter is signed plain",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/%61",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an escaped space keeps its escape",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/files/my%20report",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/files/my%20report",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a slash in an escape stays escaped",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a%2Fb",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/a%2Fb",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "name": "a GET with a body",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "x",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a request with this method must be sent without a body",
+        "status": 403
+      }
+    },
+    {
+      "name": "a GET that announces a body",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Length",
+            "3"
+          ]
+        ],
+        "body": "abc",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a request with this method must be sent without a body",
+        "status": 403
+      }
+    },
+    {
+      "name": "a GET that announces an empty body",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Length",
+            "0"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a body larger than the policy takes",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "POST https://api.example/items#sha256:3e97197f4b8d46a893067c94ab15e195e3d97fb5f24eede5ef047b571240d92b",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "request body too large",
+        "detail": null,
+        "status": 413
+      }
+    },
+    {
+      "name": "a named resource",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "reports",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "reports",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a resource from the route's parameters",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "reports/q3",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "reports/{name}",
+        "params": {
+          "name": "q3"
+        },
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a parameter that climbs out of the template",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "reports/../secret",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "reports/{name}",
+        "params": {
+          "name": "../secret"
+        },
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "an argument does not fit the resource template: {name} has a '.' or '..' part, so it may lead out of the rest of 'reports/{name}': write the path without it",
+        "status": 403
+      }
+    },
+    {
+      "name": "a route that leaves the body out",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "zzz",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "sign": "POST https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": false
+      },
+      "expect": {
+        "allowed": true
+      }
+    }
+  ]
+}

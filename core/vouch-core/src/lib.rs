@@ -148,6 +148,8 @@ mod history_files;
 mod host_letters;
 #[cfg(feature = "std")]
 pub mod http_answer;
+#[cfg(feature = "std")]
+mod http_call;
 pub mod hybrid;
 #[cfg(feature = "std")]
 pub mod identity;

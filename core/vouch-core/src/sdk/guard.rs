@@ -460,10 +460,12 @@ struct Recording {
 }
 
 mod extras;
+mod http;
 pub use extras::{
     AuthorityEpochs, HasuraResponse, HasuraWebhook, MemoryRevocationStore, RevocationRegistry,
     RevocationStore, SpiffeBindings,
 };
+pub use http::{HttpCall, HttpDecision, HttpGuard, HttpRoute};
 
 /// Decides whether a call may run, by one policy.
 ///
