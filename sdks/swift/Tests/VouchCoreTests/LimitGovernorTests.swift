@@ -68,7 +68,7 @@ final class LimitGovernorTests: XCTestCase {
         }
     }
 
-    func testSharedCompileRecordAndSigningCases() throws {
+    func testSharedCompileAndRecordCases() throws {
         var compile = try XCTUnwrap(vector["compile"]?["request"]?.members)
         compile.append(Json.Member("fn", .string("governor.compile")))
         let compiled = try rule(.object(compile))
@@ -85,8 +85,135 @@ final class LimitGovernorTests: XCTestCase {
             XCTAssertEqual(one["ok"]?.text, String(got.ok), word(one["name"]))
             XCTAssertEqual(one["reason"]?.string, got.reason, word(one["name"]))
         }
-        for one in limitList(vector["levels"]) {
-            XCTAssertNoThrow(try LevelAssignment(try XCTUnwrap(one["assignment"])), word(one["name"]))
+    }
+
+    // MARK: The shared cases through the wrappers
+
+    private func person(_ name: String) throws -> VouchAgent {
+        var seed = Data()
+        var hex = Substring(word(vector["people"]?[name]?["seed"]))
+        while !hex.isEmpty {
+            seed.append(try XCTUnwrap(UInt8(hex.prefix(2), radix: 16)))
+            hex = hex.dropFirst(2)
+        }
+        return try VouchAgent.load(did: did(name), seed: seed, publicKey: try Vouch.ed25519(fromDidKey: did(name)))
+    }
+
+    private func time(_ value: Json?) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: word(value)))
+    }
+
+    func testSharedLevelCasesThroughInputLevels() throws {
+        let cases = limitList(vector["levels"])
+        XCTAssertGreaterThanOrEqual(cases.count, 8)
+        for one in cases {
+            let request = try XCTUnwrap(one["request"])
+            var credentials: [Json] = [request["owner_signature"]?["credential"]].compactMap { $0 }
+            if let peers = request["peer_inputs"] {
+                credentials += limitList(peers).compactMap { $0["credential"] }
+            }
+            let now =
+                credentials.compactMap { $0["validFrom"]?.string.flatMap(ISO8601DateFormatter().date) }.max() ?? Date()
+            let gate = try Guard(
+                try inputPolicy(ownerDid: did("owner"), governorDid: did("governor")),
+                replayStore: MemoryReplayStore(), clock: { now.addingTimeInterval(1) }, log: { _ in })
+            let got = try InputLevels(gate, ownerDid: did("owner"), workerDid: did("worker")).assign(request.text)
+            let made = try JsonReader.read(got.json)
+            let want = try XCTUnwrap(one["assignment"])
+            XCTAssertTrue(holds(want, made) && holds(made, want), "\(word(one["name"])): \(got.json)")
+        }
+    }
+
+    func testSharedSigningCasesThroughTheWrappers() throws {
+        let call = try XCTUnwrap(vector["signing"]?["call"])
+        let signed = try signGovernedCall(
+            try person("worker"), grant: word(call["grant"]), tool: word(call["tool"]),
+            arguments: word(call["arguments"]), target: word(call["target"]),
+            anchors: try XCTUnwrap(call["anchors"]).text, now: try time(call["now"]))
+        for (text, subject) in [
+            (signed.credential, "credentialSubject"), (signed.reasonedAction, "reasonedSubject"),
+        ] {
+            let made = try XCTUnwrap(try JsonReader.read(text)["credentialSubject"])
+            let want = try XCTUnwrap(call[subject])
+            XCTAssertTrue(holds(want, made) && holds(made, want), made.text)
+        }
+        let message = try XCTUnwrap(vector["signing"]?["peerMessage"])
+        let said = try signPeerMessage(
+            try person("peer"), content: word(message["content"]), scope: "data", governorDid: did("governor"),
+            anchors: try XCTUnwrap(message["anchors"]).text, grant: word(message["grant"]),
+            now: try time(message["now"]))
+        let made = try XCTUnwrap(try JsonReader.read(said)["credentialSubject"])
+        let want = try XCTUnwrap(message["credentialSubject"])
+        XCTAssertTrue(holds(want, made) && holds(made, want), made.text)
+    }
+
+    /// The tools and the store of one shared epoch case.
+    private final class Tools: LimitStore {
+        var records: [String: String] = [:]
+        var mode = "ok"
+        var held: Int?
+        var published: [Int] = []
+        var tool: AuthorityEpochs!
+
+        func read(_ key: String) throws -> String? { records[key] }
+
+        func swap(_ key: String, old: String?, new: String, keepUntil: Date?) throws -> Bool {
+            guard records[key] == old else { return false }
+            records[key] = new
+            return true
+        }
+
+        func publish(_ state: String) throws -> [Int]? {
+            let subject = try JsonReader.read(state)["credentialSubject"]
+            guard case .number(let digits)? = subject?["authorityEpoch"], let epoch = Int(digits) else {
+                throw Down()
+            }
+            published.append(epoch)
+            switch mode {
+            case "fail": throw Down()
+            case "deaf": return nil
+            case "stuck": return [held ?? 0]
+            default:
+                held = try tool.publish(state)
+                return [held!]
+            }
+        }
+    }
+
+    func testSharedEpochCasesThroughIssuingEpochs() throws {
+        let cases = limitList(vector["epoch"])
+        XCTAssertGreaterThanOrEqual(cases.count, 9)
+        let governor = try person("governor")
+        for one in cases {
+            let tools = Tools()
+            tools.tool = try AuthorityEpochs(trusted: [governor.did])
+            var saved: [String: String] = [:]
+            var issuing: IssuingEpochs!
+            for step in limitList(one["steps"]) {
+                let op = word(step["op"])
+                switch op {
+                case "new": issuing = IssuingEpochs(governor, publish: tools.publish, store: tools)
+                case "mode": tools.mode = word(step["mode"])
+                case "save": saved = tools.records
+                case "restore": tools.records = saved
+                case "wipe": tools.records = [:]
+                default:
+                    let before = tools.published.count
+                    let worker = did("worker")
+                    let epoch: Int?
+                    switch op {
+                    case "start": epoch = try? issuing.start(worker)
+                    case "cancel": epoch = try? issuing.cancel(worker)
+                    default: epoch = try? issuing.epoch(worker)
+                    }
+                    let name = "\(word(one["name"])), \(op)"
+                    XCTAssertEqual(step["ok"]?.text, String(epoch != nil), name)
+                    if let epoch = epoch { XCTAssertEqual(step["epoch"]?.text, String(epoch), name) }
+                    XCTAssertEqual(
+                        step["published"]?.text, "[\(tools.published[before...].map(String.init).joined(separator: ","))]",
+                        name)
+                }
+            }
         }
     }
 
