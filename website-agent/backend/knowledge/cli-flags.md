@@ -221,12 +221,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--after-file AFTER_FILE`: Use it when the new text is already in a file, which is the usual case for a large edit.
 - `--before BEFORE`: Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed.
 - `--before-file BEFORE_FILE`: Use it when the old text is in a file, for example a copy you saved before the AI tool ran.
-- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your coding AI assistant reports. It shows up when you ask who wrote a line.
+- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your AI assistant reports. It shows up when you ask who wrote a line.
 - `--session SESSION`: Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute hook
 
-- `--session SESSION`: Use it when your editor or coding assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
+- `--session SESSION`: Use it when your editor or AI assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 - `--pre`: Use it when you wire the hook to run before a tool does. It takes a snapshot of the files first, so the edit that follows can be compared against it.
 
 ## vouch attribute finalize

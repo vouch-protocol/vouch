@@ -91,10 +91,10 @@ one-word service name such as `vouch-sidecar`, and over https anywhere else.
 
 ---
 
-## Vouch Agent (the AI chat assistant)
+## Vouch Agent (the Vouch Protocol AI Assistant)
 
 **Q: What is the Vouch Agent?**
-A: An AI chat assistant that lives on the Vouch website and inside the
+A: The Vouch Protocol AI Assistant, the chat that lives on the website and inside the
 mobile app. It answers questions about the protocol using the canonical
 docs and signs a Vouch credential for any action it takes on your
 behalf. The agent is open source under `website-agent/` in the

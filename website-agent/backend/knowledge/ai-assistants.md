@@ -11,7 +11,7 @@ All four read the same knowledge base, so they give the same answers.
 |---|---|---|---|
 | Claude Skill | Claude Code (CLI) | Hands-on integration: edits files, runs commands, audits your repo. | CLI-only today. |
 | Vouch Protocol AI Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
-| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted AI assistant to sign. | Requires a paid ChatGPT plan. |
+| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted Vouch Protocol AI Assistant to sign. | Requires a paid ChatGPT plan. |
 | Gemini Gem | Gemini (Free / Advanced / Workspace) | Google Workspace tools (Docs, Sheets, Gmail, Search). | No programmatic Actions. |
 
 ## Claude Skill
@@ -299,9 +299,10 @@ It's open source, under `website-agent/` in the repo.
 
 ### Its DID and A2A endpoint
 
-The AI assistant's DID (its public identity) is `did:web:agent.vouch-protocol.com`.
-It resolves to `https://agent.vouch-protocol.com/.well-known/did.json`. The
-AI assistant serves that file itself, from the signing sidecar's key.
+The Vouch Protocol AI Assistant's DID (its public identity) is
+`did:web:agent.vouch-protocol.com`. It resolves to
+`https://agent.vouch-protocol.com/.well-known/did.json`, a file it serves
+itself, from the signing sidecar's key.
 
 To check a credential it signed, call `vouch.verify(credential)`. The issuer
 key resolves from that DID.
@@ -322,13 +323,13 @@ for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 ### Privacy and safety
 
-- The AI assistant only sees what you type in chat.
+- The Vouch Protocol AI Assistant only sees what you type in chat.
 - It refuses to operate on pasted private keys, JWKs, or mnemonics, and
   advises you to rotate the corresponding key.
 - The signing key never enters the LLM process. It lives in the sidecar.
   Say a prompt-injection attack talks the LLM into leaking the key. There's
   no key in the LLM process to leak.
-- The AI assistant only signs intents in a small allow-list, so the LLM
+- It only signs intents in a small allow-list, so the LLM
   cannot mint arbitrary credentials.
 
 ### Run it yourself locally

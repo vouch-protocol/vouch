@@ -430,7 +430,7 @@ It can hand a helper agent a smaller grant by itself. This writes the file the h
 vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
 ```
 
-Is the server a protected MCP server (such as one for your files or GitHub), and the agent Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to the AI assistant:
+Is the server a protected MCP server (such as one for your files or GitHub), and is your AI assistant Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to your AI assistant:
 
 ```bash
 VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp

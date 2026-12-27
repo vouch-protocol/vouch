@@ -117,7 +117,7 @@ export default function AgentPanel() {
                             <button
                                 type="button"
                                 onClick={() => setOpen(false)}
-                                aria-label="Close AI assistant"
+                                aria-label="Close the Vouch Protocol AI Assistant"
                                 title="Close"
                                 className="w-8 h-8 inline-flex items-center justify-center text-ink-soft hover:text-burgundy transition-colors"
                             >

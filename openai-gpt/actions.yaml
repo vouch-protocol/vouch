@@ -4,7 +4,7 @@ info:
     version: "0.2.0"
     description: >
         Ask the hosted Vouch Protocol AI Assistant to run a signed action. Every action is
-        signed by the AI assistant's DID (did:web:agent.vouch-protocol.com) and
+        signed by its DID (did:web:agent.vouch-protocol.com) and
         verified before its output is released.
 servers:
     - url: https://vouch-assistant.fly.dev
@@ -15,11 +15,11 @@ paths:
             operationId: act
             summary: Run a signed action and return its output with the credential.
             description: >
-                Runs one of a fixed set of actions. The AI assistant builds the output,
+                Runs one of a fixed set of actions. It builds the output,
                 signs an intent carrying a SHA-256 digest of that output, verifies the
                 credential, and only then returns both. sign_sample returns a sample
                 credential. generate_starter returns a starter project in Python or
-                TypeScript. The signing key lives in the AI assistant's sidecar; no key
+                TypeScript. The signing key lives in its sidecar; no key
                 material is exposed to ChatGPT.
             requestBody:
                 required: true
@@ -41,7 +41,7 @@ paths:
     /audit:
         get:
             operationId: recentCredentials
-            summary: List recent credentials emitted by the AI assistant.
+            summary: List recent credentials emitted by the hosted Vouch Protocol AI Assistant.
             parameters:
                 - in: query
                   name: limit
@@ -59,7 +59,7 @@ paths:
     /.well-known/did.json:
         get:
             operationId: didDocument
-            summary: The AI assistant's DID document, for verifying its credentials.
+            summary: The hosted Vouch Protocol AI Assistant's DID document, for verifying its credentials.
             responses:
                 "200":
                     description: DID document with a Multikey verification method.

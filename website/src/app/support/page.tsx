@@ -121,7 +121,7 @@ export default function SupportPage() {
             How to get help.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
-            Start with the AI assistant, the FAQ, or the guides. They answer most questions in seconds.
+            Start with the Vouch Protocol AI Assistant, the FAQ, or the guides. They answer most questions in seconds.
             For everything else there is the issue tracker, Discord, and the specification mailing list.
           </p>
         </div>
@@ -201,7 +201,7 @@ export default function SupportPage() {
         <div className="container-wide py-16">
           <div className="section-heading mb-6">
             <span className="num">§ III</span>
-            <h2>Run it within your own favourite vibe-coding assistant</h2>
+            <h2>Run it within your own favourite AI assistant</h2>
           </div>
           <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
             The same canonical Vouch knowledge that powers{' '}
@@ -209,7 +209,7 @@ export default function SupportPage() {
               the web chat
             </Link>{' '}
             is also packaged for three other AI tools, so you can ask Vouch questions inside the
-            vibe-coding assistant you already use. These run on{' '}<em>your</em>{' '}plan, not ours.
+            AI assistant you already use. These run on{' '}<em>your</em>{' '}plan, not ours.
           </p>
           <div className="grid md:grid-cols-3 gap-6 max-w-prose-wide">
             <a

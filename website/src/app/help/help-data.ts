@@ -8246,9 +8246,9 @@ $env:GEMINI_API_KEY = "..."
 
 Or set them in \`website-agent/.env\`, which the backend reads when it starts.
 
-### The hosted AI assistant's DID, A2A endpoint and agent card
+### The hosted Vouch Protocol AI Assistant's DID, A2A endpoint and agent card
 
-The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which the AI assistant serves itself from its sidecar's key. Check a credential it signed with \`vouch.verify(credential)\`.
+The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which it serves itself from its sidecar's key. Check a credential it signed with \`vouch.verify(credential)\`.
 
 Other agents can reach it over A2A (agent-to-agent messages):
 

@@ -682,8 +682,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "tool ran."
         ),
         "--model MODEL": (
-            "Use it to write down which AI model made the edit, such as the name your coding "
-            "AI assistant reports. It shows up when you ask who wrote a line."
+            "Use it to write down which AI model made the edit, such as the name your AI "
+            "assistant reports. It shows up when you ask who wrote a line."
         ),
         "--session SESSION": (
             "Use it when you track several pieces of work apart, for example one session per "
@@ -692,7 +692,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
     },
     "attribute hook": {
         "--session SESSION": (
-            "Use it when your editor or coding assistant should log into a named session, such as"
+            "Use it when your editor or AI assistant should log into a named session, such as"
             " one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         ),
         "--pre": (

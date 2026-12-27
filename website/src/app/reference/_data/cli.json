@@ -2473,7 +2473,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to write down which AI model made the edit, such as the name your coding AI assistant reports. It shows up when you ask who wrote a line."
+          "useWhen": "Use it to write down which AI model made the edit, such as the name your AI assistant reports. It shows up when you ask who wrote a line."
         },
         {
           "name": "--session SESSION",
@@ -2514,7 +2514,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when your editor or coding assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
+          "useWhen": "Use it when your editor or AI assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         },
         {
           "name": "--pre",

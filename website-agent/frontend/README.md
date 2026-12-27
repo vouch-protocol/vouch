@@ -1,6 +1,6 @@
 # Vouch Chat Widget
 
-Drop-in React component that renders the Vouch website AI assistant. Pure
+Drop-in React component that renders the Vouch Protocol AI Assistant. Pure
 React 18+, no extra dependencies beyond what the parent site already
 ships.
 

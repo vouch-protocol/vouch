@@ -1935,7 +1935,7 @@ For your own computer, \`http://localhost:4000\` is fine when your policy lists 
 - **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
 - **The Vouch Protocol AI Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
-For other coding assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
+For other AI assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
         helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
       },
       {

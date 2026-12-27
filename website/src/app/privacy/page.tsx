@@ -58,9 +58,9 @@ export default function PrivacyPage() {
                     </p>
                 </Section>
 
-                <Section title="What the AI chat assistant logs">
+                <Section title="What the Vouch Protocol AI Assistant logs">
                     <p>
-                        Every conversation with the AI chat assistant is logged. Each row contains:
+                        Every conversation with the Vouch Protocol AI Assistant is logged. Each row contains:
                     </p>
                     <ul>
                         <li>Your question text and the AI assistant&apos;s reply text</li>
@@ -106,7 +106,7 @@ export default function PrivacyPage() {
                         <li><strong>Google (Gemini API)</strong>: processes your question to generate a reply. Subject to <a className="text-burgundy" href="https://ai.google.dev/gemini-api/terms">Gemini API terms</a>. We use the free tier; queries may be used by Google to improve their models per Google&apos;s policy.</li>
                         <li><strong>Google (Analytics)</strong>: measures visits to the website, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://policies.google.com/privacy">Google&apos;s privacy policy</a>. Google explains how it uses data from sites that use its services at <a className="text-burgundy" href="https://policies.google.com/technologies/partner-sites">policies.google.com/technologies/partner-sites</a>.</li>
                         <li><strong>Cloudflare</strong>: routes traffic, runs the email worker, terminates TLS, and measures page views and loading speed through Web Analytics, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://www.cloudflare.com/privacypolicy/">Cloudflare&apos;s privacy policy</a>.</li>
-                        <li><strong>Fly.io</strong>: hosts the AI chat assistant backend in Mumbai. Standard Fly data-handling.</li>
+                        <li><strong>Fly.io</strong>: hosts the Vouch Protocol AI Assistant backend in Mumbai. Standard Fly data-handling.</li>
                         <li><strong>Resend</strong>: sends email replies. Subject to <a className="text-burgundy" href="https://resend.com/legal/privacy-policy">Resend privacy policy</a>.</li>
                         <li><strong>GitHub Pages</strong>: serves the static parts of this website.</li>
                     </ul>

@@ -73,7 +73,7 @@ Vouch Protocol is **feature-complete** across core identity, signing, verificati
 ### 2.5 Hosted Vouch Protocol AI Assistant: backend deployment
 *Added 2026-05-15. Owner: editor. Trigger: post Leaders Connect.*
 
-The AI chat assistant on vouch-protocol.org currently runs in graceful "coming soon" mode because no public backend exists yet. Steps to bring it live:
+The Vouch Protocol AI Assistant on vouch-protocol.org currently runs in graceful "coming soon" mode because no public backend exists yet. Steps to bring it live:
 
 - [ ] Choose host: Fly.io (best technical fit for FastAPI + SSE) or Vercel (matches Operator's stack but needs SSE rework). Default plan: Fly.io.
 - [ ] Provision `fly.toml`, deploy `website-agent/backend/` with the existing `Dockerfile`.
