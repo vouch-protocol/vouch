@@ -39,8 +39,9 @@ latched topic, so anything that joins later can see what is running.
 ## Tested on a real ROS 2 graph
 
 Every change to this package runs through
-[`.github/workflows/ros2.yml`](../../.github/workflows/ros2.yml) in the official
-`ros:jazzy` and `ros:humble` containers. The job:
+[`.github/workflows/ros2.yml`](../../.github/workflows/ros2.yml). On Ubuntu, on
+amd64 and arm64, in the official `ros:jazzy` and `ros:humble` containers, the
+job:
 
 1. builds the `vouch-protocol` wheel from the same commit and installs it;
 2. runs `colcon build` and `colcon test` on this package (the test starts the
@@ -55,10 +56,13 @@ Every change to this package runs through
    the gate does not list;
 4. reads the black-box log the gate wrote and checks its hash chain.
 
+On Windows, a job for each distribution builds the package and runs
+`colcon test` and the gate logic tests against the official release archive.
+
 ## Which ROS 2
 
-ROS 2 **Jazzy** (Ubuntu 24.04) and **Humble** (Ubuntu 22.04), both covered by
-the CI job above. The package is pure `ament_python` and depends only on
+ROS 2 **Jazzy** (Ubuntu 24.04, Windows) and **Humble** (Ubuntu 22.04,
+Windows), all covered by the CI jobs above. The package is pure `ament_python` and depends only on
 `rclpy`, `std_msgs`, `launch`, `launch_ros` and `ament_index_python`, so it
 needs no message generation.
 
@@ -476,7 +480,8 @@ There are three layers:
   file and the package files.
 - **`colcon test`** runs [`test/test_gate_graph.py`](test/test_gate_graph.py):
   the gate and the self-test planner as two nodes on a real graph. It also
-  runs the ament copyright, flake8 and pep257 checks.
+  runs the replay store tests and the ament copyright, flake8 and pep257
+  checks.
 - **The CI job** also starts the gate with `ros2 launch` and drives it from a
   separate process, as described at the top.
 
@@ -499,9 +504,24 @@ else:
     print(decision.denial_payload()["reasons"])
 ```
 
+## Versions and deprecation
+
+The package uses semantic versioning (MAJOR.MINOR.PATCH). A patch release holds
+fixes and documentation, a minor release adds something new, and a major
+release holds breaking changes.
+
+A change is breaking when you have to change your own code, configuration or
+files to keep working: for example a renamed parameter, launch argument or
+topic, a changed message field or denial reason, or a black box or replay store
+the new version cannot read.
+
+Something that is going away keeps working for at least one minor release, with
+a warning in the log and a changelog line that says what to use instead. It is
+removed only in a major release, unless a security fix cannot wait.
+
 ## Quality
 
-This package claims **Quality Level 4** under REP-2004. See the
+This package claims **Quality Level 3** under REP-2004. See the
 [quality declaration](QUALITY_DECLARATION.md).
 
 ## License

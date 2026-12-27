@@ -19,6 +19,7 @@ A store file has one holder at a time, on Linux (``fcntl``) and on Windows
 (``msvcrt``) alike.
 """
 
+import os
 import subprocess
 import sys
 import time
@@ -40,8 +41,14 @@ except NonceStoreError:
 
 
 def _open_elsewhere(path):
+    # The same import path as this process, and a folder of its own, so the
+    # child loads the same packages wherever the tests are started from.
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
     return subprocess.run(
-        [sys.executable, '-c', _OPEN_IN_ANOTHER_PROCESS, path], timeout=60
+        [sys.executable, '-c', _OPEN_IN_ANOTHER_PROCESS, path],
+        cwd=os.path.dirname(path),
+        env=env,
+        timeout=60,
     ).returncode
 
 

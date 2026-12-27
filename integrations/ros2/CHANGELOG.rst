@@ -10,6 +10,10 @@ Forthcoming
 * Add a quality declaration, the ament linter tests and a license file
 * Add steps for installing from source with rosdep. ``rosdep install`` now runs without extra flags
 * The package website is now https://vouch-protocol.org
+* On Windows, only one gate can use a replay store file at a time, the same as on Linux
+* Build and test on arm64 and Windows, as well as amd64
+* Say in the README how versions and deprecation work
+* The quality declaration now claims Quality Level 3
 * Contributors: Ramprasad Gaddam
 
 2.3.0 (2026-12-04)

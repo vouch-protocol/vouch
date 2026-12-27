@@ -2,15 +2,23 @@ This document is a declaration of software quality for the `vouch_ros2` package,
 
 # `vouch_ros2` Quality Declaration
 
-The package `vouch_ros2` claims to be in the **Quality Level 4** category.
+The package `vouch_ros2` claims to be in the **Quality Level 3** category.
 
-Level 4 is the REP-2004 default. The package already meets several requirements of higher levels, listed below. One thing keeps it from Level 3: the repository does not require a pull request before a change reaches `main`. Changes are made through pull requests, but nothing enforces it yet. To claim Level 3, the repository needs a branch rule that requires a pull request with passing checks.
+The sections below follow the numbering of REP-2004 and say how each point is met, including points that only the higher levels require. It does not claim Level 2: we have not checked the tests against the feature documentation item by item, or judged each dependency against Level 2.
+
+No list of Level 3 packages or other peer review includes this package.
 
 ## Version Policy [1]
 
 ### Version Scheme [1.i]
 
-`vouch_ros2` uses three numbers, MAJOR.MINOR.PATCH. The rules for moving each one are in [`docs/RELEASING.md`](https://github.com/vouch-protocol/vouch/blob/main/docs/RELEASING.md). Changes are listed in [`CHANGELOG.rst`](CHANGELOG.rst).
+`vouch_ros2` uses semantic versioning, three numbers, MAJOR.MINOR.PATCH:
+
+- **Patch:** fixes, hardening, clearer messages and documentation. This includes making a check do what was already documented.
+- **Minor:** something new you can use, such as a parameter, a launch argument or a command. What you already use keeps working.
+- **Major:** a breaking change.
+
+The repository-wide rules are in [`docs/RELEASING.md`](https://github.com/vouch-protocol/vouch/blob/main/docs/RELEASING.md). Changes are listed in [`CHANGELOG.rst`](CHANGELOG.rst).
 
 ### Version Stability [1.ii]
 
@@ -27,7 +35,17 @@ The public API is:
 
 ### API Stability Policy [1.iv]
 
-A change that makes users change their code or files needs a new major version.
+A change is breaking when you have to change your own code, configuration or files to keep working. For this package that means:
+
+- removing or renaming anything in the public API above, including a parameter, a launch argument, a command or one of its options;
+- changing a default topic name, or the default or meaning of a parameter;
+- removing, renaming or changing the meaning of a field in a published message, or of a documented denial reason;
+- a new required field in a request or a grant;
+- a gate that can no longer read the black box or replay store an earlier version wrote.
+
+Refusing something the documentation already said would be refused is a fix, even if an earlier version let it through.
+
+Deprecation: something that is going away keeps working for at least one minor release, with a warning in the log and a line in the changelog that says what to use instead. It is removed only in a major release. A security fix that cannot wait is the one exception, and the changelog says so.
 
 ### ABI Stability Policy [1.v]
 
@@ -35,13 +53,13 @@ The package is pure Python and has no ABI.
 
 ### API Stability within a Released ROS Distribution [1.vi]
 
-The package is not yet released into a ROS distribution. Once it is, the public API will not be broken within that distribution.
+The package is not yet released into a ROS distribution. Once it is, the public API will not be broken within that distribution: only patch and minor versions go into it.
 
 ## Change Control Process [2]
 
 ### Change Requests [2.i]
 
-Changes are made through GitHub pull requests, as described in [`CONTRIBUTING.md`](https://github.com/vouch-protocol/vouch/blob/main/CONTRIBUTING.md). The repository does not yet enforce this.
+Changes are made through GitHub pull requests, as described in [`CONTRIBUTING.md`](https://github.com/vouch-protocol/vouch/blob/main/CONTRIBUTING.md). A branch rule on `main` requires a pull request with passing checks. The one exception is the project's deploy key, which automated jobs use to commit generated website files and data.
 
 ### Contributor Origin [2.ii]
 
@@ -53,7 +71,7 @@ An approving review from a second person is not required yet. The project has on
 
 ### Continuous Integration [2.iv]
 
-[`.github/workflows/ros2.yml`](https://github.com/vouch-protocol/vouch/blob/main/.github/workflows/ros2.yml) runs on pull requests and on `main` when the package, its tests outside the package, the robotics profile it uses or the workflow itself changes. A pull request that only changes Markdown files does not start it.
+[`.github/workflows/ros2.yml`](https://github.com/vouch-protocol/vouch/blob/main/.github/workflows/ros2.yml) runs on pull requests and on `main` when the package, its tests outside the package, the robotics profile it uses, the workflow or its scripts change. A pull request that only changes Markdown files does not start it.
 
 ### Documentation Policy [2.v]
 
@@ -67,7 +85,7 @@ The features are documented in the [README](README.md).
 
 ### Public API Documentation [3.ii]
 
-Parameters, topics and payloads are documented in the [README](README.md). The Python API is documented in docstrings. There is no separately hosted API reference.
+Parameters, topics and payloads are documented in the [README](README.md). The Python API is documented in docstrings, and CI builds the API reference from them with [rosdoc2](https://github.com/ros-infrastructure/rosdoc2). The reference is not hosted until the package is released into a ROS distribution.
 
 ### License [3.iii]
 
@@ -83,6 +101,7 @@ Each Python source file carries a copyright statement and the Apache-2.0 header.
 
 - [`tests/test_ros2_action_gate.py`](https://github.com/vouch-protocol/vouch/blob/main/tests/test_ros2_action_gate.py) tests the gate logic without ROS.
 - [`test/test_gate_graph.py`](test/test_gate_graph.py) runs the gate and a test planner as two nodes on a ROS graph.
+- [`test/test_replaystore.py`](test/test_replaystore.py) tests the file that remembers accepted requests.
 - The CI job also starts the gate with `ros2 launch` and drives it from a separate process.
 
 ### Public API Testing [4.ii]
@@ -91,7 +110,7 @@ The tests above cover signed requests, operator grants, scope checks, parameters
 
 ### Coverage [4.iii]
 
-Line coverage is not tracked for this package.
+CI measures line coverage with pytest-cov on every run and prints it in the job summary. It was 84% on the first run with this measure. No minimum is enforced yet.
 
 ### Performance [4.iv]
 
@@ -118,12 +137,20 @@ None.
 
 ## Platform Support [6]
 
-The package is pure Python. It runs where `rclpy` runs and where `vouch-protocol` has a wheel. `vouch-protocol` publishes wheels for Linux on x86_64, aarch64 and armv7, macOS and Windows on x86_64.
+CI builds and tests the package on the [REP-2000](https://www.ros.org/reps/rep-2000.html) tier 1 platforms of Jazzy and Humble:
 
-CI tests ROS 2 Jazzy on Ubuntu 24.04 and ROS 2 Humble on Ubuntu 22.04, both on amd64.
+| Platform | Jazzy | Humble | How |
+| --- | --- | --- | --- |
+| Ubuntu amd64 | 24.04 | 22.04 | official `ros` container |
+| Ubuntu arm64 | 24.04 | 22.04 | official `ros` container |
+| Windows amd64 | yes | yes | official release archive and pixi |
+
+REP-2000 names Windows 10 with Visual Studio 2019. The Windows jobs run on GitHub's Windows Server 2022 runners, because no Windows 10 runner is hosted.
+
+The package is pure Python. It needs the `vouch-protocol` wheel, which is published for Linux (x86_64, aarch64, armv7), macOS and Windows (x86_64).
 
 ## Security [7]
 
 ### Vulnerability Disclosure Policy [7.i]
 
-Report vulnerabilities privately, as described in the repository's [security policy](https://github.com/vouch-protocol/vouch/blob/main/SECURITY.md). Please do not open a public issue.
+Report vulnerabilities privately, as described in the repository's [security policy](https://github.com/vouch-protocol/vouch/blob/main/SECURITY.md). Please do not open a public issue. The policy sets the response schedule: acknowledgment within 48 hours, an initial assessment within a week and a fix timeline within two weeks.
