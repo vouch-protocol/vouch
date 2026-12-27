@@ -39,7 +39,7 @@ Export what the script prints:
 ```bash
 export VOUCH_FS_ROOT="/tmp/vouch-demo"
 export VOUCH_POLICY="/tmp/vouch-demo/vouch-policy.json"
-export VOUCH_KEY="/tmp/vouch-demo/agent.jwk"
+export VOUCH_KEY="/tmp/vouch-demo/agent.key.json"
 export VOUCH_DID="did:key:z6Mk..."               # from the setup output
 ```
 
@@ -53,7 +53,7 @@ Claude Desktop config, if you are recording in the app:
       "args": ["--policy", "/tmp/vouch-demo/vouch-policy.json"],
       "env": {
         "VOUCH_DID": "did:key:z6Mk...",
-        "VOUCH_KEY": "/tmp/vouch-demo/agent.jwk"
+        "VOUCH_KEY": "/tmp/vouch-demo/agent.key.json"
       }
     },
     "files": {
@@ -353,7 +353,7 @@ call."*
 | Symptom | Cause | Fix |
 |---|---|---|
 | Every call refused with `unknown did` | The policy names a different DID | Re-run `setup_demo.py` and re-export |
-| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches the key in `agent.jwk` |
+| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches the key in `agent.key.json` |
 | Server exits and lists problems in the policy, or says no policy was found | Missing or broken `vouch-policy.json` | That is the design: it refuses to start unprotected. `vouch policy check` lists the problems |
 | `files` server not visible in Claude | `PYTHONPATH` missing | Set it to the repo root in the config |
 | `no credential` on every call | The client is not sending the credential | Send it in the request's `_meta` under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`), or pass the optional `credential` argument |

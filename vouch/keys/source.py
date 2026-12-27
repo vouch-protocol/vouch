@@ -234,7 +234,7 @@ def key_spec(env: Optional[Mapping[str, str]] = None) -> Optional[KeySpec]:
     return parse_key_spec(value)
 
 
-def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
+def _from_key_file_text(text: str, where: str, setting: str = KEY_ENV) -> Tuple[str, Optional[str]]:
     from vouch.keys import keyfile
 
     stripped = text.strip()
@@ -243,17 +243,17 @@ def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
     try:
         data = json.loads(stripped)
     except ValueError:
-        raise KeySourceError(f"VOUCH_KEY: {where} holds no key") from None
+        raise KeySourceError(f"{setting}: {where} holds no key") from None
     if isinstance(data, dict) and data.get("kty") == "OKP" and data.get("d"):
         return stripped, None
     try:
         keys = keyfile.loads(stripped)
     except keyfile.KeyFileError as e:
         if str(e) == keyfile._OLDER_FORMAT:  # fixed text: it says what to do
-            raise KeySourceError(f"VOUCH_KEY: {where}: {e}") from None
-        raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
+            raise KeySourceError(f"{setting}: {where}: {e}") from None
+        raise KeySourceError(f"{setting}: {where} is not a key file ({type(e).__name__})") from None
     except Exception as e:  # noqa: BLE001 - one plain error, never echoing the text
-        raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
+        raise KeySourceError(f"{setting}: {where} is not a key file ({type(e).__name__})") from None
     return keys.private_jwk(), keys.did
 
 
