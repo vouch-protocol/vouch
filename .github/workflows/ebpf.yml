@@ -26,6 +26,7 @@ on:
       - "tests/test_kernel_rules.py"
       - "test-vectors/kernel-rules/**"
       - ".github/workflows/ebpf.yml"
+      - "!**/*.md"
   push:
     branches: [main]
     paths:
