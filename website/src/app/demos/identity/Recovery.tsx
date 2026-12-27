@@ -103,7 +103,9 @@ export default function Recovery() {
             <div className={styles.mono}>{result.did}</div>
           </div>
           <p className={styles.proved}>
-            You just proved that {result.count} of {TOTAL} shares rebuild the same DID and the same private key.
+            {result.same
+              ? `You just proved that ${result.count} of ${TOTAL} shares rebuild the same DID and the same private key.`
+              : 'The shares rebuilt a different identity, so this backup cannot be trusted.'}
           </p>
         </>
       )}

@@ -21,6 +21,10 @@ type CaseId = (typeof CASES)[number]['id'];
 
 type World = { names: [string, string, string]; chain: [Json, Json] };
 
+type Answer = { refusal: string | null; unchecked: unknown[] };
+
+const said = (grant: Json) => `${grant.credentialSubject.intent.action} ${grant.credentialSubject.intent.resource}`;
+
 function begin(core: Core): World {
   const [company, agent, helper] = [0, 1, 2].map(() => newIdentity(core));
   const first = issue(core, company, { action: 'read', resource: 'reports', delegatee: agent.did_key }, { seconds: 3600 });
@@ -38,7 +42,7 @@ export default function CheckGrants() {
   const { core } = state;
   const [world, setWorld] = useState<World | null>(null);
   const [picked, setPicked] = useState<CaseId | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
 
   useEffect(() => {
     if (core) setWorld(begin(core));
@@ -48,10 +52,12 @@ export default function CheckGrants() {
     if (!core || !world) return;
     const chain = structuredClone(world.chain);
     if (id !== 'as-given') chain[id === 'first' ? 0 : 1].credentialSubject.intent.resource = '*';
-    const answer = JSON.parse(core.checkParentGrants(JSON.stringify({ parentCredential: chain, now: iso(new Date()) })));
+    setAnswer(JSON.parse(core.checkParentGrants(JSON.stringify({ parentCredential: chain, now: iso(new Date()) }))));
     setPicked(id);
-    setRefusal(answer.refusal ?? (answer.unchecked.length ? 'some signatures could not be checked' : null));
   };
+
+  const unchecked = !answer?.refusal && !!answer?.unchecked.length;
+  const refused = !!answer?.refusal || unchecked;
 
   const [company, agent, helper] = world?.names ?? ['', '', ''];
 
@@ -67,9 +73,9 @@ export default function CheckGrants() {
           <div className={styles.card}>
             <div className={styles.label}>The chain</div>
             <div className={styles.mono}>
-              {short(company)} gives {short(agent)}: read reports
+              {short(company)} gives {short(agent)}: {said(world.chain[0])}
               {'\n'}
-              {short(agent)} gives {short(helper)}: read reports/q3
+              {short(agent)} gives {short(helper)}: {said(world.chain[1])}
             </div>
           </div>
           <div className={styles.row}>
@@ -85,18 +91,25 @@ export default function CheckGrants() {
           </div>
         </>
       )}
-      {picked && (
+      {picked && answer && (
         <>
           <div className={styles.card} role="status">
-            <span className={`${styles.badge} ${refusal ? styles.deny : styles.allow}`}>
-              {refusal ? '✕ REFUSED' : '✓ SIGNATURES CHECK OUT'}
+            <span className={`${styles.badge} ${refused ? styles.deny : styles.allow}`}>
+              {refused ? '✕ REFUSED' : '✓ SIGNATURES CHECK OUT'}
             </span>
-            <div className={styles.mono}>{refusal ?? 'every grant was signed by the key its issuer names'}</div>
+            <div className={styles.mono}>
+              {answer.refusal ??
+                (unchecked
+                  ? 'some signatures could not be checked with the keys at hand'
+                  : 'every grant was signed by the key its issuer names')}
+            </div>
           </div>
           <p className={styles.proved}>
-            {refusal
+            {answer.refusal
               ? 'You just proved that a grant edited after signing is caught before anyone signs under it, and the answer names who issued it.'
-              : 'You just proved that both grants carry good signatures, using no private key and signing nothing.'}
+              : unchecked
+                ? 'Some grants could not be checked here, so nothing should be signed under them yet.'
+                : 'You just proved that both grants carry good signatures, using no private key and signing nothing.'}
           </p>
         </>
       )}

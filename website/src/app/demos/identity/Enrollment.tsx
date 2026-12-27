@@ -119,7 +119,7 @@ export default function Enrollment() {
               root {short(world.root.did_key)}
               {'\n'}phone {short(world.phone.did_key)}
               {'\n'}tablet {short(world.tablet.did_key)}
-              {'\n'}may charge https://api.bank/invoices
+              {'\n'}may {world.grant.credentialSubject.intent.action} {world.grant.credentialSubject.intent.resource}
             </div>
           </div>
           <div className={styles.row}>
