@@ -486,7 +486,11 @@ private final class Beats {
             let read = try session.readAnswer(answer)
             resend = read.resend
             if read.outcome != "pass" { return read.problem }
-            guard let pass = answer["livePass"], pass.members != nil else { return HeartbeatRefused(answer).message }
+            // livePass, or live_pass as Python's service names it.
+            let passes = [answer["livePass"], answer["live_pass"]].compactMap { $0 }
+            guard let pass = passes.first(where: { $0.members != nil }) else {
+                return "the answer carries no live pass"
+            }
             livePass = pass.text
             return nil
         } catch {
@@ -506,7 +510,8 @@ private final class Beats {
     func schedule(
         on queue: DispatchQueue, every: Double, _ send: @escaping Send, _ onProblem: ((String) -> Void)?
     ) {
-        queue.asyncAfter(deadline: .now() + every) {
+        // A far longer wait (about 30 years) would wrap around and fire at once.
+        queue.asyncAfter(deadline: .now() + min(every, 1e9)) {
             self.running.lock()
             let stopped = self.stopped
             self.running.unlock()

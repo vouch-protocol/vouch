@@ -1058,7 +1058,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go and Rust. Each one runs the same shared rules, so a refusal reads the same in all four.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },

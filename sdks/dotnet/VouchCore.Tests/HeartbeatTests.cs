@@ -475,9 +475,18 @@ public class HeartbeatAnswerTests
         Assert.Equal(Sid(1), Session(result));
     }
 
+    [Fact]
+    public void AnOkAnswerWithNoLivePassIsNotAPass()
+    {
+        var (agent, _) = Beat(Start(Sid(1)));
+        Assert.Equal("refused", Outcome(Answer(agent, new JsonObject { ["ok"] = true })));
+        var python = new JsonObject { ["ok"] = true, ["live_pass"] = new JsonObject() };
+        Assert.Equal("pass", Outcome(Answer(agent, python)));
+    }
+
     [Theory]
     [InlineData("canary_chain_broken", "chainBroken")]
-    [InlineData("agent_frozen", "keyCopy")]
+    [InlineData("agent_frozen", "frozen")]
     public void ABrokenChainOrAFrozenAgentStartsNothing(string reason, string outcome)
     {
         var (agent, _) = Beat(Start(Sid(1)));
@@ -936,6 +945,37 @@ public class HeartbeatSdkTests : IDisposable
     }
 
     private static JsonObject Refusal(string reason) => new() { ["ok"] = false, ["reasons"] = new JsonArray(reason) };
+
+    [Fact]
+    public void AnOkAnswerWithNoLivePassIsSentAgain()
+    {
+        var seen = BeatsAgainst(() => new JsonObject { ["ok"] = true, ["words"] = new JsonObject { ["toString"] = 1 } });
+        Assert.All(seen, s => Assert.Equal(seen[0], s));
+    }
+
+    [Fact]
+    public void OddWordsAndReasonsStopNothing()
+    {
+        var seen = BeatsAgainst(() => new JsonObject
+        {
+            ["ok"] = false,
+            ["words"] = new JsonArray(1),
+            ["reasons"] = new JsonObject { ["a"] = 1 },
+        });
+        Assert.All(seen, s => Assert.Equal(seen[0], s));
+    }
+
+    [Fact]
+    public void ALivePassUnderPythonsNameIsKept()
+    {
+        var a = Agent();
+        a.StartHeartbeats(
+            Heartbeats.Elsewhere,
+            _ => new JsonObject { ["ok"] = true, ["live_pass"] = new JsonObject { ["id"] = "p", ["validUntil"] = "2999-01-01T00:00:00Z" } },
+            every: 1e12);
+        Assert.Equal("p", a.LivePass!["id"]!.GetValue<string>());
+        a.StopHeartbeats();
+    }
 
     [Fact]
     public void ABrokenCanaryChainStartsNoNewSession()

@@ -285,6 +285,31 @@ class HeartbeatTest {
     }
 
     @Test
+    void sendsAHeartbeatAgainWhenAnOkAnswerHasNoLivePass() throws InterruptedException {
+        same(beats(h -> "{\"ok\":true,\"words\":{\"toString\":1}}"));
+        same(beats(h -> "{\"ok\":false,\"words\":[1],\"reasons\":{\"a\":1}}"));
+    }
+
+    @Test
+    void keepsALivePassUnderPythonsName() {
+        AgentIdentity a = agent();
+        a.startHeartbeats(ELSEWHERE, h -> "{\"ok\":true,\"live_pass\":{\"id\":\"p\",\"validUntil\":\"2999-01-01T00:00:00Z\"}}", 1e18, null);
+        assertTrue(a.livePass().contains("\"p\""));
+        a.stopHeartbeats();
+    }
+
+    @Test
+    void survivesAnErrorFromTheSender() {
+        AgentIdentity a = agent();
+        List<String> problems = Collections.synchronizedList(new ArrayList<>());
+        a.startHeartbeats(ELSEWHERE, h -> {
+            throw new AssertionError("odd");
+        }, 60, problems::add);
+        assertEquals(List.of("the heartbeat was not delivered: odd"), problems);
+        a.stopHeartbeats();
+    }
+
+    @Test
     void theNextSessionFollowsTheOneThatEnded() {
         AgentIdentity a = agent();
         String first = a.heartbeat(ELSEWHERE);

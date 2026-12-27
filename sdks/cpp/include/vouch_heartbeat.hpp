@@ -17,6 +17,7 @@
 #define VOUCH_HEARTBEAT_HPP
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -115,11 +116,34 @@ struct HeartbeatAccess {
 inline std::vector<std::string> text_list(const Json* list) {
   std::vector<std::string> out;
   if (list == nullptr || list->is_null()) return out;
-  for (const Json& item : list->as_list()) {
-    if (item.is_text()) out.push_back(item.as_text());
+  try {
+    for (const Json& item : list->as_list()) {
+      if (item.is_text()) out.push_back(item.as_text());
+    }
+  } catch (const JsonError&) {
+    // Not a list: no codes to give.
   }
   return out;
 }
+
+// The live pass in a service's answer (livePass, or live_pass as Python's
+// service names it) when it is an object, else "".
+inline std::string live_pass_in(const Json& answer) {
+  for (const char* name : {"livePass", "live_pass"}) {
+    const Json* pass = answer.find(name);
+    if (pass == nullptr) continue;
+    try {
+      pass->names();
+      return pass->dump();
+    } catch (const JsonError&) {
+    }
+  }
+  return std::string();
+}
+
+// The longest wait a timer keeps (about 30 years): a longer one would wrap
+// around and fire at once.
+constexpr double kLongestWait = 1e9;
 
 inline Json json_texts(const std::vector<std::string>& texts) {
   Json list = Json::array();
@@ -584,12 +608,17 @@ struct HeartbeatBeats {
       heartbeat = resend ? session->retry() : session->build();
     } catch (const std::exception& e) {
       return e.what();
+    } catch (...) {
+      return "the heartbeat could not be made";
     }
     try {
       answer = send(heartbeat);
     } catch (const std::exception& e) {
       resend = true;
       return std::string("the heartbeat was not delivered: ") + e.what();
+    } catch (...) {
+      resend = true;
+      return "the heartbeat was not delivered";
     }
     try {
       // Until the answer is read as accepted, the next beat sends this one again.
@@ -598,12 +627,15 @@ struct HeartbeatBeats {
       resend = read.resend;
       if (read.outcome != "pass") return read.problem;
       const detail::Json said = detail::Json::parse(answer, detail::kHeartbeatDepth);
-      if (!vouch::Vitals::accepted(said)) return vouch::Vitals::refused(said, answer).what();
+      const std::string pass = live_pass_in(said);
+      if (pass.empty()) return "the answer carries no live pass";
       std::lock_guard<std::mutex> lock(mutex);
-      live_pass = said.at("livePass").dump();
+      live_pass = pass;
       return std::string();
     } catch (const std::exception& e) {
       return e.what();
+    } catch (...) {
+      return "the vitals service's answer could not be read";
     }
   }
 
@@ -627,7 +659,7 @@ struct HeartbeatBeats {
     }
     bool resend = false;
     tell(on_problem, beats->beat(send, resend));
-    const auto wait = std::chrono::duration<double>(every);
+    const auto wait = std::chrono::duration<double>(std::min(every, kLongestWait));
     std::lock_guard<std::mutex> lock(beats->mutex);
     if (beats->stopped) {
       beats->finished = true;

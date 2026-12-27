@@ -109,7 +109,9 @@ public sealed class HeartbeatRefused : Exception
     {
         Answer = answer;
         Reasons = answer["reasons"] is JsonArray list
-            ? list.Select(reason => reason?.ToString() ?? "").ToArray()
+            ? list.OfType<JsonValue>()
+                .Select(reason => reason.TryGetValue(out string? code) ? code : null)
+                .OfType<string>().ToArray()
             : Array.Empty<string>();
     }
 
@@ -597,13 +599,14 @@ public partial class VouchAgent
             var (outcome, resend, problem) = beats.Session.ReadAnswer(answer);
             beats.Resend = resend;
             if (outcome != "pass") return problem;
-            if (answer["livePass"] is JsonObject pass)
+            // livePass, or live_pass as Python's service names it.
+            if ((answer["livePass"] as JsonObject ?? answer["live_pass"] as JsonObject) is JsonObject pass)
             {
                 var kept = (JsonObject)pass.DeepClone();
                 lock (BeatsLock) beats.LivePass = kept;
                 return null;
             }
-            return new HeartbeatRefused(answer).Message;
+            return "the answer carries no live pass";
         }
         catch (Exception e)
         {

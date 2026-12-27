@@ -4344,15 +4344,18 @@ running and still itself. The agent sends the pass with each call.
 | TypeScript | `await agent.heartbeat({ to: vitals.did })` | `await new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, { every: 60 })` |
 | Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
 | Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
+| C++ (`vouch_heartbeat.hpp`) | `agent.heartbeat(vitals.did())` | `vouch::Vitals vitals(identity)`, then `vitals.check(heartbeat)` | `agent.start_heartbeats(vitals, 60)` |
+| .NET | `agent.Heartbeat(vitals.Did)` | `new Vitals(identity).Check(heartbeat)` | `agent.StartHeartbeats(vitals, every: 60)` |
+| Java | `agent.heartbeat(vitals.did())` | `new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, 60, System.err::println)` |
+| Swift | `agent.heartbeat(to: vitals.did)` | `Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, every: 60)` |
 
-A refusal says why in plain words, the same in all four. A vitals
+A refusal says why in plain words, the same in all eight. A vitals
 service never gives a pass to a heartbeat from its own DID or key
 (`subject_is_vitals`), so an agent cannot vouch for itself.
 `HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
 secrets that links one heartbeat to the next. The timer resends a refused
 heartbeat and starts a new session after a lapse. A broken canary chain is
 reported to you instead, because it means a second copy of the key is running.
-The same classes for C++, .NET, Java and Swift are planned.
 
 ### Signed media, envelopes and tool checks
 
@@ -6075,10 +6078,10 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift: `agent.heartbeat`, `agent.start_heartbeats`,
 `Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
-language's style (see `language-sdks.md`). All four run the same rules from the
-Rust core and give the same refusals, and all four check what it produces,
+language's style (see `language-sdks.md`). All eight run the same rules from the
+Rust core and give the same refusals, and all eight check what it produces,
 such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
@@ -7329,8 +7332,8 @@ reference values. Tune them to your own risk.
 ### What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, TypeScript, Go and Rust, and the data formats it produces work in every
-language.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift, and the data formats it produces
+work in every language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.

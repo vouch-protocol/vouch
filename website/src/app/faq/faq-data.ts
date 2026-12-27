@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go and Rust. Python, TypeScript, Go and Rust can all check the live passes and authority state they produce.`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -221,7 +221,7 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
       },
       {
         q: 'Which languages can send heartbeats and run a vitals service?',
-        a: `Python, TypeScript, Go and Rust. The names follow each language's style:
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names follow each language's style:
 
 | Language | Send one | Check it | Keep beating |
 |---|---|---|---|
@@ -229,10 +229,14 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
 | TypeScript | \`agent.heartbeat({ to })\` | \`new Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, { every: 60 })\` |
 | Go | \`agent.Heartbeat(to)\` | \`signer.NewVitals(identity)\`, then \`v.Check(heartbeat)\` | \`agent.StartHeartbeats(v, time.Minute, nil)\` |
 | Rust | \`agent.heartbeat(to)\` | \`Vitals::new(identity)?\`, then \`vitals.check(&heartbeat)\` | \`agent.start_heartbeats(&vitals, every)\` |
+| C++ | \`agent.heartbeat(to)\` | \`vouch::Vitals vitals(identity)\`, then \`vitals.check(heartbeat)\` | \`agent.start_heartbeats(vitals, 60)\` |
+| .NET | \`agent.Heartbeat(to)\` | \`new Vitals(identity).Check(heartbeat)\` | \`agent.StartHeartbeats(vitals, every: 60)\` |
+| Java | \`agent.heartbeat(to)\` | \`new Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, 60, System.err::println)\` |
+| Swift | \`agent.heartbeat(to: did)\` | \`Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, every: 60)\` |
 
 \`stop_heartbeats\` (\`stopHeartbeats\`, \`StopHeartbeats\`) ends it, and \`live_pass\` (\`livePass\`, \`LivePass()\`) is the latest pass. For the step-by-step form there is \`HeartbeatSession\`, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
 
-All four run the same rules from the shared Rust core. A refusal says why in the same plain words everywhere, for example when an agent sends a heartbeat to itself, sends the same one twice, or misses too many.`,
+All eight run the same rules from the shared Rust core. A refusal says why in the same plain words everywhere, for example when an agent sends a heartbeat to itself, sends the same one twice, or misses too many.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -253,7 +257,7 @@ A vitals service has an identity of its own. It never gives a live pass to a hea
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript, Go and Rust SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the SDKs in the other seven languages. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
@@ -330,7 +334,7 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (n
 
 Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
 
-Heartbeats and the vitals service run in Python, TypeScript, Go and Rust (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
+Heartbeats and the vitals service run in all eight (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
 
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [

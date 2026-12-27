@@ -530,8 +530,12 @@ static void answer_cases() {
   const Json first = beat(start(sid(1))).first;
   check(is(answer(first, obj({{"ok", Json::boolean(true)}, {"livePass", obj()}})), "pass", false, sid(1)),
         "an accepted heartbeat is a pass");
+  check(is(answer(first, obj({{"ok", Json::boolean(true)}})), "refused", true, sid(1)),
+        "an ok answer with no live pass is not a pass");
+  check(is(answer(first, obj({{"ok", Json::boolean(true)}, {"live_pass", obj()}})), "pass", false, sid(1)),
+        "a live pass under Python's name is a pass");
   for (const auto& [reason, outcome] : std::vector<std::pair<std::string, std::string>>{
-           {"canary_chain_broken", "chainBroken"}, {"agent_frozen", "keyCopy"}}) {
+           {"canary_chain_broken", "chainBroken"}, {"agent_frozen", "frozen"}}) {
     const Json out = answer(first, refusal({reason}));
     check(is(out, outcome, true, sid(1)) && has(text(out, "problem"), reason),
           "a broken chain or a frozen agent starts nothing: " + reason);
@@ -817,6 +821,23 @@ static void sdk_and_attacks() {
     const auto seen = beats_against(given, problems);
     check(same(seen) && problems == static_cast<int>(seen.size()),
           std::string("the same heartbeat is sent again, and each problem told: ") + given);
+  }
+  for (const char* given : {"{\"ok\": true, \"words\": {\"toString\": 1}}",
+                            "{\"ok\": false, \"words\": [1], \"reasons\": {\"a\": 1}}"}) {
+    check(same(beats_against(given, problems)), std::string("an odd answer stops nothing: ") + given);
+  }
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    agent.start_heartbeats(
+        "did:web:vitals.example.com",
+        [](const std::string&) -> std::string { return "{\"ok\": true, \"live_pass\": {\"id\": \"p\", \"validUntil\": \"2999-01-01T00:00:00Z\"}}"; },
+        1e300);
+    check(has(agent.live_pass(), "\"p\""), "a live pass under Python's name is kept");
+    agent.stop_heartbeats();
+    agent.start_heartbeats(
+        "did:web:vitals.example.com", [](const std::string&) -> std::string { throw 1; }, 60);
+    agent.stop_heartbeats();
+    check(true, "an odd error from the sender ends nothing");
   }
   const auto lapsed = beats_against("{\"ok\": false, \"reasons\": [\"session_lapsed\"]}", problems);
   check(lapsed.size() >= 2 && lapsed[0].first != lapsed[1].first, "a lapsed session is followed by a new one");

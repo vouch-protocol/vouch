@@ -35,6 +35,10 @@ from typing import Any, Callable, Dict, List, Optional
 DEFAULT_MAX_RESOURCES = 64
 
 
+# The largest whole number every language reads exactly.
+_MAX_TOKENS = 2**53 - 1
+
+
 class BehavioralAttestationError(Exception):
     """Raised on invalid configuration or input."""
 
@@ -114,6 +118,7 @@ class BehavioralCollector:
             raise BehavioralAttestationError(f"drift must be in [0, 1], got {drift}")
 
         with self._lock:
+            self._check_tokens(int(tokens))
             self._api_calls += 1
             self._tokens += int(tokens)
             if resource is not None and resource not in self._resources_seen:
@@ -139,7 +144,13 @@ class BehavioralCollector:
         if count < 0:
             raise BehavioralAttestationError(f"count must be non-negative, got {count}")
         with self._lock:
+            self._check_tokens(int(count))
             self._tokens += int(count)
+
+    def _check_tokens(self, more: int) -> None:
+        """Refuse a count the vitals service would not accept. Holds the lock."""
+        if self._tokens + more > _MAX_TOKENS:
+            raise BehavioralAttestationError("tokens must stay below 2^53")
 
     def record_resource_access(self, resource: str) -> None:
         """Record a resource access not tied to a specific API call."""

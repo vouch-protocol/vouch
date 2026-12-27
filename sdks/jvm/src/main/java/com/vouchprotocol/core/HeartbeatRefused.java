@@ -14,12 +14,14 @@ public final class HeartbeatRefused extends RuntimeException {
     private final String answer;
 
     HeartbeatRefused(Map<String, Object> answer) {
-        super(answer.get("words") == null
-                ? "The vitals service refused this heartbeat."
-                : String.valueOf(answer.get("words")));
+        super(answer.get("words") instanceof String
+                ? (String) answer.get("words")
+                : "The vitals service refused this heartbeat.");
         List<String> codes = new ArrayList<>();
         if (answer.get("reasons") instanceof List) {
-            for (Object reason : (List<?>) answer.get("reasons")) codes.add(String.valueOf(reason));
+            for (Object reason : (List<?>) answer.get("reasons")) {
+                if (reason instanceof String) codes.add((String) reason);
+            }
         }
         this.reasons = Collections.unmodifiableList(codes);
         this.answer = GuardNative.write(answer);

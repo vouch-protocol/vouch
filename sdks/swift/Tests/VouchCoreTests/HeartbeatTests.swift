@@ -362,10 +362,17 @@ final class HeartbeatAnswerTests: XCTestCase {
         XCTAssertEqual(session.sessionId, id)
     }
 
+    func testAnOkAnswerWithNoLivePassIsNotAPass() throws {
+        let (_, session, _) = try beaten()
+        XCTAssertEqual(try session.readAnswer(object([("ok", .bool(true))])).outcome, "refused")
+        let python = object([("ok", .bool(true)), ("live_pass", object([]))])
+        XCTAssertEqual(try session.readAnswer(python).outcome, "pass")
+    }
+
     func testABrokenChainOrAFrozenAgentStartsNothing() throws {
         let (_, session, _) = try beaten()
         let id = session.sessionId
-        for (reason, outcome) in [("canary_chain_broken", "chainBroken"), ("agent_frozen", "keyCopy")] {
+        for (reason, outcome) in [("canary_chain_broken", "chainBroken"), ("agent_frozen", "frozen")] {
             let read = try session.readAnswer(answer([reason]))
             XCTAssertEqual(read.outcome, outcome)
             XCTAssertTrue(read.resend)
@@ -806,6 +813,20 @@ final class HeartbeatTests: XCTestCase {
         let beats = try beatsAgainst(#"{"ok": false, "reasons": ["session_lapsed"]}"#)
         XCTAssertNotEqual(beats[1].0, beats[0].0)
         for beat in beats { XCTAssertEqual(beat.1, "0") }
+    }
+
+    func testSendsAHeartbeatAgainWhenAnOkAnswerHasNoLivePass() throws {
+        assertSameBeat(try beatsAgainst(#"{"ok": true, "words": {"toString": 1}}"#))
+        assertSameBeat(try beatsAgainst(#"{"ok": false, "words": [1], "reasons": {"a": 1}}"#))
+    }
+
+    func testKeepsALivePassUnderPythonsName() throws {
+        let a = try agent()
+        try a.startHeartbeats(to: "did:web:vitals.example.com", every: 1e18) { _ in
+            #"{"ok": true, "live_pass": {"id": "p", "validUntil": "2999-01-01T00:00:00Z"}}"#
+        }
+        XCTAssertEqual(a.livePass?.contains("\"p\""), true)
+        a.stopHeartbeats()
     }
 
     func testSendsARefusedHeartbeatAgain() throws {

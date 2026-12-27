@@ -99,9 +99,17 @@ class HeartbeatAnswerTest {
     }
 
     @Test
+    void anOkAnswerWithNoLivePassIsNotAPass() {
+        String agent = beat(start(sid(1), null)).agent;
+        assertEquals("refused", answer(agent, "ok", true).get("outcome"));
+        assertEquals("refused", answer(agent, "ok", true, "livePass", "pass").get("outcome"));
+        assertEquals("pass", answer(agent, "ok", true, "live_pass", map()).get("outcome"));
+    }
+
+    @Test
     void aBrokenChainOrAFrozenAgentStartsNothing() {
         String agent = beat(start(sid(1), null)).agent;
-        String[][] cases = {{"canary_chain_broken", "chainBroken"}, {"agent_frozen", "keyCopy"}};
+        String[][] cases = {{"canary_chain_broken", "chainBroken"}, {"agent_frozen", "frozen"}};
         for (String[] c : cases) {
             Map<String, Object> out = answer(agent, "ok", false, "reasons", reasons(c[0]));
             assertEquals(c[1], out.get("outcome"), c[0]);

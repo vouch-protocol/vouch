@@ -251,3 +251,17 @@ def test_l3_truncation_is_flagged_and_validate_caps_the_list():
         validate_behavioral_digest(dict(d, resourcesTotal=3))
     with pytest.raises(BehavioralAttestationError):
         validate_behavioral_digest(dict(d, apiCalls=True))
+
+
+def test_tokens_stay_below_2_to_the_53():
+    """A count the vitals service would refuse is refused when it is recorded."""
+    c = BehavioralCollector()
+    c.record_tokens(2**53 - 1)
+    with pytest.raises(BehavioralAttestationError, match=r"below 2\^53"):
+        c.record_tokens(1)
+    with pytest.raises(BehavioralAttestationError, match=r"below 2\^53"):
+        c.record_api_call("https://api.example.com/orders", tokens=1, resource="urn:x")
+    digest = c.digest()
+    assert digest["tokensConsumed"] == 2**53 - 1
+    assert digest["apiCalls"] == 0
+    assert digest["resourcesAccessed"] == []

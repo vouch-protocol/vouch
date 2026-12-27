@@ -193,13 +193,13 @@ final class Heartbeats {
         String heartbeat;
         try {
             heartbeat = beats.resend ? beats.session.retry() : beats.session.build();
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             return String.valueOf(e.getMessage());
         }
         String text;
         try {
             text = send.apply(heartbeat);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             beats.resend = true;
             return "the heartbeat was not delivered: " + e.getMessage();
         }
@@ -210,16 +210,19 @@ final class Heartbeats {
         try {
             answer = JsonReader.objectStrict(text == null ? "" : text);
             read = beats.session.readAnswer(answer);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             return String.valueOf(e.getMessage());
         }
         beats.resend = Boolean.TRUE.equals(read.get("resend"));
         if (!"pass".equals(read.get("outcome"))) return (String) read.get("problem");
-        if (answer.get("livePass") instanceof Map) {
-            beats.livePass = GuardNative.write(answer.get("livePass"));
-            return null;
+        // livePass, or live_pass as Python's service names it.
+        for (String name : new String[] {"livePass", "live_pass"}) {
+            if (answer.get(name) instanceof Map) {
+                beats.livePass = GuardNative.write(answer.get(name));
+                return null;
+            }
         }
-        return new HeartbeatRefused(answer).getMessage();
+        return "the answer carries no live pass";
     }
 
     static void stop(VouchAgent agent) {

@@ -792,6 +792,204 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "HeartbeatRefused",
+          "kind": "class",
+          "summary": "A vitals service refused a heartbeat. The message says why in plain words; `Reasons` holds the codes, `Answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public IReadOnlyList<string> Reasons",
+              "summary": ""
+            },
+            {
+              "signature": "public JsonObject Answer",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public (string Commitment, string? Reveal, string Fresh) Peek()",
+              "summary": "The next step, without moving the chain. `Keep` the fresh secret once it was sent."
+            },
+            {
+              "signature": "public void Keep(string fresh)",
+              "summary": "Keep fresh as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public (string Commitment, string? Reveal) Next()",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public bool HasPendingReveal",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, string to, string? follow = null) : this(identity, new[] { to }, follow)",
+              "summary": "A session for one vitals service."
+            },
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, IReadOnlyList<string> to, string? follow = null)",
+              "summary": "A session for the vitals services to (several make a quorum). follow is the session this one follows, when it is known. Throws when to names the agent itself, or no vitals service."
+            },
+            {
+              "signature": "public string SessionId",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public int IntervalIndex",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public void RecordAction(string action)",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public void RecordApiCall(string endpoint, long tokens = 0, string? resource = null, double? drift = null)",
+              "summary": "Record one call the agent made, for the activity summary."
+            },
+            {
+              "signature": "public JsonObject Build()",
+              "summary": "The next heartbeat, signed. Send it to the vitals service."
+            },
+            {
+              "signature": "public JsonObject Retry()",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public string StartNewSession(string? follow = null)",
+              "summary": "Start a new session that follows this one (or follow). Returns its id."
+            },
+            {
+              "signature": "public void Confirm(string sessionId)",
+              "summary": "A vitals service accepted a heartbeat of sessionId."
+            },
+            {
+              "signature": "public void CheckTo(string to)",
+              "summary": "Refuse another vitals service than this session's."
+            },
+            {
+              "signature": "public void CheckTo(IReadOnlyList<string> to)",
+              "summary": "Refuse other vitals services than this session's."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public Vitals(VouchAgent identity, double? every = null, JsonObject? settings = null)",
+              "summary": "every is the heartbeat interval in seconds (60 by default). settings holds other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+            },
+            {
+              "signature": "public string Did",
+              "summary": "The service's DID: what agents name in agent.Heartbeat(to)."
+            },
+            {
+              "signature": "public JsonObject Answer(JsonObject heartbeat)",
+              "summary": "The service's answer to one heartbeat: {\"ok\": true, \"livePass\"} with the signed live pass, or {\"ok\": false, \"reasons\", \"words\"}."
+            },
+            {
+              "signature": "public JsonObject Answer(string heartbeat)",
+              "summary": "The same, for a heartbeat as JSON text."
+            },
+            {
+              "signature": "public JsonObject Check(JsonObject heartbeat)",
+              "summary": "Check one heartbeat and give back the signed live pass. Throws `HeartbeatRefused` when the service refuses it."
+            },
+            {
+              "signature": "public JsonObject Check(string heartbeat)",
+              "summary": "The same, for a heartbeat as JSON text."
+            },
+            {
+              "signature": "public (bool Kept, string Reason) PushAuthorityState(JsonObject state)",
+              "summary": "Take a newer authority state about an agent. Says whether it was kept, and why."
+            },
+            {
+              "signature": "public bool ResetSession(string agentDid, string sessionId)",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public bool RotateAgentKey(string agentDid, string newKey)",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public int ResetAuthority(string agentDid, string? issuer = null)",
+              "summary": "The operator's reset of the authority records kept for an agent. Returns how many went."
+            },
+            {
+              "signature": "public JsonObject? SessionState(string agentDid, string sessionId)",
+              "summary": "What the service keeps of one session, or null."
+            },
+            {
+              "signature": "public IReadOnlyList<string> KnownSessions()",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public JsonObject Lineage(string agentDid)",
+              "summary": "An agent's lineage records: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public JsonObject Heartbeat(string to, bool retry = false)",
+              "summary": "One signed heartbeat for the vitals service to (its DID). Send it to the service: vitals.Check(heartbeat) gives the live pass. With retry, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when to names this agent, or another vitals service than the first call named (call `StopHeartbeats` first to move).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false)",
+              "summary": "The same, for several vitals services (a quorum).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null)",
+              "summary": "Send a heartbeat to vitals now and then every every seconds, until `StopHeartbeats`. `LivePass` is the latest live pass. onProblem hears each refusal or failed send in plain words. The first heartbeat has been answered when this returns.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)",
+              "summary": "The same, for a vitals service elsewhere: did is its DID, and send delivers a heartbeat and gives back the service's answer.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public void StopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public JsonObject? LivePass",
+              "summary": "The latest live pass the heartbeat timer got, while it is valid, or null.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs"
+        },
+        {
           "name": "LiveCosignResult",
           "kind": "record",
           "summary": "What `LiveCosign.Verify` found.",
@@ -3547,8 +3745,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 692,
-      "undocumented": 128
+      "memberCount": 729,
+      "undocumented": 130
     },
     {
       "id": "jvm",
@@ -3865,6 +4063,35 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CallNotSentException.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public static final class Step",
+              "summary": "One step of the chain."
+            },
+            {
+              "signature": "public synchronized Step peek()",
+              "summary": "The next step, without moving the chain."
+            },
+            {
+              "signature": "public synchronized void keep(String fresh)",
+              "summary": "Keep `fresh` as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public synchronized Step next()",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public synchronized boolean hasPendingReveal()",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CanaryChain.java",
           "newIn": "4.5.0"
         },
         {
@@ -4227,6 +4454,96 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HasuraWebhook.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatRefused",
+          "kind": "class",
+          "summary": "A vitals service refused a heartbeat. The message says why in plain words; `#reasons` holds the codes, `#answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public List<String> reasons()",
+              "summary": "The codes, such as `signature_invalid`."
+            },
+            {
+              "signature": "public String answer()",
+              "summary": "The service's whole answer, as JSON."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HeartbeatRefused.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, String to)",
+              "summary": "A session for the vitals service whose DID is `to`."
+            },
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, List<String> to)",
+              "summary": "A session for the DIDs of several vitals services (a quorum)."
+            },
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, String to, String follow)",
+              "summary": "A session that follows the session `follow`."
+            },
+            {
+              "signature": "public HeartbeatSession(VouchAgent identity, List<String> to, String follow)",
+              "summary": "A quorum session that follows the session `follow`."
+            },
+            {
+              "signature": "public synchronized String sessionId()",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public synchronized int intervalIndex()",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public synchronized void recordAction(String action)",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public void recordApiCall(String endpoint)",
+              "summary": "Record one call the agent made, for the activity summary."
+            },
+            {
+              "signature": "public synchronized void recordApiCall(String endpoint, long tokens, String resource, Double drift)",
+              "summary": "The same with the tokens used, and the resource and drift (each may be null)."
+            },
+            {
+              "signature": "public synchronized String build()",
+              "summary": "The next heartbeat, signed, as JSON. Send it to the vitals service."
+            },
+            {
+              "signature": "public synchronized String retry()",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public String startNewSession()",
+              "summary": "Start a new session that follows this one, and give its id."
+            },
+            {
+              "signature": "public synchronized String startNewSession(String follow)",
+              "summary": "Start a new session that follows `follow` (null: this one)."
+            },
+            {
+              "signature": "public synchronized void confirm(String sessionId)",
+              "summary": "A vitals service accepted a heartbeat of `sessionId`."
+            },
+            {
+              "signature": "public void checkTo(String to)",
+              "summary": "Refuse another vitals service than this session's."
+            },
+            {
+              "signature": "public void checkTo(List<String> to)",
+              "summary": "Refuse other vitals services than this session's."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HeartbeatSession.java",
           "newIn": "4.5.0"
         },
         {
@@ -5156,6 +5473,71 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public static final class Options",
+              "summary": "More about a vitals service."
+            },
+            {
+              "signature": "public Vitals(VouchAgent identity)",
+              "summary": ""
+            },
+            {
+              "signature": "public Vitals(VouchAgent identity, Options options)",
+              "summary": ""
+            },
+            {
+              "signature": "public String did()",
+              "summary": "The service's DID: what agents name in `agent.heartbeat(to)`."
+            },
+            {
+              "signature": "public String answer(String heartbeat)",
+              "summary": "The service's answer to one heartbeat, as JSON: `{\"ok\": true, \"livePass\": ...`} with the signed live pass, or `{\"ok\": false, \"reasons\": ..., \"words\": ...`}."
+            },
+            {
+              "signature": "public String check(String heartbeat)",
+              "summary": "Check one heartbeat and give back the signed live pass, as JSON."
+            },
+            {
+              "signature": "public String pushAuthorityState(String state)",
+              "summary": "Take a newer authority state about an agent. Gives `{\"kept\": ..., \"reason\": ...`}."
+            },
+            {
+              "signature": "public boolean resetSession(String agentDid, String sessionId)",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public boolean rotateAgentKey(String agentDid, String newKey)",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public int resetAuthority(String agentDid)",
+              "summary": "The operator's reset of the authority records kept for an agent."
+            },
+            {
+              "signature": "public int resetAuthority(String agentDid, String issuer)",
+              "summary": "The same for the records of one issuer (null: all). Gives how many went."
+            },
+            {
+              "signature": "public String sessionState(String agentDid, String sessionId)",
+              "summary": "What the service keeps of one session, as JSON, or null."
+            },
+            {
+              "signature": "public List<String> knownSessions()",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public String lineage(String agentDid)",
+              "summary": "An agent's lineage records as JSON: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Vitals.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Vouch",
           "kind": "class",
           "summary": "Java SDK for the Vouch Protocol core (#33).\n\nA thin JNA layer over the canonical Rust core's C ABI (the cbindgen-generated `vouch_core.h`), so the JVM verifies credentials with the exact same bytes as every other Vouch Protocol SDK. Binary values are base64 strings; credentials and proofs are JSON strings.\n\nKotlin users may prefer the generated UniFFI binding (vouch_core.kt) bundled in this module; this Java class needs no Kotlin runtime.",
@@ -5483,6 +5865,56 @@
             {
               "signature": "public final String save(String passphrase, String keyDir)",
               "summary": "`#save(String)` into another folder.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String heartbeat(String to)",
+              "summary": "One signed heartbeat, as JSON, for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass.\n\nservice than the first call named (call `#stopHeartbeats` first to move)",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String heartbeat(String to, boolean retry)",
+              "summary": "With `retry`, the last heartbeat again with a fresh time (after a failed send or a lost answer).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String heartbeat(List<String> to)",
+              "summary": "`#heartbeat(String)` for the DIDs of several vitals services.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String heartbeat(List<String> to, boolean retry)",
+              "summary": "`#heartbeat(String, boolean)` for the DIDs of several vitals services.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final void startHeartbeats(Vitals vitals)",
+              "summary": "`#startHeartbeats(Vitals, double, java.util.function.Consumer)` every 60 seconds.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem)",
+              "summary": "Send a heartbeat to `vitals` now and then every `every` seconds, until `#stopHeartbeats`. `#livePass` is the latest live pass. `onProblem` (may be null) hears each refusal or failed send in plain words.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final void startHeartbeats(String did, Function<String, String> send)",
+              "summary": "`#startHeartbeats(String, Function, double, java.util.function.Consumer)` every 60 seconds.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final void startHeartbeats(String did, Function<String, String> send, double every, java.util.function.Consumer<String> onProblem)",
+              "summary": "The same for a vitals service somewhere else: its DID, and your own `send`, which takes the heartbeat and gives back the service's answer, both as JSON.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final void stopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String livePass()",
+              "summary": "The latest live pass the heartbeat timer got, as JSON, while it is valid, or null.",
               "newIn": "4.5.0"
             },
             {
@@ -6975,8 +7407,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 725,
-      "undocumented": 93
+      "memberCount": 772,
+      "undocumented": 95
     },
     {
       "id": "swift",
@@ -7643,6 +8075,221 @@
           ],
           "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatRefused",
+          "kind": "struct",
+          "summary": "A vitals service refused a heartbeat. `message` says why in plain words, `reasons` holds the codes and `answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let reasons: [String]",
+              "summary": ""
+            },
+            {
+              "signature": "public let answer: String",
+              "summary": "The answer as JSON text."
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryStep",
+          "kind": "struct",
+          "summary": "One step of the canary chain: the commitment to send, and the secret shown.",
+          "members": [
+            {
+              "signature": "public let commitment: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let reveal: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public init()",
+              "summary": ""
+            },
+            {
+              "signature": "public func peek() throws -> (commitment: String, reveal: String?, fresh: String)",
+              "summary": "The next step, without moving the chain. Keep `fresh` once it was sent."
+            },
+            {
+              "signature": "public func keep(_ fresh: String)",
+              "summary": "Keep `fresh` as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public func next() throws -> CanaryStep",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public var hasPendingReveal: Bool",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public var sessionId: String",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public var intervalIndex: Int",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public func recordAction(_ action: String) throws",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public func recordApiCall(_ endpoint: String, tokens: Int = 0, resource: String? = nil, drift: Double? = nil) throws",
+              "summary": "Record one call the agent made, for the activity summary."
+            },
+            {
+              "signature": "public func build() throws -> String",
+              "summary": "The next heartbeat, signed. Send it to the vitals service."
+            },
+            {
+              "signature": "public func retry() throws -> String",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public func startNewSession(follow: String? = nil) throws -> String",
+              "summary": "Start a new session that follows this one (or `follow`). Returns its id."
+            },
+            {
+              "signature": "public func confirm(_ sessionId: String) throws",
+              "summary": "A vitals service accepted a heartbeat of `sessionId`."
+            },
+            {
+              "signature": "public func checkTo(_ to: String) throws",
+              "summary": "Refuse other vitals services than this session's."
+            },
+            {
+              "signature": "public func checkTo(_ to: [String]) throws",
+              "summary": "The same for several vitals services."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public init(_ identity: AgentIdentity, every: Double? = nil, settings: String? = nil) throws",
+              "summary": "`every` is the heartbeat interval in seconds (60 by default). `settings` is a JSON object with other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+            },
+            {
+              "signature": "public var did: String",
+              "summary": "The service's DID: what agents name in `agent.heartbeat(to:)`."
+            },
+            {
+              "signature": "public func answer(_ heartbeat: String) throws -> String",
+              "summary": "The service's answer to one heartbeat, as JSON: `{\"ok\": true, \"livePass\": ...}` with the signed live pass, or `{\"ok\": false, \"reasons\": [...], \"words\": \"...\"}`."
+            },
+            {
+              "signature": "public func check(_ heartbeat: String) throws -> String",
+              "summary": "Check one heartbeat and give back the signed live pass. Throws `HeartbeatRefused` when the service refused it."
+            },
+            {
+              "signature": "public func pushAuthorityState(_ state: String) throws -> (kept: Bool, reason: String)",
+              "summary": "Take a newer authority state about an agent. Says whether it was kept, and why."
+            },
+            {
+              "signature": "public func resetSession(_ agentDid: String, _ sessionId: String) throws -> Bool",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public func rotateAgentKey(_ agentDid: String, _ newKey: String) throws -> Bool",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public func resetAuthority(_ agentDid: String, issuer: String? = nil) throws -> Int",
+              "summary": "The operator's reset of the authority records kept for an agent. Says how many were dropped."
+            },
+            {
+              "signature": "public func sessionState(_ agentDid: String, _ sessionId: String) throws -> String?",
+              "summary": "What the service keeps of one session, or nil."
+            },
+            {
+              "signature": "public func knownSessions() throws -> [String]",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public func lineage(_ agentDid: String) throws -> String",
+              "summary": "An agent's lineage records: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func heartbeat(to: String, retry: Bool = false) throws -> String",
+              "summary": "One signed heartbeat for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass. With `retry: true`, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when `to` names this agent, or another vitals service than the first call named (call `stopHeartbeats()` first to move).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func heartbeat(to: [String], retry: Bool = false) throws -> String",
+              "summary": "The same for the DIDs of several vitals services (a quorum).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func startHeartbeats(_ vitals: Vitals, every: Double = 60, onProblem: ((String) -> Void)? = nil) throws",
+              "summary": "Send a heartbeat to the vitals service `vitals`, now and then every `every` seconds, until `stopHeartbeats()`. `livePass` is the latest live pass. `onProblem` hears each refusal or failed send in plain words. The first heartbeat is sent before this returns.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func startHeartbeats(to: String, every: Double = 60, onProblem: ((String) -> Void)? = nil, send: @escaping (String) throws -> String) throws",
+              "summary": "The same with your own sender: `send` takes the heartbeat to the service `to` and returns the service's answer as JSON.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func stopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public var livePass: String?",
+              "summary": "The latest live pass the heartbeat timer got, while it is valid, or nil.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift"
         },
         {
           "name": "LiveCosign",
@@ -10416,8 +11063,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 670,
-      "undocumented": 162
+      "memberCount": 709,
+      "undocumented": 169
     }
   ],
   "released": {
