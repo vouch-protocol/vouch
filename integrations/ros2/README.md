@@ -328,6 +328,11 @@ past one million live requests the gate refuses new ones rather than forget
 one. Only one gate can use a store at a time (it holds a lock on
 `<file>.lock`), and a store path that is a symbolic link is refused.
 
+Only the user the gate runs as can change the store and its lock. On Linux
+they are created with mode `0600`. On Windows they get an access list for that
+user alone, and a store or lock file that other users or groups can change is
+refused; the message gives the `icacls` command that makes it owner-only.
+
 A gate on a busy or hostile graph keeps a steady cost per message. It keeps
 running counts and only the newest `blackbox.memory_entries` entries in
 memory, with the full log on disk at `blackbox.log_path`. Denials of messages

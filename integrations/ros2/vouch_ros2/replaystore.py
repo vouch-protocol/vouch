@@ -39,16 +39,23 @@ remembers it too, as a line for no request (its key is all zeros).
 Only one gate may use a store at a time: it holds an exclusive lock on
 ``<path>.lock`` for as long as it is open.
 
+The store and its lock can be changed by the user the gate runs as, and no one
+else. On Linux and macOS they are created with mode 0o600. On Windows, where
+modes do nothing, they get an access list for the current user alone, and a
+store or lock file that other users or groups can change is refused.
+
 Plain Python, no ROS, so it is unit testable off-robot.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import heapq
 import json
 import math
 import os
+import secrets
 import tempfile
 import threading
 import time
@@ -56,6 +63,8 @@ from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from vouch import replay as _replay
 from vouch.replay import NonceStoreError, NonceStoreFullError, NonceTrackerInterface
+
+from . import _winacl
 
 try:  # pragma: no cover - which one is there depends on the platform
     import fcntl
@@ -97,6 +106,79 @@ def _unlock_file(fd: int) -> None:
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
+def _open_owner_only(path: str, flags: int) -> int:
+    """
+    Open ``path`` for ``flags``, creating it for this user alone if it is missing.
+
+    On Windows a file that is already there is refused when other users or
+    groups can change it.
+    """
+    if os.name != 'nt':
+        return os.open(path, flags | os.O_CREAT | _NOFOLLOW, 0o600)
+    try:  # pragma: no cover - Windows
+        return _winacl.create(path)
+    except FileExistsError:  # pragma: no cover - Windows
+        return _open_checked(path, flags)
+
+
+def _open_checked(path: str, flags: int) -> int:
+    """Open a file that is there; on Windows, refuse one others can change."""
+    fd = os.open(path, flags | _NOFOLLOW | _BINARY)
+    if os.name == 'nt':  # pragma: no cover - Windows
+        try:
+            reason = _winacl.problem(fd)
+        except BaseException:
+            os.close(fd)
+            raise
+        if reason is not None:
+            os.close(fd)
+            raise NonceStoreError(
+                f'refusing {path}: a replay store and its lock must be writable by their '
+                f'owner only, but {reason}. Check that no one else has changed it. Then '
+                f'give it to your user alone: icacls "{path}" /inheritance:r /grant:r '
+                f'"%USERNAME%:F", and remove any other entry that icacls "{path}" lists'
+            )
+    return fd
+
+
+def _new_temp(directory: str, base: str) -> Tuple[int, str]:
+    """Create a new file with an unpredictable name next to the store."""
+    if os.name != 'nt':
+        # mkstemp: created exclusively (O_EXCL) with mode 0o600, so a link
+        # planted next to the store is never written through.
+        return tempfile.mkstemp(prefix=f'.{base}.', suffix='.tmp', dir=directory)
+    for _ in range(100):  # pragma: no cover - Windows
+        name = os.path.join(directory, f'.{base}.{secrets.token_hex(8)}.tmp')
+        try:
+            return _winacl.create(name), name
+        except FileExistsError:
+            continue
+    raise FileExistsError(f'no free temporary file name in {directory}')  # pragma: no cover
+
+
+def _replace(source: str, target: str) -> None:
+    """Put ``source`` in place of ``target`` so that a crash keeps one or the other."""
+    if os.name == 'nt':  # pragma: no cover - Windows; on disk when this returns
+        _winacl.replace(source, target)
+    else:
+        os.replace(source, target)
+
+
+def _sync_folder(directory: str) -> None:
+    """Put a rename in ``directory`` on disk (Linux and macOS)."""
+    if os.name == 'nt':  # pragma: no cover - Windows; MoveFileEx wrote it through
+        return
+    folder = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    except OSError as exc:
+        # EINVAL: the file system cannot sync a folder, so there is nothing to wait for.
+        if exc.errno != errno.EINVAL:
+            raise
+    finally:
+        os.close(folder)
+
+
 def _read_at(fd: int, size: int, offset: int) -> bytes:
     """Read from ``offset``; writes go to the end whatever the position is."""
     os.lseek(fd, offset, os.SEEK_SET)
@@ -123,7 +205,8 @@ class FileReplayStore(NonceTrackerInterface):
     Remembers accepted requests in a file, so a restart does not forget them.
 
     ``path`` is created if it does not exist (readable by its owner only); a
-    path that is a symbolic link is refused. A line the gate cannot read in
+    path that is a symbolic link is refused, and so is a file on Windows that
+    other users or groups can change. A line the gate cannot read in
     the middle of the file means the file was changed by something else, so
     the store refuses to start rather than guess. A cut-off last line (a
     crash or a full disk during a write) is dropped.
@@ -174,9 +257,7 @@ class FileReplayStore(NonceTrackerInterface):
         directory = os.path.dirname(self.path) or '.'
         try:
             os.makedirs(directory, exist_ok=True)
-            self._lock_fd = os.open(
-                f'{self.path}.lock', os.O_RDWR | os.O_CREAT | _NOFOLLOW | _BINARY, 0o600
-            )
+            self._lock_fd = _open_owner_only(f'{self.path}.lock', os.O_RDWR)
         except OSError as exc:
             raise NonceStoreError(
                 f'cannot open the replay store lock {self.path}.lock: {exc}'
@@ -196,7 +277,7 @@ class FileReplayStore(NonceTrackerInterface):
         if os.path.islink(self.path):
             raise NonceStoreError(f'the replay store {self.path} is a symbolic link')
         try:
-            fd = os.open(self.path, os.O_RDONLY | _NOFOLLOW | _BINARY)
+            fd = _open_checked(self.path, os.O_RDONLY)
         except FileNotFoundError:
             lines: List[str] = []
         except OSError as exc:
@@ -236,11 +317,7 @@ class FileReplayStore(NonceTrackerInterface):
         temp: Optional[str] = None
         closed = False
         try:
-            # mkstemp: a new, unpredictable name, created exclusively (O_EXCL),
-            # so a link planted next to the store is never written through.
-            fd, temp = tempfile.mkstemp(
-                prefix=f'.{os.path.basename(self.path)}.', suffix='.tmp', dir=directory
-            )
+            fd, temp = _new_temp(directory, os.path.basename(self.path))
             with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
                 if self._dropped > -math.inf:
                     handle.write(json.dumps({'k': _DROPPED, 'u': self._dropped}) + '\n')
@@ -253,7 +330,7 @@ class FileReplayStore(NonceTrackerInterface):
                 os.close(self._fd)
                 self._fd = None
                 closed = True
-            os.replace(temp, self.path)
+            _replace(temp, self.path)
             temp = None
         except OSError as exc:
             if closed:  # pragma: no cover - Windows; keep using the old file
@@ -269,13 +346,17 @@ class FileReplayStore(NonceTrackerInterface):
         heapq.heapify(self._expiries)
         self._lines = len(self._entries)
         self._reopen()
+        try:
+            _sync_folder(directory)
+        except OSError as exc:
+            raise NonceStoreError(f'cannot write the replay store {self.path}: {exc}') from exc
 
     def _reopen(self) -> None:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
         try:
-            self._fd = os.open(self.path, os.O_RDWR | os.O_APPEND | _NOFOLLOW | _BINARY)
+            self._fd = _open_checked(self.path, os.O_RDWR | os.O_APPEND)
         except OSError as exc:
             raise NonceStoreError(f'cannot open the replay store {self.path}: {exc}') from exc
 
