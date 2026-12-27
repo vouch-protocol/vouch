@@ -7,7 +7,9 @@
  */
 
 import {
+  type AuditPolicy,
   PolicyError,
+  keepPolicyText,
   parsePolicyText,
   policyFromObject,
   type HeartbeatPolicy,
@@ -46,6 +48,8 @@ export interface RulesOptions {
   heartbeat?: object;
   signing?: object;
   robotics?: object;
+  /** Where a guard records each decision: `false`, or `{ file?, required? }` (see the policy file's `audit`). */
+  audit?: boolean | { file?: string; required?: boolean };
   description?: string;
 }
 
@@ -99,6 +103,7 @@ export class Rules implements Policy {
   readonly heartbeat!: HeartbeatPolicy;
   readonly signing!: SigningPolicy;
   readonly robotics!: RoboticsPolicy;
+  readonly audit!: AuditPolicy;
   readonly source!: string;
 
   /** The document, as JSON text, so that nothing can change it. */
@@ -115,6 +120,7 @@ export class Rules implements Policy {
     this.#text = plainText(document);
     const { document: read, problems } = parsePolicyText(new TextEncoder().encode(this.#text), SOURCE);
     Object.assign(this, policyFromObject(read, { source: SOURCE, problems }));
+    keepPolicyText(this, this.#text);
     Object.freeze(this);
   }
 

@@ -69,7 +69,7 @@ pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_ca
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
 pub use guard::{
-    AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
+    Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
     MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
     ToolOptions,
 };

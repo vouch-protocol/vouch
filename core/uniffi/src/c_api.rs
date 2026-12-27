@@ -6322,6 +6322,19 @@ pub extern "C" fn vouch_trail_file(
     )
 }
 
+/// Where a guard records its decisions, and the writing
+/// (vouch_core::guard_audit::rules_json): {"fn": "place" | "entry" | "start"
+/// | "record", ...}. "start" says where the trail is and checks it can be
+/// written; "record" writes one entry for one decision, with the same locks
+/// as every other trail writer.
+#[no_mangle]
+pub extern "C" fn vouch_guard_audit(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::guard_audit::rules_json)
+}
+
 /// A server's revoked list on disk (vouch_core::revoked_file::rules_json_text):
 /// {"fn": "revoke" | "unrevoke" | "revoked", ...}. It takes the same locks as
 /// `vouch revoke`, and puts the new list in place in one step. A refusal is

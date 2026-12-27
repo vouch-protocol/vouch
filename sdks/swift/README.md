@@ -117,6 +117,26 @@ try gate.unrevoke("did:key:z6Mk...")            // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyError`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
+## Every decision is recorded (new in 4.5.0)
+
+A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
+
+```swift
+let gate = try Guard(Policy.load())
+print(gate.auditPath ?? "off")   // where it records, or nil when it is off
+
+try Guard(policy, audit: .off)                                     // record nothing
+try Guard(policy, audit: .file("logs/audit.jsonl"))                // this file
+try Guard(policy, audit: .file("logs/audit.jsonl", required: true)) // refuse a call that is not recorded
+try Guard(policy, audit: .required)                                // the usual file, and refuse a call that is not recorded
+```
+
+- The same can go in the policy file: `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}` or `"audit": {"required": true}`. The setting in code wins.
+- At start the guard says once, on standard error, where it records.
+- When the usual place cannot be written, such as in a read-only container, the guard keeps serving and says so once, with the fix. A file you named that cannot be written stops the guard from starting, with a `PolicyError`.
+- With `required`, a call whose line could not be written is refused with the reason `audit not written`.
+- Several guards and processes, in any language, can share one file safely.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

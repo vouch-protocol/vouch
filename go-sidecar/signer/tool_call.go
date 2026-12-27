@@ -110,7 +110,7 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 	call := opts.Call
 	call.Action, call.Resource, call.Amount, call.LivePass = read.name, "", nil, read.livePass
 	if problem != "" {
-		decision := g.concluded(call, "-", func() GuardDecision {
+		decision := g.concluded(call, "-", nil, func() GuardDecision {
 			d := guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
 			d.Note = problem
 			return d
@@ -125,10 +125,16 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 	}
 	out := ToolCallDecision{Name: read.name}
 	if schema.ownCredential && read.bothPlaces {
-		out.GuardDecision = g.concluded(call, "-", func() GuardDecision {
+		out.GuardDecision = g.concluded(call, "-", nil, func() GuardDecision {
 			return guardDeny(GuardReasonNotProtected, GuardDetailOwnCredential)
 		})
 		return out
+	}
+	// The arguments the tool runs with, read before the decision, so that the
+	// decision recorded and logged is the one the caller gets.
+	counted, countedErr := core.Marshal(args.counted())
+	if countedErr != nil && args.problem == nil { // they were read from JSON a moment ago
+		args.problem = countedErr
 	}
 	out.GuardDecision = g.checkArguments(read.credential, call, args, func(d *GuardDecision) {
 		if read.laterRound && (d.Reason == GuardReasonNoCredential || d.Reason == GuardReasonAlreadyUsed) {
@@ -136,12 +142,7 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 		}
 	})
 	if out.Allowed {
-		text, err := core.Marshal(args.counted())
-		if err != nil { // they were read from JSON a moment ago
-			out.GuardDecision = guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
-			return out
-		}
-		out.Arguments = text
+		out.Arguments = counted
 	}
 	return out
 }
@@ -209,7 +210,14 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 		spends := args.spends()
 		call.Amount = &spends
 	}
-	return g.concluded(call, shown, func() GuardDecision {
+	// The audit trail shows the resource a template made when it is short
+	// plain text, as the core's rule for every SDK says, and never the
+	// arguments themselves.
+	var made *string
+	if err == nil && args.resource != "" && shownResource(text) {
+		made = &text
+	}
+	return g.concluded(call, shown, made, func() GuardDecision {
 		d := g.decideResource(credential, call, text, asSent, err)
 		if then != nil && !d.Allowed {
 			then(&d)
@@ -234,9 +242,10 @@ func (g *Guard) decideResource(credential any, call GuardCall, text, asSent stri
 }
 
 // concluded is what Check does around a decision: a panic refuses, a refusal
-// gets its help, and one line is logged. The line shows shown for the call, and
-// never the arguments themselves.
-func (g *Guard) concluded(call GuardCall, shown string, decide func() GuardDecision) (decision GuardDecision) {
+// gets its help, the decision is recorded, and one line is logged. The line
+// shows shown for the call, and the audit trail made (the resource a template
+// made, or nil): never the arguments themselves.
+func (g *Guard) concluded(call GuardCall, shown string, made *string, decide func() GuardDecision) (decision GuardDecision) {
 	end := startGuardSpan(call)
 	defer func() {
 		if r := recover(); r != nil {
@@ -246,6 +255,7 @@ func (g *Guard) concluded(call GuardCall, shown string, decide func() GuardDecis
 		if !decision.Allowed && decision.Help == "" {
 			decision.Help, _ = help.For(decision.Reason, decision.Detail)
 		}
+		decision = g.recorded(decision, auditCall{action: call.Action, made: made, tool: true})
 		call.Resource = shown
 		g.log(decision, call)
 		end(decision)

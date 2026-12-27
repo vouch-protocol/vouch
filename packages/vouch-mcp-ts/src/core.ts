@@ -33,6 +33,7 @@ import {
   resolvePolicy,
   resourceProblem,
   type Amount,
+  type AuditSetting,
   type Decision,
   type Policy,
   type Resource,
@@ -93,6 +94,16 @@ export interface VouchServerOptions {
    * entry refuses it when a server is built or guarded.
    */
   peerCertificate?: PeerSpiffe;
+  /**
+   * Where the guard records each decision, for the guard built from `policy`
+   * (new in 4.5.0). By default every decision, allowed or refused, goes to
+   * `vouch-audit.jsonl` next to the policy file. `false` records nothing, a
+   * path records in that file, and `{ file?, required? }` with
+   * `required: true` also refuses a call whose entry could not be written.
+   * It wins over the policy's `audit`. A tool call's arguments are never
+   * written. With `guard`, set it on the Guard you built instead.
+   */
+  audit?: AuditSetting;
 }
 
 // -- the connection a call came over -------------------------------------------
@@ -216,9 +227,12 @@ function buildGuard(options: VouchServerOptions): Guard {
   if (options.guard && options.policy) throw new PolicyError('pass guard or policy, not both');
   if (options.guard) {
     if (!(options.guard instanceof Guard)) throw new PolicyError('guard must be a Guard');
+    if (options.audit !== undefined) {
+      throw new PolicyError('pass audit to the Guard you built: new Guard(policy, { audit })');
+    }
     return options.guard;
   }
-  return new Guard(resolvePolicy(options.policy));
+  return new Guard(resolvePolicy(options.policy), options.audit === undefined ? {} : { audit: options.audit });
 }
 
 type Obj = Record<string, unknown>;
@@ -628,7 +642,9 @@ async function decide(
   // The log shows what the call acts on when the tool says and it is short
   // plain text; the digest of the arguments follows it on the line.
   const shown =
-    resourceOf !== undefined && !resourceError && resource.length <= 128 && /^[\x20-\x7e]*$/.test(resource) ? resource : undefined;
+    resourceOf !== undefined && !resourceError && [...resource].length <= 128 && /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u.test(resource)
+      ? resource
+      : undefined;
   return guard.check(credential, {
     action: tool,
     resource,
@@ -772,8 +788,13 @@ function notProtected(tool: string): never {
   throw new VouchRefusedError({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
-/** The refusal for a call whose tool is not the one this server made, or checked, for the name. */
-function notProtectedResult(tool: string): Obj {
+/**
+ * The refusal for a call whose tool is not the one this server made, or
+ * checked, for the name. With the guard, the refusal came before it was
+ * asked, and is recorded in its audit trail.
+ */
+function notProtectedResult(tool: string, guard?: Guard): Obj {
+  if (guard) return refusalResult(refusedEarly(guard, tool, { allowed: false, reason: REASON_NOT_PROTECTED }), tool);
   // eslint-disable-next-line no-console
   console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
   return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
@@ -1169,7 +1190,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
               const holder = (): unknown =>
                 typeof tool === 'string' && Object.prototype.hasOwnProperty.call(registry, tool) ? registry[tool]?.handler : undefined;
               const body = holder();
-              if (body !== undefined && !this.#isOwn(body, tool as string)) return notProtectedResult(tool as string);
+              if (body !== undefined && !this.#isOwn(body, tool as string)) return notProtectedResult(tool as string, this.vouchGuard);
               const check = typeof tool === 'string' ? this.#checks.get(tool) : undefined;
               // The check may wait (on a replay store, a DID document or a status
               // list), and the SDK looks the tool up again after it. The tool
@@ -1199,9 +1220,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
           : async (request: unknown) => {
               const raw = asObj(asObj(request)?.params)?.name;
               const tool = typeof raw === 'string' ? raw : '-';
-              // eslint-disable-next-line no-console
-              console.error(`DENY   -  ${logDigest(raw)}  -  ${REASON_NOT_PROTECTED}`);
-              return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
+              return refusalResult(refusedEarly(this.vouchGuard, raw, { allowed: false, reason: REASON_NOT_PROTECTED }), tool);
             },
       );
       this.#protectRegistry();
@@ -1561,10 +1580,25 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
   return McpServer;
 }
 
-function ownCredential(tool: string): Decision {
+/**
+ * A refusal made before the guard is asked: recorded in the guard's audit
+ * trail first (the tool's name, never its arguments), then logged once.
+ */
+function refusedEarly(guard: Guard | undefined, tool: unknown, refused: Decision): Decision {
+  const recorded = (guard as unknown as { recorded?: (decision: Decision, call: object) => Decision } | undefined)?.recorded;
+  // logArgs set: the entry shows no resource made from the arguments.
+  const call = { action: typeof tool === 'string' ? tool : '-', resource: '', transport: 'mcp', logArgs: '' };
+  // A guard from an SDK without an audit trail records nothing.
+  const decision = typeof recorded === 'function' ? recorded.call(guard, refused, call) : refused;
+  const said = decision.detail ? ` (${decision.detail})` : decision.note ? ` [${decision.note}]` : '';
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED} (${DETAIL_OWN_CREDENTIAL})`);
-  return { allowed: false, reason: REASON_NOT_PROTECTED, detail: DETAIL_OWN_CREDENTIAL };
+  console.error(`DENY   -  ${logDigest(tool)}  -  ${decision.reason}${said}`);
+  return decision;
+}
+
+/** The refusal of a tool that takes a `credential` argument of its own. */
+function ownCredential(guard: Guard, tool: string): Decision {
+  return refusedEarly(guard, tool, { allowed: false, reason: REASON_NOT_PROTECTED, detail: DETAIL_OWN_CREDENTIAL });
 }
 
 /**
@@ -1935,7 +1969,7 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
         if (names.length > 0) settings.unread = readByName(settings).filter((name) => !names.includes(name));
         settings.namesNone = fixedResourceProblem(settings.resource, tool, names) !== undefined;
       }
-      const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
+      const decision = own ? ownCredential(guard, tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
       if (!decision.allowed) return refusalResult(await sayListed(decision, guard, low, tool, extra), tool);
       // The defaults that were counted are the ones the tool gets.
       const passed = { ...(request as Obj), params: { ...params, arguments: { ...settings.defaults, ...withoutCredential(args) } } };

@@ -45,6 +45,8 @@ public struct Policy: PolicySource, Sendable {
     let revokedList: RevokedList?
     /// The DIDs it trusts by name.
     var trusted: [String] = []
+    /// The whole path of the policy's file, or nil for a policy written in code.
+    var file: String? = nil
 
     /// This policy itself.
     public func policy() -> Policy { self }
@@ -102,7 +104,7 @@ public struct Policy: PolicySource, Sendable {
         return Policy(
             json: policy.text, source: source, text: text, replayStore: store, fetchBudget: budget,
             revokedList: RevokedList(policyFile: file, named: policy["checks"]?["revokedList"]?.string),
-            trusted: trusted)
+            trusted: trusted, file: file)
     }
 
     /// The core's answer to `question`. The problems it lists, or no answer at
@@ -159,7 +161,9 @@ final class RevokedList: Sendable {
         if policyFile == nil && named == nil { return nil }
         self.policyFile = policyFile
         self.named = named
-        self.folder = FileManager.default.currentDirectoryPath
+        // When the working directory was removed, a list named from it is not
+        // found, and reading it is refused.
+        self.folder = OwnFile.workingFolder() ?? "."
     }
 
     /// Where the list is. The policy's folder is the one of the file a link
@@ -320,7 +324,15 @@ enum OwnFile {
     /// The path from the top, with the working directory put in front and nothing
     /// taken out.
     static func fullPath(_ file: String) -> String {
-        file.hasPrefix("/") ? file : FileManager.default.currentDirectoryPath + "/" + file
+        file.hasPrefix("/") ? file : (workingFolder() ?? ".") + "/" + file
+    }
+
+    /// The working directory, or nil when it cannot be read, as when it was
+    /// removed.
+    static func workingFolder() -> String? {
+        guard let path = getcwd(nil, 0) else { return nil }
+        defer { free(path) }
+        return String(cString: path)
     }
 
     /// The path with every link followed, or nil when there is nothing there.

@@ -262,3 +262,23 @@ def test_a_callable_object_that_is_not_hashable_can_be_a_tool():
     assert over_mcp(server, "read_file", READ)[0]
     good = dict(READ, credential=json.dumps(sign(signer, "read_file", READ)))
     assert over_mcp(server, "read_file", good)[:2] == (False, "share/reports/q3")
+
+
+def test_the_tools_own_argument_refusal_is_in_the_audit_trail(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    did, signer = identity()
+    server, got = _lowlevel_server()
+    guard = make_guard(did)
+    guard_server(server, guard=guard)
+    good = sign(signer, "login", {"user": "ram"})
+    secret = "4111-1111-1111-1111"
+    refused, _text, _ = over_mcp(
+        server, "login", {"user": "ram", "credential": secret}, {META_KEY: good}
+    )
+    assert refused and got == []
+    lines = open(guard.audit_path, encoding="utf-8").read().splitlines()
+    entries = [json.loads(line) for line in lines]
+    assert [(e["action"], e["decision"], e["metadata"]["reason"]) for e in entries] == [
+        ("login", "denied", "tool is not protected")
+    ]
+    assert "resource" not in entries[0] and secret not in "".join(lines)
