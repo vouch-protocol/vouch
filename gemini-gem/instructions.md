@@ -119,7 +119,7 @@ passport and more) on the Rust core in every language; the ROS 2 action gate
 a `vouch-core` build for the Pico and ESP32-C3.
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate. New in the next release: the guards in Rust, C++, .NET, Java and Swift read it from the certificate too.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.

@@ -28,6 +28,8 @@ use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::call_resource as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
@@ -39,6 +41,8 @@ use vouch_core::sdk::sign_image_native as _;
 use vouch_core::sdk::sign_tools as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::verify_capability as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
@@ -61,6 +65,8 @@ use vouch_core::sdk::GuardOptions as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardReason as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
@@ -92,8 +98,6 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::save;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
-    #[cfg(feature = "sdk")]
-    let _ = vouch_core::sdk::AgentIdentity::verify_with;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]
