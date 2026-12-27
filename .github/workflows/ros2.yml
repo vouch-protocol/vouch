@@ -334,8 +334,10 @@ jobs:
           pixi shell-hook --manifest-path C:\pixi_ws\pixi.toml --shell cmd > %RUNNER_TEMP%\pixi.bat || exit /b 1
           call %RUNNER_TEMP%\pixi.bat
           for %%f in (dist\*.whl) do python -m pip install %%f || exit /b 1
-          python -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())" || exit /b 1
           python .github\scripts\ros2_drop_anyio_pytest_plugin.py || exit /b 1
+          rem Outside the checkout, whose vouch folder has no compiled core.
+          cd /d %RUNNER_TEMP%
+          python -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())" || exit /b 1
 
       - name: colcon build and colcon test
         shell: cmd
