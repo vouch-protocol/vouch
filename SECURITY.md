@@ -2,11 +2,12 @@
 
 ## Supported Versions
 
-| Version | Supported     |
-| ------- | ------------------ |
-| 1.3.x  | :white_check_mark: |
-| 1.2.x  | :white_check_mark: |
-| < 1.2  | :x:        |
+| Version | Supported |
+| ------- | --------- |
+| 4.4.x (latest) | :white_check_mark: |
+| < 4.4 | :x: |
+
+Fixes go into the latest release. Please upgrade to it before reporting.
 
 ## Reporting a Vulnerability
 
