@@ -93,18 +93,22 @@ func VerifyAccessGrant(grant map[string]any, operatorKeys Keys, opts VerifyAcces
 // ---------------------------------------------------------------------------
 
 // BuildAccessRequestOptions configures BuildAccessRequest. A zero RequestedAt
-// uses now; an empty Nonce generates one.
+// uses now; an empty Nonce generates one; an empty Zone omits the field.
 type BuildAccessRequestOptions struct {
 	RobotDID    string
 	Resource    string
 	Operation   string
 	Nonce       string
 	RequestedAt time.Time
+	// Zone is the zone the robot is in. A grant limited to a zone authorizes
+	// only a request that names that same zone.
+	Zone string
 }
 
 // BuildAccessRequest builds a signed access request: the robot requests to
-// perform Operation on Resource. Signed by the robot. The issuer is RobotDID.
-// The request carries a one-time nonce the resource remembers to refuse a replay.
+// perform Operation on Resource (from Zone, when set). Signed by the robot. The
+// issuer is RobotDID. The request carries a one-time nonce the resource
+// remembers to refuse a replay.
 func BuildAccessRequest(robotSigner *signer.Signer, opts BuildAccessRequestOptions) (map[string]any, error) {
 	nonce := opts.Nonce
 	if nonce == "" {
@@ -120,7 +124,7 @@ func BuildAccessRequest(robotSigner *signer.Signer, opts BuildAccessRequestOptio
 	}
 	return build(robotSigner, "build_access_request", withParams(map[string]any{
 		"robotDid": opts.RobotDID, "resource": opts.Resource, "operation": opts.Operation,
-		"requestedAt": iso(issued), "nonce": nonce,
+		"requestedAt": iso(issued), "nonce": nonce, "zone": optStr(opts.Zone),
 	}))
 }
 
@@ -152,9 +156,10 @@ type AuthorizeAccessOptions struct {
 // grant must verify bound to the operator and be in window; the request must
 // verify bound to the robot as issuer (and name it as subject), be no older than
 // the age limit and not from the future, and carry an unseen nonce; the grant
-// and request must name the same robot and resource; and the requested
-// operation must be permitted by the grant. Returns an AuthorizeResult with the
-// reasons for any refusal.
+// and request must name the same robot and resource; the requested operation
+// must be permitted by the grant; and a grant limited to a zone needs a request
+// that names that same zone (a request that names no zone is refused). Returns
+// an AuthorizeResult with the reasons for any refusal.
 func AuthorizeAccess(grant, request map[string]any, operatorKeys, robotKeys Keys, opts AuthorizeAccessOptions) AuthorizeResult {
 	if opts.SeenNonces == nil {
 		return AuthorizeResult{Ok: false, Reasons: []string{"a seen-nonce set is required"}}
@@ -206,7 +211,10 @@ func AuthorizeAccess(grant, request map[string]any, operatorKeys, robotKeys Keys
 
 // AttenuatesGrant reports whether child is a valid attenuation of parent: the
 // same resource, a subset of the operations, and the same zone (or the parent had
-// no zone). A sub-grant may only narrow, never widen, the access it inherits.
+// no zone). Both must be grant credentials whose credentialSubject names a
+// resource and a list of string operations (the child's not empty). A zone
+// that is present but not a non-empty string is never an attenuation. A
+// sub-grant may only narrow, never widen, the access it inherits.
 func AttenuatesGrant(parent, child map[string]any) bool {
 	res, err := rcallObject("attenuates_grant", map[string]any{"params": map[string]any{"parent": parent, "child": child}})
 	return err == nil && res["ok"] == true

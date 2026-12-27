@@ -441,7 +441,7 @@ func VerifyRoboticsCredential(cred map[string]any, keys Keys, expectedType strin
 	if opts.MaxBytes != 0 {
 		params["maxBytes"] = opts.MaxBytes
 	}
-	res, err := rcallObject("verify_robotics_credential", map[string]any{"params": params, "publicKey": params["publicKey"]})
+	res, err := rcallObject("verify_robotics_credential", keyedRequest(params))
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -466,6 +466,18 @@ func windowName(w Window) string {
 		return "ifPresent"
 	}
 	return "required"
+}
+
+// keyedRequest moves a bare key that paramKeys put in params out to the
+// request's own publicKey member, where the core reads it. The core refuses a
+// params member it does not read.
+func keyedRequest(params map[string]any) map[string]any {
+	req := map[string]any{"params": params}
+	if k, ok := params["publicKey"]; ok {
+		req["publicKey"] = k
+		delete(params, "publicKey")
+	}
+	return req
 }
 
 // paramKeys is the key source of a params-style facade for cred: publicKeys
@@ -534,7 +546,7 @@ func CollectVerified(creds []map[string]any, keys Keys, expectedType string, now
 	if trusted != nil {
 		p["trustedIssuers"] = setList(trusted)
 	}
-	v, err := rcallValue("collect_verified", map[string]any{"params": p, "publicKey": p["publicKey"]})
+	v, err := rcallValue("collect_verified", keyedRequest(p))
 	if err != nil {
 		return out
 	}

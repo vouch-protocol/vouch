@@ -138,7 +138,7 @@ lease = build_delegation_lease(
 )
 ok, lsub = verify_delegation_lease(lease, fleet_key, expected_robot=car.did)
 print("5. shift lease verifies:", ok)
-cruise = PhysicalAction(speed_mps=15.0, zone="downtown")
+cruise = PhysicalAction(speed_mps=15.0, near_humans=False, zone="downtown")
 school = PhysicalAction(speed_mps=12.0, near_humans=True, zone="downtown")
 elsewhere = PhysicalAction(speed_mps=15.0, zone="airport-loop")
 for label, action in (

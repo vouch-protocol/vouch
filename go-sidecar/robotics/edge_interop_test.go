@@ -26,6 +26,9 @@ type edgeCase struct {
 	Seed   *int           `json:"seed"`
 	Params map[string]any `json:"params"`
 	Expect any            `json:"expect"`
+	// JSONNumberGrammar marks a case that needs a JSON reader keeping 9.0
+	// apart from 9.
+	JSONNumberGrammar bool `json:"jsonNumberGrammar"`
 }
 
 type edgeDoc struct {
@@ -492,7 +495,7 @@ func TestEdgeVectorMatchesPython(t *testing.T) {
 	defNow, _ := time.Parse(time.RFC3339, doc.Now)
 	for _, c := range doc.Cases {
 		p := ep{c.Params}
-		if p.b("jsonNumberGrammar") {
+		if c.JSONNumberGrammar {
 			// encoding/json reads 9.0 and 9 as the same float64, so Go cannot
 			// see the JSON grammar this case is about (JCS signs both the same
 			// way). Python and Rust refuse the integral float.

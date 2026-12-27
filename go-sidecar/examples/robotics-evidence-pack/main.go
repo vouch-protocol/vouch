@@ -147,7 +147,7 @@ func buildMonitoringCredentials(robot party, scopeCred map[string]any) ([]map[st
 		return nil, err
 	}
 	if err := collector.Record(robotics.MotionRecord{
-		ForceN: f(25.0), SpeedMps: f(1.1), Zone: "cell-3",
+		ForceN: f(25.0), SpeedMps: f(1.1), NoHumansNear: true, Zone: "cell-3",
 	}); err != nil {
 		return nil, err
 	}

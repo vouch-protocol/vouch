@@ -116,6 +116,8 @@ export interface BuildAccessRequestOptions {
   /** A one-time value the resource remembers to refuse a replay (default: a UUID). */
   nonce?: string;
   requestedAt?: Date;
+  /** The zone the robot is in. A grant limited to a zone authorizes only a request that names that same zone. */
+  zone?: string;
 }
 
 /** Build a robot's signed AccessRequest with a fresh nonce (laid out by the core). */
@@ -133,6 +135,7 @@ export async function buildAccessRequest(
         operation: opts.operation,
         requestedAt: isoSeconds(opts.requestedAt ?? new Date()),
         nonce: opts.nonce ?? crypto.randomUUID(),
+        zone: opts.zone,
       },
     },
     wrapAs(RoboticsError)
@@ -164,8 +167,10 @@ export interface AuthorizeAccessOptions {
 /**
  * Decide, offline, whether a resource lets a robot in: the grant verifies, the
  * request is self-signed by the granted robot, fresh, carries an unused nonce,
- * and matches the grant's robot, resource and operations. On success the
- * nonce is added to `seenNonces`. The rules run in the core.
+ * and matches the grant's robot, resource and operations. A grant limited to
+ * a zone needs a request that names that same zone; a request that names no
+ * zone is refused. On success the nonce is added to `seenNonces`. The rules
+ * run in the core.
  */
 export function authorizeAccess(
   grant: Record<string, unknown>,
@@ -218,7 +223,10 @@ export function authorizeAccess(
 
 /**
  * True when `child` is a valid attenuation of `parent`: the same resource, a
- * subset of its operations, and the parent's zone kept. Decided by the core.
+ * subset of its operations, and the parent's zone kept. Both must be grant
+ * credentials whose credentialSubject names a resource and a list of string
+ * operations (the child's not empty). A zone that is present but not a
+ * non-empty string is never an attenuation. Decided by the core.
  */
 export function attenuatesGrant(
   parent: Record<string, unknown>,

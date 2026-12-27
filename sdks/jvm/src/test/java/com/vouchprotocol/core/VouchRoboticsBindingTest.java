@@ -52,7 +52,10 @@ class VouchRoboticsBindingTest {
                     "claimedPosition", c.get("claimedPosition"), "toleranceM", c.get("toleranceM"),
                     "threshold", c.get("threshold"), "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now));
                 return m("confirmed", Json.parse(VouchRobotics.locationConfirmed(prm)),
-                    "count", Json.parse(VouchRobotics.countConsistent(prm)));
+                    "count", Json.parse(VouchRobotics.countConsistent(Json.write(m(
+                        "observations", c.get("observations"), "publicKeys", c.get("keys"),
+                        "claimedPosition", c.get("claimedPosition"), "toleranceM", c.get("toleranceM"),
+                        "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now)))));
             }
             case "bundle_custody":
                 return m("ok", Json.parse(VouchRobotics.custodyChainOk(Json.write(m(

@@ -95,6 +95,16 @@ class TestMotionCollector:
         assert d["maxSpeedMps"] == 9.0
         assert d["breachCount"] == 0
         assert d["withinEnvelope"] is True
+        # It never checked anything, and it says so.
+        assert d["scopeChecked"] is False
+
+    def test_sample_missing_a_limited_value_is_a_breach(self):
+        c = MotionCollector(scope=_scope())
+        c.record(force_n=10.0, speed_mps=0.4)  # no zone, and the scope limits zones
+        d = c.digest()
+        assert d["breachCount"] == 1
+        assert d["withinEnvelope"] is False
+        assert d["scopeChecked"] is True
 
     def test_reset_clears(self):
         c = MotionCollector(scope=_scope())
@@ -109,6 +119,7 @@ class TestMotionCollector:
             "zoneBreaches": 0,
             "breachCount": 0,
             "withinEnvelope": True,
+            "scopeChecked": True,
         }
 
     def test_negative_inputs_rejected(self):

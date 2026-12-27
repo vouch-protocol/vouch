@@ -19,6 +19,11 @@ Region schema (credentialSubject.region):
   {"type": "box",    "minM": [x, y, z], "maxM": [x, y, z]}
   {"type": "altitudeBand", "minM": <number>, "maxM": <number>}   # altitude = z
 
+A region with a member its type does not define is refused: a misspelt bound
+would otherwise limit nothing. A grant's physicalScope, when present, follows
+the physical scope rules: a member the check does not know, or no limit at
+all, means the grant permits nothing.
+
 Positions are in one shared metric frame (meters); the caller is responsible for
 using a consistent frame across the grant and the navigation solution.
 """
@@ -31,6 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.capability import scope_problems
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -96,8 +102,12 @@ def build_geoscoped_grant(
         raise RoboticsError("valid_seconds must be a positive whole number of seconds")
     # Validate the region shape up front (raises on malformed input).
     region_contains(region, [0.0, 0.0, 0.0])
-    if physical_scope is not None and not isinstance(physical_scope, dict):
-        raise RoboticsError("physical_scope must be a physicalScope object")
+    if physical_scope is not None:
+        if not isinstance(physical_scope, dict):
+            raise RoboticsError("physical_scope must be a physicalScope object")
+        problems = scope_problems(physical_scope)
+        if problems:
+            raise RoboticsError("; ".join(problems))
     return _core.call(
         "build_geoscoped_grant",
         {
@@ -127,9 +137,10 @@ def verify_geoscoped_grant(
     Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
     to the issuer (``public_key`` is a ``{did: key}`` map, a resolver, or the bare
     key of a did:key issuer), its validity window at ``now`` (a grant with no
-    ``validUntil`` is refused), and
-    (when `parent_region` is supplied) that this grant's region attenuates the
-    parent. Does NOT evaluate holder position; call `geoscope_permits` at each
+    ``validUntil`` is refused), a credentialSubject with no member besides
+    id, grantId, region, physicalScope and parentGrantId, and (when
+    `parent_region` is supplied) that this grant's region lies inside it.
+    Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
     """
     subject = _core.check(
@@ -148,10 +159,56 @@ def verify_geoscoped_grant(
     return True, subject
 
 
+def verify_geoscoped_sub_grant(
+    credential: Dict[str, Any],
+    parent: Dict[str, Any],
+    *,
+    root_keys: Any,
+    holder_keys: Any = None,
+    now: Optional[datetime] = None,
+) -> "Tuple[bool, Optional[Dict[str, Any]]]":
+    """
+    Verify a geoscoped sub-grant against its parent grant credential
+    (`parent`, the signed parent grant).
+
+    Two key sources, for two different jobs:
+
+    - `root_keys` holds the parties you trust to issue a root grant. The
+      parent must verify under it and must be a root grant itself (no
+      parentGrantId of its own). Only the parent's issuer is looked up in it.
+    - `holder_keys` (optional) holds the key of the party the parent grants
+      to (its credentialSubject id). A did:key holder needs no entry: its key
+      is inside its DID. A holder key is never used to check a root grant.
+
+    The sub-grant must be signed by the parent's issuer or by the parent's
+    holder. It must name the parent's grantId as its parentGrantId (with a
+    grantId of its own), end no later than the parent, sit inside the
+    parent's region, and, when the parent carries a physicalScope, carry one
+    that is no broader (see
+    :func:`vouch.profiles.robotics.capability.attenuates`).
+    Returns (ok, credentialSubject). No network call.
+    """
+    if not isinstance(credential, dict) or not isinstance(parent, dict):
+        return False, None
+    params: Dict[str, Any] = {
+        "credential": credential,
+        "parent": parent,
+        "rootKeys": _core.key_map(root_keys, _core.issuers_of([parent])),
+    }
+    if holder_keys is not None:
+        params["holderKeys"] = _core.key_map(holder_keys, _core.issuers_of([credential]))
+    subject = _core.check("verify_geoscoped_sub_grant", {"params": params}, now)
+    if not isinstance(subject, dict):
+        return False, None
+    return True, subject
+
+
 def geoscope_permits(subject: Dict[str, Any], position: Vec3) -> bool:
     """
     Decide whether a verified geoscoped grant permits action at `position`: the
-    holder's navigation state must satisfy the grant's region.
+    holder's navigation state must satisfy the grant's region, and any
+    physicalScope the grant carries must be one the scope check can read in
+    full.
     """
     if not isinstance(subject, dict) or not isinstance(position, (list, tuple)):
         return False
@@ -173,5 +230,6 @@ __all__ = [
     "region_attenuates",
     "build_geoscoped_grant",
     "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
     "geoscope_permits",
 ]

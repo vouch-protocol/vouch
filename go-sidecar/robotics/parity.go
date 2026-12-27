@@ -73,9 +73,12 @@ type ODDResult struct {
 
 // CheckInDomain checks observed operating parameters against a certified
 // domain. Every constrained dimension must be observed; malformed domain or
-// observation values are out of domain; an empty time-window list allows no
-// time; an absent domain dimension is unconstrained. A domain dimension this
-// checker does not know is out of domain ("unknown_dimension: <key>").
+// observation values are out of domain; an empty observed zone list counts as
+// not observed; an empty time-window list allows no time; an absent domain
+// dimension is unconstrained, but a domain must limit at least one thing: an
+// empty domain (or one whose only member is an empty conditions object) is out
+// of domain ("domain_malformed: the domain sets no limit"). A domain dimension
+// this checker does not know is out of domain ("unknown_dimension: <key>").
 func CheckInDomain(domain, observed map[string]any) ODDResult {
 	if domain == nil || observed == nil {
 		return ODDResult{Reasons: []string{"malformed: domain and observed must be objects"}}
@@ -125,8 +128,11 @@ func VerifyODDConformance(cred map[string]any, keys Keys, domain map[string]any,
 // ---- Human handover ---------------------------------------------------------
 
 // HandoverInEnvelope reports whether force and speed fit the near-human
-// envelope of scope (well-formed scope, finite non-negative values, force
-// within maxForceN, speed within the lower of the speed caps).
+// envelope of scope: a well-formed scope that sets both maxForceN and a speed
+// cap (maxSpeedNearHumansMps or maxSpeedMps), finite non-negative values,
+// force within maxForceN, and speed within the lower of the speed caps it
+// sets. A scope that leaves force or speed open (or limits only zones or
+// times) is never an envelope.
 func HandoverInEnvelope(forceN, speedMps any, scope map[string]any) bool {
 	if f, ok := forceN.(float64); ok && !finiteNum(f) {
 		return false
