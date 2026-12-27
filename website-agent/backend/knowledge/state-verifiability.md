@@ -194,6 +194,8 @@ tied to the action by a nonce (a one-time number). The combined result is a
 standard Ed25519 signature. A verifier checks it with the ordinary verifier and
 needs no threshold-signing code of its own.
 
+**Making and checking a co-sign.** The group signs its epoch and status together with the verifier's nonce. The check passes only when the nonce matches, the co-sign is at most 30 seconds old (the default), the group's key signed it and the status is `active`. Refusals include `cosign_nonce_mismatch`, `cosign_stale` and `cosign_malformed`. Every language has both halves: Python `build_live_authority_cosign` / `verify_live_authority_cosign`, TypeScript `buildLiveAuthorityCosign` / `verifyLiveAuthorityCosign`, Go `signer.BuildLiveAuthorityCosign` / `signer.VerifyLiveAuthorityCosign`, Rust `authority_state::build_live_cosign` / `authority_state::verify_live_cosign`, C++ `vouch::build_live_authority_cosign` / `vouch::verify_live_authority_cosign`, .NET `LiveCosign.Build` / `LiveCosign.Verify`, Java and Swift `LiveCosign.build` / `LiveCosign.verify`. You pass your own signing function, so the group key can be a 2-of-3 threshold key.
+
 ### Using it
 
 The check is part of the guard engine:
