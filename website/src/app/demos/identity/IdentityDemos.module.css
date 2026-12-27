@@ -124,27 +124,3 @@
   color: rgb(var(--color-ink-faint));
   margin-top: 0.5rem;
 }
-
-/* Threshold signing: pick which custodians participate. */
-.custodianRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-.custodian {
-  border: 1px solid rgb(var(--color-rule));
-  background: transparent;
-  color: rgb(var(--color-ink-soft));
-  padding: 0.5rem 0.9rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-.custodian:hover {
-  border-color: rgb(var(--color-burgundy));
-}
-.custodian.signing {
-  border-color: #3f7d55;
-  background: rgba(63, 125, 85, 0.08);
-  color: rgb(var(--color-ink));
-}

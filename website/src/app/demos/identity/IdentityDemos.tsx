@@ -3,14 +3,15 @@
 import React, { useState } from 'react';
 
 import styles from './IdentityDemos.module.css';
+import ThresholdSigning from './ThresholdSigning';
 
 /**
  * Interactive demos for cross-device identity (vouch.identity.fleet: per-device keys and
  * delegation, DeviceRegistry revocation), root recovery (vouch.identity.recovery: Shamir
- * secret sharing), and FROST(Ed25519) threshold signing (vouch.identity.threshold). Each
- * mirrors the real credential shapes and the real verification logic, rendered
- * as an on-brand illustration rather than a live signature so it runs with no
- * network call. Burgundy doubles as deny/refuse, a parchment-harmonized green
+ * secret sharing). Both
+ * mirror the real credential shapes and the real verification logic, rendered
+ * as an on-brand illustration rather than a live signature. Threshold signing
+ * (./ThresholdSigning) runs the real core. Burgundy doubles as deny/refuse, a parchment-harmonized green
  * marks allow, and both read on either theme.
  */
 
@@ -171,78 +172,6 @@ function Recovery() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Threshold signing: any 2 of 3 custodians sign, same group key.      */
-/* ------------------------------------------------------------------ */
-
-const CUSTODIANS = ['Custodian A', 'Custodian B', 'Custodian C'] as const;
-const MIN_SIGNERS = 2;
-
-function ThresholdSigning() {
-  const [signing, setSigning] = useState<Set<number>>(new Set([0, 1]));
-
-  const toggle = (i: number) => {
-    setSigning((prev) => {
-      const next = new Set(prev);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  };
-
-  const count = signing.size;
-  const met = count >= MIN_SIGNERS;
-  const names = CUSTODIANS.filter((_, i) => signing.has(i));
-
-  return (
-    <div className={styles.demo}>
-      <div>
-        <p className="text-ink-soft leading-relaxed mb-5">
-          A key is split among {CUSTODIANS.length} custodians so that any {MIN_SIGNERS} of them can sign together, and the
-          full private key never exists whole at any point, not even during signing. Whichever {MIN_SIGNERS} sign, the
-          result is the same standard Ed25519 signature over the same group public key.
-        </p>
-        <div className="eyebrow-faint mb-2">Choose who signs</div>
-        <div className={styles.custodianRow}>
-          {CUSTODIANS.map((name, i) => (
-            <button
-              key={name}
-              className={`${styles.custodian}${signing.has(i) ? ' ' + styles.signing : ''}`}
-              onClick={() => toggle(i)}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className={styles.stage}>
-        <div className={styles.card}>
-          <div className={styles.cardLabel}>Group public key</div>
-          <div className={styles.mono}>uGrpPub7f3aC…e91D (fixed, regardless of who signs)</div>
-        </div>
-        <div className={styles.card}>
-          <div className={styles.cardLabel}>Ceremony</div>
-          <div className={styles.mono}>
-            {count === 0
-              ? '· no one has committed ·'
-              : `${names.join(' + ')} commit, produce a signature share each, aggregate`}
-          </div>
-        </div>
-        <div className={styles.verdict}>
-          <span className={styles.badge} style={{ color: met ? ALLOW : DENY, borderColor: met ? ALLOW : DENY }}>
-            {met ? '✓ SIGNATURE VERIFIES' : '✕ BELOW THRESHOLD'}
-          </span>
-          <span className={styles.reason}>
-            {met
-              ? 'aggregate self-verifies as a standard Ed25519 signature'
-              : `need at least ${MIN_SIGNERS} of ${CUSTODIANS.length} custodians to sign`}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 
 export default function IdentityDemos() {
   return (
@@ -275,7 +204,7 @@ export default function IdentityDemos() {
             <span className="num">§ III</span>
             <h2>Threshold signing</h2>
           </div>
-          <p className="eyebrow mb-6">Any threshold of custodians signs, the full key never exists whole · vouch.identity.threshold</p>
+          <p className="eyebrow mb-6">Any two of three custodians sign, and signing never puts the key back together · vouch.identity.threshold</p>
           <ThresholdSigning />
         </div>
       </section>
