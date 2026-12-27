@@ -1,0 +1,216 @@
+// Check an HTTP request before its handler runs (new in the next release).
+//
+//   vouch::Guard gate(vouch::Policy::load());
+//   vouch::HttpGuard http(gate);
+//   vouch::HttpRoute route;
+//   route.action = "charge";
+//   route.amount = "total";
+//   const vouch::HttpDecision d = http.check(call, route);
+//   if (!d.allowed()) reply(d.status, d.content_type, d.body);
+//
+// The request is read by the core, the same way in every language: the host,
+// the path, the query and the body are checked, and what your router could read
+// another way is refused. C++ has no HTTP server in its standard library, so you
+// hand over the facts of the request (see HttpCall).
+
+#ifndef VOUCH_HTTP_GUARD_HPP
+#define VOUCH_HTTP_GUARD_HPP
+
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "vouch_guard.hpp"
+
+namespace vouch {
+
+// One HTTP request, as your server received it.
+struct HttpCall {
+  std::string method;  // "GET", "POST" and so on
+  std::string scheme;  // "http" or "https"
+  std::string target;  // the path and query as the client sent them, "/items?page=2"
+  // The path your router matched, decoded. Leave it out to read it from target.
+  std::optional<std::string> route_path;
+  std::vector<std::pair<std::string, std::string>> headers;  // every line, in order
+  // Your server's own host and port, for a request with no Host header.
+  std::optional<std::pair<std::string, int>> server;
+  // Reads the body: give at most `max` bytes, plus one more when there is more.
+  // Give nothing when something read the body before the guard. Leave the
+  // function empty when the request has no body.
+  std::function<std::optional<std::vector<uint8_t>>(size_t max)> read_body;
+};
+
+// What one route asks for.
+struct HttpRoute {
+  std::string action;  // what a credential must name
+  // What the route acts on, such as "reports" or "reports/{name}". Empty binds
+  // the method, the URL and, for a method that carries one, the body.
+  std::string resource;
+  std::map<std::string, std::string> params;  // the route's path parameters
+  bool bind_body = true;                      // whether the default resource binds the body
+  // What the request spends: a path parameter, a member of the JSON body, a
+  // query parameter, or "query:name".
+  std::string amount;
+  std::string header = "Vouch-Credential";
+  std::string live_pass_header = "Vouch-Live-Pass";
+};
+
+// The answer on one request.
+struct HttpDecision {
+  Decision decision;
+  int status = 200;           // 200 when allowed, else 401, 403, 413 or 503
+  std::string content_type;   // of body, empty when allowed
+  std::string body;           // the refusal to send back, as JSON text
+  // The bytes that were checked, when the guard read the body.
+  std::optional<std::vector<uint8_t>> request_body;
+
+  bool allowed() const { return decision.allowed(); }
+};
+
+// Checks HTTP requests with a Guard. Safe to use from many threads.
+class HttpGuard {
+ public:
+  explicit HttpGuard(const Guard& guard) : guard_(guard) {}
+
+  // Whether `call` may run on `route`. It does not throw for what a request holds.
+  HttpDecision check(const HttpCall& call, const HttpRoute& route) const {
+    using Json = guard_detail::Json;
+    std::optional<std::vector<uint8_t>> read;
+    Json named = Json::object();
+    Json seen = Json::object();
+    named.set("action", Json::text(route.action));
+    seen.set("action", Json::text(route.action));
+    seen.set("logResource", Json::text(latin1(call.method + " " + call.target.substr(0, call.target.find('?')))));
+    const Decision decision = guard_.decided("http", named, std::move(seen), [&](Json& shown) -> Decision {
+      std::optional<Json> body;
+      const char* without = "unread";
+      for (int round = 0; round < 2; round++) {
+        const Json asked = guard_detail::ask_core(vouch_guard_rules, "httpCall", request_of(call, route, body, without));
+        const std::string next = asked.at("next").as_text();
+        if (next == "body") {
+          const size_t limit = static_cast<size_t>(asked.at("limit").as_number());
+          std::optional<std::vector<uint8_t>> got =
+              call.read_body ? call.read_body(limit) : std::optional<std::vector<uint8_t>>(std::vector<uint8_t>());
+          if (!got) {
+            without = "gone";
+          } else if (got->size() > limit) {
+            without = "tooLarge";
+          } else {
+            Json sent = Json::object();
+            sent.set("b64", Json::text(detail::base64_encode(*got)));
+            body = std::move(sent);
+            read = std::move(got);
+          }
+          continue;
+        }
+        for (const Json& advice : asked.at("advice").as_list()) say_once(advice.as_text());
+        if (next == "done") return Decision(asked.at("decision"), false);
+        const Json& made = asked.at("call");
+        shown = Guard::shown_call(made);
+        return guard_.ask(Guard::input_of(asked.at("credential"), made), true);
+      }
+      return Guard::failed("the core asked for the body twice");
+    });
+    HttpDecision out{decision, 200, "", "", std::move(read)};
+    if (!decision.allowed()) answer(out, route.action);
+    return out;
+  }
+
+ private:
+  // A header's bytes as text: what is not UTF-8 is read as Latin-1, as web
+  // servers do, so that one odd header does not stop the request.
+  static std::string latin1(const std::string& bytes) {
+    if (detail::is_utf8(bytes)) return bytes;
+    std::string out;
+    for (const char c : bytes) {
+      const auto b = static_cast<unsigned char>(c);
+      if (b < 0x80) {
+        out += c;
+      } else {
+        out += static_cast<char>(0xc0 | (b >> 6));
+        out += static_cast<char>(0x80 | (b & 0x3f));
+      }
+    }
+    return out;
+  }
+
+  guard_detail::Json request_of(const HttpCall& call, const HttpRoute& route,
+                                       const std::optional<guard_detail::Json>& body, const char* without) const {
+    using Json = guard_detail::Json;
+    Json request = Json::object();
+    request.set("method", Json::text(call.method));
+    request.set("scheme", Json::text(call.scheme));
+    request.set("target", Json::text(latin1(call.target)));
+    request.set("routePath", call.route_path ? Json::text(*call.route_path) : Json());
+    Json headers = Json::array();
+    for (const auto& line : call.headers) {
+      Json pair = Json::array();
+      pair.push(Json::text(latin1(line.first)));
+      pair.push(Json::text(latin1(line.second)));
+      headers.push(std::move(pair));
+    }
+    request.set("headers", std::move(headers));
+    Json server;
+    if (call.server) {
+      server = Json::object();
+      server.set("host", Json::text(call.server->first));
+      server.set("port", Json::integer(call.server->second));
+    }
+    request.set("server", std::move(server));
+    request.set("body", body ? *body : Json::text(without));
+    Json asked = Json::object();
+    asked.set("resource", Json::text_or_null(route.resource));
+    Json params = Json::object();
+    for (const auto& one : route.params) params.set(one.first, Json::text(one.second));
+    asked.set("params", std::move(params));
+    asked.set("bindBody", Json::boolean(route.bind_body));
+    asked.set("amount", Json::text_or_null(route.amount));
+    asked.set("header", Json::text(route.header));
+    asked.set("livePassHeader", Json::text(route.live_pass_header));
+    Json out = Json::object();
+    out.set("policy", Json::text(guard_.policy_.text_));
+    out.set("action", Json::text(route.action));
+    out.set("request", std::move(request));
+    out.set("route", std::move(asked));
+    return out;
+  }
+
+  void answer(HttpDecision& out, const std::string& action) const {
+    using Json = guard_detail::Json;
+    out.status = 403;
+    out.content_type = "application/json";
+    out.body = "{\"error\":\"refused\"}";
+    try {
+      Json refused = Json::object();
+      refused.set("reason", Json::text(out.decision.reason()));
+      refused.set("detail", Json::text_or_null(out.decision.detail()));
+      Json request = Json::object();
+      request.set("decision", std::move(refused));
+      request.set("action", Json::text(action));
+      const Json said = guard_detail::ask_core(vouch_guard_rules, "httpAnswer", std::move(request));
+      out.status = static_cast<int>(said.at("status").as_number());
+      out.content_type = said.at("contentType").as_text();
+      out.body = said.at("body").as_text();
+    } catch (const std::exception&) {
+      // The refusal stands, with the plain answer above.
+    }
+  }
+
+  static void say_once(const std::string& advice) {
+    static std::mutex lock;
+    static std::set<std::string> said;
+    std::lock_guard<std::mutex> hold(lock);
+    if (said.size() < 1000 && said.insert(advice).second) std::clog << "Vouch Protocol: " << advice << std::endl;
+  }
+
+  const Guard& guard_;
+};
+
+}  // namespace vouch
+
+#endif  // VOUCH_HTTP_GUARD_HPP

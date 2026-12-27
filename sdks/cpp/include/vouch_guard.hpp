@@ -589,6 +589,7 @@ class Policy {
  private:
   friend class Guard;
   friend class HasuraWebhook;
+  friend class HttpGuard;
   friend class Rules;
 
   static std::string where(const std::string& path) {
@@ -805,6 +806,7 @@ class Decision {
 
  private:
   friend class Guard;
+  friend class HttpGuard;
 
   Decision() = default;
 
@@ -1534,6 +1536,7 @@ class Guard {
 
  private:
   friend class HasuraWebhook;
+  friend class HttpGuard;
   using Json = guard_detail::Json;
   using Clock = std::chrono::steady_clock;
   using Amount = std::function<std::optional<double>()>;

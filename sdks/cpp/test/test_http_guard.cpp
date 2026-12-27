@@ -1,0 +1,124 @@
+// The shared cases in test-vectors/http-call, played through vouch::HttpGuard.
+//   make test_http_guard && LD_LIBRARY_PATH=../lib ./test_http_guard
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "vouch_http_guard.hpp"
+
+namespace fs = std::filesystem;
+using vouch::detail::Json;
+
+static int failures = 0;
+
+static void check(bool ok, const std::string& name) {
+  if (!ok) {
+    std::printf("  FAIL %s\n", name.c_str());
+    failures++;
+  }
+}
+
+static std::string text_of(const Json& from, const char* name) {
+  const Json* found = from.find(name);
+  return found != nullptr && !found->is_null() ? found->as_text() : std::string();
+}
+
+static vouch::Guard guard_for(const std::string& did, const Json& allow, const std::string& target,
+                              int64_t max_bytes) {
+  Json rules_allowed = Json::array();
+  for (const Json& resource : allow.as_list()) {
+    Json one = Json::object();
+    one.set("action", Json::text("*"));
+    one.set("resource", resource);
+    rules_allowed.push(std::move(one));
+  }
+  Json rule = Json::object();
+  rule.set("did", Json::text(did));
+  rule.set("allow", std::move(rules_allowed));
+  Json rules = Json::array();
+  rules.push(std::move(rule));
+  Json issuers = Json::array();
+  issuers.push(Json::text(did));
+  Json trust = Json::object();
+  trust.set("issuers", std::move(issuers));
+  Json checks = Json::object();
+  checks.set("revocation", Json::boolean(false));
+  Json limits = Json::object();
+  limits.set("maxBytes", Json::integer(max_bytes));
+  Json policy = Json::object();
+  policy.set("version", Json::integer(1));
+  policy.set("target", Json::text(target));
+  policy.set("trust", std::move(trust));
+  policy.set("rules", std::move(rules));
+  policy.set("checks", std::move(checks));
+  policy.set("credential", std::move(limits));
+  vouch::GuardOptions options;
+  options.audit = vouch::Audit::off();
+  options.log = [](const std::string&) {};
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  return vouch::Guard(vouch::Policy::from_json(policy.dump()), options);
+}
+
+int main(int argc, char** argv) {
+  const fs::path vectors =
+      argc > 1 ? fs::path(argv[1]) : fs::absolute(argv[0]).parent_path() / "../../../test-vectors";
+  std::ifstream in(vectors / "http-call" / "vector.json", std::ios::binary);
+  std::stringstream all;
+  all << in.rdbuf();
+  const Json vector = Json::parse(all.str());
+  const std::string action = vector.at("action").as_text(), target = vector.at("target").as_text();
+  const auto max_bytes = static_cast<int64_t>(vector.at("maxBytes").as_number());
+  int cases = 0;
+  for (const Json& c : vector.at("cases").as_list()) {
+    const std::string name = c.at("name").as_text();
+    const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    const std::string credential = agent.sign(action, target, c.at("sign").as_text());
+    const vouch::Guard gate = guard_for(agent.did(), c.at("allow"), target, max_bytes);
+    const Json& request = c.at("request");
+    const Json& route_of = c.at("route");
+
+    vouch::HttpCall call;
+    call.method = request.at("method").as_text();
+    call.scheme = request.at("scheme").as_text();
+    call.target = request.at("target").as_text();
+    for (const Json& line : request.at("headers").as_list()) {
+      call.headers.emplace_back(line.as_list()[0].as_text(), line.as_list()[1].as_text());
+    }
+    const std::string copies = c.at("credential").as_text();
+    for (int i = 0; i < (copies == "header" ? 1 : copies == "twice" ? 2 : 0); i++) {
+      call.headers.emplace_back("Vouch-Credential", credential);
+    }
+    const Json& server = request.at("server");
+    call.server = {server.at("host").as_text(), static_cast<int>(server.at("port").as_number())};
+    const std::string body = text_of(request, "body");
+    call.read_body = [body](size_t max) {
+      return std::optional<std::vector<uint8_t>>(
+          std::vector<uint8_t>(body.begin(), body.begin() + static_cast<long>(std::min(body.size(), max + 1))));
+    };
+
+    vouch::HttpRoute route;
+    route.action = action;
+    route.resource = text_of(route_of, "resource");
+    route.bind_body = route_of.at("bindBody").as_boolean();
+    for (const std::string& key : route_of.at("params").names()) {
+      route.params[key] = route_of.at("params").at(key).as_text();
+    }
+
+    const vouch::HttpDecision got = vouch::HttpGuard(gate).check(call, route);
+    const Json& want = c.at("expect");
+    cases++;
+    check(got.allowed() == want.at("allowed").as_boolean(),
+          name + ": " + got.decision.reason() + " " + got.decision.detail() + " " + got.decision.note());
+    if (got.allowed()) continue;
+    check(got.decision.reason() == want.at("reason").as_text(), name + ": " + got.decision.reason());
+    check(got.decision.detail() == text_of(want, "detail"), name + ": " + got.decision.detail());
+    check(got.status == static_cast<int>(want.at("status").as_number()), name + ": status");
+    check(got.body.rfind("{\"error\":\"refused\",\"reason\":", 0) == 0, name + ": body " + got.body);
+  }
+  check(cases >= 60, "the cases are there");
+  std::printf("%d cases, %d failed\n", cases, failures);
+  return failures == 0 ? 0 : 1;
+}
