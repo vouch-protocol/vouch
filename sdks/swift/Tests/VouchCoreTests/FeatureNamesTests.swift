@@ -9,6 +9,7 @@ final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
         _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
+        _ = AgentIdentity.call(_:_:arguments:target:parentCredential:)
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
@@ -20,12 +21,16 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.verify(_:options:)
         _ = Attenuation.validateChain(_:options:)
         _ = AuditTrail.self
+        _ = AuthorityEpochs.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = Guard.self
         _ = Guard.check(_:_:)
+        _ = Guard.checkAgentCard(_:singleUse:)
+        _ = Guard.checkOpenAIToolCall(_:credential:resource:amount:)
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
         _ = Guard.self
         _ = GuardReason.self
+        _ = HasuraWebhook.self
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
@@ -34,11 +39,15 @@ final class FeatureNamesTests: XCTestCase {
         _ = Reasoning.commitIntent(_:)
         _ = Reasoning.signReasonedAction(_:)
         _ = Reasoning.verifyCapability(_:keyOf:revoked:)
+        _ = RevocationRegistry.self
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
+        _ = SidecarClient.self
+        _ = SpiffeBindings.self
         _ = StatusList.self
+        _ = TransportManager.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
@@ -49,8 +58,11 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
         _ = Vouch.verifyDidWebvhLog(_:)
         _ = VouchCredentials.Credential.self
+        _ = VouchFetch.safeFetchJson(_:network:)
         _ = VouchFleet.DeviceRegistry.self
+        _ = VouchMedia.signImageNative(_:seed:members:)
         _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
+        _ = VouchTools.signTools(_:_:options:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
         _ = verifyEquivocationProof(proofJson:publicKey:)
     }

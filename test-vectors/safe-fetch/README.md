@@ -99,9 +99,11 @@ Content-Length, Transfer-Encoding and Location appear once at most; the only
 transfer encoding is chunked, and never together with a length; a length is 1
 to 12 digits; a chunk size is 1 to 8 hex digits on a line of at most 1024
 bytes, and anything after `;` is passed over; trailers are 16 KiB at most;
-all the bytes received are at most the body limit and 32 KiB. A body with
-neither a length nor chunks runs to the end of the connection. Bytes after a
-whole answer are passed over.
+all the bytes received are at most the body limit and 32 KiB. For a DID
+document, a body with neither a length nor chunks runs to the end of the
+connection. A log or a status list must have a length or chunks, so one cut
+short by a dropped connection cannot pass as whole. Bytes after a whole answer
+are passed over.
 
 ### bodies
 

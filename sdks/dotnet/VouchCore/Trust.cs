@@ -535,6 +535,13 @@ public static class SessionVoucher
 
     private static Check Ask(JsonObject request, string voucherJson, DateTimeOffset? at, long skew, string? subject)
     {
+        Check check = Judge(request, voucherJson, at, skew, subject);
+        Telemetry.VoucherChecked(check.Ok, check.Reason, voucherJson);
+        return check;
+    }
+
+    private static Check Judge(JsonObject request, string voucherJson, DateTimeOffset? at, long skew, string? subject)
+    {
         ProtocolTime.CheckClockSkew(skew);
         var malformed = new Check(false, "voucher_malformed:not plain JSON");
         JsonNode? voucher = TrustNative.Read(voucherJson);

@@ -864,7 +864,7 @@
    ]
   },
   {
-   "name": "a template takes a large number",
+   "name": "a template takes a small number",
    "calls": [
     {
      "pages": [
@@ -890,18 +890,18 @@
      "tool": "read",
      "target": "crm",
      "arguments": {
-      "id": 1e+21
+      "id": 1.5e-07
      },
      "expect": {
       "listed": true,
       "sign": {
        "action": "read",
        "target": "crm",
-       "resource": "r/1e+21",
+       "resource": "r/1.5e-7",
        "validSeconds": 60
       },
       "arguments": {
-       "id": 1e+21
+       "id": 1.5e-07
       }
      }
     }
@@ -1017,25 +1017,253 @@
      "tool": "read",
      "target": "crm",
      "arguments": {
-      "a": 1e+21,
       "b": -0.0,
       "c": 1.5e-07,
-      "d": 0.1
+      "d": 0.1,
+      "e": 123.456
      },
      "expect": {
       "listed": true,
       "sign": {
        "action": "read",
        "target": "crm",
-       "resource": "{\"a\":1e+21,\"b\":0,\"c\":1.5e-7,\"d\":0.1}",
+       "resource": "{\"b\":0,\"c\":1.5e-7,\"d\":0.1,\"e\":123.456}",
        "validSeconds": 60
       },
       "arguments": {
-       "a": 1e+21,
        "b": -0.0,
        "c": 1.5e-07,
-       "d": 0.1
+       "d": 0.1,
+       "e": 123.456
       }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float outside the 64-bit range is refused: 1e20",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": [
+       {
+        "n": 1e+20
+       }
+      ]
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float outside the 64-bit range is refused: 1e21",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": [
+       {
+        "n": 1e+21
+       }
+      ]
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float outside the 64-bit range is refused: -1e19",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": [
+       {
+        "n": -1e+19
+       }
+      ]
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float whose JSON digits are not its value is refused: 2**63",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": 9.223372036854776e+18
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float whose JSON digits are not its value is refused: -(2**63)",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": -9.223372036854776e+18
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float whose JSON digits are not its value is refused: 1.2345678901234567e19",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": 1.2345678901234567e+19
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
      }
     }
    ]

@@ -114,6 +114,17 @@ describe('connecting to the checked address', () => {
     if (r.status !== 0) return;
     cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
     server = https.createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert }, (req, res) => {
+      if (req.url === '/close') {
+        // A body that ends only when the connection closes.
+        req.socket.end('HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{"a":1}');
+        return;
+      }
+      if (req.url === '/chunked') {
+        res.writeHead(200);
+        res.write('{"a":');
+        res.end('1}');
+        return;
+      }
       if (req.url === '/big') {
         res.writeHead(200);
         res.end('x'.repeat(5000));
@@ -148,5 +159,25 @@ describe('connecting to the checked address', () => {
       });
     await expect(read('/redirect', 1024)).rejects.toThrow(/did not answer 200/);
     await expect(read('/big', 1024)).rejects.toThrow(/larger than the limit/);
+  });
+
+  it('takes a log or a status list only when the answer says where it ends', async () => {
+    if (!server) return;
+    const read = (p: string, framed: boolean) =>
+      connectAndRead(
+        new URL(`https://issuer.example:${port}${p}`),
+        'issuer.example',
+        '127.0.0.1',
+        4,
+        5000,
+        1024,
+        { ca: cert },
+        undefined,
+        framed
+      ).then((b) => Buffer.from(b).toString());
+    await expect(read('/close', true)).rejects.toThrow('the answer has no Content-Length and is not chunked');
+    await expect(read('/close', false)).resolves.toBe('{"a":1}');
+    await expect(read('/chunked', true)).resolves.toBe('{"a":1}');
+    await expect(read('/doc', true)).resolves.toContain('issuer.example');
   });
 });

@@ -102,6 +102,9 @@ public class NativeTextTests
             .Where(x => !NumberOrString(x.p.ParameterType))
             .Where(x => !(x.p.IsOut && x.p.ParameterType == typeof(IntPtr).MakeByRefType()))
             .Where(x => !(x.m.Name == "vouch_string_free" && x.p.ParameterType == typeof(IntPtr)))
+            // The media call takes a picture or a sound as bytes and their
+            // length: data, never text.
+            .Where(x => !(x.m.Name == "vouch_media_bytes" && (x.p.ParameterType == typeof(byte[]) || x.p.ParameterType == typeof(UIntPtr))))
             .Select(x => x.m.Name + "(" + x.p.ParameterType.Name + " " + x.p.Name + ")")
             .ToList();
         Assert.Empty(other);

@@ -276,11 +276,18 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
   return signToolRecord(tools, options, 'ai-sdk:tool');
 }
 
+/** What a call is signed for when neither the options nor the grant say. */
+export interface CallDefaults {
+  target?: (input: Record<string, unknown>) => string | undefined;
+  resource?: (input: Record<string, unknown>, action: string) => string;
+}
+
 /** {@link signAiSdkTools}, with the target a call has when nothing else names one. */
 export function signToolRecord<T extends Record<string, unknown>>(
   tools: T,
   options: AiSdkSignOptions,
   defaultTarget: string,
+  defaults: CallDefaults = {},
 ): T {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signAiSdkTools takes the record of tools you pass to generateText or streamText');
@@ -321,7 +328,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
         fromCheck = true;
         under = await grantFor(options.signer, parentOf(options));
         fromCheck = false;
-        const request = callRequest(name, input, options, under.parent, defaultTarget);
+        const request = callRequest(name, input, options, under.parent, defaultTarget, defaults);
         fromCheck = true;
         // Only a credential for this very call lets the tool run: never
         // nothing, nor one the signer made for another call or gave before.
@@ -374,13 +381,17 @@ function callRequest(
   options: AiSdkSignOptions,
   parent: unknown,
   defaultTarget: string,
+  defaults: CallDefaults,
 ): SignOptions {
   const input = plainInput(rawInput);
   const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
   const granted = grantedIntent(parent);
   const target =
-    field(options.target, input) ?? (typeof granted.target === 'string' ? granted.target : undefined) ?? defaultTarget;
-  const resource = field(options.resource, input) ?? callResource(input);
+    field(options.target, input) ??
+    (typeof granted.target === 'string' ? granted.target : undefined) ??
+    defaults.target?.(input) ??
+    defaultTarget;
+  const resource = field(options.resource, input) ?? defaults.resource?.(input, action) ?? callResource(input);
   const intent: Record<string, unknown> = { action, target, resource };
   const amount = callAmount(options.amount, input, parent);
   if (amount !== undefined) intent.amount = amount;

@@ -362,6 +362,7 @@ def fetch(url: str, kind: str, answer: bytes, ended: bool = True) -> Dict[str, A
                 max_redirects=0,
                 accept=ACCEPT[kind],
                 connection=Connection,
+                framed=kind != "document",
             )
         except _NeedMore:
             out["more"] = True
@@ -742,6 +743,22 @@ def answer_cases() -> List[Dict[str, Any]]:
         kind="statusList",
     )
     add("a log by its length", ok, "Content-Length: 3\r\n\r\n{}\n", kind="log")
+    add(
+        "a log in chunks",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n3\r\n{}\n\r\n0\r\n\r\n",
+        kind="log",
+    )
+    add(
+        "a status list in chunks",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+        kind="statusList",
+    )
+    # A log or a status list must say where it ends, so one cut short by a
+    # dropped connection cannot pass as whole.
+    add("a log up to the end of the connection", ok, "\r\n{}\n", kind="log")
+    add("a status list up to the end of the connection", ok, "\r\n{}", kind="statusList")
 
     add("not found", "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
     add("gone", "HTTP/1.1 410 Gone\r\n\r\n", kind="log")
@@ -831,13 +848,6 @@ def answer_cases() -> List[Dict[str, Any]]:
         "\r\n1\r\nx\r\n0\r\n\r\n",
     )
     add("a body up to the end past the limit", ok, "\r\n", (" ", MiB + 1))
-    add(
-        "a status list up to the end past its limit",
-        ok,
-        "\r\n",
-        (" ", 5 * MiB + 1),
-        kind="statusList",
-    )
     add("a status line that is too long", "HTTP/1.1 200 ", ("a", 16 * 1024), "\r\n\r\n")
     add("headers that are too long together", ok, *_long_headers(), "Content-Length: 2\r\n\r\n{}")
     # 15 bytes of status line, the header and its line end, 19 for the length

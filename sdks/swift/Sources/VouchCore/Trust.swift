@@ -574,6 +574,14 @@ public enum SessionVoucher {
     private static func ask(
         _ head: [(String, Json)], _ voucherJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
     ) throws -> Check {
+        let check = try judge(head, voucherJson, at, skew, subject)
+        Telemetry.voucherChecked(ok: check.ok, reason: check.reason, voucher: voucherJson)
+        return check
+    }
+
+    private static func judge(
+        _ head: [(String, Json)], _ voucherJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
+    ) throws -> Check {
         try ProtocolTime.checkClockSkew(skew)
         guard let voucher = readValue(voucherJson) else { return malformed }
         var pairs = head

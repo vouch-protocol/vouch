@@ -82,7 +82,14 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
-- To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
+- To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. `vouch::safe_fetch_did_document`, `safe_fetch_did_log` and `safe_fetch_json` below can do the fetching.
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
+
+### Where revocations are kept, and trace spans
+
+`vouch::RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `vouch::RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+
+`vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and session voucher check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
 ## Stop an agent from code (new in 4.5.0)
 
@@ -199,6 +206,17 @@ can stop it. The answers are the same as in Python.
 vouch::AuditTrail trail("audit.jsonl");
 trail.append("pay", "did:web:agent.example", "invoice-7");
 std::cout << trail.verify(); // {"ok":true, ...}
+```
+
+## Fetch safely, and sign through the sidecar
+
+`vouch_fetch.hpp` gets DID documents, did:webvh logs and status lists over https from public addresses only, and `vouch_sidecar.hpp` has `vouch::SidecarClient`, which asks the signing sidecar to sign so the key stays out of your program. For https you give `vouch::Network::tls` your own TLS function, because this SDK adds no TLS library. Both headers need POSIX sockets and `-pthread`.
+
+```cpp
+#include "vouch_sidecar.hpp"
+
+vouch::SidecarClient sidecar;  // http://127.0.0.1:8877
+std::string credential = sidecar.sign(R"({"action":"read","target":"crm","resource":"customers/7"})");
 ```
 
 ## Build the example

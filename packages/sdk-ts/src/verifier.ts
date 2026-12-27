@@ -587,7 +587,7 @@ class FetchBudget {
   }
 
   /** Wrap a fetcher so it never runs past the budget. */
-  wrap(fetcher: JsonFetcher | undefined, maxBytes: number, maxValues: number): JsonFetcher {
+  wrap(fetcher: JsonFetcher | undefined, maxBytes: number, maxValues: number, framed = false): JsonFetcher {
     return async (url: string) => {
       const left = this.remaining();
       if (left <= 0) {
@@ -595,7 +595,7 @@ class FetchBudget {
         (fetcher as { notAskedFor?: (url: string) => void } | undefined)?.notAskedFor?.(url);
         throw new Error('the fetch time for this verification is used up');
       }
-      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes, maxValues });
+      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes, maxValues, framed });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
@@ -615,7 +615,7 @@ class FetchBudget {
     return async (url: string) => {
       const left = this.remaining();
       if (left <= 0) throw new Error('the fetch time for this verification is used up');
-      if (!fetcher) return safeFetchBytes(url, { timeoutMs: left, maxBytes, accept: DID_WEBVH_ACCEPT });
+      if (!fetcher) return safeFetchBytes(url, { timeoutMs: left, maxBytes, accept: DID_WEBVH_ACCEPT, framed: true });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
@@ -1609,7 +1609,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     if (typeof lists === 'string') return refuse(lists);
     if (lists.refusal !== null) return refuse(lists.refusal, lists);
     if (lists.statusLists.length > 0) {
-      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES, MAX_LIST_VALUES);
+      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES, MAX_LIST_VALUES, true);
       const statusLists: Record<string, unknown> = {};
       for (const url of lists.statusLists) {
         try {
