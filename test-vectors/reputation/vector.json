@@ -1,0 +1,2080 @@
+{
+ "note": "Made by scripts/gen_reputation_vectors.py from the Python reference.",
+ "cases": [
+  {
+   "name": "four good receipts",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 52.9,
+     "dimensions": {
+      "reliability": 62.15,
+      "performance": 57.45,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.941506,
+      "performance": 1.727195,
+      "compliance": 0.925875
+     },
+     "count": 6
+    },
+    "receiptCount": 4,
+    "evidenceRoot": "uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM",
+    "leftOut": []
+   }
+  },
+  {
+   "name": "no receipts",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 50.0,
+     "dimensions": {},
+     "support": {},
+     "count": 0
+    },
+    "receiptCount": 0,
+    "evidenceRoot": null,
+    "leftOut": []
+   }
+  },
+  {
+   "name": "other settings",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z",
+    "halfLifeDays": 30,
+    "baseline": 40,
+    "span": 30,
+    "typeWeights": {
+     "StateReceipt": 2.0
+    },
+    "issuerWeights": {
+     "did:web:bank.example": 0.25
+    }
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 31.87,
+     "dimensions": {
+      "reliability": 33.0,
+      "performance": 32.86,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.287202,
+      "performance": 1.282281,
+      "compliance": 0.39685
+     },
+     "count": 6
+    },
+    "receiptCount": 4,
+    "evidenceRoot": "uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM",
+    "leftOut": []
+   }
+  },
+  {
+   "name": "attack: a forged receipt is left out and the rest are scored",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 1.206639,
+      "performance": 0.992328
+     },
+     "count": 3
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "uettjVMjV6yt9bPTVV3IGRkJ79GOOA33kI6DkhpptUm0",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_proof_invalid"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: signed with another key",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000005\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-30T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-5\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x#z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z61MXsena35AFJp1ENyR4ccf3CqEAQ2rcPc3hYNbZBR9EwgJqxyerbzHH3tHJCNDrE4zHXRnhWuF4Nnz3jezvaUSx\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 0.992328,
+      "performance": 0.992328
+     },
+     "count": 2
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uvjgBiB4aX8MKXgJuW_6vYkr1AD2qYjcHciV5SmHE1nU",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_proof_invalid"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: an issuer with no key",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000006\", \"issuer\": \"did:web:unknown.example\", \"validFrom\": \"2026-05-30T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-6\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:unknown.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3o8dQF2Jg7NoU4x1AbojUHZ7vwFFY46rKZf9JT7StNJp1YAnLbpEpQy2ryHcJThsjkMVCFnNwQ1VHMUiQwzgcnUJ\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 0.992328,
+      "performance": 0.992328
+     },
+     "count": 2
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uvjgBiB4aX8MKXgJuW_6vYkr1AD2qYjcHciV5SmHE1nU",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_key_missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: one unreadable text among good ones",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{not json",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 1.206639,
+      "performance": 0.992328
+     },
+     "count": 3
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "uettjVMjV6yt9bPTVV3IGRkJ79GOOA33kI6DkhpptUm0",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_record_malformed"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: one bad receipt among good ones",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReviewCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000007\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-29T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"ratings\": {\"reliability\": \"lots\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3WmjW76ZgrABRVguGaW4ueqUtquNvHEuqg4VE8kFwMeRMBG27X8zvxJfqRuL2uQkLpdB1dr1gRMdQ9YsMZJBQ8rN\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 1.206639,
+      "performance": 0.992328
+     },
+     "count": 3
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "uettjVMjV6yt9bPTVV3IGRkJ79GOOA33kI6DkhpptUm0",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_unreadable"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: a receipt the agent wrote about itself",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000008\", \"issuer\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-8\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3sUzg2RB5Qm16djd9feG1Ypb1XBtQdptN24kYib9cPbt8sbFuMWA69LtuZiXH3eJET8gENayfKKu7LR7AKgd6rSQ\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 0.0,
+     "dimensions": {
+      "reliability": 0.0,
+      "performance": 0.0
+     },
+     "support": {
+      "reliability": 0.734867,
+      "performance": 0.734867
+     },
+     "count": 2
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uqkMUKQsvc3L9OmwXtrH_IqdSVT3cd3VSb0h8HJaTCPc",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_self_issued"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: the agent's own key under another name",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000009\", \"issuer\": \"did:web:alias.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-9\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:alias.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2U21GmCxCKNNt1inY6ZseKpY7uA397Q5FT3PX7zzzPUaTR4WTirRsL5gshr3VLb4ck8rDCbF7ZLMzf4Wq7kf5rDB\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 0.0,
+     "dimensions": {
+      "reliability": 0.0,
+      "performance": 0.0
+     },
+     "support": {
+      "reliability": 0.734867,
+      "performance": 0.734867
+     },
+     "count": 2
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uqkMUKQsvc3L9OmwXtrH_IqdSVT3cd3VSb0h8HJaTCPc",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_self_issued"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: a replayed receipt counts once",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 57.45,
+     "dimensions": {
+      "reliability": 57.45,
+      "performance": 57.45
+     },
+     "support": {
+      "reliability": 1.727195,
+      "performance": 1.727195
+     },
+     "count": 4
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "ut5naYB9Ou_7hx9xfDhdPYpCRS5BHLT7ADVs898aKhMY",
+    "leftOut": [
+     {
+      "index": 2,
+      "reason": "reputation_receipt_already_counted"
+     },
+     {
+      "index": 3,
+      "reason": "reputation_receipt_already_counted"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: the same id twice from one issuer, and once from another",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4CtXTJnHpav6LK1gu6j1nzjAXF5CE5myLZz9uaPfVN4kPF6ZdBjTdmCajTMpmW1rtcJ62yWq2fZfQRf4AbCKRmAN\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2EC2L6V2ZMeiBcWU5c27mp3fpR9e3vapLbL1AuZxcH2q9GRCiQgUweUtcP863HPXApsDLFHwZWJHcdGCTP3Y2gCv\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 57.45,
+     "dimensions": {
+      "reliability": 57.45,
+      "performance": 57.45
+     },
+     "support": {
+      "reliability": 1.727195,
+      "performance": 1.727195
+     },
+     "count": 4
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "unoBhOR7qvD6PghmXXB5HIBp419iuecz_H8t9qraAnGQ",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_already_counted"
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: a receipt dated in the future adds nothing",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000a\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-07-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-10\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z8zrVQR2inCzGvsctZkhehg5HQKV1VBe1da3gs4o5tWxK5ADX8uAJ4teQr58saVnF7Yv2j8hbKWi8DPZLkweoM4H\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 0.0,
+     "dimensions": {
+      "reliability": 0.0,
+      "performance": 0.0
+     },
+     "support": {
+      "reliability": 0.734867,
+      "performance": 0.734867
+     },
+     "count": 2
+    },
+    "receiptCount": 2,
+    "evidenceRoot": "uxZiDy52ixqPutFZersGw6ufXBgN_Dzd4TtFa2pKLkaE",
+    "leftOut": []
+   }
+  },
+  {
+   "name": "a receipt about another agent",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000b\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x\", \"interactionId\": \"i-11\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4Q58R1kjkEWXDC8d2FwG2vMfegZb2tmgmwafYxjybhXLB5BQBs897ELx4LutcMwdqjL8zdjn8jVBJo9QBTzTva6w\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0
+     },
+     "support": {
+      "reliability": 0.992328,
+      "performance": 0.992328
+     },
+     "count": 2
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uvjgBiB4aX8MKXgJuW_6vYkr1AD2qYjcHciV5SmHE1nU",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_about_another_agent"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an upheld dispute takes the receipt out",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z",
+    "excludedDigests": [
+     "uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ"
+    ]
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 77.78,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.206639,
+      "performance": 0.992328,
+      "compliance": 0.925875
+     },
+     "count": 4
+    },
+    "receiptCount": 3,
+    "evidenceRoot": "uAMqtCP1-Vht8LCAyqwRIDSG6MbyRcbuyh8oOPrZH-Kg",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_excluded"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a receipt excluded by id",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000003\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-13T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-3\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Yf8wC2gV2c3fFxDosT5Vgpo2pvSK36onr4uvPLQhxfZusPJxvVqQpNsyL6MCDFBT4rT54Q76bCqKsq8XRT9jNbF\"}}",
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z",
+    "excludedIds": [
+     "urn:uuid:00000000-0000-0000-0000-000000000002"
+    ]
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 77.78,
+     "dimensions": {
+      "reliability": 100.0,
+      "performance": 100.0,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.206639,
+      "performance": 0.992328,
+      "compliance": 0.925875
+     },
+     "count": 4
+    },
+    "receiptCount": 3,
+    "evidenceRoot": "uAMqtCP1-Vht8LCAyqwRIDSG6MbyRcbuyh8oOPrZH-Kg",
+    "leftOut": [
+     {
+      "index": 1,
+      "reason": "reputation_receipt_excluded"
+     }
+    ]
+   }
+  },
+  {
+   "name": "admit a good receipt",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+    "publicKey": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "issuer": "did:web:bank.example",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+    "digest": "us6yEEeZFswYHOdclMsKiTeRhnA3GUDYqvHDUsH2HnSM"
+   }
+  },
+  {
+   "name": "attack: admit refuses wrong key",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+    "publicKey": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid"
+    ]
+   }
+  },
+  {
+   "name": "attack: admit refuses no key",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+    "publicKey": null
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_key_missing"
+    ]
+   }
+  },
+  {
+   "name": "attack: admit refuses a key that is none",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+    "publicKey": "z6Mknot"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_key_unusable"
+    ]
+   }
+  },
+  {
+   "name": "attack: admit refuses self receipt",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000e\", \"issuer\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-12\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5197sdfdcJFDyd1kDrCvgJrLznkTA4BE8j5zBjAdGD47wuqHspUaKsMktS9aLwtaF8V9TUeS5Uz4g9xi57wYRJfL\"}}",
+    "publicKey": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_receipt_self_issued"
+    ]
+   }
+  },
+  {
+   "name": "attack: admit refuses a proof that names another DID",
+   "request": {
+    "fn": "reputation.admit",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:other.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zzVyBQ1fp53wommR7H61Y4C7ZCUxDDS5cZc787aN5jkYDPVCK3BnXQgCp5swEfDEMmn7cd6WkkqCJ5V9ggDWsMJ2\"}}",
+    "publicKey": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_issuer_mismatch"
+    ]
+   }
+  },
+  {
+   "name": "build a state receipt",
+   "request": {
+    "fn": "reputation.receipt",
+    "kind": "state",
+    "issuer": "did:web:bank.example",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "interactionId": "i-1",
+    "action": "pay",
+    "result": "success",
+    "slaMet": true,
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-000000000001",
+    "now": "2026-05-31T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "StateReceipt"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:bank.example",
+     "validFrom": "2026-05-31T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "interactionId": "i-1",
+      "action": "pay",
+      "result": "success",
+      "slaMet": true
+     }
+    }
+   }
+  },
+  {
+   "name": "build a penalty receipt",
+   "request": {
+    "fn": "reputation.receipt",
+    "kind": "penalty",
+    "issuer": "did:web:authority.example",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "interactionId": "p-4",
+    "penaltyKind": "policy-violation",
+    "severity": 0.5,
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-000000000004",
+    "now": "2026-05-22T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "PenaltyReceipt"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000004",
+     "issuer": "did:web:authority.example",
+     "validFrom": "2026-05-22T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "interactionId": "p-4",
+      "kind": "policy-violation",
+      "severity": 0.5,
+      "dimension": "compliance"
+     }
+    }
+   }
+  },
+  {
+   "name": "build a dispute",
+   "request": {
+    "fn": "reputation.dispute",
+    "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+    "receipt": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-04-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-2\", \"action\": \"pay\", \"result\": \"failure\", \"slaMet\": false}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4epYXSvgnx1TuSo6zVTX8tJzsRak7tjj8aQtsmoGMi95EjAiYBLLcd1dHSxbhEtRWJLbqt9DAdvYXi7YzRdV1fXa\"}}",
+    "reason": "not mine",
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-00000000000c",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "DisputeCredential"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-00000000000c",
+     "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "validFrom": "2026-06-01T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "receipt": {
+       "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+       "digest": "uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ"
+      },
+      "challenger": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+      "reason": "not mine"
+     }
+    }
+   }
+  },
+  {
+   "name": "build a resolution",
+   "request": {
+    "fn": "reputation.resolution",
+    "issuer": "did:web:ledger.example",
+    "dispute": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"DisputeCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000c\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"receipt\": {\"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"digest\": \"uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ\"}, \"challenger\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"reason\": \"not mine\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z62iTFhdffZ5WKJkA7Cq6HFyfimKqpvVyPb3JTQExvahU86uDZ3XWUVoUGC82jfZejm6Whvk162XG2XFh4uFX8eac\"}}",
+    "upheld": true,
+    "rationale": "agreed",
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-00000000000d",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "DisputeResolution"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-00000000000d",
+     "issuer": "did:web:ledger.example",
+     "validFrom": "2026-06-01T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "dispute": "urn:uuid:00000000-0000-0000-0000-00000000000c",
+      "receipt": {
+       "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+       "digest": "uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ"
+      },
+      "upheld": true,
+      "rationale": "agreed"
+     }
+    }
+   }
+  },
+  {
+   "name": "build a snapshot",
+   "request": {
+    "fn": "reputation.snapshot",
+    "issuer": "did:web:ledger.example",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "score": {
+     "version": "1.0",
+     "composite": 52.9,
+     "dimensions": {
+      "reliability": 62.15,
+      "performance": 57.45,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.941506,
+      "performance": 1.727195,
+      "compliance": 0.925875
+     },
+     "count": 6
+    },
+    "evidenceRoot": "uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM",
+    "receiptCount": 4,
+    "validSeconds": 3600,
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-00000000000f",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "ReputationCredential"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-00000000000f",
+     "issuer": "did:web:ledger.example",
+     "validFrom": "2026-06-01T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "score": {
+       "version": "1.0",
+       "composite": 52.9,
+       "dimensions": {
+        "reliability": 62.15,
+        "performance": 57.45,
+        "compliance": 25.0
+       }
+      },
+      "evidenceRoot": "uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM",
+      "receiptCount": 4
+     },
+     "validUntil": "2026-06-01T13:00:00Z"
+    }
+   }
+  },
+  {
+   "name": "build a threshold proof",
+   "request": {
+    "fn": "reputation.proof",
+    "issuer": "did:web:ledger.example",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "score": {
+     "version": "1.0",
+     "composite": 52.9,
+     "dimensions": {
+      "reliability": 62.15,
+      "performance": 57.45,
+      "compliance": 25.0
+     },
+     "support": {
+      "reliability": 1.941506,
+      "performance": 1.727195,
+      "compliance": 0.925875
+     },
+     "count": 6
+    },
+    "predicates": [
+     {
+      "path": "composite",
+      "op": ">=",
+      "value": 50
+     },
+     {
+      "path": "dimensions.compliance",
+      "op": ">",
+      "value": 60
+     },
+     {
+      "path": "dimensions.nothing",
+      "op": "<",
+      "value": 1
+     }
+    ],
+    "audience": "did:web:verifier.example",
+    "validSeconds": 3600,
+    "credentialId": "urn:uuid:00000000-0000-0000-0000-000000000010",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "ReputationThresholdProof"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000010",
+     "issuer": "did:web:ledger.example",
+     "validFrom": "2026-06-01T12:00:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "assertions": [
+       {
+        "path": "composite",
+        "op": ">=",
+        "value": 50,
+        "satisfied": true
+       },
+       {
+        "path": "dimensions.compliance",
+        "op": ">",
+        "value": 60,
+        "satisfied": false
+       },
+       {
+        "path": "dimensions.nothing",
+        "op": "<",
+        "value": 1,
+        "satisfied": false
+       }
+      ],
+      "audience": "did:web:verifier.example"
+     },
+     "validUntil": "2026-06-01T13:00:00Z"
+    }
+   }
+  },
+  {
+   "name": "a pointer",
+   "request": {
+    "fn": "reputation.pointer",
+    "registry": "https://r.example",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "record": "r1"
+   },
+   "expect": {
+    "pointer": {
+     "type": "AccountabilityRecord",
+     "kind": "reputation",
+     "ledger": "https://r.example",
+     "record": "r1",
+     "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    }
+   }
+  },
+  {
+   "name": "verify a state",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "state",
+    "publicKey": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}"
+   },
+   "expect": {
+    "allowed": true,
+    "subject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "interactionId": "i-1",
+     "action": "pay",
+     "result": "success",
+     "slaMet": true
+    }
+   }
+  },
+  {
+   "name": "attack: state under the wrong key",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "state",
+    "publicKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid"
+    ],
+    "subject": null
+   }
+  },
+  {
+   "name": "verify a penalty",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "penalty",
+    "publicKey": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+   },
+   "expect": {
+    "allowed": true,
+    "subject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "interactionId": "p-4",
+     "kind": "policy-violation",
+     "severity": 0.5,
+     "dimension": "compliance"
+    }
+   }
+  },
+  {
+   "name": "attack: penalty under the wrong key",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "penalty",
+    "publicKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"PenaltyReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000004\", \"issuer\": \"did:web:authority.example\", \"validFrom\": \"2026-05-22T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"p-4\", \"kind\": \"policy-violation\", \"severity\": 0.5, \"dimension\": \"compliance\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:authority.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z9er6USQUfpgXfqHaRBEiq9evGULTdxo3VUbFsBHBbwBQzCvpt9t2zGcSXdCUiprvXk3eCsCZGRMR2jm5zRADXPj\"}}"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid"
+    ],
+    "subject": null
+   }
+  },
+  {
+   "name": "verify a dispute",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "dispute",
+    "publicKey": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"DisputeCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000c\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"receipt\": {\"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"digest\": \"uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ\"}, \"challenger\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"reason\": \"not mine\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z62iTFhdffZ5WKJkA7Cq6HFyfimKqpvVyPb3JTQExvahU86uDZ3XWUVoUGC82jfZejm6Whvk162XG2XFh4uFX8eac\"}}"
+   },
+   "expect": {
+    "allowed": true,
+    "subject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "receipt": {
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "digest": "uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ"
+     },
+     "challenger": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "reason": "not mine"
+    }
+   }
+  },
+  {
+   "name": "attack: dispute under the wrong key",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "dispute",
+    "publicKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"DisputeCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000c\", \"issuer\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"receipt\": {\"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"digest\": \"uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ\"}, \"challenger\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"reason\": \"not mine\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z62iTFhdffZ5WKJkA7Cq6HFyfimKqpvVyPb3JTQExvahU86uDZ3XWUVoUGC82jfZejm6Whvk162XG2XFh4uFX8eac\"}}"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid"
+    ],
+    "subject": null
+   }
+  },
+  {
+   "name": "verify a resolution",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "resolution",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"DisputeResolution\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000d\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"dispute\": \"urn:uuid:00000000-0000-0000-0000-00000000000c\", \"receipt\": {\"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"digest\": \"uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ\"}, \"upheld\": true, \"rationale\": \"agreed\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5GQM5dFrPwi8JUsMf7j76NrL5ogEugC5q2c7BLoR7Y2swd9jCrNuPFqrdpjB6S1SGSgifCQuXKUcfx4fB4ATggGL\"}}"
+   },
+   "expect": {
+    "allowed": true,
+    "subject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "dispute": "urn:uuid:00000000-0000-0000-0000-00000000000c",
+     "receipt": {
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "digest": "uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ"
+     },
+     "upheld": true,
+     "rationale": "agreed"
+    }
+   }
+  },
+  {
+   "name": "attack: resolution under the wrong key",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "resolution",
+    "publicKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"DisputeResolution\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000d\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"dispute\": \"urn:uuid:00000000-0000-0000-0000-00000000000c\", \"receipt\": {\"id\": \"urn:uuid:00000000-0000-0000-0000-000000000002\", \"digest\": \"uUfhgK_X8DojjgtYlS9r7t_AJAkyz-Jw8U25gA2KH6fQ\"}, \"upheld\": true, \"rationale\": \"agreed\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5GQM5dFrPwi8JUsMf7j76NrL5ogEugC5q2c7BLoR7Y2swd9jCrNuPFqrdpjB6S1SGSgifCQuXKUcfx4fB4ATggGL\"}}"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid"
+    ],
+    "subject": null
+   }
+  },
+  {
+   "name": "attack: a receipt shown as a snapshot",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "snapshot",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000001\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2026-05-31T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-1\", \"action\": \"pay\", \"result\": \"success\", \"slaMet\": true}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z3r8Zzp1eBAB91Qf9QTcTbVSEZFGqjVJTYURuFPTWQkhrCV4u1EzfCQ6n4zjQoC9JwUyDfF3rntaTjBRCTKM8Jy1F\"}}",
+    "publicKey": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "at": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_record_malformed"
+    ]
+   }
+  },
+  {
+   "name": "a proof in date",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T12:00:00Z",
+    "audience": "did:web:verifier.example",
+    "require": [
+     {
+      "path": "composite",
+      "op": ">=",
+      "value": 50
+     }
+    ]
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "assertions": [
+     {
+      "path": "composite",
+      "op": ">=",
+      "value": 50,
+      "satisfied": true
+     },
+     {
+      "path": "dimensions.compliance",
+      "op": ">",
+      "value": 60,
+      "satisfied": false
+     },
+     {
+      "path": "dimensions.nothing",
+      "op": "<",
+      "value": 1,
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "within the clock skew",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T13:00:30Z",
+    "audience": "did:web:verifier.example"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "assertions": [
+     {
+      "path": "composite",
+      "op": ">=",
+      "value": 50,
+      "satisfied": true
+     },
+     {
+      "path": "dimensions.compliance",
+      "op": ">",
+      "value": 60,
+      "satisfied": false
+     },
+     {
+      "path": "dimensions.nothing",
+      "op": "<",
+      "value": 1,
+      "satisfied": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "attack: an expired proof",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T13:00:31Z",
+    "audience": "did:web:verifier.example"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_expired"
+    ]
+   }
+  },
+  {
+   "name": "attack: a proof from the future",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-05-31T12:00:00Z",
+    "audience": "did:web:verifier.example"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_not_yet_valid"
+    ]
+   }
+  },
+  {
+   "name": "a predicate it does not hold",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T12:00:00Z",
+    "audience": "did:web:verifier.example",
+    "require": [
+     {
+      "path": "dimensions.nothing",
+      "op": "<",
+      "value": 1
+     }
+    ]
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_predicate_unmet"
+    ]
+   }
+  },
+  {
+   "name": "a predicate it does not state",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T12:00:00Z",
+    "audience": "did:web:verifier.example",
+    "require": [
+     {
+      "path": "composite",
+      "op": ">=",
+      "value": 99
+     }
+    ]
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_predicate_unmet"
+    ]
+   }
+  },
+  {
+   "name": "attack: a proof for another audience",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "proof",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationThresholdProof\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000010\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"assertions\": [{\"path\": \"composite\", \"op\": \">=\", \"value\": 50, \"satisfied\": true}, {\"path\": \"dimensions.compliance\", \"op\": \">\", \"value\": 60, \"satisfied\": false}, {\"path\": \"dimensions.nothing\", \"op\": \"<\", \"value\": 1, \"satisfied\": false}], \"audience\": \"did:web:verifier.example\"}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zgJQoZGVGusWLDfcGGjSTfFdTNje7ndDkDPD3bjReXQPNshfeXkAUYSRhya3zhtt9KS2eShjmYgJmifwDpDRucnE\"}}",
+    "at": "2026-06-01T12:00:00Z",
+    "audience": "did:web:else.example"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_audience_mismatch"
+    ]
+   }
+  },
+  {
+   "name": "a snapshot about someone else",
+   "request": {
+    "fn": "reputation.verify",
+    "type": "snapshot",
+    "record": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+    "at": "2026-06-01T12:00:00Z",
+    "subject": "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_subject_mismatch"
+    ]
+   }
+  },
+  {
+   "name": "low stakes",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "stakes": "low",
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "medium stakes",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "stakes": "medium",
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_below_composite"
+    ],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "high stakes",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "stakes": "high",
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_below_composite",
+     "reputation_below_dimension"
+    ],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "a low bar",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {
+     "minComposite": 1
+    },
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "a high bar",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {
+     "minComposite": 99,
+     "minDimensions": {
+      "nothing": 1
+     }
+    },
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_below_composite",
+     "reputation_below_dimension"
+    ],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "attack: an expired snapshot",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T14:00:00Z",
+    "policy": {},
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_expired"
+    ],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "a stale snapshot",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:01:01Z",
+    "policy": {
+     "maxAgeSeconds": 60
+    },
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_snapshot_stale"
+    ],
+    "numbers": {
+     "composite": 52.9
+    }
+   }
+  },
+  {
+   "name": "attack: a snapshot under the wrong key",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {},
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_proof_invalid",
+     "reputation_no_composite"
+    ],
+    "numbers": {
+     "composite": 0.0
+    }
+   }
+  },
+  {
+   "name": "attack: another agent's snapshot",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {},
+    "snapshot": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"ReputationCredential\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-00000000000f\", \"issuer\": \"did:web:ledger.example\", \"validFrom\": \"2026-06-01T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"score\": {\"version\": \"1.0\", \"composite\": 52.9, \"dimensions\": {\"reliability\": 62.15, \"performance\": 57.45, \"compliance\": 25.0}}, \"evidenceRoot\": \"uy4L9r7x7hOap6LW9XdLrkfdMf0KuD1pSXJjV5hTKiRM\", \"receiptCount\": 4}, \"validUntil\": \"2026-06-01T13:00:00Z\", \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:ledger.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5C53SoZMV6N7CkDUH4B5GqdwFVcteUB7VrgDYvd5g4UfUtwuvv4P617SDTYBDs9YcFNoUWMBjWiLdoX4UhRW7KKm\"}}",
+    "publicKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_subject_mismatch",
+     "reputation_no_composite"
+    ],
+    "numbers": {
+     "composite": 0.0
+    }
+   }
+  },
+  {
+   "name": "a score the caller computed",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {
+     "minComposite": 50
+    },
+    "computedScore": {
+     "composite": 80.0,
+     "dimensions": {}
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "composite": 80.0
+    }
+   }
+  },
+  {
+   "name": "attack: a threshold that is not a number",
+   "request": {
+    "fn": "reputation.evaluate",
+    "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "at": "2026-06-01T12:00:00Z",
+    "policy": {
+     "minComposite": null
+    },
+    "computedScore": {
+     "composite": 80,
+     "dimensions": {}
+    }
+   },
+   "expect": {
+    "allowed": false,
+    "reasons": [
+     "reputation_policy_invalid"
+    ]
+   }
+  },
+  {
+   "name": "defaults 57: read on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 50,
+     "totalActions": 0,
+     "successRate": 0.0,
+     "lastActionAt": null
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 58: success on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "success",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 51,
+     "totalActions": 1,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 59: success on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "success",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 52,
+     "totalActions": 2,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 60: failure on day 1",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "failure",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-02T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 50,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1780401600
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 61: boost on day 1",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "boost",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-02T12:00:00Z",
+    "amount": 40
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 90,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1780401600
+    },
+    "tier": "exceptional"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 62: read on day 7",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-08T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 90,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1780401600
+    },
+    "tier": "exceptional"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 63: read on day 12",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-13T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 76,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1780401600
+    },
+    "tier": "trusted"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 64: read on day 40",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-07-11T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 51,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1780401600
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 65: slash on day 40",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "slash",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-07-11T12:00:00Z",
+    "amount": 30
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 21,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1783771200
+    },
+    "tier": "untrusted"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 66: slash on day 41",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "slash",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-07-12T12:00:00Z",
+    "amount": -500
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 0,
+     "totalActions": 3,
+     "successRate": 0.6666666666666666,
+     "lastActionAt": 1783857600
+    },
+    "tier": "untrusted"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 67: success on day 100",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "success",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-09-09T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 51,
+     "totalActions": 4,
+     "successRate": 0.75,
+     "lastActionAt": 1788955200
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 68: reset on day 101",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "reset",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-09-10T12:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 50,
+     "totalActions": 4,
+     "successRate": 0.75,
+     "lastActionAt": 1788955200
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "defaults 69: boost on day 101",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "boost",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-09-10T12:00:00Z",
+    "amount": 2.5
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 52.5,
+     "totalActions": 4,
+     "successRate": 0.75,
+     "lastActionAt": 1789041600
+    },
+    "tier": "neutral"
+   },
+   "store": "defaults"
+  },
+  {
+   "name": "settings 70: success on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "success",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z",
+    "config": {
+     "successReward": 7,
+     "decayRate": 0.5,
+     "decayThresholdDays": 1
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 57,
+     "totalActions": 1,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "neutral"
+   },
+   "store": "settings"
+  },
+  {
+   "name": "settings 71: boost on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "boost",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z",
+    "config": {
+     "successReward": 7,
+     "decayRate": 0.5,
+     "decayThresholdDays": 1
+    },
+    "amount": 30
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 87,
+     "totalActions": 1,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "trusted"
+   },
+   "store": "settings"
+  },
+  {
+   "name": "settings 72: read on day 2",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-03T12:00:00Z",
+    "config": {
+     "successReward": 7,
+     "decayRate": 0.5,
+     "decayThresholdDays": 1
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 68,
+     "totalActions": 1,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "neutral"
+   },
+   "store": "settings"
+  },
+  {
+   "name": "settings 73: read on day 4",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-05T12:00:00Z",
+    "config": {
+     "successReward": 7,
+     "decayRate": 0.5,
+     "decayThresholdDays": 1
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 55,
+     "totalActions": 1,
+     "successRate": 1.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "neutral"
+   },
+   "store": "settings"
+  }
+ ]
+}
