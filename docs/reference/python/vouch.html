@@ -108,6 +108,9 @@
                                 <a class="function" href="#AuditTrail.__init__">AuditTrail</a>
                         </li>
                         <li>
+                                <a class="variable" href="#AuditTrail.path">path</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#AuditTrail.head">head</a>
                         </li>
                         <li>
@@ -286,6 +289,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Guard.replay_store">replay_store</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Guard.audit_path">audit_path</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Guard.checks_workspace">checks_workspace</a>
@@ -715,6 +721,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Policy.robotics">robotics</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.audit">audit</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Policy.source">source</a>
@@ -1894,6 +1903,19 @@ automatically.</p>
     
 
                             </div>
+                            <div id="AuditTrail.path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">path</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditTrail.path"></a>
+    
+            <div class="docstring"><p>The file the trail is kept in, or None for one in memory.</p>
+</div>
+
+
+                            </div>
                             <div id="AuditTrail.head" class="classattr">
                                 <div class="attr variable">
             <span class="name">head</span><span class="annotation">: str</span>
@@ -2781,12 +2803,23 @@ epoch (then <code>epochs</code> is the <code>last_seen_epoch</code> the source g
 for a DID asked with no live pass). Otherwise it runs only when
 <code>epochs</code> is given, so a guard that verifies offline with nothing
 live needs nothing.</li>
+<li><strong>audit:</strong>  where the guard records each decision (new in 4.5.0). By
+default it writes one entry for each decision, allowed or refused,
+to <code>vouch-audit.jsonl</code> next to the policy file (or in the current
+folder), before the answer goes back, as the policy's <code>audit</code>
+says. This wins over the policy: <code>False</code> records nothing, a path
+(or a <code><a href="#AuditTrail">vouch.AuditTrail</a></code> kept in a file) records there, and
+<code>{"file": ..., "required": True}</code> also refuses a call whose entry
+could not be written (<code>audit not written</code>), and waits until each
+entry is saved to disk. Read it with <code>vouch history &lt;DID&gt;</code>. Entries
+never hold call arguments or secrets.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>PolicyError:</strong>  the policy cannot protect anything as written.</li>
+<li><strong>PolicyError:</strong>  the policy cannot protect anything as written, or a file
+named for the audit trail cannot be written.</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -2815,7 +2848,7 @@ live needs nothing.</li>
                             <div id="Guard.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Guard</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#Policy">Policy</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n"><a href="vouch/guard.html#AuthorityFacts">vouch.guard.AuthorityFacts</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation_registry</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">last_pulse</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">epochs</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Guard</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#Policy">Policy</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n"><a href="vouch/guard.html#AuthorityFacts">vouch.guard.AuthorityFacts</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation_registry</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">last_pulse</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">epochs</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -2846,6 +2879,20 @@ live needs nothing.</li>
     <a class="headerlink" href="#Guard.replay_store"></a>
     
             <div class="docstring"><p>Where used credentials are remembered (network.replayStore).</p>
+</div>
+
+
+                            </div>
+                            <div id="Guard.audit_path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">audit_path</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.audit_path"></a>
+    
+            <div class="docstring"><p>The file this guard records each decision in (new in 4.5.0), or
+None when recording is off.</p>
 </div>
 
 
@@ -5139,7 +5186,7 @@ None.</p>
                             <div id="Policy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#TrustPolicy">vouch.policy.TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#CredentialPolicy">vouch.policy.CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#ChecksPolicy">vouch.policy.ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="vouch/policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#FreshnessPolicy">vouch.policy.FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#NetworkPolicy">vouch.policy.NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#HeartbeatPolicy">vouch.policy.HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#SigningPolicy">vouch.policy.SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#RoboticsPolicy">vouch.policy.RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span>,</span><span class="param">	<span class="n">file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#TrustPolicy">vouch.policy.TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#CredentialPolicy">vouch.policy.CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#ChecksPolicy">vouch.policy.ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="vouch/policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#FreshnessPolicy">vouch.policy.FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#NetworkPolicy">vouch.policy.NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#HeartbeatPolicy">vouch.policy.HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#SigningPolicy">vouch.policy.SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#RoboticsPolicy">vouch.policy.RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">audit</span><span class="p">:</span> <span class="n"><a href="vouch/policy.html#AuditPolicy">vouch.policy.AuditPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span>,</span><span class="param">	<span class="n">file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -5267,6 +5314,17 @@ None.</p>
         
     </div>
     <a class="headerlink" href="#Policy.robotics"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.audit" class="classattr">
+                                <div class="attr variable">
+            <span class="name">audit</span><span class="annotation">: <a href="vouch/policy.html#AuditPolicy">vouch.policy.AuditPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.audit"></a>
     
     
 
