@@ -360,3 +360,7 @@ It ships in:
 - the core (Rust and WASM), with shared cross-language interop vectors
 
 The MCP server's `check_intent_freshness` tool runs the same check.
+
+## Ask for a fresh sealed intent on sensitive calls
+
+`freshness.tiers.<tier>.intentSealMaxAge` in the policy says how recent the sealed intent of a call must be. A guard then refuses a call with `intent not fresh` unless its credential carries a recent receipt from your escrow, signed with the key you gave the guard: `escrow_key` in Python, `escrowKey` in TypeScript, `WithGuardEscrowKey` in Go. The receipt must also be newer than the last heartbeat when the guard is told of one (`last_pulse`, `lastPulse`). A guard with no escrow key refuses every call on such a tier. No tier asks for a seal unless the policy sets one.

@@ -279,6 +279,15 @@ Reasons are stable strings you can alert on: `no credential`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
 
+When a credential does not verify, the `help` says which check failed, and for an expired request the signed end
+time. When the caller can see the tool in the tool list and a rule does not allow the call, the help says that the
+tool exists and the policy does not allow it. A tool the list does not show gets the same answer as one that does
+not exist.
+
+From the TypeScript SDK, `agent.call(client, 'read_file', { path: 'q3.txt' }, { target: 'files' })` reads what a
+tool says to sign, signs just that, and sends the call. If the call does not fit, nothing is sent and
+`CallNotSent` says what to fix.
+
 When a chain of grants is refused, or a credential was already used, the answer can also have a `code`: one fixed word,
 such as `nonce_replay`, spelled the same in every language of Vouch Protocol. For your own log, `.decision.code` holds
 the exact code.
