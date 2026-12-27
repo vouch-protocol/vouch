@@ -160,6 +160,24 @@ export const PARTS: Part[] = [
     who: 'Server\'s side keeps it. Anyone can check it.',
     href: '/concepts/audit/',
   },
+  {
+    name: 'Refusal',
+    job: 'Every no says why, and most say what to do next.',
+    who: 'Server\'s side writes it. Agent\'s side reads it.',
+    href: '/concepts/refusals/',
+  },
+  {
+    name: 'Spending limit',
+    job: 'A cap in the grant, checked against what each call really spends.',
+    who: 'Owner sets it. Agent\'s side and server\'s side check it.',
+    href: '/concepts/spending/',
+  },
+  {
+    name: 'Waiting period',
+    job: 'A risky action waits after it is announced, so a person can stop it.',
+    who: 'Agent\'s side announces. A person may veto. Server\'s side checks.',
+    href: '/concepts/risky-actions/',
+  },
 ];
 
 /** The flow on /concepts/: one call, from the agent, through the guard, to the tool. */
@@ -325,6 +343,28 @@ So both sides first write the JSON in one fixed form, called JCS, and then sign 
 
 A credential that names the same field twice is refused. Two programs could read two different values from it, so no verifier takes the risk.
 
+## Very large numbers go as text
+
+Many languages can't hold a very large whole number exactly. JavaScript, for one, reads 2**64 and 2**64 + 1 as the same number. So two programs could sign two different amounts and not know it.
+
+A signed document holds whole numbers from -9223372036854775808 to 18446744073709551615. Write anything bigger as text, such as an amount in wei: \`"100000000000000000001"\`. Every language refuses a bigger number when it signs and when it checks.
+
+## When a call can't be signed
+
+Say no identity is saved on the computer, or the key is locked. In Python, a signed tool then stops with \`SigningRefusedError\`, and the message says what to fix, often in one command: \`vouch init\`. It never runs unsigned by surprise.
+
+At a terminal, the first such call asks once whether to make an identity now. On your own computer, the admin can let such Python calls run unsigned, with a warning. \`vouch unsigned run\` prints the one line to run, and that line asks for the admin password. TypeScript always refuses.
+
+## Other things you can sign
+
+The same keys sign more than calls:
+
+- **A picture or a sound,** so anyone can check who made it. See [signed media](/help/#signed-media).
+- **A tool,** so a caller can check it before calling it. See [signed tools](/help/#envelopes-routes-tools).
+- **A sealed envelope,** which shows a credential arrived whole, and **a route record,** which says where an agent can be reached.
+
+All of these work in Python, and in TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release).
+
 ## An everyday picture
 
 A notarised letter. The stamp proves who signed, and that the page was not changed.
@@ -440,6 +480,7 @@ Each server keeps its own short list, on its own machine:
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
 - **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
+- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
 
 Nobody else can add to your list.
 
@@ -585,6 +626,14 @@ Amounts work the same way. They are compared exactly, to the last digit, and a n
 3. Each signature is checked from the top down. Each slip must be no wider than the one above it.
 4. Last, the agent's action must fit inside the last slip.
 
+## Check a grant yourself
+
+\`vouch verify grant.json\` reads a grant, or a whole chain of them. It shows who gave the grant, what it allows and until when, and whether you trust whoever gave it. When you don't, it shows the command to trust them.
+
+Add \`--policy vouch-policy.json\` to check it against that policy's trust and limits too.
+
+In code, \`check_parent_grants\` checks a grant or a chain the same way, without signing anything. It is in every SDK.
+
 ## The attack
 
 A helper holds a grant for claim HC-001 and tries claim HC-002. It is refused.
@@ -724,8 +773,40 @@ One thing to get right: the list gives each credential a slot. Save its counter 
 ## It is not instant everywhere
 
 Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats.
+
+## Stop an agent from your own code
+
+Your server's code can do what \`vouch revoke\` does (new in the next release, in every SDK):
+
+\`\`\`python
+guard.revoke("did:key:z6Mk...")     # stopped from its next call on
+guard.unrevoke("did:key:z6Mk...")   # let in again
+guard.revoked()                     # who is stopped
+\`\`\`
+
+Pass a grant, or its file as \`Path("grant.json")\`, to stop only that grant. It changes the same list as \`vouch revoke\`. Only the server's owner can call it: no agent can reach it. Every SDK has the same three names, such as \`guard.Revoke\` in Go.
+
+## Take a grant back on every server
+
+\`vouch revoke\` stops an agent at your own server. To take a grant back everywhere, give it a slot on your status list when you make it:
+
+\`\`\`bash
+vouch delegate --to AGENT_DID --action read --resource reports --status-list https://yourcompany.com/status/agents.json
+\`\`\`
+
+Put the file the command names on your web server. Later, \`vouch revoke grant.json\` turns its slot on. Put the file up again, and every server sees it within five minutes. \`vouch revoke --refresh\` signs your lists again: do that at least once every 30 days.
+
+## End every grant an agent holds, at once
+
+A grant can carry a number for the agent it is given to, called its epoch. Raise the number, and every grant made under the old one stops, at every guard that knows the new number. Nothing has to be taken back one by one.
+
+A guard learns the numbers from a source you give it (\`Guard(policy, epochs=...)\` in Python, \`WithGuardEpochs\` in Go). It refuses a grant with an old number, and one with a number it has not seen yet.
+
+A Python governor that hands out task grants keeps the numbers for you. \`IssuingEpochs.cancel(worker)\` raises the number, and returns only when every tool says it has the new one. Give it a \`FileLimitStore\`, and it carries on from the same numbers after a restart. \`publish_to(tools, vitals)\` makes the function that hands each new number to every tool.
 `,
     related: [
+      { label: 'Help: stopping an agent or a grant', href: '/help/#stop-an-agent' },
+      { label: 'Help: end every grant at once', href: '/help/#grant-epochs' },
       { label: 'Help: revoking one credential', href: '/help/#credential-status' },
       { label: 'Help: revoking a whole agent', href: '/help/#revocation' },
       { label: 'Help: try revocation for real', href: '/help/#try-revocation' },
@@ -833,6 +914,49 @@ With a passphrase, a copied file is scrambled bytes. Without one, whoever copies
 It never asks a question. If \`VOUCH_KEY_PASSPHRASE\` is set, the key is locked with it. If not, the key is saved in plain text.
 
 The same happens when there is no terminal, such as in CI. So a script never hangs waiting for input.
+
+## Opening it from code
+
+One line opens the identity \`vouch init\` saved:
+
+\`\`\`python
+from vouch import AgentIdentity
+
+agent = AgentIdentity.load()
+\`\`\`
+
+With several identities saved, name one: \`AgentIdentity.load(did=...)\`, or set \`VOUCH_DID\`. A locked one opens with \`VOUCH_KEY_PASSPHRASE\`.
+
+Go, Rust, C++, .NET, Java and Swift open the same identity, with the same settings (new in the next release). In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\`.
+
+\`AgentIdentity\` is the new name for \`Agent\` (new in 4.5.0; on 4.4.1 use \`Agent\`). Both names are one class, so older code keeps working. The new name says what it does: it holds an identity and signs.
+
+## A key that lives somewhere else
+
+The key can stay in a cloud key service, a hardware key or another program. Give the identity the public key, and a function that signs:
+
+\`\`\`python
+agent = AgentIdentity.from_backend("did:web:agent.example", public_key, service.sign)
+\`\`\`
+
+The key never enters your program. Every credential is checked against the public key before it is handed out, so a service that signs with the wrong key is caught at once. Every SDK has it, such as \`AgentIdentity.FromBackend\` in .NET (outside Python and TypeScript, new in the next release).
+
+## Find a key that leaked
+
+\`vouch scan .\` looks through a folder for private keys: in code, in settings, in files whatever they are called. It prints a report that is safe to share. The key itself shows as \`[hidden]\`:
+
+\`\`\`text
+vouch scan: 1 finding detected
+
+## CRITICAL (1)
+  [vouch_ed25519_private_jwk] config.py:2:8
+    description: Ed25519 private JWK detected (JWK with crv=Ed25519 and private 'd' field)
+    match:       "d": [hidden]
+    hash:        sha256:5b8cea7a8168c022
+    remediation: Rotate the corresponding DID immediately. Generate a new Ed25519 keypair, update the DID Document, and revoke the leaked DID via the revocation registry.
+\`\`\`
+
+It exits with 1 when it finds a critical key like this one, so a build that runs \`vouch scan\` stops.
 
 ## An everyday picture
 
@@ -1037,7 +1161,7 @@ agent.stop_heartbeats()
 - **trust:** whose signatures count. \`issuers\` are agents that may call on their own. \`roots\` are owners whose grants count, so their agents need no line of their own. See [Trust](/concepts/trust/).
 - **rules:** who may do which action, on which thing. Anything not on the list is refused.
 - **target:** the name of this server, the one callers sign for.
-- **credential:** limits on credentials, such as \`maxLifetime\`: how long one may last (one hour unless you say otherwise).
+- **credential:** limits on credentials, such as \`maxLifetime\`: how long one may last (one hour unless you say otherwise). \`maxGrantLifetime\` says how long a grant above it may last.
 
 ## Rules
 
@@ -1056,6 +1180,38 @@ Rules say who may do what, on which resource:
 
 In a resource, \`*\` matches one level, so \`invoices/*\` covers \`invoices/42\`. \`**\` matches any number of levels. A rule with \`"did": "*"\` is for every caller the trust section accepts. It does not mean "allow everything".
 
+## Keep part of a folder closed
+
+A rule can leave part of what it allows out, with \`except\`:
+
+\`\`\`json
+{ "action": "read", "resource": "reports/**", "except": ["reports/private/**"] }
+\`\`\`
+
+An agent may read \`reports/q3.txt\`, and never \`reports/private/salaries.csv\`. No other rule can open that part again. On the command line, \`vouch policy init\` takes \`--except\`.
+
+## How long a grant may last
+
+A grant made for a year is a risk if it leaks. So a server can say how long it accepts a grant to last:
+
+\`\`\`json
+"credential": { "maxGrantLifetime": "30d" }
+\`\`\`
+
+A call is then refused when any grant in its chain lasts longer than 30 days, or has no end date, even when the last grant is short. The refusal is \`credential did not verify\`, and its detail says \`a grant in the chain lasts longer than this server accepts\`. The MCP signer and the sidecar won't make a longer grant.
+
+## Rules in code
+
+You can write the same rules in code, with no JSON (new in the next release, in every SDK):
+
+\`\`\`python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=[boss]).allow("read_customer", resource="customers/**")
+\`\`\`
+
+They are checked exactly as the file is, and a mistake gives the same message. \`Rules()\` on its own allows nothing. Use it wherever a policy goes: \`Guard(rules)\`, \`FastMCP(policy=rules)\`, \`vouch.verify(..., policy=rules)\`. Every SDK has it: \`new Rules(...)\` in TypeScript, \`policy.NewRules()\` in Go, \`Rules\` in Rust, C++, .NET, Java and Swift.
+
 ## The attack
 
 An agent holds a grant that says "everything". Your rules say "read only". The guard refuses its delete with \`no matching rule\`.
@@ -1072,6 +1228,8 @@ Being trusted does not lift the rules. A root, the owner who gives out grants, f
 `,
     related: [
       { label: 'Help: the policy file', href: '/help/#policy-file' },
+      { label: 'Help: keep part of it out', href: '/help/#policy-except' },
+      { label: 'Help: write the rules in Python', href: '/help/#rules-in-python' },
       { label: 'Reference: every policy field', href: '/reference/policy/' },
       { label: 'Reference: every refusal', href: '/reference/refusals/' },
     ],
@@ -1163,6 +1321,47 @@ A few more checks run only where the policy file asks for them:
 - **Where keys may come from.** A guard fetches a did:web key only from the hosts the policy lists. Each entry is matched exactly, host and port.
 - **Live trust.** On a tier that asks for it, the agent's heartbeat session must be live, and its trust high enough. These run after question 5. They refuse with \`no live session\` or \`trust below threshold\`.
 - **A fresh reason for the call.** On a tier where the policy sets \`intentSealMaxAge\`, the agent's sealed reason for the call must be recent. An old one is refused with \`intent not fresh\`.
+- **Which workspace the call came from.** If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused. \`vouch bind\` ties an agent to its workspace.
+
+## Say what a tool acts on
+
+A guarded tool can name what each call acts on, filled in from its arguments:
+
+\`\`\`python
+@mcp.tool(resource="reports/{path}")
+def read_report(path: str) -> str: ...
+\`\`\`
+
+A grant for \`reports\` then covers the tool, and a rule can match the path. A value can't escape the template. One that holds \`..\`, or a full web address, is refused.
+
+The server publishes this in its list of tools. A tool with no template asks the caller to sign all its arguments. So a caller always knows exactly what to sign, and \`agent.call\` can sign for any guarded tool. See [vouch connect](/concepts/connect/).
+
+## More than MCP
+
+The same guard, and the same policy file, checks other kinds of calls too:
+
+- **An A2A agent card,** before you talk to that agent. Every address the card tells you to call must be a plain https address on the signer's own host. A card that sends calls to someone else's host is refused, unless your policy trusts its signer.
+- **An OpenAI tool call,** in the shape the OpenAI API gives it. A call that names an argument twice, such as \`{"amount": 1, "amount": 1000}\`, is refused.
+- **A Hasura request,** which gets a Hasura role only when its credential passes.
+- **A web route,** in FastAPI or with \`checkRequest\` in TypeScript.
+
+## In every language
+
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift each have a guard (Rust, C++, .NET, Java and Swift new in the next release). They give the same answers, because they all run one shared core. In Java:
+
+\`\`\`java
+new Guard(Policy.load()).run(credential, call, () -> readReport());
+\`\`\`
+
+\`readReport\` runs only when the call is allowed. The Go guard can also read an agent's DID document, through one function you give it that fetches JSON (\`signer.WithGuardDIDDocumentFetcher\`). It asks only for agents your policy accepts, on the hosts your policy lists.
+
+## Old and new MCP
+
+The guard works with MCP 1.x and with the newest MCP, 2.x. On the newest MCP a tool can ask the caller a question before it finishes. Each round of such a call needs a credential of its own, so one credential never covers two rounds.
+
+## Traces
+
+A guard can hand a trace span for each decision to your own tracer, such as OpenTelemetry, in every language (Rust, C++, .NET, Java and Swift new in the next release). In Python, TypeScript and Go, a refused call's span shows only the guard's fixed reason. Text a caller chose, and the call's arguments, stay off the trace.
 
 ## The attack
 
@@ -1186,6 +1385,9 @@ A guard does not ask the model anything, and the model's words can't change its 
       { label: 'Help: guards and policy rules', href: '/help/#guard-engine' },
       { label: 'Help: the policy file', href: '/help/#policy-file' },
       { label: 'Help: a protected MCP server', href: '/help/#protected-mcp-server' },
+      { label: 'Help: which workspace a call came from', href: '/help/#spiffe-bridge' },
+      { label: 'Help: traces', href: '/help/#opentelemetry' },
+      { label: 'Help: the same names in every language', href: '/help/#shared-names' },
       { label: 'Help: accountable autonomy', href: '/help/#accountable-autonomy-overview' },
     ],
     card: {
@@ -1319,6 +1521,20 @@ Next, put the same guard in front of an MCP server: [a protected MCP server](/he
 The assistant calls a tool. \`vouch connect\` signs that one call, under your grant, for what you saw when you connected. The credential is short-lived and works once. The server checks it and runs the tool.
 
 The full walk-through, with certificates, proxies and your own rules, is in the [help guide](/help/#connect-an-assistant).
+
+On the newest MCP, a server can answer a call with a question, and the call goes again. \`vouch connect\` signs each round with a new credential, up to three rounds for one call.
+
+## From your own code, in one line
+
+Your own program can do the same, with no assistant in between (new in the next release, in every SDK):
+
+\`\`\`python
+answer = await agent.call(session, "read_customer", customer_id="42", target="customers")
+\`\`\`
+
+It reads what the server says to sign for that tool, signs exactly that, and sends the call. If the call doesn't fit, or your grant doesn't cover it, nothing is sent: you get \`CallNotSent\`, and the message says what to fix.
+
+Every SDK has it: \`call\` in TypeScript, Rust, C++, Java and Swift, \`Call\` in Go and \`CallAsync\` in .NET.
 
 ## The attack
 
@@ -1690,9 +1906,10 @@ The first answer is a signed credential for paying from account 7. The second is
     question: 'What gets recorded, and who can check it?',
     line: 'A log nobody can quietly edit, and one agent\'s whole history in one command.',
     intro:
-      'Yes, it is automatic. Each guard writes vouch-audit.jsonl next to your policy file. An audit trail records who did what, to what, and when. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
+      'Every decision a guard makes: who asked, to do what, on what, when, and whether it was allowed. The guard writes it by itself, to `vouch-audit.jsonl` next to your policy file, before it answers. Each entry is linked to the one before it, and the keeper signs a short summary now and then. So if someone edits or deletes an entry later, anyone who checks can see it.',
     flow: [
-      { lane: 'server', text: 'The server adds an entry for each event: who did what, to what, and when.' },
+      { lane: 'agent', text: 'The agent sends a signed call.', sends: 'call' },
+      { lane: 'server', text: 'The guard decides, then writes one entry to `vouch-audit.jsonl` before it answers: who asked, for what, and the answer.', no: ['audit not written'], noNote: 'Only when the policy says `"audit": {"required": true}`: a call that can\'t be recorded does not run. With `"audit": false`, the guard records nothing.' },
       { lane: 'server', text: 'Each entry holds a fingerprint of the one before it, so the entries form a chain.' },
       { lane: 'server', text: 'The keeper signs a head now and then: how many entries there are, and the last fingerprint.', sends: 'log + signed head' },
       { lane: 'owner', text: 'The owner, or anyone with the keeper\'s public key, checks the log against the head.', no: ['truncated', 'head_mismatch'], noNote: 'An edit in the middle breaks the chain at that entry.' },
@@ -1700,7 +1917,7 @@ The first answer is a signed credential for paying from account 7. The second is
     body: `
 ## Every guard records by itself
 
-Yes, it is automatic. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused (new in 4.5.0).
+You don't have to switch it on. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused, before it answers (new in 4.5.0).
 
 One line looks like this:
 
@@ -1756,6 +1973,10 @@ Keep one trail per service. Sign heads on a schedule, somewhere the writer can't
 ## What a record proves
 
 A signed record proves who wrote it, and that nobody changed it. It does not prove the thing in it happened. For a track record an agent can't fake, the agent signs its call before the result is known, and the real outcome is tied to it later.
+
+## In every language
+
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (all but Python new in the next release) can each keep an audit trail, say what they expect before an action and sign what came of it, and read an agent's history. For example, \`new AuditTrail('audit.jsonl')\` in TypeScript. Writers in different languages take turns on one file, so a Node program and a Python program can share a trail.
 `,
     related: [
       { label: 'Help: audit trails', href: '/help/#audit-trails' },
@@ -1863,6 +2084,15 @@ The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 - **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`).
 - **TypeScript:** \`signer.signPostQuantum(...)\` (new in the next release; on 5.4.1 use \`signHybrid\`).
 - **A new setup:** \`vouch onboard --post-quantum\`.
+- **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
+
+In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both (outside Python, new in the next release).
+
+## Grants and status lists too
+
+Everything one signer signs carries the same signatures: one for each key it publishes. That covers its calls, its grants and its status lists.
+
+A grant or a list that is missing one of those signatures is refused. So is one signed with a key the signer does not publish. So when you add a post-quantum key, keep this order: first sign your grants and your list with both keys (\`sign_status_list(lst, post_quantum=True)\`), then publish the new key.
 
 ## The attack
 
@@ -1889,6 +2119,327 @@ These are signatures. They make a record impossible to forge. They do not hide w
     related: [
       { label: 'Help: post-quantum signing', href: '/help/#hybrid-pq' },
       { label: 'FAQ: signatures that outlast quantum computers', href: '/faq/#post-quantum' },
+    ],
+  },
+
+  // ===================================================================
+  // REFUSALS
+  // ===================================================================
+  {
+    id: 'refusals',
+    title: 'Refusals',
+    question: 'When a call is refused, what does the caller learn?',
+    line: 'Why it was refused, and what to do next, in plain words.',
+    intro:
+      'Why, and what to do next. Every no comes with a short reason, such as `untrusted issuer`. Most also come with a help line in plain words, such as "Sign a new one for this call". Some carry a fixed code too, which a program can match on. The help never repeats what the caller sent.',
+    flow: [
+      { lane: 'agent', text: 'The agent sends a call.', sends: 'credential, with the call' },
+      { lane: 'server', text: 'The guard says no, and adds the reason, a code when there is one, and a help line.', sends: 'reason + code + help', no: ['credential already used'], noNote: 'Code `nonce_replay`. Help: "Sign a new one for this call, and check whether the earlier call already ran before you repeat it."' },
+      { lane: 'agent', text: 'The agent, or the model behind it, reads the help. It signs again, asks for a grant, or tells the person.' },
+    ],
+    body: `
+## The three parts of a no
+
+- **The reason.** A few fixed words, such as \`no matching rule\`. They stay the same from release to release, so code that matches on them keeps working.
+- **The help.** One or two plain sentences on what to do next. It is fixed text, and never repeats what the caller sent, so a caller can't use it to slip words into your logs or your model.
+- **The code.** A short name for a problem with a chain of grants, or a credential used twice, such as \`scope_exceeds_parent\` or \`nonce_replay\`. There are 12, spelled the same in every language.
+
+## Where you see them
+
+- **An MCP server or a web route:** \`help\` and \`code\` keys at the end of the JSON answer.
+- **A guarded function:** \`.help\` and \`.code\` on the refusal.
+- **The sidecar:** \`Vouch-Help\` and \`Vouch-Code\` headers.
+- **The command line:** one more line, \`What to do: ...\`.
+
+Have only a reason, from a log line? \`code_for\` in Python, \`codeFor\` in TypeScript and \`help.CodeFor\` in Go give its code.
+
+## Which check failed
+
+A credential can fail its check in three ways: the signature, who signed it, or its time. The help says which one.
+
+For a request that ran out, it also names the time it was signed with:
+
+\`\`\`text
+This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-12-27T13:41:50Z.
+\`\`\`
+
+It names the time only when the signature checks out. If the signature fails, the time can't be trusted either. Then the help says the request was changed after it was signed, or was signed with another key. Code can read the same time as \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go.
+
+## A tool that exists, but is not allowed
+
+"No matching rule" can sound like "this tool does not exist". So when the caller can see the tool in the server's tool list, the help says so: "This tool exists, but the server's policy does not allow this identity to use it on this target."
+
+A tool the caller can't see gets the same answer as a tool that does not exist. So a refusal never tells a stranger which hidden tools you have.
+
+## Who decides
+
+The help tells a caller what it can do itself: sign again, sign for less, or get a grant from someone the server trusts. Whom to trust is never the caller's call. Only the server's owner decides that.
+
+## An everyday picture
+
+A card machine that says "Card expired. Use another card" in place of a plain "Declined". You know what to do, and the shop told you nothing about anyone else's card.
+
+## The same in every language
+
+Python, TypeScript and Go give the same words. Rust, C, C++, .NET, Java and Swift have the same \`help\` and \`code\`. The help and the codes are new in the next release.
+`,
+    related: [
+      { label: 'Help: reading a refusal', href: '/help/#reading-a-refusal' },
+      { label: 'Help: the fixed codes', href: '/help/#refusal-codes' },
+      { label: 'Reference: every refusal', href: '/reference/refusals/' },
+    ],
+    card: {
+      job: 'It tells a refused caller why, and what to do next, in fixed words a program can match on.',
+      who: 'The server\'s side writes it: the guard, the sidecar, the MCP signer and `vouch verify`. The agent\'s side reads it.',
+      questions: [
+        { ask: 'Was a credential sent at all?', no: ['no credential'] },
+        { ask: 'Does this server trust whoever signed it?', no: ['untrusted issuer'] },
+        { ask: 'Do the rules allow this action?', no: ['no matching rule'] },
+        { ask: 'Is this its first use?', no: ['credential already used'] },
+      ],
+      questionsNote: `
+These are a few of the guard's questions, the ones the example below asks. Each no carries its own help line. The full list, with the help for each, is in the [refusals reference](/reference/refusals/).
+`,
+      notDo: [
+        'It does not repeat what the caller sent. The help is fixed text.',
+        'It does not tell a stranger which tools are hidden from it.',
+        'It does not change what is allowed. Only the owner can, in the policy.',
+      ],
+      example: `
+Save this as \`refused.py\` and run \`python refused.py\`. It needs \`pip install vouch-protocol\`, release 4.5.0 or later.
+
+\`\`\`python
+from vouch import AgentIdentity, Call, Guard
+from vouch.policy import Rules
+
+agent = AgentIdentity(persist=False)
+stranger = AgentIdentity(persist=False)
+guard = Guard(Rules(target="bank", issuers=[agent.did]).allow("pay", resource="accounts/7"))
+
+
+def show(label, credential, action):
+    decision = guard.check(credential, Call(action=action, resource="accounts/7"))
+    print(label, "->", "allowed" if decision.allowed else f"refused: {decision.reason}")
+    if not decision.allowed:
+        print("   code:", decision.code)
+        print("   help:", decision.help)
+
+
+show("1. no signature", None, "pay")
+show("2. a stranger signs", stranger.sign(action="pay", target="bank", resource="accounts/7"), "pay")
+show("3. close, not allowed", agent.sign(action="close", target="bank", resource="accounts/7"), "close")
+ticket = agent.sign(action="pay", target="bank", resource="accounts/7")
+show("4. pay 7", ticket, "pay")
+show("5. the same again", ticket, "pay")
+\`\`\`
+
+It prints this, after the guard's own log lines:
+
+\`\`\`text
+1. no signature -> refused: no credential
+   code: None
+   help: This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.
+2. a stranger signs -> refused: untrusted issuer
+   code: None
+   help: This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.
+3. close, not allowed -> refused: no matching rule
+   code: None
+   help: This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.
+4. pay 7 -> allowed
+5. the same again -> refused: credential already used
+   code: nonce_replay
+   help: This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.
+\`\`\`
+`,
+    },
+  },
+
+  // ===================================================================
+  // SPENDING LIMITS
+  // ===================================================================
+  {
+    id: 'spending',
+    title: 'Spending limits',
+    question: 'How do I cap what an agent may spend?',
+    line: 'A limit in the grant, checked against what each call really spends.',
+    intro:
+      'Write the limit into its grant: `vouch delegate --max-spend 100`. Each call then says what it spends, and the signer refuses to sign more than the limit. At the server, the guard reads the amount from the call itself. So an agent can\'t sign for 50 and spend 90.',
+    flow: [
+      { lane: 'owner', text: 'The owner gives the agent a grant with a limit: `vouch delegate --max-spend 100`.', sends: 'grant (at most 100)' },
+      { lane: 'agent', text: 'The agent signs its call with what it spends: `amount=50`. Its signer refuses more than the grant allows.', sends: 'credential (amount 50)', no: ['Delegation refused: this spends 500, and the parent grant allows at most 100 (maxSpend)'], noNote: 'Nothing is sent.' },
+      { lane: 'server', text: 'The guard reads what the call really spends, from the argument the tool names, and compares it with what was signed.', no: ['credential does not match request (intent.amount does not match the amount this call spends)'] },
+      { lane: 'server', text: 'The amount fits the grant, so the tool runs.' },
+    ],
+    body: `
+## A limit for each action
+
+\`--max-spend 100\` on \`vouch delegate\`, or \`max_spend=100\` on \`agent.delegate()\`, caps what each action under the grant may spend. A helper further down the chain gets the same limit or a smaller one, never a bigger one.
+
+Every action under such a grant must say what it spends, as \`amount\`. Write 0 when it spends nothing.
+
+## The guard reads the real amount
+
+The tool names the argument that holds the amount:
+
+\`\`\`python
+@require(guard, resource="payees/{payee}", amount="amount")
+def pay(payee: str, amount: int) -> str: ...
+\`\`\`
+
+The guard takes the amount from the call, and compares it with what was signed and with the grant. A web route works the same way, and reads the amount from its path, its query or its JSON body.
+
+## Totals for a day or a month
+
+A per-action limit does not stop a hundred small payments. For that, give the agent a budget: a signed credential with a daily, a monthly or a per-payee limit. In Python, \`BudgetVerifier\` counts each payment against it.
+
+The totals live in a store, not in your program. Give it \`FileLimitStore("/var/lib/myapp/limits.db")\`, and the totals are still there after a restart. Several programs on one computer can share the file.
+
+## Exact numbers
+
+Amounts are compared exactly, to the last digit. A negative amount is refused.
+
+Very large whole numbers, such as amounts in wei, go as text: \`"100000000000000000001"\`. See [Signing](/concepts/signing/).
+
+## The attack
+
+A prompt tells the agent to pay 500. Its grant allows 100, so its own signer refuses, and nothing is sent.
+
+So the attacker edits the call on its way: signed for 50, sent for 90. The guard reads 90 from the call, and refuses it.
+
+## An everyday picture
+
+A company card with a limit for each purchase. The card machine reads the amount from the till, never from what the cardholder says.
+`,
+    related: [
+      { label: 'Help: spending budgets', href: '/help/#budgets' },
+      { label: 'Help: permission chains', href: '/help/#delegation-chains' },
+      { label: 'Reference: every policy field', href: '/reference/policy/' },
+    ],
+    card: {
+      job: 'It caps what an agent may spend on each action, and holds it to the amount the call really spends.',
+      who: 'The owner writes the limit into the grant. The agent\'s signer and the server\'s guard both check it.',
+      questions: [
+        { ask: 'Is the amount within the grant\'s limit?', no: ['Delegation refused: this spends 500, and the parent grant allows at most 100 (maxSpend)'] },
+        { ask: 'Does the call spend what was signed?', no: ['credential does not match request (intent.amount does not match the amount this call spends)'] },
+      ],
+      questionsNote: `
+The first no comes from the agent's own signer, so nothing is sent. The second comes from the guard.
+`,
+      notDo: [
+        'It does not count a total over many actions. A budget does that.',
+        'It does not move money. Your tool still does the paying.',
+        'It does not take the agent\'s word for the amount. The guard reads it from the call.',
+      ],
+      example: `
+Save this as \`spend.py\` and run \`python spend.py\`. It needs \`pip install vouch-protocol\`, release 4.5.0 or later.
+
+\`\`\`python
+from vouch import AgentIdentity, Guard
+from vouch.exceptions import Refused
+from vouch.guard import require
+from vouch.policy import Rules
+
+owner = AgentIdentity(persist=False)  # the one who sets the limit
+agent = AgentIdentity(persist=False)  # the one who spends
+guard = Guard(Rules(target="shop", roots=[owner.did]).allow("pay", resource="payees/**"))
+
+
+@require(guard, resource="payees/{payee}", amount="amount")
+def pay(payee: str, amount: int) -> str:
+    return f"paid {amount} to {payee}"
+
+
+grant = owner.delegate(action="pay", target="shop", resource="payees", to=agent.did, max_spend=100)
+
+
+def attempt(label, signed_for, sent):
+    try:
+        credential = agent.sign(action="pay", target="shop", resource="payees/bob",
+                                amount=signed_for, parent_credential=grant)
+    except ValueError as no:
+        print(label, "-> not signed:", str(no).split(". ")[0])
+        return
+    try:
+        print(label, "->", pay("bob", sent, credential=credential))
+    except Refused as no:
+        print(label, "-> refused:", no)
+
+
+attempt("1. pay bob 50", 50, 50)
+attempt("2. pay bob 500", 500, 500)
+attempt("3. sign for 50, send 90", 50, 90)
+\`\`\`
+
+It prints this, after the guard's own log lines:
+
+\`\`\`text
+1. pay bob 50 -> paid 50 to bob
+2. pay bob 500 -> not signed: Delegation refused: this spends 500, and the parent grant allows at most 100 (maxSpend)
+3. sign for 50, send 90 -> refused: credential does not match request (intent.amount does not match the amount this call spends)
+\`\`\`
+`,
+    },
+  },
+
+  // ===================================================================
+  // RISKY ACTIONS
+  // ===================================================================
+  {
+    id: 'risky-actions',
+    title: 'Risky actions',
+    question: 'How can a person stop a risky action before it runs?',
+    line: 'The agent announces it, waits, and anyone named can say no.',
+    intro:
+      'Make it wait. For an action that can\'t be undone, such as a large payment, the agent first signs an announcement: what it will do, how long it will wait, and who may object. Anyone named can sign a veto during the wait. After the wait, the agent signs the action itself. A verifier accepts it only when the wait is over on its own clock and nobody said no.',
+    flow: [
+      { lane: 'agent', text: 'The agent signs an announcement: the action, how hard it is to undo, how long it waits, and who may object.', sends: 'announcement' },
+      { lane: 'owner', text: 'A person named in it can sign a veto during the wait.', sends: 'veto, if they object' },
+      { lane: 'agent', text: 'After the wait, the agent signs the action, for that announcement.', sends: 'the action' },
+      { lane: 'server', text: 'The verifier counts the wait from when it first saw the announcement, on its own clock.', no: ['challenge_window_not_elapsed', 'window_not_witnessed'] },
+      { lane: 'server', text: 'It checks that nobody said no, and that the agent did not call the action safer than your own rule says.', no: ['vetoed', 'class_below_minimum'] },
+      { lane: 'server', text: 'The action runs.' },
+    ],
+    body: `
+## When to use it
+
+For actions you can't take back: wiring money, deleting with no backup, publishing, moving a machine. Actions that can be undone run with no wait.
+
+## How it works
+
+1. The agent signs an announcement. It says what the action is, how hard it is to undo (its class), how long to wait, and who may object.
+2. Anyone it names can sign a veto during the wait.
+3. After the wait, the agent signs the action, and names the announcement.
+4. A verifier checks the wait is over, nobody vetoed, and the action is exactly the one announced.
+
+## Your clock, not the agent's
+
+The agent writes when the wait began. A verifier does not take its word for it.
+
+You pass the time you first saw the announcement, as \`seen_at\`. The wait counts from there. A receipt from an escrow or a public log works too, when somebody other than the agent runs it. With none of these, a risky action is refused with \`window_not_witnessed\`.
+
+## Your rule, not the agent's
+
+The class is the agent's own word. An agent could call a money transfer "reversible" to skip the wait.
+
+So you pass your own rule as \`min_class\`. For example, every transfer is \`irreversible-financial\`. A transfer announced as anything safer is refused with \`class_below_minimum\`.
+
+Keep the announcements you saw, too. The same action announced again with a shorter wait, or fewer people who may object, is refused with \`intent_weakened\`.
+
+## A veto that counts
+
+A veto counts for the exact action it was signed for. You pass the key of each person who may object. A veto their key does not verify is not theirs, and the answer names them, so you can fetch their current key.
+
+## An everyday picture
+
+A cooling-off period on a big purchase. You sign, the shop waits a few days, and your partner can still say no before the money moves.
+
+## In every language
+
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (all but Python new in the next release) can make an announcement and check it: \`commit_intent\` in Python, \`commitIntent\` in TypeScript, \`CommitIntent\` in Go.
+`,
+    related: [
+      { label: 'Help: accountable autonomy', href: '/help/#accountable-autonomy-overview' },
+      { label: 'Demo: a veto window', href: '/demos/deliberation/' },
     ],
   },
 

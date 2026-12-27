@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 55,
+  "mayBeMissing": 54,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -480,7 +480,7 @@
         "typescript": "requireGuard",
         "go": "signer.GuardFunction",
         "rust": "sdk::Guard::run",
-        "cpp": {"missing": "being built", "as": "vouch::Guard::run"},
+        "cpp": "vouch::Guard::run",
         "dotnet": "Guard.Run",
         "java": "Guard.run",
         "swift": "Guard.run(_:_:_:)"

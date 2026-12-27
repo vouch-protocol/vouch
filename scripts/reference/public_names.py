@@ -213,7 +213,9 @@ def cpp_names() -> Names:
     for _, text in source_files("sdks/cpp/include", ".hpp"):
         space: List[str] = []
         kind, public = "", False
-        for line in re.sub(r"\[\[\w+\]\] |decltype(?=\(auto\))", "", text).splitlines():
+        for line in (
+            re.sub(r"\[\[\w+\]\] ", "", text).replace("decltype(auto)", "auto").splitlines()
+        ):
             opened = re.match(r"namespace (\w+) \{", line)
             started = re.match(r"(class|struct) (\w+)\b[^;]*$", line)
             other = re.match(r"using (\w+) = (\w+);", line)
@@ -236,7 +238,7 @@ def cpp_names() -> Names:
             if not space or "detail" in str(space) or (kind and not public):
                 continue
             called = re.match(
-                r"(  )?(?:\(auto\))?(?![ })#/]|return|explicit|using)[\w:<>,&* ]*?[ &*](\w+)\(",
+                r"(  )?(?![ })#/]|return|explicit|using)[\w:<>,&* ]*?[ &*](\w+)\(",
                 line,
             )
             if not called or bool(called.group(1)) != bool(kind):

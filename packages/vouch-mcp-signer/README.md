@@ -74,6 +74,9 @@ of what it allows closed, such as `"except": ["reports/private/**"]`.
 a longer one is refused, and when you ask `delegate` for no length, the grant
 ends at the limit.
 
+A key file must be readable only by you. A file that other users can read or
+change is refused, and the message shows the `chmod 600` that fixes it.
+
 `vouch policy check` prints every problem in a file. What a file looks like:
 
 ```json
@@ -98,7 +101,11 @@ its own DID is one of them, or when it signs under a grant that starts at a root
 in `trust.roots`. Give the grant, or the grant chain with the root first, to
 `sign` or `delegate` as `parent`. The server must be able to check every
 signature in it: a did:key grant always checks, and a did:web company's key goes
-in `trust.keys`.
+in `trust.keys`. The signer runs the same check as `check_parent_grants` before
+it signs under a grant.
+
+A grant given with `vouch delegate --status-list <url>` can be taken back later
+with `vouch revoke`. `verify` and `check_revocation` then refuse it.
 
 The same rules cover every tool that signs: `sign`, `delegate`,
 `create_session`, `disclose_ai_origin` and `create_authority_state`. Each one
@@ -149,6 +156,10 @@ codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vou
 ```bash
 claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
+
+**Calling a guarded server.** To let an assistant call a server that already
+checks signatures, use `vouch connect URL` instead. It signs each call on the
+way, and the assistant sees ordinary tools.
 
 **Under a grant.** If somebody gave this agent a grant, name its file in
 `VOUCH_GRANT` where the server runs. The server then signs nothing that grant

@@ -494,7 +494,7 @@ const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource
 Use this to see signing and checking in your tracing tool.
 
 `enableTelemetry(tracer, options?)` turns on spans for `sign`, `delegate`,
-`verify`, `guard` and `livePass.verify`. It uses the same span and attribute names
+`verify`, `guard` and `live_pass.verify`. It uses the same span and attribute names
 as Python and the Go sidecar. The SDK imports nothing from OpenTelemetry. It uses
 the tracer you hand it.
 
