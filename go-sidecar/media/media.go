@@ -147,12 +147,12 @@ func OutputDigest(members Members) (Members, error) { return run("outputDigest",
 // ContextRoot is the one digest over the context chunks a model read.
 func ContextRoot(members Members) (Members, error) { return run("contextRoot", members, false) }
 
-// ObserveAttribution notes a file's text before the assistant edits it.
+// ObserveAttribution notes a file's text before the AI assistant edits it.
 func ObserveAttribution(members Members) (Members, error) {
 	return run("attributionObserve", members, true)
 }
 
-// RecordAttributionEdit signs an edit the assistant made.
+// RecordAttributionEdit signs an edit the AI assistant made.
 func RecordAttributionEdit(members Members) (Members, error) {
 	return run("attributionRecord", members, true)
 }

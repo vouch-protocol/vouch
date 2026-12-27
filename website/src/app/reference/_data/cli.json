@@ -2473,7 +2473,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to write down which AI model made the edit, such as the name your coding assistant reports. It shows up when you ask who wrote a line."
+          "useWhen": "Use it to write down which AI model made the edit, such as the name your coding AI assistant reports. It shows up when you ask who wrote a line."
         },
         {
           "name": "--session SESSION",
@@ -2843,8 +2843,8 @@
     },
     {
       "path": "connect",
-      "summary": "Sign an assistant's calls to a protected MCP server (vouch connect URL)",
-      "description": "Stand between an assistant (Codex, Claude Code, any MCP client) and a protected MCP server, and sign each tool call on the way. In a terminal it connects, shows what each tool's calls are signed for, saves that, and prints the line that adds it to your assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the saved connections.",
+      "summary": "Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
+      "description": "Stand between an AI assistant (Codex, Claude Code, any MCP client) and a protected MCP server (such as one for your files or GitHub), and sign each tool call on the way. In a terminal it connects, shows what each tool's calls are signed for, saves that, and prints the line that adds it to your AI assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the saved connections.",
       "usage": "vouch connect [-h] [--target NAME] [--resource TOOL=TEMPLATE] [--name NAME] [--policy FILE] [--cert FILE] [--cert-key FILE] [--ca FILE] [--save] [SERVER ...]",
       "group": false,
       "source": "python",
@@ -2892,7 +2892,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name."
+          "useWhen": "Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your AI assistant shows its tools under this name."
         },
         {
           "name": "--policy FILE",
@@ -2904,7 +2904,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's."
+          "useWhen": "Use it when the AI assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's."
         },
         {
           "name": "--cert FILE",
@@ -2952,13 +2952,13 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your assistant, as it does in a terminal."
+          "useWhen": "Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your AI assistant, as it does in a terminal."
         }
       ],
       "examples": [
         {
           "command": "VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp",
-          "says": "Set up your assistant's connection to a protected server, under your grant.",
+          "says": "Set up your AI assistant's connection to a protected server, under your grant.",
           "runs": false
         },
         {

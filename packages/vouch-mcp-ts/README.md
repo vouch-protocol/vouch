@@ -2,7 +2,7 @@
 
 This package was called `@vouch-protocol-official/mcp` before release 4.0.
 
-A Vouch-protected MCP server. Change one import and every tool checks a
+A Vouch-protected MCP server (such as one for your files or GitHub). Change one import and every tool checks a
 credential before it acts.
 
 ```ts
@@ -255,10 +255,10 @@ server.registerTool('health', { unprotected: true }, async () => ({
 Logs a warning at registration and on every call. Anything reachable without a
 credential should be something you are happy for anyone to call.
 
-## Callers in Codex, Claude Code and other assistants
+## Callers in Codex, Claude Code and other AI assistants
 
 Your callers don't sign by hand. One command (from the Python package,
-`pip install "vouch-protocol[mcp]"`) stands between their assistant and your
+`pip install "vouch-protocol[mcp]"`) stands between their AI assistant and your
 server, and signs each call:
 
 ```bash

@@ -131,7 +131,7 @@ def _text_in_index(rel: str) -> str:
 
 
 def _observe_before_command(session: attr.AttributionSession) -> None:
-    """Before an assistant shell command: whatever changed on disk since the
+    """Before an AI assistant shell command: whatever changed on disk since the
     last snapshot was the human's. Afterwards only the command's own changes
     are credited to the AI."""
     changed = False
@@ -151,7 +151,7 @@ def _observe_before_command(session: attr.AttributionSession) -> None:
 def _record_after_command(
     session: attr.AttributionSession, model: Optional[str], only: Optional[str] = None
 ) -> None:
-    """After an assistant shell command (or a notebook edit): record each file
+    """After an AI assistant shell command (or a notebook edit): record each file
     it changed as an AI edit, against the snapshot taken before it ran, or the
     index copy for a file that was clean then."""
     paths = {only} if only else _changed_paths() | set(session._files)
@@ -173,7 +173,7 @@ def cmd_attr_hook(args) -> int:
     NotebookEdit change files without naming the lines, so PreToolUse on Bash
     takes a snapshot first, and PostToolUse records what the command changed.
     Never fails the tool call: on any problem it says so on stderr and exits 0
-    so the assistant is not disrupted.
+    so the AI assistant is not disrupted.
     """
     try:
         event = json.load(sys.stdin)
@@ -217,7 +217,7 @@ def cmd_attr_hook(args) -> int:
         session = _open_session(args.session, model)
         session.record_edit(rel, after, before, model=model)
     except Exception as e:
-        # Never break the assistant, but never fail silently either.
+        # Never break the AI assistant, but never fail silently either.
         print(f"vouch attribute hook: not recorded: {e}", file=sys.stderr)
         return 0
     return 0

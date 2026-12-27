@@ -3,7 +3,7 @@
 A live, agentic helper for the Vouch Protocol website (and mobile app)
 that dogfoods Vouch: every action it takes on behalf of the user is
 emitted as a signed Vouch credential, visible in real time. Visitors
-get a Q&A assistant; they also get a working demo of what Vouch
+get a Q&A AI assistant; they also get a working demo of what Vouch
 credentials look like in flight.
 
 ## What it does

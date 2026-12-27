@@ -221,7 +221,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--after-file AFTER_FILE`: Use it when the new text is already in a file, which is the usual case for a large edit.
 - `--before BEFORE`: Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed.
 - `--before-file BEFORE_FILE`: Use it when the old text is in a file, for example a copy you saved before the AI tool ran.
-- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your coding assistant reports. It shows up when you ask who wrote a line.
+- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your coding AI assistant reports. It shows up when you ask who wrote a line.
 - `--session SESSION`: Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute hook
@@ -263,12 +263,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.
 - `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says.
-- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name.
-- `--policy FILE`: Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
+- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your AI assistant shows its tools under this name.
+- `--policy FILE`: Use it when the AI assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
 - `--cert FILE`: Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes.
 - `--cert-key FILE`: Use it with --cert when the key is in a file of its own.
 - `--ca FILE`: Use it when the server's certificate comes from your company's own authority. Only that authority then counts.
-- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your assistant, as it does in a terminal.
+- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your AI assistant, as it does in a terminal.
 
 ## vouch run
 

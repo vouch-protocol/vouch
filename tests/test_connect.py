@@ -3627,7 +3627,7 @@ def test_no_secret_of_the_command_is_told_to_the_model(place):
 
     words = ("--", "env", "API_KEY=sk-live-1", *place.command[1:])
     wrong, why = talk(work, "--target", "files", *words)
-    assert wrong and "sk-live" not in why and "command this assistant starts" in why
+    assert wrong and "sk-live" not in why and "command this AI assistant starts" in why
     assert saved_where({"url": "https://a.example/mcp?key=sk-1"}) == "https://a.example/mcp?..."
 
 

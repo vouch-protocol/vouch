@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Support',
   description:
-    'How to get help with Vouch Protocol: the Vouch Assistant chat, the FAQ and guides for self-serve answers, GitHub Issues for bugs, Discord for community discussion, and the public-credentials mailing list for specification questions.',
+    'How to get help with Vouch Protocol: the Vouch Protocol AI Assistant chat, the FAQ and guides for self-serve answers, GitHub Issues for bugs, Discord for community discussion, and the public-credentials mailing list for specification questions.',
 };
 
 type Channel = {
@@ -15,12 +15,12 @@ type Channel = {
   secondary?: { label: string; href: string };
 };
 
-// Start here: the three self-serve surfaces, Assistant first.
+// Start here: the three self-serve surfaces, AI assistant first.
 const PRIMARY: Channel[] = [
   {
     eyebrow: 'For quick answers',
-    title: 'Vouch Assistant',
-    body: 'A retrieval-grounded assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
+    title: 'Vouch Protocol AI Assistant',
+    body: 'A retrieval-grounded AI assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
     cta: { label: 'Open the chat', href: '/ask/' },
     secondary: { label: 'ask@vouch-protocol.com', href: 'mailto:ask@vouch-protocol.com' },
   },
@@ -121,7 +121,7 @@ export default function SupportPage() {
             How to get help.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
-            Start with the Assistant, the FAQ, or the guides. They answer most questions in seconds.
+            Start with the AI assistant, the FAQ, or the guides. They answer most questions in seconds.
             For everything else there is the issue tracker, Discord, and the specification mailing list.
           </p>
         </div>
@@ -196,7 +196,7 @@ export default function SupportPage() {
         </div>
       </section>
 
-      {/* AI-tool packages: same answers inside the visitor's own assistant */}
+      {/* AI-tool packages: same answers inside the visitor's own AI assistant */}
       <section className="border-b border-rule">
         <div className="container-wide py-16">
           <div className="section-heading mb-6">

@@ -30,8 +30,8 @@ export default function PrivacyPage() {
                     </p>
                     <ul>
                         <li><strong>The website itself</strong> (static pages): uses Google Analytics and Cloudflare Web Analytics to measure visits. Google Analytics sets cookies in your browser. Cloudflare Web Analytics does not. Details are just below this list.</li>
-                        <li><strong>The Vouch Assistant chat</strong> (the panel at <code>/ask</code> and the floating widget): logs as described below.</li>
-                        <li><strong>The email assistant</strong> (replies to <code>ask@vouch-protocol.com</code>): processes your message via Gemini and replies via Resend.</li>
+                        <li><strong>The Vouch Protocol AI Assistant chat</strong> (the panel at <code>/ask</code> and the floating widget): logs as described below.</li>
+                        <li><strong>The AI email assistant</strong> (replies to <code>ask@vouch-protocol.com</code>): processes your message via Gemini and replies via Resend.</li>
                     </ul>
                     <p>
                         Google Analytics loads on every page of the website. It sets two first-party cookies
@@ -58,12 +58,12 @@ export default function PrivacyPage() {
                     </p>
                 </Section>
 
-                <Section title="What the chat assistant logs">
+                <Section title="What the AI chat assistant logs">
                     <p>
-                        Every conversation with the chat assistant is logged. Each row contains:
+                        Every conversation with the AI chat assistant is logged. Each row contains:
                     </p>
                     <ul>
-                        <li>Your question text and the assistant&apos;s reply text</li>
+                        <li>Your question text and the AI assistant&apos;s reply text</li>
                         <li>A timestamp (UTC, second precision)</li>
                         <li>The retrieval sources we used to answer</li>
                         <li>Your IP address, <strong>truncated to /24 (IPv4) or /48 (IPv6)</strong>, so we keep coarse geography but lose the last octet that identifies an individual subscriber</li>
@@ -80,14 +80,14 @@ export default function PrivacyPage() {
                 <Section title="Why we log it">
                     <p>
                         The single purpose is <strong>quality improvement</strong>: finding questions we answer
-                        poorly, mis-cited sources, prompts that confuse the assistant. The IP-truncation + country
+                        poorly, mis-cited sources, prompts that confuse the AI assistant. The IP-truncation + country
                         code lets us tell <em>roughly</em> where confusion originates (a regulated industry in
                         country X, a developer community in country Y) without identifying individuals. We do not
                         sell this data, share it with third parties, or use it for advertising. We do not have ads.
                     </p>
                 </Section>
 
-                <Section title="What the email assistant logs">
+                <Section title="What the AI email assistant logs">
                     <p>
                         Email replies to <code>ask@vouch-protocol.com</code> go through Cloudflare Email Routing &rarr;
                         a Cloudflare Worker &rarr; Gemini &rarr; Resend. The Worker keeps minimal logs: the inbound
@@ -106,7 +106,7 @@ export default function PrivacyPage() {
                         <li><strong>Google (Gemini API)</strong>: processes your question to generate a reply. Subject to <a className="text-burgundy" href="https://ai.google.dev/gemini-api/terms">Gemini API terms</a>. We use the free tier; queries may be used by Google to improve their models per Google&apos;s policy.</li>
                         <li><strong>Google (Analytics)</strong>: measures visits to the website, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://policies.google.com/privacy">Google&apos;s privacy policy</a>. Google explains how it uses data from sites that use its services at <a className="text-burgundy" href="https://policies.google.com/technologies/partner-sites">policies.google.com/technologies/partner-sites</a>.</li>
                         <li><strong>Cloudflare</strong>: routes traffic, runs the email worker, terminates TLS, and measures page views and loading speed through Web Analytics, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://www.cloudflare.com/privacypolicy/">Cloudflare&apos;s privacy policy</a>.</li>
-                        <li><strong>Fly.io</strong>: hosts the chat assistant backend in Mumbai. Standard Fly data-handling.</li>
+                        <li><strong>Fly.io</strong>: hosts the AI chat assistant backend in Mumbai. Standard Fly data-handling.</li>
                         <li><strong>Resend</strong>: sends email replies. Subject to <a className="text-burgundy" href="https://resend.com/legal/privacy-policy">Resend privacy policy</a>.</li>
                         <li><strong>GitHub Pages</strong>: serves the static parts of this website.</li>
                     </ul>
@@ -114,7 +114,7 @@ export default function PrivacyPage() {
 
                 <Section title="How long we keep things">
                     <ul>
-                        <li>Chat interaction logs: indefinitely while we are actively maintaining the assistant; we will purge logs older than 24 months on a rolling basis once the protocol stabilises</li>
+                        <li>Chat interaction logs: indefinitely while we are actively maintaining the AI assistant; we will purge logs older than 24 months on a rolling basis once the protocol stabilises</li>
                         <li>Email worker logs: 30 days, then Cloudflare expires them</li>
                         <li>Vouch credentials we publish at <code>vch.sh/&lt;id&gt;</code>: as long as you (the creator) request, up to the free-tier expiry (1 year) or indefinitely for Pro-tier credentials</li>
                     </ul>

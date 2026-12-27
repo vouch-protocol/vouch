@@ -126,7 +126,7 @@ export const PARTS: Part[] = [
   },
   {
     name: 'vouch connect',
-    job: 'Sits between an AI assistant and a protected MCP server. It signs each call on its way out.',
+    job: 'Sits between an AI assistant and a protected MCP server (such as one for your files or GitHub). It signs each call on its way out.',
     who: 'Agent\'s side',
     href: '/concepts/connect/',
   },
@@ -1498,27 +1498,27 @@ Next, put the same guard in front of an MCP server: [a protected MCP server](/he
     id: 'connect',
     title: 'vouch connect',
     question: 'How does my AI assistant sign its calls, without ever seeing a credential?',
-    line: 'One command between your assistant and a protected server. It signs each call on its way out.',
+    line: 'One command between your AI assistant (such as Claude Code or Codex) and a protected MCP server (such as one for your files or GitHub). It signs each call on its way out.',
     intro:
-      'With `vouch connect`. It sits between your assistant and a protected MCP server. The assistant talks to it like any MCP server. It signs each call on its way out, under your grant. The assistant never handles a credential.',
+      'With `vouch connect`. It sits between your AI assistant and a protected MCP server. The AI assistant talks to it like any MCP server. It signs each call on its way out, under your grant. The AI assistant never handles a credential.',
     flow: [
       { lane: 'owner', text: 'The server\'s owner gives you a grant, such as "read customer 42".', sends: 'grant' },
       { lane: 'agent', text: 'You connect once: `vouch connect <server> --save`. You see what each tool acts on.', then: 'later' },
-      { lane: 'agent', text: 'Your assistant calls a tool, like any MCP tool.', sends: 'tool call (no credential)' },
-      { lane: 'agent', text: '`vouch connect` checks your grant covers the call, then signs it.', sends: 'signed call (works once)', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'], noNote: 'The call is never sent. The assistant is told why.' },
+      { lane: 'agent', text: 'Your AI assistant calls a tool, like any MCP tool.', sends: 'tool call (no credential)' },
+      { lane: 'agent', text: '`vouch connect` checks your grant covers the call, then signs it.', sends: 'signed call (works once)', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'], noNote: 'The call is never sent. The AI assistant is told why.' },
       { lane: 'server', text: 'The server\'s guard checks the call, and the tool runs.' },
     ],
     body: `
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## What happens at each call
 
-The assistant calls a tool. \`vouch connect\` signs that one call, under your grant, for what you saw when you connected. The credential is short-lived and works once. The server checks it and runs the tool.
+The AI assistant calls a tool. \`vouch connect\` signs that one call, under your grant, for what you saw when you connected. The credential is short-lived and works once. The server checks it and runs the tool.
 
 The full walk-through, with certificates, proxies and your own rules, is in the [help guide](/help/#connect-an-assistant).
 
@@ -1526,7 +1526,7 @@ On the newest MCP, a server can answer a call with a question, and the call goes
 
 ## From your own code, in one line
 
-Your own program can do the same, with no assistant in between (new in the next release, in every SDK):
+Your own program can do the same, with no AI assistant in between (new in the next release, in every SDK):
 
 \`\`\`python
 answer = await agent.call(session, "read_customer", customer_id="42", target="customers")
@@ -1538,7 +1538,7 @@ Every SDK has it: \`call\` in TypeScript, Rust, C++, Java and Swift, \`Call\` in
 
 ## The attack
 
-A web page tells the assistant to delete customer 42. Your grant covers reading only. So \`vouch connect\` never signs the delete, and it is never sent.
+A web page tells the AI assistant to delete customer 42. Your grant covers reading only. So \`vouch connect\` never signs the delete, and it is never sent.
 
 ## An everyday picture
 
@@ -1549,19 +1549,19 @@ A company post room. You hand in a letter, and they stamp it with the company se
 The server says what each tool acts on. You see it once, when you connect. It is saved in \`~/.vouch/connections\`. Your calls are signed for what you saw, whatever the server says later. Your key and its passphrase are not in that file.
 `,
     related: [
-      { label: 'Help: connect an assistant', href: '/help/#connect-an-assistant' },
+      { label: 'Help: connect an AI assistant', href: '/help/#connect-an-assistant' },
       { label: 'Help: a protected MCP server', href: '/help/#protected-mcp-server' },
     ],
     card: {
-      job: 'It sits between your AI assistant and a protected MCP server, and signs each tool call on its way out. The assistant never handles a credential.',
-      who: 'The agent\'s side: the person who uses the assistant. They run it once to connect, and the assistant starts it from then on.',
+      job: 'It sits between your AI assistant and a protected MCP server (such as one for your files or GitHub), and signs each tool call on its way out. The AI assistant never handles a credential.',
+      who: 'The agent\'s side: the person who uses the AI assistant. They run it once to connect, and the AI assistant starts it from then on.',
       questions: [
         { ask: 'Is there an identity to sign with?', no: ['Error: no identity is saved: run `vouch init`'] },
         { ask: 'Is the address safe to send a call to?', no: ['Error: the address must start with https:// (http:// is for this computer only), ...'] },
         { ask: 'Does your grant cover this call?', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'] },
       ],
       questionsNote: `
-When the answer is no, the call is never sent. The assistant is told why, so it can tell you. When every answer is yes, the server's guard still asks its own questions.
+When the answer is no, the call is never sent. The AI assistant is told why, so it can tell you. When every answer is yes, the server's guard still asks its own questions.
 `,
       notDo: [
         'It does not decide what is allowed. The server\'s guard still checks every call.',
@@ -1570,7 +1570,7 @@ When the answer is no, the call is never sent. The assistant is told why, so it 
         'It does not log you in to a server that wants a password or OAuth.',
       ],
       example: `
-You need three small files: a protected server, an owner who gives you a grant, and a stand-in for your assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 4.4.1.
+You need three small files: a protected MCP server (here, one with customer tools), an owner who gives you a grant, and a stand-in for your AI assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 4.4.1.
 
 \`server.py\`, a protected MCP server with two tools:
 
@@ -1614,7 +1614,7 @@ subprocess.run(["vouch", "policy", "init", "--root", owner.did, "--target", "cus
                 "--action", "read_customer,delete_customer", "--resource", "customers"], check=True)
 \`\`\`
 
-\`assistant.py\`, which starts \`vouch connect\` the way an assistant does and calls both tools. Notice that it holds no credential:
+\`assistant.py\`, which starts \`vouch connect\` the way an AI assistant does and calls both tools. Notice that it holds no credential:
 
 \`\`\`python
 import asyncio
@@ -1625,7 +1625,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def main():
-    # Start "vouch connect customers", as an assistant would. No credential anywhere here.
+    # Start "vouch connect customers", as an AI assistant would. No credential anywhere here.
     connect = StdioServerParameters(command=shutil.which("vouch"), args=["connect", "customers"])
     async with stdio_client(connect) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
@@ -1659,7 +1659,7 @@ Connected to customers (/home/you/demo/.venv/bin/python3 server.py)
    read_customer    signed for customers/{customer_id}  (only what your grant covers)
    delete_customer  signed for customers/{customer_id}  (not in your grant)
    Under the grant /home/you/demo/grant.json. It ends 2026-12-26 07:03 UTC
-Saved as customers. Add it to your assistant:
+Saved as customers. Add it to your AI assistant:
    Codex: codex mcp add customers -- /home/you/demo/.venv/bin/vouch connect customers
    Claude Code: claude mcp add customers --scope user -- /home/you/demo/.venv/bin/vouch connect customers
    Another MCP client: the command /home/you/demo/.venv/bin/vouch with the arguments connect customers
@@ -1681,33 +1681,33 @@ The read was signed and allowed. The delete was never sent, because your grant c
     question: 'How can an AI assistant sign and check credentials, without holding the key?',
     line: 'An MCP server on the agent\'s side. It signs only what its own policy allows.',
     intro:
-      'Add the MCP signer to your assistant. It is an MCP server that holds the key in its own process. It gives the assistant tools such as sign, verify and delegate. The model sees the answers, never the key.',
+      'Add the MCP signer to your AI assistant. It is an MCP server that holds the key in its own process. It gives the AI assistant tools such as sign, verify and delegate. The model sees the answers, never the key.',
     flow: [
       { lane: 'agent', text: 'You write what it may sign: `vouch policy init ~/.vouch/policy.json --signer --action ACTION`.', then: 'later' },
-      { lane: 'agent', text: 'The assistant calls the signer\'s `sign` tool.', sends: 'what to sign' },
+      { lane: 'agent', text: 'The AI assistant calls the signer\'s `sign` tool.', sends: 'what to sign' },
       { lane: 'agent', text: 'The MCP signer checks its own policy, then signs with the key it holds.', sends: 'credential', no: ['no matching rule'], noNote: 'The answer carries a `fix`: the command a person runs to allow it.' },
-      { lane: 'agent', text: 'The assistant sends its call with the credential.', sends: 'credential, with the call' },
+      { lane: 'agent', text: 'The AI assistant sends its call with the credential.', sends: 'credential, with the call' },
       { lane: 'server', text: 'The server\'s guard checks the call.' },
     ],
     body: `
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## Its tools
 
 \`sign\` and \`verify\` for credentials, \`delegate\` to give a helper part of its permission, \`check_revocation\`, \`create_session\` for heartbeats, \`scan\` to find leaked keys, \`decode_did\`, \`get_identity\` and \`check_action\`, and more.
 
-## Adding it to an assistant
+## Adding it to an AI assistant
 
-\`vouch policy init --signer\` writes the policy, then prints the line for your assistant. For Claude Code it is \`claude mcp add vouch --scope user -- vouch mcp-signer\`. For Codex it is \`codex mcp add vouch -- vouch mcp-signer\`. Each comes with the full path of \`vouch\` filled in.
+\`vouch policy init --signer\` writes the policy, then prints the line for your AI assistant. For Claude Code it is \`claude mcp add vouch --scope user -- vouch mcp-signer\`. For Codex it is \`codex mcp add vouch -- vouch mcp-signer\`. Each comes with the full path of \`vouch\` filled in.
 
 ## The attack
 
-A web page tells the assistant to get a signature for "delete customer 42". The signer's policy allows reading only. The answer is a refusal, with a fix that only a person can apply: change the policy, and start the signer again.
+A web page tells the AI assistant to get a signature for "delete customer 42". The signer's policy allows reading only. The answer is a refusal, with a fix that only a person can apply: change the policy, and start the signer again.
 
 ## A project folder can't widen it
 
@@ -1715,11 +1715,11 @@ The signer reads its policy from \`~/.vouch/policy.json\`, or the file \`VOUCH_P
 `,
     related: [
       { label: 'Help: integrations and the MCP signer', href: '/help/#integrations' },
-      { label: 'Help: connect an assistant', href: '/help/#connect-an-assistant' },
+      { label: 'Help: connect an AI assistant', href: '/help/#connect-an-assistant' },
     ],
     card: {
       job: 'An MCP server on the agent\'s side. It gives an AI assistant tools to sign and check credentials, while the key stays in its own process.',
-      who: 'The agent\'s side: the person who runs the assistant adds it, like any MCP server.',
+      who: 'The agent\'s side: the person who runs the AI assistant adds it, like any MCP server.',
       questions: [
         { ask: 'Is there a policy saying what it may sign?', no: ['the MCP server cannot start: it reads what it may sign from ~/.vouch/policy.json, and there is no such file. ...'] },
         { ask: 'Does that policy allow this action, on this target and thing?', no: ['{"error":"refused","reason":"no matching rule", ... "fix": ...}'] },
@@ -1732,7 +1732,7 @@ A refusal carries a \`fix\`: the exact command the owner runs to allow it. The m
         'It does not check calls at a server. That is the guard\'s job.',
         'It does not sign whatever the model asks. Only what its own policy allows.',
         'It does not show the key to the model. The model sees only what the tools answer.',
-        'It does not sign calls by itself. The assistant has to call its `sign` tool. To sign every call without asking, use [vouch connect](/concepts/connect/).',
+        'It does not sign calls by itself. The AI assistant has to call its `sign` tool. To sign every call without asking, use [vouch connect](/concepts/connect/).',
       ],
       example: `
 Install it, make an identity and start it once, to see what it needs. It was tested on release 4.4.1.
@@ -1753,7 +1753,7 @@ Follow the hint, and allow it to sign reads of customers on the server named \`c
 vouch policy init ~/.vouch/policy.json --signer --action read --target crm --resource customers
 \`\`\`
 
-Now save this as \`client.py\`. It starts the signer the way an assistant does and asks for two signatures:
+Now save this as \`client.py\`. It starts the signer the way an AI assistant does and asks for two signatures:
 
 \`\`\`python
 import asyncio
@@ -1813,8 +1813,8 @@ sign delete: refused, no matching rule. Fix: the policy (/home/you/.vouch/policy
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## What it answers

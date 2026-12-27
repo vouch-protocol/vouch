@@ -529,20 +529,20 @@ If a grant or a list is refused over its signatures, the guard's log says which 
   - Another agent in the same program does not use it, and the log says so once.
   - The sidecar and the MCP signer tell you when they start if the grant has ended or is for another agent.
 
-**Use a protected server from Codex, Claude Code and other assistants**
+**Use a protected MCP server from Codex, Claude Code and other AI assistants**
 
-- Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
+- Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, for a protected MCP server (such as one for your files or GitHub), and add the line it prints to your AI assistant. Every tool call is then signed on its way to the server. The AI assistant sees ordinary tools and never touches a credential.
   - It shows you what each tool's calls will be signed for, marks what your grant does not cover, and says when your grant ends.
-  - A call that cannot be signed is not sent, and the assistant is told why.
+  - A call that cannot be signed is not sent, and the AI assistant is told why.
   - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
   - If the server fills in another value than the one you saw, such as another amount, a call that leaves it out is not signed.
-  - When the connection to a server breaks during a call, the assistant gets the answer if the server still has it, or an error that says whether the call may have run.
-  - When a server at a web address is started again, the next call goes on. You do not restart the assistant. If the server had just asked you something, that question is closed, and your answer to it never counts for another one.
+  - When the connection to a server breaks during a call, the AI assistant gets the answer if the server still has it, or an error that says whether the call may have run.
+  - When a server at a web address is started again, the next call goes on. You do not restart the AI assistant. If the server had just asked you something, that question is closed, and your answer to it never counts for another one.
   - It tells you when the server does not say that it checks signatures.
   - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
   - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
   - Behind a company proxy, the line it prints carries your proxy settings along. A setting with a password in it is only named.
-- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it and run it. The assistant can then sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
+- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it and run it. The AI assistant can then sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
 - The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
 
 **Stop an agent, or take a grant back**
@@ -695,7 +695,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 **Stopped agents and grants you took back**
 
 - When you sign a status list again and put it on your web server, a Python guard uses it at the next call that needs a newer one. On 4.3.0 it could go on saying no for up to five minutes.
-- An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
+- An AI assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
 - Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
 - A grant that was stopped stays stopped when its issuer signs the same grant again.
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
@@ -786,10 +786,10 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 ### Added
 
 - Every `vouch` command-line flag has a note on when to use it, with a real case. The notes show on the command-line reference page and in the knowledge base (`cli-flags.md`).
-- Versions and upgrades: the FAQ, the Help guides, the Support page and the assistants explain what each of the three version numbers means and how to pin.
+- Versions and upgrades: the FAQ, the Help guides, the Support page and the AI assistants explain what each of the three version numbers means and how to pin.
 - A step-by-step guide to the Pacing Profile (`docs/guides/pacing-profile-guide.md`) with a walkthrough script that runs every check (`examples/pacing/pacing_walkthrough.py`).
 - A draft mapping to India's Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (`docs/compliance/dpdpa.md`), first on the compliance page.
-- Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car assistant, each with a script that runs (`examples/autonomous_vehicles/`).
+- Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car AI assistant, each with a script that runs (`examples/autonomous_vehicles/`).
 
 ### Security-relevant behaviour
 
@@ -2263,7 +2263,7 @@ Disclosed as PAD-095 through PAD-102. Cross-language ports follow.
 #### Claude Code integration for per-region attribution (PAD-061)
 
 The editor wiring and demo for `vouch attribute`: a PostToolUse hook
-(`vouch/integrations/claude-code/`) that records the assistant's Edit, Write,
+(`vouch/integrations/claude-code/`) that records the AI assistant's Edit, Write,
 and MultiEdit operations automatically, plus the `who_wrote_this` runnable
 example. The attribution engine itself shipped earlier; this release adds the
 Claude Code integration and the example on top of it.

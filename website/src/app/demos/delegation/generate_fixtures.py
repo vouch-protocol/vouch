@@ -99,7 +99,7 @@ sub_grant = assistant.sign(
     valid_seconds=3600,
 )
 # The sub-agent is handed the grant chain: a list of grants, root first. The
-# assistant's grant is bare and names Alice's grant by a digest.
+# AI assistant's grant is bare and names Alice's grant by a digest.
 grants = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
@@ -184,7 +184,7 @@ for case_id, label, extra, act in (
     wide = regrant(extra)
     refusal = try_sign(sub_agent, wide, grants)
     # A grant the sub-agent signs itself, skipping the signer's checks. It is
-    # bare and names the assistant's grant by its digest, like any sub-grant.
+    # bare and names the AI assistant's grant by its digest, like any sub-grant.
     wide_grant = vc.build_vouch_credential(
         issuer_did=sub_agent.did,
         intent=wide,
@@ -213,11 +213,11 @@ for case_id, label, extra, act in (
     )
     add(case_id, label, grandchild, "DENIED", leaf, refusal=refusal)
 
-# f) a valid credential; the page edits the assistant's grant (the last grant in
+# f) a valid credential; the page edits the AI assistant's grant (the last grant in
 # the chain) after the fact.
 add(
     "f",
-    "The assistant's grant is edited after it was signed",
+    "The AI assistant's grant is edited after it was signed",
     sub_agent,
     "DENIED",
     sub_agent_leaf({}),
@@ -262,7 +262,7 @@ add(
     "g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED", forged_leaf
 )
 
-# h) the assistant's grant is valid and signed, but it was made under a second,
+# h) the AI assistant's grant is valid and signed, but it was made under a second,
 # separate grant from Alice, so its digest names that grant and not the one above
 # it in this chain. Every signature, window and scope checks out; only the
 # binding to the grant above fails.
@@ -305,9 +305,9 @@ add(
     refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
 )
 
-# i) the sub-agent hands the authority back to the assistant, which already
+# i) the sub-agent hands the authority back to the AI assistant, which already
 # holds it higher up the chain. Every signature and scope checks out; the chain
-# visits the assistant twice, so it is refused as delegation_cycle.
+# visits the AI assistant twice, so it is refused as delegation_cycle.
 back = regrant({"delegatee": assistant.did})
 back_refusal = try_sign(sub_agent, back, grants)
 back_grant = vc.build_vouch_credential(
@@ -333,7 +333,7 @@ back_link = {
 }
 add(
     "i",
-    "The sub-agent hands the grant back to the assistant",
+    "The sub-agent hands the grant back to the AI assistant",
     assistant,
     "DENIED",
     hand_built(assistant, read, list(chain) + [back_link]),

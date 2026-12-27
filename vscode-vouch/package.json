@@ -1,7 +1,7 @@
 {
   "name": "vouch-vscode",
   "displayName": "Vouch Protocol",
-  "description": "Sign AI agent actions with verifiable credentials. Local-first quickstarts, identity scaffolding, and a one-click link to the Vouch Assistant - without leaving VS Code.",
+  "description": "Sign AI agent actions with verifiable credentials. Local-first quickstarts, identity scaffolding, and a one-click link to the Vouch Protocol AI Assistant - without leaving VS Code.",
   "version": "0.1.0",
   "publisher": "vouch-protocol",
   "license": "Apache-2.0",
@@ -58,7 +58,7 @@
       },
       {
         "command": "vouch.openAskAssistant",
-        "title": "Vouch: Ask the assistant",
+        "title": "Vouch: Ask the AI Assistant",
         "category": "Vouch"
       }
     ],
@@ -91,7 +91,7 @@
         "vouch.assistant.url": {
           "type": "string",
           "default": "https://vouch-protocol.org/ask",
-          "description": "URL the 'Ask the assistant' command opens."
+          "description": "URL the 'Ask the AI Assistant' command opens."
         }
       }
     }

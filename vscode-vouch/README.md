@@ -2,7 +2,7 @@
 
 Sign AI agent actions with verifiable credentials. The Vouch Protocol extension
 puts a local-first sign + verify quickstart, an identity scaffolder, and a
-one-click link to the Vouch Assistant inside VS Code, so a developer building
+one-click link to the Vouch Protocol AI Assistant inside VS Code, so a developer building
 an AI agent never has to leave the editor to figure out the Vouch story.
 
 ## Features
@@ -34,9 +34,9 @@ the terminal so you can publish it at
 
 Requires the `vouch` CLI installed (`pip install vouch-protocol`).
 
-### 3. One-click access to the Vouch Assistant
+### 3. One-click access to the Vouch Protocol AI Assistant
 
-Ctrl/Cmd-Shift-P → **Vouch: Ask the assistant**. Opens
+Ctrl/Cmd-Shift-P → **Vouch: Ask the AI Assistant**. Opens
 [`vouch-protocol.org/ask`](https://vouch-protocol.org/ask) in your default
 browser. Retrieval-grounded answers about the spec, the SDKs, conformance
 levels, and compliance mappings. Every reply is itself Vouch-signed.
@@ -52,7 +52,7 @@ command group in the command palette. Disable via
 | Setting | Default | Description |
 |---|---|---|
 | `vouch.statusBar.enabled` | `true` | Show the Vouch status-bar shortcut. |
-| `vouch.assistant.url` | `https://vouch-protocol.org/ask` | URL for **Ask the assistant**. |
+| `vouch.assistant.url` | `https://vouch-protocol.org/ask` | URL for **Ask the AI Assistant**. |
 
 ## Requirements
 

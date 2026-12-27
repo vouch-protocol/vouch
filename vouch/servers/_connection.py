@@ -224,7 +224,7 @@ def _held(name: str) -> Dict[str, Any]:
 
 def _free_name(target: str) -> str:
     """A name for a server with this target that none has yet: letters,
-    digits, ``-`` and ``_``, as the assistants take them."""
+    digits, ``-`` and ``_``, as the AI assistants take them."""
     plain = re.sub(r"[^A-Za-z0-9_-]+", "-", target).strip("-_")[:40].strip("-_") or "server"
     name, number = plain, 1
     while os.path.lexists(file_of(name)):

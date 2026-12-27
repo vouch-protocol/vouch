@@ -6589,10 +6589,10 @@
       ]
     },
     {
-      "id": "cl-171-the-assistant-sees-ordinary-tools-and-never-touch",
+      "id": "cl-171-the-ai-assistant-sees-ordinary-tools-and-never-touch",
       "source": "CHANGELOG.md",
       "line": 534,
-      "text": "The assistant sees ordinary tools and never touches a credential.",
+      "text": "The AI assistant sees ordinary tools and never touches a credential.",
       "tests": [
         "tests/test_connect.py::test_an_assistants_calls_are_signed_and_it_is_told_nothing_of_it",
         "tests/test_connect.py::test_every_hint_a_guard_writes_is_taken_out"
@@ -7035,10 +7035,10 @@
       ]
     },
     {
-      "id": "cl-44-an-assistant-can-now-ask-whether-a-grant-or",
+      "id": "cl-44-an-ai-assistant-can-now-ask-whether-a-grant-or",
       "source": "CHANGELOG.md",
       "line": 698,
-      "text": "An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool.",
+      "text": "An AI assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_grant_is_checked_as_a_grant"
       ],

@@ -1162,7 +1162,7 @@ def _tls(connection: Mapping[str, Any]) -> Tuple[Any, Callable[[], None]]:
     def locked() -> str:  # else OpenSSL asks for it where the client's messages come in
         file = key or cert
         raise OSError(
-            f"{file} is locked with a passphrase, and nobody can type one when an assistant "
+            f"{file} is locked with a passphrase, and nobody can type one when an AI assistant "
             f"starts this. Use a copy without one: openssl pkey -in {shlex.quote(file)} -out "
             "agent.key"
         )

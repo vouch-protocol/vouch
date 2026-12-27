@@ -1141,7 +1141,7 @@
     },
     {
       "id": "f",
-      "label": "The assistant's grant is edited after it was signed",
+      "label": "The AI assistant's grant is edited after it was signed",
       "holder": "did:key:z6MktEE3KPfPPRqDd5yPrif13yPHMC6tNhVoMAZeWpUW9Et8",
       "expected": "DENIED",
       "refusal": null,
@@ -1563,7 +1563,7 @@
     },
     {
       "id": "i",
-      "label": "The sub-agent hands the grant back to the assistant",
+      "label": "The sub-agent hands the grant back to the AI assistant",
       "holder": "did:key:z6MknkNpB8Mpv3ZKyZGNzcVqpk2r21xGJmXw2HA79x2eHe6k",
       "expected": "DENIED",
       "refusal": "Delegation refused: the grant hands authority back to 'did:key:z6MknkNpB8Mpv3ZKyZGNzcVqpk2r21xGJmXw2HA79x2eHe6k', who is already in the chain (delegation_cycle)",
