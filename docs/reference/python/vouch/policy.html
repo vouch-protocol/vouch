@@ -490,6 +490,15 @@
             <li>
                     <a class="function" href="#grant_too_long">grant_too_long</a>
             </li>
+            <li>
+                    <a class="function" href="#revoke">revoke</a>
+            </li>
+            <li>
+                    <a class="function" href="#unrevoke">unrevoke</a>
+            </li>
+            <li>
+                    <a class="function" href="#revoked">revoked</a>
+            </li>
     </ul>
 
 
@@ -2557,6 +2566,54 @@ language to the same answers.</p>
 </code></pre>
   </div>
 </blockquote>
+</div>
+
+
+                </section>
+                <section id="revoke">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#revoke"></a>
+    
+            <div class="docstring"><p>Stop an agent, or one grant, at the server of <code>policy</code>, from its next
+call on (new in 4.5.0). See <code><a href="policy/revoking.html#revoke">vouch.policy.revoking.revoke()</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="unrevoke">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">unrevoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#unrevoke"></a>
+    
+            <div class="docstring"><p>Let an agent or a grant in again at the server of <code>policy</code> (new in
+4.5.0). See <code><a href="policy/revoking.html#unrevoke">vouch.policy.revoking.unrevoke()</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="revoked">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoked</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#revoked"></a>
+    
+            <div class="docstring"><p>What the server of <code>policy</code> has revoked (new in 4.5.0). See
+<code><a href="policy/revoking.html#revoked">vouch.policy.revoking.revoked()</a></code>.</p>
 </div>
 
 

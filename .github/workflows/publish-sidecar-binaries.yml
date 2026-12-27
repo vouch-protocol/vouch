@@ -24,6 +24,7 @@ on:
       - "sdks/cpp/include/vouch_core.h"
       - ".github/workflows/publish-sidecar-binaries.yml"
       - ".github/actions/**"
+      - "!**/*.md"
   # On main it checks the same files and fills the build cache pull requests read.
   push:
     branches: [main]

@@ -39,6 +39,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **Stop an agent from code (new in 4.5.0).** Before, only the terminal command `vouch revoke` could stop an agent at your server. Now your own code can too: `guard.revoke("did:key:z6Mk...")` stops that agent from its next call on, and `guard.unrevoke(...)` lets it in again. Pass a grant, or its file as a path (`Path("grant.json")`), to stop only that grant. Text is always read as an agent's DID. `guard.revoked()` shows who is stopped. A script with no guard uses `vouch.policy.revoke(what, policy="vouch-policy.json")`. It changes the same list as `vouch revoke`, and only the server's owner can call it: no agent can reach it. Every SDK has the same three names.
 - **Open the identity `vouch init` saved, from Go, Rust, C++, .NET, Java and Swift.** One call, such as `AgentIdentity.load()`, finds the same identity Python finds. It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several are saved. These SDKs do not read a key kept in the OS keyring.
 - **A new identity can sign post-quantum at once in those languages too,** as in Python. `create()` makes an ML-DSA-44 key with the Ed25519 key, and `save` keeps both.
 - **More of `AgentIdentity` in those languages.** Save an identity, sign with a key held in a key service, state what an action spends, give another agent a permission, check a credential against the root you trust, and check only the shape of a credential.

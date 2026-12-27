@@ -41,8 +41,8 @@ on:
       - 'tests/policy_files/**'
       - 'tests/test_reference.py'
       - 'tests/test_first_run_doc_snippets.py'
-      - 'website/src/app/reference/**'
       - '.github/workflows/reference.yml'
+      - '!**/*.md'
 
 permissions:
   contents: read

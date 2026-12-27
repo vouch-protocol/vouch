@@ -14,6 +14,8 @@ export {
   refusalPayload,
 } from './engine';
 export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, GuardOptions } from './engine';
+export { revoke, unrevoke, revoked } from './revoking';
+export type { RevokeResult, RevokedEntry, RevokeWhat } from './revoking';
 export { GRANT_EPOCH_KEY } from './epochs';
 export type { EpochSource } from './epochs';
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';

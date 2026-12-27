@@ -279,6 +279,15 @@
                                 <a class="function" href="#Guard.describe">describe</a>
                         </li>
                         <li>
+                                <a class="function" href="#Guard.revoke">revoke</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Guard.unrevoke">unrevoke</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Guard.revoked">revoked</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Guard.check">check</a>
                         </li>
                         <li>
@@ -2672,6 +2681,95 @@ live needs nothing.</li>
     <a class="headerlink" href="#Guard.describe"></a>
     
             <div class="docstring"><p>One line for a startup log: target, policy, issuers and chain setting.</p>
+</div>
+
+
+                            </div>
+                            <div id="Guard.revoke" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.revoke"></a>
+    
+            <div class="docstring"><p>Stop an agent, or one grant, at this server, from its next call on
+(new in 4.5.0). The terminal does the same: <code>vouch revoke WHAT</code>.</p>
+
+<p><code>what</code> is the agent's DID (it stops the agent and everything under
+it), or a grant: the object, or its file as a path such as
+<code>Path("grant.json")</code> (it stops that grant and every grant made from
+it). Text is always a DID, never a file. The change goes to this
+server's revoked list, the file next to its policy or the one
+<code>checks.revokedList</code> names. Every guard reads it again for each
+call, in every process.</p>
+
+<p>Status-list slots, which the computer that gave a grant publishes,
+stay with the terminal command <code>vouch revoke</code> on that computer.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>a <code><a href="vouch/policy/revoking.html#RevokeResult">vouch.policy.revoking.RevokeResult</a></code>: what was stopped,
+  the list, whether it changed, the call that undoes it, and what the
+  terminal says.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the policy is in memory and names no list, or the list
+cannot be read or changed. It is left as it was.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Guard.unrevoke" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">unrevoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.unrevoke"></a>
+    
+            <div class="docstring"><p>Let an agent or a grant in again at this server, from its next call
+on (new in 4.5.0): what <code><a href="#Guard.revoke">revoke()</a></code> was given, or the grant's
+digest that <code><a href="#Guard.revoked">revoked()</a></code> shows. The terminal does the same:
+<code>vouch revoke --undo WHAT</code>. Something that is not on the list is no
+error: the result's <code>changed</code> is False.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  as <code><a href="#Guard.revoke">revoke()</a></code>.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Guard.revoked" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoked</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.revoked"></a>
+    
+            <div class="docstring"><p>What this server has revoked, one entry for each agent (<code>did</code>)
+or grant (<code>grant</code>), as <code>vouch revoke</code> lists it (new in 4.5.0).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  as <code><a href="#Guard.revoke">revoke()</a></code>.</li>
+</ul>
 </div>
 
 

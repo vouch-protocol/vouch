@@ -120,3 +120,24 @@ jobs:
             tests/test_flat_delegation_vectors.py tests/test_authority_state_vectors.py \
             tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
             tests/test_vector_runners.py tests/test_runtime_vectors.py
+
+      # A pull request that changes only docs, website or knowledge files skips
+      # the Python jobs in test.yml, so the tests that read those files run here.
+      - name: Is there any code in this change?
+        id: changed
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/scripts/changed.sh \
+            code='!^(docs|website|website-agent|claude-skill|openai-gpt|gemini-gem)/|\.md$'
+
+      - name: Tests that read the docs and website files
+        if: ${{ !cancelled() && steps.changed.outputs.code == 'false' }}
+        run: |
+          for commit in $(jq -r '.[] | select(.commit) | .commit' website/src/app/specs/dated-versions.json); do
+            git fetch --no-tags origin "$commit"
+          done
+          python -m pytest -q tests/test_spec_page_links.py tests/test_report_codes_and_action_tree.py \
+            tests/test_first_run_doc_snippets.py tests/test_refusal_code_tables.py tests/test_reference.py \
+            tests/test_demo_snippets.py tests/test_onboard.py tests/test_policy_builder.py \
+            tests/test_skill_files.py tests/test_gemini_extension.py tests/test_notebook_lessons.py \
+            tests/test_wave2_r4_liveness.py tests/test_wave2_r5_liveness.py

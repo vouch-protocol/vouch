@@ -59,6 +59,9 @@ internal sealed class RevokedList
         }
     }
 
+    /// <summary>Where Guard.Revoke changes the list: the policy's file, or else the list a policy written in code names, at the place this guard reads it.</summary>
+    internal (string? Policy, string? List) Place => _policyFile is not null ? (_policyFile, null) : (null, FilePath);
+
     /// <summary>The list for one call: its text, null when there is none, and the empty text, which refuses the call, when it cannot be read.</summary>
     internal string? ForCall()
     {

@@ -706,6 +706,13 @@ func PolicyRules(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_policy_rules), request)
 }
 
+// RevokedListFile changes or reads a server's revoked list on disk
+// (vouch_revoked_list_file): {"fn": "revoke" | "unrevoke" | "revoked", ...}.
+// It takes the same locks as `vouch revoke`. A refusal is {"error": text}.
+func RevokedListFile(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_revoked_list_file), request)
+}
+
 // GuardRules runs one guard rule (vouch_guard_rules): {"fn": "start" |
 // "reasons" | "toolCall" | "step", ...}. An error means refuse.
 func GuardRules(request any) ([]byte, error) {
