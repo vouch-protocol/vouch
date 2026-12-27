@@ -147,7 +147,8 @@ zone breaches) and asserts whether those stayed inside the declared envelope:</p
 <p>A RobotHeartbeatCredential is an eddsa-jcs-2022 VC carrying the robot DID, a
 session id, the interval index, the declared interval length, and the motion
 digest, signed by the robot's own key. Trust freshness is evaluated by
-<code><a href="#is_live">is_live</a></code>, which requires both a recent heartbeat and an in-envelope digest.</p>
+<code><a href="#is_live">is_live</a></code>, which requires a recent heartbeat and a digest that was checked
+against a scope (scopeChecked true) and stayed in its envelope.</p>
 </div>
 
                 
@@ -516,6 +517,9 @@ declare a cadence of years and stay live.</li>
 <li>Activity: the motion digest covers at least one sample.</li>
 <li>Conformance: the digest is well-formed, reports withinEnvelope true,
 and that flag agrees with a breach count of zero.</li>
+<li>Checked: the digest reports scopeChecked true, so its samples were
+checked against a scope the check could read in full. A digest built
+with no scope, or one that leaves scopeChecked out, is not live.</li>
 </ol>
 </div>
 

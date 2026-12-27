@@ -16,9 +16,9 @@
 <div class="tsd-signature tsd-anchor-link" id="islive"><span class="tsd-kind-call-signature">isLive</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/IsLiveOptions.html" class="tsd-signature-type tsd-kind-interface">IsLiveOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#islive" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>True when a heartbeat shows the robot live at <code>now</code>: a well-formed digest with
-samples and within its envelope, issued no more than <code>graceIntervals</code>
-cadences ago (and not from beyond one cadence in the future). The rule runs
-in the core.</p>
+samples, checked against a scope (scopeChecked true) and within its envelope,
+issued no more than <code>graceIntervals</code> cadences ago (and not from beyond one
+cadence in the future). The rule runs in the core.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
