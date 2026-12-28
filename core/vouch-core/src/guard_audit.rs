@@ -163,6 +163,8 @@ pub fn records_in(path: &str) -> String {
 
 /// The words a guard says when it cannot record. `reason` is why.
 pub fn cannot_record(path: &str, reason: &str) -> String {
+    // The words alone: the error's kind means nothing to the person reading.
+    let reason = reason.strip_prefix("json error: ").unwrap_or(reason);
     format!(
         "Vouch Protocol cannot record decisions in {path} ({reason}). Name a folder it can \
          write with \"audit\": {{\"file\": \"...\"}} in the policy file, or turn recording off \
@@ -695,5 +697,14 @@ mod tests {
         assert_eq!(got["entry"]["resource"].as_str().unwrap().chars().count(), MAX_TEXT + 3);
         assert!(got["entry"].get("actor").is_none());
         assert_eq!(got["entry"]["metadata"]["reason"], "no credential");
+    }
+}
+
+#[cfg(test)]
+mod cannot_record_tests {
+    #[test]
+    fn the_reason_is_its_words_alone() {
+        let said = super::cannot_record("a.jsonl", "json error: permission denied");
+        assert!(said.contains("in a.jsonl (permission denied)."), "{said}");
     }
 }

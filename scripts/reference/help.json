@@ -2155,6 +2155,14 @@
       "help": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
       "area": "core-error"
     },
+    "the call was refused": {
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "area": "core-error"
+    },
+    "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>": {
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "area": "core-error"
+    },
     "threshold signing error": {
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "area": "core-error"

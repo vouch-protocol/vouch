@@ -2205,6 +2205,24 @@ Each link must be the same as, or smaller than, the one above. Here's what that 
 - **Number limits** narrow by name. A \`max*\` limit can only go down, and a \`min*\` limit can only go up. \`policy.maxSpend\` caps the \`amount\` of every action under the grant. \`vouch delegate --max-spend 100\` sets it.
 - **Left out:** a part a link leaves out comes from its parent. A part written as \`null\` is refused.
 
+## "* means nothing special in a grant" {#grant-star}
+
+The full message starts "* means nothing special in a grant: wildcards belong in policy rules". You asked \`delegate\` for a resource with a \`*\` in it, and no grant was made.
+
+In a policy rule, \`reports/*\` is a pattern. In a grant, \`*\` is only a character, so a grant for \`reports/*\` would not cover \`reports/q3\`.
+
+You don't need the star. A grant already covers everything under its resource:
+
+\`\`\`bash
+# Refused
+vouch delegate --to did:web:helper.example.com --action read --resource "reports/**"
+
+# Covers reports/q3 and everything else under reports
+vouch delegate --to did:web:helper.example.com --action read --resource reports
+\`\`\`
+
+To allow less, name the exact resource, such as \`reports/q3\`. If you want a pattern, write it in a policy rule. A resource that is a tool's arguments (a JSON object) keeps a \`*\` in its values as it is.
+
 ## Verify
 
 Tell the verifier where the chain may start. A bare domain means its did:web. A did:webvh root is always the exact DID:
@@ -2846,7 +2864,7 @@ Where the help shows up:
 - **Command line:** one more line after \`Error: ...\`, which reads \`What to do: ...\`. Exit codes are the same.
 - **C, C++, .NET, JVM and Swift:** a \`help\` property.
 
-The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. Reasons, details, error codes, messages and exit codes are the same as before.
+The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. The errors the .NET, Java, Swift and C++ SDKs throw carry one general line instead. Reasons, details, error codes, messages and exit codes are the same as before.
 
 Every reason and its help line is listed in the [refusals reference](/reference/refusals/).
 
