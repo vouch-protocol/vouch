@@ -2991,15 +2991,15 @@ mod tests {
         let d = "A".repeat(43);
         assert_eq!(
             values(&format!(r#"{{"crv":"ED25519","d":"{d}","n":NaN}}"#)),
-            [d.clone()]
+            std::slice::from_ref(&d)
         );
         assert_eq!(
             values(&format!(r#"{{"crv":"Ed25519","d":"x","d":"{d}"}}"#)),
-            [d.clone()]
+            std::slice::from_ref(&d)
         );
         assert!(values(&format!(r#"{{"crv":"Ed25519","d":"{d}",}}"#)).is_empty());
         let inner = format!(r#"{{\"crv\":\"Ed25519\",\"d\":\"{d}\"}}"#);
-        assert_eq!(values(&format!(r#"["{inner}"]"#)), [d.clone()]);
+        assert_eq!(values(&format!(r#"["{inner}"]"#)), std::slice::from_ref(&d));
         let deep = format!(
             "{}{}{}",
             "[".repeat(5000),

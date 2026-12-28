@@ -142,8 +142,7 @@ fn no_std_build_refuses_what_needs_std() {
     assert!(e.to_string().contains("no random source"), "{e}");
 
     let e = vouch_core::status_list::decode_bitstring("uH4sIAAAAAAAA_wMAAAAAAAAAAAA")
-        .err()
-        .expect("no gzip");
+        .expect_err("no gzip");
     assert!(e.to_string().contains("std feature"), "{e}");
     // Writing a status list is plain Rust and works in both builds.
     let bits = vec![0u8; vouch_core::status_list::DEFAULT_BITSTRING_LENGTH / 8];
@@ -152,13 +151,10 @@ fn no_std_build_refuses_what_needs_std() {
 
     let e = vouch_core::did_webvh::LogClock::System
         .now_ns()
-        .err()
-        .expect("no clock");
+        .expect_err("no clock");
     assert!(e.to_string().contains("no system clock"), "{e}");
 
-    let e = vouch_core::robotics_dtn::decay_weight(1, 10.0, "exponential")
-        .err()
-        .expect("no powf");
+    let e = vouch_core::robotics_dtn::decay_weight(1, 10.0, "exponential").expect_err("no powf");
     assert!(e.to_string().contains("std feature"), "{e}");
     // The linear form is plain arithmetic and works in both builds.
     assert_eq!(
@@ -172,6 +168,7 @@ fn no_std_build_refuses_what_needs_std() {
 /// KiB of stack in this debug build; the refusals all run on a 32 KiB one.
 #[test]
 #[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+#[allow(clippy::vec_init_then_push)] // one line for each entry point
 fn no_std_build_refuses_deep_json_on_a_small_stack() {
     use vouch_core::nesting::{self, NO_STD_MAX_NESTING};
     let deep = |n: usize| format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n));

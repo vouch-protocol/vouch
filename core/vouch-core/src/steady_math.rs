@@ -45,8 +45,8 @@ impl Pair {
 
 /// ln 2 to about 33 digits: the nearest double, and the rest.
 const LN2: Pair = Pair {
-    hi: 6.931_471_805_599_452_862e-1,
-    lo: 2.319_046_813_846_299_558e-17,
+    hi: core::f64::consts::LN_2,
+    lo: 2.319_046_813_846_299_6e-17,
 };
 
 /// `a + b` and the exact error of that sum.
@@ -553,7 +553,11 @@ mod tests {
     /// once to a double: (x, y, the bits of x to the power y). The first is
     /// one Windows' C library gets six steps wrong on a new thread.
     const POW_80_DIGITS: &[(f64, f64, u64)] = &[
-        (3.6263032905330346, -13.635209342237196, 0x3e59_4365_1c7d_62af),
+        (
+            3.6263032905330346,
+            -13.635209342237196,
+            0x3e59_4365_1c7d_62af,
+        ),
         (0.5, 0.3, 0x3fe9_fdf8_bcce_533e),
         (1.0001, 10000.0, 0x4005_bec3_4aab_bfd3),
         (7.25, -3.5, 0x3f4f_ef5c_1e6e_ecc8),

@@ -88,7 +88,13 @@ fn open_json(request: &Value) -> Result<Value> {
     let marks: Vec<u64> = head.iter().map(|h| h.count).collect();
 
     let (scan, identity, seen, exists, tail) = match open_existing(&path, false)? {
-        None => (Scan::empty(marks.len()), None, None, false, LastLine::of(b"")),
+        None => (
+            Scan::empty(marks.len()),
+            None,
+            None,
+            false,
+            LastLine::of(b""),
+        ),
         Some(file) => {
             let held = Held::shared(&file)?;
             let meta = file
@@ -2165,7 +2171,10 @@ mod tests {
         // The writer's last line, changed.
         std::fs::write(&path, text.replacen("\"one-2\"", "\"one-Y\"", 1)).unwrap();
         let err = appended(&one, "next", None).unwrap_err().to_string();
-        assert!(err.contains("does not verify") || err.contains("rewritten"), "{err}");
+        assert!(
+            err.contains("does not verify") || err.contains("rewritten"),
+            "{err}"
+        );
         // A file cut short.
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
         std::fs::write(&path, lines[..2].concat()).unwrap();
@@ -2180,7 +2189,10 @@ mod tests {
         let dir = tail_dir("bad");
         let path = dir.join("trail.jsonl");
         let one = appended(&opened(&path), "one", None).unwrap();
-        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
         std::io::Write::write_all(&mut f, b"{\"not\": \"an entry\"}\n").unwrap();
         assert!(appended(&one, "next", None).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

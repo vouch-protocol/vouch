@@ -749,25 +749,28 @@ impl Guard {
     /// Write the decision to the trail, before it goes back. When the policy
     /// requires an entry and it could not be written, the answer is the
     /// refusal, and the line to log for it.
+    #[allow(clippy::result_large_err)]
     fn recorded(&self, call: &Value, decision: Decision) -> Result<Decision, (Decision, String)> {
         let Some(recording) = self.recording.as_ref().filter(|r| r.on || r.required) else {
             return Ok(decision);
         };
-        let request = || json!({
-            "fn": "record",
-            "path": recording.path,
-            "now": protocol_time(self.now()),
-            "policyId": recording.policy_id,
-            "call": call,
-            "decision": {
-                "allowed": decision.allowed,
-                "reason": decision.reason,
-                "code": decision.code,
-                "issuer": decision.issuer,
-                "ruleId": decision.rule_id,
-                "passport": decision.passport,
-            },
-        });
+        let request = || {
+            json!({
+                "fn": "record",
+                "path": recording.path,
+                "now": protocol_time(self.now()),
+                "policyId": recording.policy_id,
+                "call": call,
+                "decision": {
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                    "code": decision.code,
+                    "issuer": decision.issuer,
+                    "ruleId": decision.rule_id,
+                    "passport": decision.passport,
+                },
+            })
+        };
         // A clock or a writer that fails is an entry not written.
         let answer = guarded(|| crate::guard_audit::rules_json(&request()).ok()).flatten();
         let written = answer.as_ref().is_some_and(|a| a["written"] == true);
@@ -1074,7 +1077,9 @@ fn start_recording(
 ) -> Result<Option<Recording>, PolicyError> {
     // The current folder counts only with no policy file. It is unknown
     // when it was removed, and the core then refuses only where it is needed.
-    let folder = std::env::current_dir().ok().map(|f| f.display().to_string());
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|f| f.display().to_string());
     let given = options.audit.as_ref().map_or(Value::Null, Audit::given);
     let answer = crate::guard_audit::rules_json(&json!({
         "fn": "start",

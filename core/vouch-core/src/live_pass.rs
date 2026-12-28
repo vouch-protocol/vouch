@@ -186,14 +186,15 @@ fn trust_of(inputs: &TrustInputs, elapsed: f64) -> f64 {
 /// gets the same bits.
 fn det_exp(x: f64) -> f64 {
     const HALF: [f64; 2] = [0.5, -0.5];
-    const LN2HI: f64 = 6.931_471_803_691_238_164_90e-01; // 0x3fe62e42 fee00000
-    const LN2LO: f64 = 1.908_214_929_270_587_700_02e-10; // 0x3dea39ef 35793c76
-    const INVLN2: f64 = 1.442_695_040_888_963_387_00e+00; // 0x3ff71547 652b82fe
-    const P1: f64 = 1.666_666_666_666_660_190_37e-01; // 0x3FC55555 5555553E
-    const P2: f64 = -2.777_777_777_701_559_338_42e-03; // 0xBF66C16C 16BEBD93
-    const P3: f64 = 6.613_756_321_437_934_361_17e-05; // 0x3F11566A AF25DE2C
-    const P4: f64 = -1.653_390_220_546_525_153_90e-06; // 0xBEBBBD41 C5D26BF1
-    const P5: f64 = 4.138_136_797_057_238_460_39e-08; // 0x3E663769 72BEA4D0
+    const LN2HI: f64 = 6.931_471_803_691_238e-1; // 0x3fe62e42 fee00000
+    const LN2LO: f64 = 1.908_214_929_270_587_7e-10; // 0x3dea39ef 35793c76
+    #[allow(clippy::approx_constant)] // fdlibm's constant, as its bits say
+    const INVLN2: f64 = 1.442_695_040_888_963_4; // 0x3ff71547 652b82fe
+    const P1: f64 = 1.666_666_666_666_660_2e-1; // 0x3FC55555 5555553E
+    const P2: f64 = -2.777_777_777_701_559_3e-3; // 0xBF66C16C 16BEBD93
+    const P3: f64 = 6.613_756_321_437_934e-5; // 0x3F11566A AF25DE2C
+    const P4: f64 = -1.653_390_220_546_525_2e-6; // 0xBEBBBD41 C5D26BF1
+    const P5: f64 = 4.138_136_797_057_238_5e-8; // 0x3E663769 72BEA4D0
     let x1p1023 = f64::from_bits(0x7fe0_0000_0000_0000);
 
     let mut x = x;
@@ -206,10 +207,10 @@ fn det_exp(x: f64) -> f64 {
         if x.is_nan() {
             return x;
         }
-        if x > 709.782_712_893_383_973_096 {
+        if x > 709.782_712_893_384 {
             return x * x1p1023;
         }
-        if x < -745.133_219_101_941_108_42 {
+        if x < -745.133_219_101_941_1 {
             return 0.0;
         }
     }
@@ -1748,41 +1749,18 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::approx_constant)] // fdlibm's constants, as their bits say
     fn det_exp_constants_have_the_fdlibm_bits() {
         // The decimal constants above must round to fdlibm's exact bits.
         let bits = |v: f64| v.to_bits();
-        assert_eq!(
-            bits(6.931_471_803_691_238_164_90e-01),
-            0x3fe6_2e42_fee0_0000
-        );
-        assert_eq!(
-            bits(1.908_214_929_270_587_700_02e-10),
-            0x3dea_39ef_3579_3c76
-        );
-        assert_eq!(
-            bits(1.442_695_040_888_963_387_00e+00),
-            0x3ff7_1547_652b_82fe
-        );
-        assert_eq!(
-            bits(1.666_666_666_666_660_190_37e-01),
-            0x3fc5_5555_5555_553e
-        );
-        assert_eq!(
-            bits(-2.777_777_777_701_559_338_42e-03),
-            0xbf66_c16c_16be_bd93
-        );
-        assert_eq!(
-            bits(6.613_756_321_437_934_361_17e-05),
-            0x3f11_566a_af25_de2c
-        );
-        assert_eq!(
-            bits(-1.653_390_220_546_525_153_90e-06),
-            0xbebb_bd41_c5d2_6bf1
-        );
-        assert_eq!(
-            bits(4.138_136_797_057_238_460_39e-08),
-            0x3e66_3769_72be_a4d0
-        );
+        assert_eq!(bits(6.931_471_803_691_238e-1), 0x3fe6_2e42_fee0_0000);
+        assert_eq!(bits(1.908_214_929_270_587_7e-10), 0x3dea_39ef_3579_3c76);
+        assert_eq!(bits(1.442_695_040_888_963_4), 0x3ff7_1547_652b_82fe);
+        assert_eq!(bits(1.666_666_666_666_660_2e-1), 0x3fc5_5555_5555_553e);
+        assert_eq!(bits(-2.777_777_777_701_559_3e-3), 0xbf66_c16c_16be_bd93);
+        assert_eq!(bits(6.613_756_321_437_934e-5), 0x3f11_566a_af25_de2c);
+        assert_eq!(bits(-1.653_390_220_546_525_2e-6), 0xbebb_bd41_c5d2_6bf1);
+        assert_eq!(bits(4.138_136_797_057_238_5e-8), 0x3e66_3769_72be_a4d0);
     }
 
     #[test]

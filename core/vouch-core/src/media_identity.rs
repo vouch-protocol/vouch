@@ -110,7 +110,7 @@ fn optional_flag(members: &Map<String, Value>, name: &str, otherwise: bool) -> R
     }
 }
 
-fn media_member<'a>(members: &'a Map<String, Value>) -> Result<&'a str> {
+fn media_member(members: &Map<String, Value>) -> Result<&str> {
     match members.get("media") {
         Some(Value::String(m)) if m == "image" || m == "audio" => Ok(m),
         // A wrong value is never echoed: the same request may hold a seed.
@@ -348,10 +348,10 @@ fn is_label(label: &str, base: &str, digit: fn(char) -> bool) -> bool {
 }
 
 /// The assertions of the active manifest whose label passes `keep`.
-fn assertions_where<'a>(
-    active: Option<&'a Map<String, Value>>,
+fn assertions_where(
+    active: Option<&Map<String, Value>>,
     keep: impl Fn(&str) -> bool,
-) -> Vec<&'a Map<String, Value>> {
+) -> Vec<&Map<String, Value>> {
     let Some(Value::Array(all)) = active.and_then(|a| a.get("assertions")) else {
         return Vec::new();
     };
