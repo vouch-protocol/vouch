@@ -111,6 +111,13 @@ type RobotToolsOptions struct {
 	RepeatWindow time.Duration
 	// Clock is the time now (default time.Now).
 	Clock func() time.Time
+	// OnRecord gets each line of the audit trail (without the newline) as it
+	// is written, before the tool runs, to keep the trail in a file or send
+	// it away. When it returns an error (or panics), the line is not kept:
+	// an allowed call is refused and the robot does not move, and a peer
+	// message is refused. It is called while the guard holds its lock, so it
+	// must not call back into the guard.
+	OnRecord func(line string) error
 }
 
 type lastRun struct {
@@ -135,6 +142,7 @@ type RobotTools struct {
 	trust      map[string]any
 	tools      map[string]RobotTool
 	specs      map[string]any
+	declared   []any
 	resource   any
 	statusURLs []string
 	opts       RobotToolsOptions
@@ -142,6 +150,7 @@ type RobotTools struct {
 
 	mu          sync.Mutex
 	ran         *sync.Cond
+	closed      bool
 	generation  uint64
 	cancelled   []string
 	usedActions map[string]bool
@@ -152,10 +161,19 @@ type RobotTools struct {
 	entries     []map[string]any
 }
 
-// rules runs one robot-tools rule of the core and decodes the answer, every
-// number kept as written.
+// rules runs one robot-tools rule of the core that signs nothing and decodes
+// the answer, every number kept as written.
 func rules(req map[string]any) (map[string]any, error) {
-	out, err := core.RobotToolsRules(req)
+	return answerOf(core.RobotToolsRules(req))
+}
+
+// signedRules runs a rule that signs: the member who gets the DID and the
+// seed, which the core package splices in and wipes after the call.
+func signedRules(req map[string]any, who, did string, seed []byte) (map[string]any, error) {
+	return answerOf(core.RobotToolsRulesSigned(req, who, did, seed))
+}
+
+func answerOf(out []byte, err error) (map[string]any, error) {
 	if err != nil {
 		var ce *core.Error
 		if errors.As(err, &ce) {
@@ -180,12 +198,24 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 	if len(robotKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: robotKey must be the robot's Ed25519 private key")
 	}
+	// Copies: what the caller changes later cannot change what the guard checks.
+	grant, trust = copyMap(grant), copyMap(trust)
+	if opts.Approvers != nil {
+		opts.Approvers = copyMap(opts.Approvers)
+	}
+	if opts.StopAuthorities != nil {
+		opts.StopAuthorities = copyMap(opts.StopAuthorities)
+	}
+	if opts.Peers != nil {
+		opts.Peers = copyMap(opts.Peers)
+	}
+	opts.Fleet = append([]string(nil), opts.Fleet...)
 	specs := make([]any, 0, len(tools))
 	for _, t := range tools {
 		if t.Run == nil {
 			return nil, errors.New("vouch: each tool needs a Run function")
 		}
-		specs = append(specs, t.Spec)
+		specs = append(specs, copyMap(t.Spec))
 	}
 	req := map[string]any{
 		"fn":      "start",
@@ -219,6 +249,7 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 	if err != nil {
 		return nil, err
 	}
+	declared, _ := started["declarations"].([]any)
 	rt := &RobotTools{
 		robotDID:    robotDID,
 		seed:        append([]byte(nil), robotKey.Seed()...),
@@ -227,6 +258,7 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 		tools:       map[string]RobotTool{},
 		specs:       map[string]any{},
 		resource:    started["resource"],
+		declared:    declared,
 		opts:        opts,
 		peerStore:   opts.PeerReplayStore,
 		usedActions: map[string]bool{},
@@ -255,6 +287,49 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 // RobotDID is the robot's DID.
 func (rt *RobotTools) RobotDID() string { return rt.robotDID }
 
+// Declarations are the Gemini function declarations for the tools, to give
+// the model ({"functionDeclarations": ...} in a tool): the same JSON the
+// Python and TypeScript guards give. A Go map has no order, so each
+// declaration lists its arguments in name order.
+func (rt *RobotTools) Declarations() []map[string]any {
+	out := make([]map[string]any, 0, len(rt.declared))
+	for _, d := range rt.declared {
+		if m, ok := d.(map[string]any); ok {
+			out = append(out, copyMap(m))
+		}
+	}
+	return out
+}
+
+// Close wipes the guard's copy of the robot's seed. A call still waiting is
+// refused, and calls, peer messages and the signed record then fail. The
+// trail can still be read.
+func (rt *RobotTools) Close() error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.closed = true
+	rt.generation++
+	clear(rt.seed)
+	rt.ran.Broadcast()
+	return nil
+}
+
+var errClosed = errors.New("vouch: this guard is closed")
+
+// signing runs a rule that signs with the robot's seed (check, readPeer and
+// signedRecord).
+func (rt *RobotTools) signing(req map[string]any) (map[string]any, error) {
+	rt.mu.Lock()
+	if rt.closed {
+		rt.mu.Unlock()
+		return nil, errClosed
+	}
+	seed := append([]byte(nil), rt.seed...)
+	rt.mu.Unlock()
+	defer clear(seed)
+	return signedRules(req, "robot", rt.robotDID, seed)
+}
+
 func (rt *RobotTools) nowMs() int64 {
 	now := time.Now()
 	if rt.opts.Clock != nil {
@@ -270,14 +345,21 @@ func utcOffsetMinutes(at time.Time) int {
 	return offset / 60
 }
 
+// base is a request for a rule that signs nothing, with the robot's DID.
 func (rt *RobotTools) base(fn string) map[string]any {
+	req := rt.request(fn)
+	req["robot"] = map[string]any{"did": rt.robotDID}
+	return req
+}
+
+// request is a request with no robot, for signing to add it with the seed.
+func (rt *RobotTools) request(fn string) map[string]any {
 	now := time.Now()
 	if rt.opts.Clock != nil {
 		now = rt.opts.Clock()
 	}
 	return map[string]any{
 		"fn":               fn,
-		"robot":            map[string]any{"did": rt.robotDID, "seed": base64.StdEncoding.EncodeToString(rt.seed)},
 		"grant":            rt.grant,
 		"trust":            rt.trust,
 		"nowMs":            now.UnixMilli(),
@@ -376,14 +458,28 @@ func plainJSON(v any) any {
 			out[k] = plainJSON(e)
 		}
 		return out
+	case nil, string, bool:
+		return v
 	}
-	return v
+	// Any other type (a struct, a map of floats, a number type) goes through
+	// JSON, so the guard keeps a copy of its own. One that is not JSON is null.
+	b, err := core.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var out any
+	if dec.Decode(&out) != nil {
+		return nil
+	}
+	return plainJSON(out)
 }
 
 // check runs the standing checks on a call (again, after a wait, with what
 // the first check found).
 func (rt *RobotTools) check(name string, args any, cid string, earlier map[string]any) (map[string]any, error) {
-	req := rt.base("check")
+	req := rt.request("check")
 	req["name"] = name
 	if spec, ok := rt.specs[name]; ok {
 		req["tool"] = spec
@@ -455,7 +551,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 			req["world"] = earlier["world"]
 		}
 	}
-	answer, err := rules(req)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +565,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 		}
 		req["signed"] = answer["signed"]
 		req["callId"] = answer["callId"]
-		return rules(req)
+		return rt.signing(req)
 	}
 	return answer, nil
 }
@@ -516,6 +612,12 @@ func (rt *RobotTools) recordLocked(decision any, checked map[string]any, peer ma
 		return err
 	}
 	line, _ := answer["line"].(string)
+	if rt.opts.OnRecord != nil {
+		// A line the sink does not take is not kept.
+		if _, err := safe(func() (struct{}, error) { return struct{}{}, rt.opts.OnRecord(line) }); err != nil {
+			return fmt.Errorf("vouch: the record was not taken: %w", err)
+		}
+	}
 	rt.trailText.WriteString(line)
 	rt.trailText.WriteByte('\n')
 	rt.trailState = answer["state"]
@@ -652,9 +754,10 @@ func (rt *RobotTools) callAt(name string, raw any, callID string, generation uin
 		}
 		approvers = who
 	}
-	if waited || len(approvers) > 0 {
-		// Time passed: check again, at this moment, before the robot moves.
-		again, err := rt.check(name, raw, cid, checked)
+	if waited || robotTool["needsApproval"] == true {
+		// Time passed: check again, at this moment, before the robot moves,
+		// on the arguments the first check read.
+		again, err := rt.check(name, args, cid, checked)
 		if err != nil {
 			return rt.refuse(rt.refusal(name, "grant_not_verified", cid, args))
 		}
@@ -828,6 +931,7 @@ func (rt *RobotTools) askApproval(name string, checked map[string]any, cid strin
 		threshold = 1
 	}
 	check["threshold"] = threshold
+	check["expires"] = request.Expires
 	verdict, err := rules(check)
 	if err != nil {
 		return nil, rt.refusal(name, "approval_not_valid", cid, args)
@@ -848,10 +952,10 @@ func (rt *RobotTools) askApproval(name string, checked map[string]any, cid strin
 // robot, signed in the last two minutes, not seen before and its text
 // unchanged. Every message, accepted or not, goes into the audit trail.
 func (rt *RobotTools) ReadPeerMessage(message map[string]any) (string, bool, error) {
-	req := rt.base("readPeer")
+	req := rt.request("readPeer")
 	req["peers"] = rt.opts.Peers
-	req["message"] = message
-	answer, err := rules(req)
+	req["message"] = plainJSON(message)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return "", false, err
 	}
@@ -868,7 +972,10 @@ func (rt *RobotTools) ReadPeerMessage(message map[string]any) (string, bool, err
 		decision = "accepted"
 	}
 	rt.mu.Lock()
-	_ = rt.recordLocked(nil, nil, map[string]any{"sender": answer["sender"], "decision": decision, "textSha256": answer["textSha256"]})
+	if rt.recordLocked(nil, nil, map[string]any{"sender": answer["sender"], "decision": decision, "textSha256": answer["textSha256"]}) != nil {
+		// A message whose record is not taken is refused.
+		accepted = false
+	}
 	rt.mu.Unlock()
 	if !accepted {
 		return "", false, nil
@@ -894,9 +1001,9 @@ func (rt *RobotTools) TrailText() string {
 // SignedRecord is the whole audit trail, signed by the robot (a
 // VouchAuditTrailExport).
 func (rt *RobotTools) SignedRecord() (map[string]any, error) {
-	req := rt.base("signedRecord")
+	req := rt.request("signedRecord")
 	req["text"] = rt.TrailText()
-	answer, err := rules(req)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}
@@ -910,13 +1017,14 @@ func RobotPeerMessage(senderDID string, senderKey ed25519.PrivateKey, to, text s
 	if len(senderKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: senderKey must be an Ed25519 private key")
 	}
-	return rules(map[string]any{
-		"fn":     "peerMessage",
-		"sender": map[string]any{"did": senderDID, "seed": base64.StdEncoding.EncodeToString(senderKey.Seed())},
-		"to":     to,
-		"text":   text,
-		"nowMs":  time.Now().UnixMilli(),
-	})
+	seed := senderKey.Seed()
+	defer clear(seed)
+	return signedRules(map[string]any{
+		"fn":    "peerMessage",
+		"to":    to,
+		"text":  text,
+		"nowMs": time.Now().UnixMilli(),
+	}, "sender", senderDID, seed)
 }
 
 // RobotGrantOptions is what IssueRobotGrant is given beside the operator.
@@ -950,14 +1058,14 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	if len(operatorKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: operatorKey must be the operator's Ed25519 private key")
 	}
-	seed := base64.StdEncoding.EncodeToString(operatorKey.Seed())
+	seed := operatorKey.Seed()
+	defer clear(seed)
 	tools := make([]any, len(opts.Tools))
 	for i, t := range opts.Tools {
 		tools[i] = t
 	}
 	req := map[string]any{
 		"fn":           "issueGrant",
-		"operator":     map[string]any{"did": operatorDID, "seed": seed},
 		"robot":        opts.Robot,
 		"tools":        tools,
 		"area":         opts.Area,
@@ -976,7 +1084,7 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	if opts.GrantID != "" {
 		req["grantId"] = opts.GrantID
 	}
-	return rules(req)
+	return signedRules(req, "operator", operatorDID, seed)
 }
 
 // MotorCommand is what CheckMotorCommand is given beside the order.

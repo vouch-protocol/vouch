@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -774,5 +775,210 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 	self := map[string]any{robot.did: robot.public}
 	if got, _ := CheckMotorCommand(order, robot.did, self, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
 		t.Fatalf("self trust: %+v", got)
+	}
+}
+
+func plainGuard(t *testing.T, ran *ranLog, edit func(*RobotToolsOptions), tools []RobotTool) *RobotTools {
+	t.Helper()
+	v := robotToolsVector(t)
+	person := vectorParty(t, v, "person")
+	robot := vectorParty(t, v, "robot")
+	no := false
+	opts := RobotToolsOptions{
+		Where:           func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		NearHumans:      func() (*bool, error) { return &no, nil },
+		Approvers:       map[string]any{person.did: person.public},
+		ApprovalTimeout: 5 * time.Second,
+		Approve:         approveBy(t, person),
+	}
+	if edit != nil {
+		edit(&opts)
+	}
+	if tools == nil {
+		tools = vectorTools(v, ran)
+	}
+	guard, err := GuardRobotTools(tools, robot.did, robot.key, mainGrant(t), operatorTrust(t), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return guard
+}
+
+func TestRobotToolsRecordSinkThatFailsRefusesTheCall(t *testing.T) {
+	var lines []string
+	ran := &ranLog{}
+	guard := plainGuard(t, ran, func(o *RobotToolsOptions) {
+		o.OnRecord = func(line string) error { lines = append(lines, line); return nil }
+	}, nil)
+	if r := guard.Call("move_arm", moveArm, ""); r["output"] != "move_arm ran" {
+		t.Fatalf("got %v", r)
+	}
+	if len(lines) != 1 || guard.TrailText() != lines[0]+"\n" {
+		t.Fatalf("the sink got %q, the trail is %q", lines, guard.TrailText())
+	}
+
+	ran = &ranLog{}
+	guard = plainGuard(t, ran, func(o *RobotToolsOptions) {
+		o.OnRecord = func(string) error { return fmt.Errorf("the disk is full") }
+	}, nil)
+	r := guard.Call("move_arm", moveArm, "")
+	if !strings.Contains(errorText(t, r), "its record could not be written") {
+		t.Fatalf("got %v", r)
+	}
+	if ran.count() != 0 || len(guard.Entries()) != 0 {
+		t.Fatalf("ran %d, %d entries", ran.count(), len(guard.Entries()))
+	}
+	// A sink that panics counts as one that failed.
+	guard = plainGuard(t, ran, func(o *RobotToolsOptions) {
+		o.OnRecord = func(string) error { panic("boom") }
+	}, nil)
+	guard.Call("move_arm", moveArm, "")
+	if ran.count() != 0 {
+		t.Fatal("the robot moved with no record")
+	}
+}
+
+func TestRobotToolsApprovalAfterItsWaitIsRefused(t *testing.T) {
+	v := robotToolsVector(t)
+	person := vectorParty(t, v, "person")
+	start := time.Now()
+	var mu sync.Mutex
+	now := start
+	ran := &ranLog{}
+	guard := plainGuard(t, ran, func(o *RobotToolsOptions) {
+		o.Clock = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+		o.Approve = func(r RobotApprovalRequest) (any, error) {
+			made := []any{personApproval(t, person, r.ActionID, r.RobotDID, "approve")}
+			// The robot's clock says the wait is over when the answer comes.
+			mu.Lock()
+			now = start.Add(20 * time.Second)
+			mu.Unlock()
+			return made, nil
+		}
+	}, nil)
+	r := guard.Call("grip", map[string]any{"force_n": 10}, "")
+	if !strings.Contains(errorText(t, r), "no person approved it in time") {
+		t.Fatalf("got %v", r)
+	}
+	if ran.count() != 0 {
+		t.Fatal("the robot moved")
+	}
+}
+
+func TestRobotToolsReCheckIsBoundToTheCall(t *testing.T) {
+	ran := &ranLog{}
+	guard := plainGuard(t, ran, nil, nil)
+	first, err := guard.check("move_arm", moveArm, "call-1", nil)
+	if err != nil || first["ok"] != true {
+		t.Fatalf("first check: %v %v", first, err)
+	}
+	moved := map[string]any{"x": 0.9, "y": 0.3, "z": 0.1, "speed_mps": 0.2}
+	for _, c := range []struct {
+		args any
+		cid  string
+	}{{moved, "call-1"}, {moveArm, "call-2"}} {
+		again, err := guard.check("move_arm", c.args, c.cid, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reasons := again["decision"].(map[string]any)["reasons"]
+		if again["ok"] != false || !reflect.DeepEqual(reasons, []any{"grant_not_verified"}) {
+			t.Fatalf("%v %s: got %v", c.args, c.cid, again)
+		}
+	}
+	again, err := guard.check("move_arm", moveArm, "call-1", first)
+	if err != nil || again["ok"] != true {
+		t.Fatalf("the same call: %v %v", again, err)
+	}
+}
+
+func TestRobotToolsArgumentsChangedWhileAPersonDecidesDoNotMoveTheRobot(t *testing.T) {
+	v := robotToolsVector(t)
+	person := vectorParty(t, v, "person")
+	args := map[string]any{"force_n": 10}
+	var got any
+	tools := vectorTools(v, &ranLog{})
+	for i := range tools {
+		if tools[i].Spec["name"] == "grip" {
+			tools[i].Run = func(call RobotCall) (any, error) { got = call.Arguments["force_n"]; return "gripped", nil }
+		}
+	}
+	guard := plainGuard(t, &ranLog{}, func(o *RobotToolsOptions) {
+		o.Approve = func(r RobotApprovalRequest) (any, error) {
+			args["force_n"] = 500
+			return []any{personApproval(t, person, r.ActionID, r.RobotDID, "approve")}, nil
+		}
+	}, tools)
+	if r := guard.Call("grip", args, ""); r["output"] != "gripped" {
+		t.Fatalf("got %v", r)
+	}
+	if fmt.Sprint(got) != "10" {
+		t.Fatalf("the tool got force_n %v", got)
+	}
+}
+
+func TestRobotToolsDeclarationsAreTheOnesPythonGives(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "gemini-robotics", "declarations.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := decodeJSON(t, data).([]any)
+	got := plainGuard(t, &ranLog{}, nil, nil).Declarations()
+	if len(got) != len(want) {
+		t.Fatalf("%d declarations, want %d", len(got), len(want))
+	}
+	// A Go map has no order, so the required names are compared as a set.
+	sortRequired := func(d map[string]any) map[string]any {
+		params := d["parameters"].(map[string]any)
+		var names []string
+		for _, n := range params["required"].([]any) {
+			names = append(names, n.(string))
+		}
+		sort.Strings(names)
+		params["required"] = names
+		return d
+	}
+	for i := range want {
+		w := sortRequired(sameJSON(t, want[i]).(map[string]any))
+		g := sortRequired(sameJSON(t, got[i]).(map[string]any))
+		if !reflect.DeepEqual(g, w) {
+			t.Fatalf("declaration %d:\n got %v\nwant %v", i, g, w)
+		}
+	}
+}
+
+func TestRobotToolsCloseWipesTheSeed(t *testing.T) {
+	ran := &ranLog{}
+	guard := plainGuard(t, ran, nil, nil)
+	if err := guard.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range guard.seed {
+		if b != 0 {
+			t.Fatal("the seed is still there")
+		}
+	}
+	if _, ok := guard.Call("move_arm", moveArm, "")["error"]; !ok || ran.count() != 0 {
+		t.Fatal("a closed guard moved the robot")
+	}
+	if _, err := guard.SignedRecord(); err == nil {
+		t.Fatal("a closed guard signed its record")
+	}
+}
+
+func TestRobotToolsArgumentsOfAnyTypeAreCopied(t *testing.T) {
+	ran := &ranLog{}
+	guard := plainGuard(t, ran, nil, nil)
+	type point struct {
+		X     float64 `json:"x"`
+		Y     float64 `json:"y"`
+		Z     float64 `json:"z"`
+		Speed float64 `json:"speed_mps"`
+	}
+	if r := guard.Call("move_arm", point{0.2, 0.3, 0.1, 0.2}, ""); r["output"] != "move_arm ran" {
+		t.Fatalf("got %v", r)
+	}
+	if r := guard.Call("move_arm", map[string]float64{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""); r["output"] != "move_arm ran" {
+		t.Fatalf("got %v", r)
 	}
 }
