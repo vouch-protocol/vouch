@@ -734,3 +734,27 @@ fn the_entry_answers_every_rule_by_name() {
     let reasons = rules_json(&json!({"fn": "job.reasons"})).unwrap();
     assert_eq!(reasons["reasons"].as_array().unwrap().len(), CODES.len());
 }
+
+/// One round of the core guard loop for a call under a card.
+fn guard_step(owner: &Who, credential: &Value, call: &Value) -> Value {
+    let policy = json!({"version": 1, "target": "acme-dev", "trust": {"roots": [owner.did]},
+        "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]});
+    crate::guard::rules_json(&json!({
+        "fn": "step", "policy": policy.to_string(), "credential": credential.to_string(),
+        "call": {"action": call["action"], "resource": call["resource"], "target": "acme-dev"},
+        "now": NOW, "revokedList": null, "can": [], "answers": {},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count() {
+    let (owner, lead, card) = family();
+    let arguments = json!({"customer_id": "C1"});
+    let credential = call_cred(&lead, &[card], "crm_lookup", &arguments);
+    let reply = guard_step(&owner, &credential, &call_of("crm_lookup", &arguments));
+    assert_eq!(reply["next"], "done", "{reply}");
+    assert_eq!(reply["decision"]["allowed"], false);
+    assert_eq!(reply["decision"]["code"], CODE_UNAVAILABLE);
+    assert_eq!(reply["decision"]["reason"], reason_for(CODE_UNAVAILABLE));
+}

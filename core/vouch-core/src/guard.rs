@@ -116,6 +116,10 @@ pub const REASON_INTENT: &str = "intent not fresh";
 /// JSON object the core can read.
 pub const REASON_DOCUMENT_NOT_READ: &str = "the DID document could not be read";
 
+/// A call under a job card at a guard that cannot count one.
+pub const DETAIL_NO_JOB_COUNTER: &str =
+    "this guard cannot count job cards yet, so it refuses every call under one";
+
 // Details under "credential not readable".
 pub const DETAIL_NOT_JSON: &str = "not valid JSON";
 pub const DETAIL_TOO_DEEP: &str = "nested too deeply";
@@ -1309,6 +1313,15 @@ impl<'a> Check<'a> {
         self.card_check(passport)?;
         self.spent_amount(&passport["intent"])?;
         self.host.answers.only_what_was_asked()?;
+
+        // The job step. This loop has no job counter yet, so a call under a
+        // job card is refused here, never allowed uncounted.
+        if crate::job::under_card(&credential, resource) {
+            return Err(Refusal::new(crate::job::reason_for(crate::job::CODE_UNAVAILABLE))
+                .detail(DETAIL_NO_JOB_COUNTER)
+                .code(Some(crate::job::CODE_UNAVAILABLE))
+                .into());
+        }
 
         // 9. and 10. Allow, once the store says that this is the first use.
         let allowed = Decision {

@@ -755,6 +755,15 @@ pub fn chain_grants(credential: &Value) -> Vec<&Value> {
         .unwrap_or_default()
 }
 
+/// True when a call is under a job card: its resource is a job resource, or
+/// the first grant of its chain carries a card.
+pub fn under_card(credential: &Value, resource: &str) -> bool {
+    resource.starts_with(RESOURCE_PREFIX)
+        || chain_grants(credential)
+            .first()
+            .is_some_and(|root| job_of(root).is_some())
+}
+
 fn issuer_of(credential: &Value) -> Option<String> {
     crate::decision::issuer_did(credential).map(String::from)
 }
