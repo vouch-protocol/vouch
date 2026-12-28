@@ -597,6 +597,63 @@ fn a_peer_message_is_read_once_and_only_unchanged() {
     assert_eq!(record["count"], 4);
 }
 
+/// A replay store that moves the guard's clock far ahead once it is asked,
+/// so the audit trail cannot write the message's record.
+struct ClockJump {
+    inner: vouch_core::sdk::MemoryReplayStore,
+    jumped: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl vouch_core::sdk::ReplayStore for ClockJump {
+    fn check_and_mark(
+        &self,
+        key: &str,
+        expires_at: f64,
+        now: f64,
+    ) -> Result<bool, vouch_core::sdk::BoxError> {
+        self.jumped.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.check_and_mark(key, expires_at, now)
+    }
+}
+
+#[test]
+fn a_peer_message_whose_record_is_not_written_is_refused() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let other = party(&v, "person");
+    let ran: Ran = Arc::default();
+    let jumped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = jumped.clone();
+    let mut options = RobotToolsOptions::default();
+    options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+    options.approvers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.approve = Some(Arc::new(|_| Ok(None)));
+    options.peers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.peer_replay_store = Some(Arc::new(ClockJump {
+        inner: vouch_core::sdk::MemoryReplayStore::new(),
+        jumped,
+    }));
+    // Past the largest time the core reads, once the store was asked.
+    options.clock = Some(Arc::new(move || {
+        if flag.load(std::sync::atomic::Ordering::SeqCst) {
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1 << 53)
+        } else {
+            SystemTime::now()
+        }
+    }));
+    let guard = RobotTools::new(
+        tools(&v, &ran),
+        &robot.identity,
+        v["grants"]["main"].clone(),
+        operator_trust(),
+        options,
+    )
+    .unwrap();
+    let message = robot_peer_message(&other.identity, &robot.did, "the shelf is clear").unwrap();
+    assert_eq!(guard.read_peer_message(&message).unwrap(), None);
+    assert!(guard.entries().is_empty());
+}
+
 #[test]
 fn a_fresh_heartbeat_lets_the_call_run_and_a_forged_one_does_not() {
     let v = vector();

@@ -668,6 +668,27 @@ class RobotToolsTest {
     }
 
     @Test
+    void peerMessageWhoseRecordIsNotWrittenIsRefused() throws Exception {
+        Party other = vectorParty(vector(), "person");
+        Party robot = vectorParty(vector(), "robot");
+        MovedClock clock = new MovedClock();
+        MemoryReplayStore seen = new MemoryReplayStore();
+        // Once the store is asked, the clock moves past the largest time the
+        // core reads, so the audit trail cannot write the message's record.
+        ReplayStore jump = (key, until, now) -> {
+            clock.at = Instant.ofEpochMilli((1L << 53) + 1000);
+            return seen.checkAndMark(key, until, now);
+        };
+        RobotTools guard = guardOf(vectorTools(vector(), new RanLog()), plainOptions(r -> null)
+                .peers(obj(other.did(), other.pub()))
+                .peerReplayStore(jump)
+                .clock(clock));
+        assertEquals(Optional.empty(), guard.readPeerMessage(
+                RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "go")));
+        assertTrue(guard.entries().isEmpty());
+    }
+
+    @Test
     void approvalAfterItsWaitIsRefused() throws Exception {
         Party person = vectorParty(vector(), "person");
         RanLog ran = new RanLog();

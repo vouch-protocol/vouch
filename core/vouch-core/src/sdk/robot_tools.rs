@@ -900,12 +900,9 @@ impl RobotTools {
             "peer": {"sender": answer["sender"], "decision": decision,
                      "textSha256": answer["textSha256"]},
         });
-        if let Ok(rec) = rules(req) {
-            // A message is only read: one whose record is not taken is
-            // still refused below.
-            if self.keep_line(&mut st, &rec).is_err() {
-                accepted = false;
-            }
+        // A message whose record is not written or not taken is refused.
+        if rules(req).and_then(|rec| self.keep_line(&mut st, &rec)).is_err() {
+            accepted = false;
         }
         Ok(accepted.then(|| answer["text"].as_str().unwrap_or_default().to_string()))
     }

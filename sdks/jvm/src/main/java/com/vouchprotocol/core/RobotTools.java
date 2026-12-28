@@ -593,11 +593,9 @@ public final class RobotTools implements AutoCloseable {
         mu.lock();
         try {
             recordLocked(null, null, peer);
-        } catch (RecordNotTaken e) {
-            // A message whose record is not taken is refused.
-            accepted = false;
         } catch (RuntimeException e) {
-            // A message that is not written is still dropped or read as decided.
+            // A message whose record is not written or not taken is refused.
+            accepted = false;
         } finally {
             mu.unlock();
         }
