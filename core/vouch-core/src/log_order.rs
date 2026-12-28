@@ -124,11 +124,31 @@ impl LogPosition {
     }
 }
 
+/// A protocol time in whole microseconds, as Python's `parse_iso` keeps it.
+pub(crate) fn micros(text: &str) -> Option<i128> {
+    let ns = crate::time::parse_protocol_time_ns(text).ok()?;
+    Some(ns.div_euclid(1000))
+}
+
+/// The protocol time of `micros`, with a fraction only when there is one.
+/// `None` outside the years Python can hold.
+pub(crate) fn micros_text(micros: i128) -> Option<String> {
+    let seconds = i64::try_from(micros.div_euclid(1_000_000)).ok()?;
+    // 0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z.
+    if !(-62_135_596_800..=253_402_300_799).contains(&seconds) {
+        return None;
+    }
+    let whole = crate::time::epoch_seconds_to_iso(seconds);
+    Some(match micros.rem_euclid(1_000_000) {
+        0 => whole,
+        fraction => format!("{}.{fraction:06}Z", whole.trim_end_matches('Z')),
+    })
+}
+
 /// The time of a tree head: its text and its microseconds.
 fn head_time(head: &Value) -> Option<(&str, i128)> {
     let text = head.get("validFrom")?.as_str()?;
-    let ns = crate::time::parse_protocol_time_ns(text).ok()?;
-    Some((text, ns.div_euclid(1000)))
+    Some((text, micros(text)?))
 }
 
 impl<'a> TrustedLog<'a> {
@@ -336,8 +356,9 @@ impl<'a> TrustedLog<'a> {
 // Log entries
 // ---------------------------------------------------------------------------
 
-/// The exact log entry (32 bytes) for an object or a string.
-fn leaf(entry: &Value) -> Option<Hash> {
+/// The exact log entry (32 bytes) for an object or a string. For an object it
+/// is also Python's `digest_of`.
+pub(crate) fn leaf(entry: &Value) -> Option<Hash> {
     match entry {
         Value::Object(_) => {
             crate::jcs::check_whole_numbers(&crate::jcs::canonicalize_to_string(entry)).ok()?;

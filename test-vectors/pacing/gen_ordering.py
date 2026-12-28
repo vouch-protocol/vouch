@@ -11,6 +11,8 @@ Run:
     PYTHONPATH=. python test-vectors/pacing/gen_ordering.py --check  # compare
 """
 
+# Each lambda below runs inside the loop turn that makes it.
+# ruff: noqa: B023
 import copy
 import json
 import sys
