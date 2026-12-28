@@ -3,7 +3,7 @@
 This page lists what changed in Vouch Protocol, newest first. Use it to answer
 "what's new" and "when did this change" questions.
 
-Each entry is one version of this knowledge set (the version the assistants show
+Each entry is one version of this knowledge set (the version the AI assistants show
 as "Version: v4.x"). Earlier releases are described in the CHANGELOG in the
 repository.
 
@@ -71,7 +71,7 @@ This version covers Vouch Protocol 4.4.
   server's policy. From the next call on it is refused, with no restart.
 - Take a grant back on every server: give it with `vouch delegate --status-list
   URL`, and run `vouch revoke grant.json` later.
-- Codex, Claude Code and other assistants can use a protected MCP server:
+- Codex, Claude Code and other AI assistants can use a protected MCP server (such as one for your files or GitHub):
   `VOUCH_GRANT=grant.json vouch connect ADDRESS`, once.
 - A tool says what a call acts on (`resource="reports/{path}"`) and what it
   spends (`amount="amount"`), so a grant can cover a path and hold a spending

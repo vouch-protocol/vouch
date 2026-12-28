@@ -36,7 +36,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -91,7 +91,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002",
@@ -147,7 +147,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000003",
@@ -356,7 +356,7 @@
     "code": "nonce_replay",
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000007",
@@ -409,7 +409,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000008",
@@ -466,7 +466,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000009",
@@ -519,7 +519,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000a",
@@ -572,7 +572,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000b",
@@ -627,7 +627,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000c",
@@ -682,7 +682,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000d",
@@ -737,7 +737,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000e",
@@ -798,7 +798,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000f",
@@ -853,7 +853,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000010",
@@ -908,7 +908,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000011",
@@ -1081,7 +1081,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000012",
@@ -1136,7 +1136,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000013",
@@ -1225,7 +1225,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000015",
@@ -1314,7 +1314,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000017",
@@ -1879,7 +1879,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000027",
@@ -1973,7 +1973,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000029",
@@ -2129,7 +2129,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000002d",
@@ -2187,7 +2187,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000002e",
@@ -2617,7 +2617,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -2669,7 +2669,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -2721,7 +2721,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -2966,7 +2966,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -3050,7 +3050,7 @@
     "code": "nonce_replay",
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -3201,7 +3201,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003f",
@@ -3440,7 +3440,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000042",
@@ -3516,7 +3516,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000042",
@@ -3590,7 +3590,7 @@
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000003c",
@@ -3615,7 +3615,7 @@
  "sessions": [
   {
    "name": "nobody has a role of its own",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -3625,7 +3625,7 @@
   },
   {
    "name": "one grant",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_delegated",
@@ -3637,7 +3637,7 @@
   },
   {
    "name": "three grants",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}, {\"issuer\": \"did:web:team.example\"}, {\"issuer\": \"did:web:x.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}, {\"issuer\": \"did:web:team.example\"}, {\"issuer\": \"did:web:x.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_delegated",
@@ -3649,7 +3649,7 @@
   },
   {
    "name": "a role by DID",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "didRoles": [
      [
@@ -3666,7 +3666,7 @@
   },
   {
    "name": "a DID that only starts the same",
-   "passport": "{\"iss\":\"did:web:agent.company.example:two\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example:two\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "didRoles": [
      [
@@ -3683,7 +3683,7 @@
   },
   {
    "name": "a DID in capital letters",
-   "passport": "{\"iss\":\"did:web:Agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:Agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "didRoles": [
      [
@@ -3700,7 +3700,7 @@
   },
   {
    "name": "a role by organization",
-   "passport": "{\"iss\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3717,7 +3717,7 @@
   },
   {
    "name": "an organization given as a domain",
-   "passport": "{\"iss\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3734,7 +3734,7 @@
   },
   {
    "name": "a name under the organization's is another",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3751,7 +3751,7 @@
   },
   {
    "name": "a path under the organization's is another",
-   "passport": "{\"iss\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3768,7 +3768,7 @@
   },
   {
    "name": "an organization that is no name",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3785,7 +3785,7 @@
   },
   {
    "name": "a role by the start of a DID",
-   "passport": "{\"iss\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3802,7 +3802,7 @@
   },
   {
    "name": "the start stops at a whole part",
-   "passport": "{\"iss\":\"did:web:company.example.evil:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example.evil:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3819,7 +3819,7 @@
   },
   {
    "name": "the start is not the DID itself",
-   "passport": "{\"iss\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3836,7 +3836,7 @@
   },
   {
    "name": "a start with its colon",
-   "passport": "{\"iss\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example:agent\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3853,7 +3853,7 @@
   },
   {
    "name": "a start that is no DID",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3874,7 +3874,7 @@
   },
   {
    "name": "the first start that fits",
-   "passport": "{\"iss\":\"did:web:company.example:agent:7\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:company.example:agent:7\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgPrefixRoles": [
      [
@@ -3895,7 +3895,7 @@
   },
   {
    "name": "the DID comes first",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "didRoles": [
      [
@@ -3924,7 +3924,7 @@
   },
   {
    "name": "then the organization",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -3947,7 +3947,7 @@
   },
   {
    "name": "under a grant, the DID comes first",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "didRoles": [
      [
@@ -3978,7 +3978,7 @@
   },
   {
    "name": "under a grant, the organization does not count",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "orgRoles": [
      [
@@ -4003,7 +4003,7 @@
   },
   {
    "name": "another name for everybody else",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "defaultRole": "guest",
     "delegatedRole": "helper"
@@ -4016,7 +4016,7 @@
   },
   {
    "name": "another name for who acts under a grant",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[{\"issuer\": \"did:web:company.example\"}],\"intent\":{\"action\": \"hasura.request\", \"target\": \"files\", \"resource\": \"graphql/orders\"}}",
    "roles": {
     "defaultRole": "guest",
     "delegatedRole": "helper"
@@ -4031,7 +4031,7 @@
   },
   {
    "name": "an amount of 5",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4041,7 +4041,7 @@
   },
   {
    "name": "an amount of 5.0",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5.0}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5.0}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4051,7 +4051,7 @@
   },
   {
    "name": "an amount of 0.1",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":0.1}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":0.1}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4061,7 +4061,7 @@
   },
   {
    "name": "an amount of 1e2",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e2}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e2}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4071,7 +4071,7 @@
   },
   {
    "name": "an amount of 1e16",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e16}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e16}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4081,7 +4081,7 @@
   },
   {
    "name": "an amount of 123456789012345680.0",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":123456789012345680.0}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":123456789012345680.0}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4091,7 +4091,7 @@
   },
   {
    "name": "an amount of 1e-7",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e-7}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1e-7}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4101,7 +4101,7 @@
   },
   {
    "name": "an amount of 0.0001",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":0.0001}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":0.0001}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4111,7 +4111,7 @@
   },
   {
    "name": "an amount of -0.0",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":-0.0}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":-0.0}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4121,7 +4121,7 @@
   },
   {
    "name": "the largest double",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1.7976931348623157e308}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":1.7976931348623157e308}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4131,7 +4131,7 @@
   },
   {
    "name": "the smallest double",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5e-324}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"amount\":5e-324}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4141,7 +4141,7 @@
   },
   {
    "name": "a whole number of 64 bits",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"n\":18446744073709551615}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"n\":18446744073709551615}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4151,7 +4151,7 @@
   },
   {
    "name": "a whole number below nothing",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"n\":-9223372036854775808}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"n\":-9223372036854775808}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4161,7 +4161,7 @@
   },
   {
    "name": "letters that are not ASCII",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"city\":\"Troms\u00f8 \u6587 \ud83d\udcc4\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"city\":\"Troms\u00f8 \u6587 \ud83d\udcc4\"}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4171,7 +4171,7 @@
   },
   {
    "name": "letters that JSON escapes",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"text\":\"a\\\"b\\\\c/d\\n\\t\\u0001\\u007f\"}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"text\":\"a\\\"b\\\\c/d\\n\\t\\u0001\\u007f\"}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4181,7 +4181,7 @@
   },
   {
    "name": "null, true and false",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"list\":[null,true,false,{}, [], \"\"]}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"list\":[null,true,false,{}, [], \"\"]}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4191,7 +4191,7 @@
   },
   {
    "name": "names in order, further in too",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"z\":{\"b\":1,\"a\":{\"d\":2,\"c\":3}},\"B\":1,\"a\":2,\"_\":3}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"z\":{\"b\":1,\"a\":{\"d\":2,\"c\":3}},\"B\":1,\"a\":2,\"_\":3}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4201,7 +4201,7 @@
   },
   {
    "name": "names that are not ASCII, in order",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"\ud83d\udcc4\":1,\"\uff5e\":2,\"\u00e9\":3,\"z\":4}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{\"action\":\"hasura.request\",\"\ud83d\udcc4\":1,\"\uff5e\":2,\"\u00e9\":3,\"z\":4}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",
@@ -4211,7 +4211,7 @@
   },
   {
    "name": "nothing was signed for",
-   "passport": "{\"iss\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{}}",
+   "passport": "{\"issuer\":\"did:web:agent.company.example\",\"delegationChain\":[],\"intent\":{}}",
    "roles": null,
    "session": {
     "X-Hasura-Role": "agent_minimal",

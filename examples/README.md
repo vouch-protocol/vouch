@@ -58,6 +58,7 @@ count that as a failure instead.
 | [02a_verify_credential.py](02_core/02a_verify_credential.py) | Verifies a modern Vouch Protocol credential and detects tampering. | `python 02_core/02a_verify_credential.py` |
 | [03_delegation_chain.py](02_core/03_delegation_chain.py) | Delegates from a person to an orchestrator to a worker with grant chains. | `python 02_core/03_delegation_chain.py` |
 | [04_audit_trail.py](02_core/04_audit_trail.py) | Issues credentials and records an audit trail. | `python 02_core/04_audit_trail.py` |
+| [05_why_refused.py](02_core/05_why_refused.py) | Shows why a check said no, the longest a grant may last, and a rule that leaves part out (new in the next release). | `python 02_core/05_why_refused.py` |
 
 ## Media And Audio
 

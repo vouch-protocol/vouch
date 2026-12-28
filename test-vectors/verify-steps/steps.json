@@ -22,7 +22,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -76,7 +76,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -130,7 +130,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -224,7 +224,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -318,7 +318,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -387,7 +387,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-02T00:59:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -426,7 +426,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -700,7 +700,7 @@
        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -806,7 +806,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -875,7 +875,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -929,7 +929,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1015,7 +1015,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1101,7 +1101,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1187,7 +1187,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1363,7 +1363,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1469,7 +1469,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1543,7 +1543,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1611,7 +1611,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1679,7 +1679,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -1839,7 +1839,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2092,7 +2092,7 @@
        "issuer": "did:web:stranger.example",
        "passport": {
         "sub": "did:web:stranger.example",
-        "iss": "did:web:stranger.example",
+        "issuer": "did:web:stranger.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2322,7 +2322,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2426,7 +2426,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2686,7 +2686,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2746,7 +2746,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -2895,7 +2895,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3136,7 +3136,7 @@
        "issuer": "did:web:root.example",
        "passport": {
         "sub": "did:web:root.example",
-        "iss": "did:web:root.example",
+        "issuer": "did:web:root.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3228,7 +3228,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3470,7 +3470,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3556,7 +3556,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3746,7 +3746,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -3884,7 +3884,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4022,7 +4022,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4108,7 +4108,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4194,7 +4194,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4280,7 +4280,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4366,7 +4366,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4660,7 +4660,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -4954,7 +4954,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -5248,7 +5248,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -5438,7 +5438,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -5883,7 +5883,7 @@
        "issuer": "did:web:agent.example",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -5989,7 +5989,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -6097,7 +6097,7 @@
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-05-01T11:59:00Z",
         "validUntil": "2026-05-01T12:04:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -6182,19 +6182,19 @@
   },
   {
    "name": "an outcome that does not say valid",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is the text true",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":\"true\",\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":\"true\",\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is the number 1",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":1,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":1,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is null",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":null,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":null,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "mark, with no outcome for the first use",
@@ -6202,15 +6202,15 @@
   },
   {
    "name": "mark, with no key",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "mark, with no time",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "mark, with nothing to mark",
-   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "fetch, with nothing to fetch",

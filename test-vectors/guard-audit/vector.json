@@ -16,7 +16,7 @@
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "ruleId": "reports",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -51,7 +51,7 @@
         "allowed": true,
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -81,7 +81,7 @@
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "ruleId": null,
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -113,7 +113,7 @@
         "code": "nonce_replay",
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         },
         "detail": "never recorded",

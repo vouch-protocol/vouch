@@ -1,7 +1,7 @@
 name: Tests
 
-# Changes only to the website or to the built site in docs/ skip this
-# workflow (the website deploy checks those); see the paths lists below.
+# On main, changes only to the website or to the built site in docs/ skip
+# this workflow (the website deploy checks those); see the paths list below.
 on:
   push:
     branches: [main]
@@ -14,22 +14,11 @@ on:
       - 'website/src/app/specs/**'
       - '!docs/**'
       - 'docs/specs/**'
+  # Every pull request runs this workflow, so the required "Tests passed" check
+  # always reports. The "changes" job below skips the heavy jobs for docs and
+  # website-only changes.
   pull_request:
     branches: [main]
-    paths:
-      - '**'
-      - '!**/*.md'
-      - '!claude-skill/**'
-      - '!openai-gpt/**'
-      - '!gemini-gem/**'
-      - '!website-agent/**'
-      - '!website/**'
-      - 'website/src/app/help/**'
-      - 'website/src/app/onboard/**'
-      - 'website/src/app/reference/_data/**'
-      - 'website/src/app/specs/**'
-      - '!docs/**'
-      - 'docs/specs/**'
 
 # A newer push to the same pull request cancels the older run, so stale
 # checks do not hold runners. Other runs each get their own group, so runs
@@ -44,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.changed.outputs.code }}
+      pages: ${{ steps.changed.outputs.pages }}
       native: ${{ steps.changed.outputs.native }}
       desktop: ${{ steps.changed.outputs.desktop }}
     steps:
@@ -54,6 +44,7 @@ jobs:
         run: |
           bash .github/scripts/changed.sh \
             code='!^(docs|website|website-agent|claude-skill|openai-gpt|gemini-gem)/|\.md$' \
+            pages='^(docs/specs/|website/src/app/(help|onboard|reference/_data|specs)/)' \
             desktop='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
             native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
 
@@ -65,7 +56,9 @@ jobs:
     needs: changes
     # Docs and website changes skip this and the jobs that need it. The tests
     # that read those files run in quick-checks.yml instead.
-    if: needs.changes.outputs.code == 'true'
+    # The spec, help, onboarding and reference pages are read by tests, so a
+    # change to them alone still runs the tests.
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v7
@@ -358,3 +351,24 @@ jobs:
           tests/test_connect.py tests/test_workspace_certificate_servers.py tests/test_wave3_mcp_server.py \
           tests/test_notebook_lessons.py \
           -v --tb=short --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
+
+  # The one check the main branch rule requires. It always reports: it passes
+  # when the tests passed, or were skipped because only docs or the website
+  # changed, and fails if any test job failed or was cancelled.
+  tests-passed:
+    name: Tests passed
+    if: always()
+    needs: [changes, build, test, mcp]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the test jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "A test job ended as: $r"; exit 1 ;;
+            esac
+          done

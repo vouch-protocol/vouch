@@ -45,7 +45,7 @@ type Fixture = (typeof fixtures)['cases'][number];
 
 const NAMES: Record<string, string> = {
   [fixtures.parties.alice]: 'Alice',
-  [fixtures.parties.assistant]: 'assistant',
+  [fixtures.parties.assistant]: 'AI assistant',
   [fixtures.parties.subAgent]: 'sub-agent',
   [fixtures.parties.grandchild]: 'grandchild',
   [fixtures.parties.mallory]: 'Mallory',
@@ -174,7 +174,7 @@ function Delegation() {
     if (!core) return;
     let active = true;
     setOutcome(null);
-    // Case f edits the assistant's grant here, live, after it was signed.
+    // Case f edits the AI assistant's grant here, live, after it was signed.
     const credential = current.tamper
       ? tamperLastGrant(current.credential, current.tamper.action)
       : current.credential;
@@ -206,7 +206,7 @@ function Delegation() {
     <div className={styles.demo}>
       <div>
         <p className="text-ink-soft leading-relaxed mb-5">
-          Alice gives her assistant read and update on her calendar with a $50 spend cap. The assistant passes read only,
+          Alice gives her AI assistant read and update on her calendar with a $50 spend cap. The AI assistant passes read only,
           with a $20 cap, to a sub-agent. A grant can only narrow as it moves down, and the verifier decides every case
           from the credential alone. The signatures below are real <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code>{' '}
           proofs, and the Vouch Protocol core compiled to WebAssembly checks each one in your browser. The keys were
@@ -268,7 +268,7 @@ function Delegation() {
               <div className={styles.card}>
                 <div className={styles.cardLabel}>Edited just now in your browser</div>
                 <div className={styles.mono}>
-                  The assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
+                  The AI assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
                   <br />
                   Its signature was made over: read
                 </div>
@@ -279,7 +279,7 @@ function Delegation() {
               <div className={styles.card}>
                 <div className={styles.cardLabel}>What you just saw</div>
                 <div className={styles.mono}>
-                  The assistant’s grant is signed and valid, but it names a different grant above it than the one in this chain, so its digest does not match and the verifier refuses it.
+                  The AI assistant’s grant is signed and valid, but it names a different grant above it than the one in this chain, so its digest does not match and the verifier refuses it.
                 </div>
               </div>
             )}

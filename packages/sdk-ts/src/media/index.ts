@@ -237,7 +237,7 @@ export const outputDigest = (members: Members) => run('outputDigest', members, f
  */
 export const contextRoot = (members: Members) => run('contextRoot', members, false);
 /**
- * Note a file's text before the assistant edits it.
+ * Note a file's text before the AI assistant edits it.
  *
  * @example
  * ```ts
@@ -252,7 +252,7 @@ export const contextRoot = (members: Members) => run('contextRoot', members, fal
  */
 export const observeAttribution = (members: Members) => run('attributionObserve', members, true);
 /**
- * Sign an edit the assistant made.
+ * Sign an edit the AI assistant made.
  *
  * @example
  * ```ts

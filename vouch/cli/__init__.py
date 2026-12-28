@@ -140,7 +140,7 @@ fi
 def setup_logging(verbose: bool = False, connect: bool = False) -> None:
     """Configure logging based on verbosity.
 
-    ``vouch connect`` writes in the log of an assistant, so its lines say whose
+    ``vouch connect`` writes in the log of an AI assistant, so its lines say whose
     they are. With ``-v`` it tells more of its own, and nothing of the
     libraries': they write whole addresses, and one can hold a key.
     """
@@ -7466,12 +7466,12 @@ def _run_command(argv: "list[str] | None") -> int:
 
     p_connect = subparsers.add_parser(
         "connect",
-        help="Sign an assistant's calls to a protected MCP server (vouch connect URL)",
+        help="Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
         description=(
-            "Stand between an assistant (Codex, Claude Code, any MCP client) and a protected MCP "
-            "server, and sign each tool call on the way. In a terminal it connects, shows what "
+            "Stand between an AI assistant (Codex, Claude Code, any MCP client) and a protected MCP "
+            "server (such as one for your files or GitHub), and sign each tool call on the way. In a terminal it connects, shows what "
             "each tool's calls are signed for, saves that, and prints the line that adds it to "
-            "your assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the "
+            "your AI assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the "
             "saved connections."
         ),
     )

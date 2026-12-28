@@ -1209,7 +1209,19 @@ class TestReplayAcrossRestarts(unittest.TestCase):
         self.assertTrue(store.check_and_mark_sync("a", 2000.0))
         self.assertTrue(store.check_and_mark_sync("old", 1001.0))
         self.assertFalse(store.check_and_mark_sync("a", 2000.0))
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        if os.name == "nt":  # Windows decides by access list, not by mode bits
+            from vouch_ros2 import _winacl
+
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                self.assertIsNone(_winacl.problem(fd))
+                self.assertEqual(
+                    _winacl.entries(fd), [(0, 0, _winacl.ALL_ACCESS, _winacl.current_user())]
+                )
+            finally:
+                os.close(fd)
+        else:
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         with open(path, "a", encoding="utf-8") as handle:
             handle.write('{"k": "ab')
         store.close()

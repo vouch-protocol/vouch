@@ -61,12 +61,12 @@ export default function AgentPanel() {
                 <button
                     type="button"
                     onClick={() => setOpen(true)}
-                    aria-label="Open Vouch assistant"
-                    title="Ask the Vouch assistant"
+                    aria-label="Open Vouch Protocol AI Assistant"
+                    title="Ask the Vouch Protocol AI Assistant"
                     className="hidden md:inline-flex fixed bottom-8 right-8 z-30 items-center gap-2 bg-parchment text-ink border border-ink px-3.5 py-2 font-mono uppercase text-[0.7rem] tracking-[0.16em] shadow-sm hover:bg-ink hover:text-parchment transition-colors"
                 >
                     <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-burgundy" />
-                    Ask the assistant
+                    Ask the AI Assistant
                 </button>
             )}
 
@@ -83,7 +83,7 @@ export default function AgentPanel() {
             {open && (
                 <aside
                     role="dialog"
-                    aria-label="Vouch assistant"
+                    aria-label="Vouch Protocol AI Assistant"
                     className={`fixed z-50 bg-parchment border border-rule shadow-2xl flex flex-col transition-all
                         ${size === 'full'
                             ? 'inset-4 md:inset-10'
@@ -93,7 +93,7 @@ export default function AgentPanel() {
                     {/* Header: mirrors the site wordmark, serif name + mono small-caps tagline. */}
                     <div className="flex items-center justify-between px-5 py-4 border-b border-rule bg-parchment-warm">
                         <div className="flex items-baseline gap-3">
-                            <span className="font-serif font-semibold text-[1.05rem] tracking-tight text-ink">Vouch Assistant</span>
+                            <span className="font-serif font-semibold text-[1.05rem] tracking-tight text-ink">Vouch Protocol AI Assistant</span>
                             <span className="hidden sm:inline font-mono uppercase text-[0.62rem] tracking-[0.18em] text-burgundy">Signs every action</span>
                         </div>
                         <div className="flex items-center gap-1">
@@ -117,7 +117,7 @@ export default function AgentPanel() {
                             <button
                                 type="button"
                                 onClick={() => setOpen(false)}
-                                aria-label="Close assistant"
+                                aria-label="Close the Vouch Protocol AI Assistant"
                                 title="Close"
                                 className="w-8 h-8 inline-flex items-center justify-center text-ink-soft hover:text-burgundy transition-colors"
                             >
@@ -148,10 +148,10 @@ function ComingSoonBody() {
         <div className="h-full flex flex-col">
             <div className="flex-1 overflow-y-auto px-5 py-6 text-ink-soft">
                 <p className="font-serif text-[1.05rem] leading-relaxed mb-4 text-ink">
-                    The hosted Vouch Assistant is not currently available.
+                    The hosted Vouch Protocol AI Assistant is not currently available.
                 </p>
                 <p className="text-[0.95rem] leading-relaxed mb-5">
-                    You can run the assistant today against your own LLM key by self-hosting the
+                    You can run the AI assistant today against your own LLM key by self-hosting the
                     backend, or use one of the four AI-tool packages below to get Vouch-aware
                     answers in your existing AI subscription.
                 </p>

@@ -202,6 +202,17 @@ class Signer:
           sign: callable that signs the 64-byte signing input and returns the
             64-byte Ed25519 signature.
           default_expiry_seconds: token validity period (default 5 minutes).
+
+        Example::
+
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            from vouch import Signer
+            from vouch.did.key import did_key_from_ed25519_public
+
+            key = Ed25519PrivateKey.generate()  # stands in for your key service
+            public = key.public_key().public_bytes_raw()
+            signer = Signer.from_backend(did_key_from_ed25519_public(public), public, key.sign)
+            credential = signer.sign(action="read", target="crm", resource="customers/1")
         """
         if not did:
             raise ValueError("Signer.from_backend requires a 'did'")

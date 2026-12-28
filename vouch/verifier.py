@@ -273,6 +273,13 @@ class VerifyOutcome(tuple):
         It is fixed text, so it never repeats anything from the credential.
         None when the credential was accepted, or when the table has no help
         for the reason.
+
+        Example::
+
+            from vouch.verifier import Verifier
+
+            outcome = Verifier.check_structure_only("not a credential")
+            print(outcome.help)
         """
         if self.valid:
             return None
@@ -286,6 +293,13 @@ class VerifyOutcome(tuple):
         It never holds anything from the credential. It is for showing,
         logging and testing: read ``valid`` to decide. None when the
         credential was accepted, or when the refusal has no code.
+
+        Example::
+
+            from vouch.verifier import Verifier
+
+            outcome = Verifier.check_structure_only("not a credential")
+            print(outcome.valid, outcome.code)  # False, and the code when there is one
         """
         return None if self.valid else code_for(self.reason)
 

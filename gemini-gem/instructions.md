@@ -41,7 +41,7 @@ Install:
 - Swift `VouchCore`, JVM `io.github.vouch-protocol:vouch-core`, .NET
   `VouchProtocol.Core`, and C/C++ bindings.
 - MCP: `vouch-mcp-signer` (Python) and `@vouch-protocol-official/mcp-guard`.
-  `vouch connect URL` signs an assistant's calls to a guarded server.
+  `vouch connect URL` signs an AI assistant's calls to a guarded MCP server.
 - Newcomers on Linux or macOS: `curl -fsSL https://vouch-protocol.org/install.sh | sh`
   (Windows: `pip install vouch-protocol`), then `vouch` for a menu, or
   `vouch onboard --quick` for a full agent setup.

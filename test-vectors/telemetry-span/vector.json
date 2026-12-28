@@ -741,7 +741,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -783,7 +783,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -825,7 +825,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -867,7 +867,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -909,7 +909,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -951,7 +951,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -993,7 +993,7 @@
     "ruleId": null,
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1035,7 +1035,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1078,7 +1078,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1120,7 +1120,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:x:1\nALLOW"
     }
    },
@@ -1162,7 +1162,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
     }
    },
@@ -1204,7 +1204,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": null
     }
    },
@@ -1245,7 +1245,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1287,7 +1287,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1407,7 +1407,7 @@
     "ruleId": "read-reports",
     "tier": null,
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1889,7 +1889,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },

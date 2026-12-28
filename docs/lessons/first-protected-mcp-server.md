@@ -197,7 +197,7 @@ Which lines are which:
 | `resource="customers/{customer_id}"` | Vouch Protocol. For customer 42, the call acts on `customers/42`. That is what the rules match and what a caller signs. |
 | `mcp.run()` | Ordinary MCP. |
 
-**The server reads the rules only when it starts.** If you change `vouch-policy.json`, stop the server and start it again. Until then it keeps the old rules. In this lesson each run of `client.py` starts a new server, so every run reads the file again. A server your assistant started keeps running, so restart it after a change.
+**The server reads the rules only when it starts.** If you change `vouch-policy.json`, stop the server and start it again. Until then it keeps the old rules. In this lesson each run of `client.py` starts a new server, so every run reads the file again. A server your AI assistant started keeps running, so restart it after a change.
 
 You do not run `server.py` yourself. The client in Step 5 starts it.
 

@@ -1,6 +1,6 @@
 # Lifecycle, wear and resale
 
-A robotaxi runs for five years in a city fleet. Then it goes to a leasing company, then to a private buyer as an ordinary car with a driving assistant. Fifteen years after it left the factory, it ends up at a recycling yard.
+A robotaxi runs for five years in a city fleet. Then it goes to a leasing company, then to a private buyer as an ordinary car with driver assistance. Fifteen years after it left the factory, it ends up at a recycling yard.
 
 Along the way its brakes wear, its sensors drift, its secure element is replaced once, and it changes hands three times.
 

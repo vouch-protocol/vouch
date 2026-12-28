@@ -473,7 +473,7 @@ def _revoked_text() -> Optional[str]:
 
 
 def _why_refused(outcome: Any) -> Optional[str]:
-    """Why a credential did not verify, for the assistant that asked. The words
+    """Why a credential did not verify, for the AI assistant that asked. The words
     are ours alone: a reason that names what the credential says of itself, in
     a command to run, is cut short."""
     reason = getattr(outcome, "reason", None)
