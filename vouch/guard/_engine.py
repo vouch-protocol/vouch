@@ -276,6 +276,8 @@ class Call:
         a job card signs their hash as its resource
         (``job:<card id>/sha256:<hex>``), and the job step matches the card's
         lines against them. Adapters that have them pass them.
+      arguments_as_sent: the same arguments before defaults were filled in.
+        A job call resource that hashes either set is the call's.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -317,6 +319,7 @@ class Call:
     amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
     log_args: Optional[str] = None
     arguments: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
+    arguments_as_sent: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, init=False)
@@ -954,10 +957,15 @@ class Guard:
         elif isinstance(claimed_intent, dict) and call.arguments is not None:
             # A call under a job card signs the hash of its arguments, under
             # the card's resource. Taken only when the hash is of these very
-            # arguments; the job step checks the card id against the card.
-            job_resource = _job_resource(claimed_intent.get("resource"), call.arguments)
-            if job_resource is not None:
-                call = replace(call, resource=job_resource)
+            # arguments (as sent, or with defaults filled in); the job step
+            # checks the card id against the card.
+            for arguments in (call.arguments, call.arguments_as_sent):
+                if arguments is None:
+                    continue
+                job_resource = _job_resource(claimed_intent.get("resource"), arguments)
+                if job_resource is not None:
+                    call = replace(call, resource=job_resource, arguments=arguments)
+                    break
         refusal = _intent_mismatch(claimed_intent, call, target)
         # 4. Lifetime and chain, on the claimed values.
         if refusal is None:

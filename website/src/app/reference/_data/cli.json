@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,job,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -2840,6 +2840,135 @@
           "runs": false
         }
       ]
+    },
+    {
+      "path": "job",
+      "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
+      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer.",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--target TARGET] [--store ID] [--yes] [--unlocked-owner-key] [prompt] [command ...]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "prompt",
+          "flags": [],
+          "positional": true,
+          "help": "What the agent is to do, in your words",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--tools FILE",
+          "flags": [
+            "--tools"
+          ],
+          "positional": false,
+          "help": "The agent's tools, as a JSON list",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--contacts FILE",
+          "flags": [
+            "--contacts"
+          ],
+          "positional": false,
+          "help": "Your contacts, as a JSON list of {name, values}",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--workspace DIR",
+          "flags": [
+            "--workspace"
+          ],
+          "positional": false,
+          "help": "The folder file tools stay inside",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--target TARGET",
+          "flags": [
+            "--target"
+          ],
+          "positional": false,
+          "help": "The guard's target name (default: default)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "default"
+        },
+        {
+          "name": "--store ID",
+          "flags": [
+            "--store"
+          ],
+          "positional": false,
+          "help": "The job, for approve, stop and the view",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--yes",
+          "flags": [
+            "--yes"
+          ],
+          "positional": false,
+          "help": "Sign without asking (the card is still shown)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--unlocked-owner-key",
+          "flags": [
+            "--unlocked-owner-key"
+          ],
+          "positional": false,
+          "help": "Sign with your key even though it is not locked with a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "command",
+          "flags": [],
+          "positional": true,
+          "help": "After --: the agent's command",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch job \"Fix the login bug and email Asha when done\" --tools tools.json -- python agent.py",
+          "says": "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+          "runs": false
+        },
+        {
+          "command": "vouch job",
+          "says": "Show the jobs on this computer, their counts and waiting requests.",
+          "runs": false
+        },
+        {
+          "command": "vouch job approve 7",
+          "says": "Say yes to request 7, once, for that exact call.",
+          "runs": false
+        },
+        {
+          "command": "vouch job stop st_...",
+          "says": "Stop a job: every call under its card is refused.",
+          "runs": false
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "path": "connect",

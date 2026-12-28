@@ -30,9 +30,10 @@ Example::
 
 from __future__ import annotations
 
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 from vouch.job._rules import (
+    RESERVED_ARGUMENT,
     RESOURCE_PREFIX,
     answer,
     call_resource,
@@ -85,6 +86,107 @@ def issue_card(
     return made if isinstance(made, dict) else made[-1]
 
 
+def _tool_entry(tool: Any) -> Dict[str, Any]:
+    """A tool as the suggester reads it: a name, a dict, or a function (its
+    name and its argument names)."""
+    if isinstance(tool, str):
+        return {"name": tool}
+    if isinstance(tool, Mapping):
+        return dict(tool)
+    if callable(tool):
+        import inspect
+
+        name = getattr(tool, "__name__", None)
+        if not isinstance(name, str):
+            raise ValueError(f"{tool!r} has no name to put on a job card")
+        try:
+            parameters = inspect.signature(tool).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        arguments = [
+            n
+            for n, p in parameters.items()
+            if n != RESERVED_ARGUMENT
+            and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        ]
+        return {"name": name, "arguments": arguments}
+    raise ValueError(f"{tool!r} is not a tool: give a name, a dict or a function")
+
+
+def _ask_at_terminal(screen: str, body: Mapping[str, Any]) -> bool:
+    import sys
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError(
+            "no one is at a terminal to say yes to this job card. Pass approve= (a function "
+            "that shows the card and returns True on yes), or run: vouch job"
+        )
+    print(screen)
+    return input("Sign this job card? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def job_card(
+    owner: Any,
+    prompt: str,
+    *,
+    to: str,
+    tools: Sequence[Any],
+    target: str,
+    approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+    suggest: Optional[Callable[..., Mapping[str, Any]]] = None,
+    contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    ends_in: Optional[int] = None,
+    workspace: Optional[str] = None,
+    store: Optional[JobStore] = None,
+    key_locked: bool = True,
+) -> Dict[str, Any]:
+    """Make and sign a job card for the agent ``to``, for a service owner.
+
+    The prompt and the tools become a card body with no model (the core's
+    suggester). With ``suggest=``, your own model proposes the body instead
+    (``suggest(prompt=..., tools=..., contacts=...)`` returns ``{title,
+    endsIn, lines}``), and the core puts it through the same floor: anything
+    it loosens is put back. The card's screen goes to ``approve(screen,
+    body)``; only True signs. With no ``approve``, a person at a terminal is
+    asked; with no terminal, nothing is signed.
+
+    Args:
+      owner: the owner's ``AgentIdentity`` or ``Signer``. Never the agent's.
+      prompt: the job, in the owner's words.
+      to: the agent's DID.
+      tools: the agent's tools: names, dicts or functions.
+      target: the guard's target.
+      ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
+      workspace: the folder file tools stay inside.
+      store: the counter. Default: a new one on this computer.
+
+    Raises:
+      ValueError: the request, the proposal or the card is not one the core
+        takes, nobody is there to say yes, or the owner said no.
+    """
+    entries = [_tool_entry(t) for t in tools]
+    request: Dict[str, Any] = {"prompt": prompt, "tools": entries}
+    if contacts:
+        request["contacts"] = [dict(c) for c in contacts]
+    if workspace:
+        request["workspace"] = workspace
+    if suggest is None:
+        body = rule("job.suggest", **request)["body"]
+    else:
+        proposal = suggest(prompt=prompt, tools=entries, contacts=request.get("contacts"))
+        body = rule("job.review", proposal=dict(proposal), **request)["body"]
+    if ends_in is not None:
+        body["endsIn"] = ends_in
+    labels = {e["name"]: e["label"] for e in entries if e.get("label")}
+    screen = rule(
+        "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
+    )["text"]
+    if not (approve or _ask_at_terminal)(screen, body):
+        raise ValueError("the owner said no, so no job card was signed")
+    counter = store if store is not None else FileJobStore(new_ids()["storeId"], create=True)
+    return issue_card(owner, to, body, store_id=counter.store_id, target=target)
+
+
 def approve_request(
     owner: Any,
     store: JobStore,
@@ -134,6 +236,7 @@ __all__ = [
     "check",
     "issue",
     "issue_card",
+    "job_card",
     "job_of",
     "jobs_folder",
     "new_ids",

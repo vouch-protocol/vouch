@@ -7462,6 +7462,10 @@ def _run_command(argv: "list[str] | None") -> int:
     p_grade.add_argument("--badge", metavar="FILE", help="Write an embeddable SVG badge to FILE")
     p_grade.add_argument("--timeout", type=int, default=5, help="Network timeout in seconds")
 
+    from vouch.cli._job import add_parser as _add_job_parser
+
+    _add_job_parser(subparsers)
+
     p_connect = subparsers.add_parser(
         "connect",
         help="Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
@@ -7921,6 +7925,10 @@ def _run_command(argv: "list[str] | None") -> int:
         return attribution_cli.dispatch(args, p_attr.print_help)
     elif args.command == "grade":
         return cmd_grade(args)
+    elif args.command == "job":
+        from vouch.cli._job import cmd_job
+
+        return cmd_job(args)
     elif args.command == "connect":
         from vouch.cli._connect import cmd_connect
 

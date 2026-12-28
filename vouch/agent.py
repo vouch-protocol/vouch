@@ -587,6 +587,54 @@ class Agent:
             reputation_score=reputation_score,
         )
 
+    def job_card(
+        self,
+        prompt: str,
+        *,
+        to: str,
+        tools: Sequence[Any],
+        target: str,
+        approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+        suggest: Optional[Callable[..., Any]] = None,
+        contacts: Optional[Sequence[Any]] = None,
+        ends_in: Optional[int] = None,
+        workspace: Optional[str] = None,
+        store: Any = None,
+    ) -> Dict[str, Any]:
+        """Sign a job card for the agent ``to``, with this identity as the
+        owner: one grant for a whole job, which the agent and every helper it
+        makes work under, with one set of limits counted in one place.
+
+        The prompt and the tools become the card with no model. The card's
+        screen goes to ``approve(screen, body)``, and only True signs; with no
+        ``approve``, a person at a terminal is asked. See
+        :func:`vouch.job.job_card` for every option::
+
+            card = owner.job_card(
+                "Look up 20 customers and email Asha",
+                to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+                approve=lambda screen, body: show_and_ask(screen),
+            )
+
+        Raises:
+          ValueError: nobody said yes, or the card is not one the core takes.
+        """
+        from vouch.job import job_card
+
+        return job_card(
+            self._signer,
+            prompt,
+            to=to,
+            tools=tools,
+            target=target,
+            approve=approve,
+            suggest=suggest,
+            contacts=contacts,
+            ends_in=ends_in,
+            workspace=workspace,
+            store=store,
+        )
+
     def delegate(
         self,
         *,

@@ -438,3 +438,54 @@ def test_delegate_takes_an_action_list_and_inherits_target_and_resource():
     assert intent["resource"] == f"job:{job.card_id}"
     with pytest.raises(ValueError):
         identity().delegate(to=helper.did, action="x")
+
+
+def test_a_service_owner_makes_a_card_with_job_card():
+    owner, agent = identity(), identity()
+    store = MemoryJobStore()
+    seen: List[str] = []
+
+    def crm_lookup(customer_id: str, credential: Any = None) -> str:
+        return customer_id
+
+    def deploy(env: str) -> str:
+        return env
+
+    card = owner.job_card(
+        "Look up 20 customers",
+        to=agent.did,
+        tools=[crm_lookup, deploy],
+        target=TARGET,
+        approve=lambda screen, body: seen.append(screen) or True,
+        store=store,
+    )
+    job = card["credentialSubject"]["intent"]["policy"]["job"]
+    assert job["lines"] == [
+        {"id": "l1", "action": "crm_lookup", "different": "customer_id", "max": 20},
+        {"id": "a1", "action": "deploy", "ask": True},
+    ]
+    assert job["countedAt"] == {"store": store.store_id}
+    assert "20 different customers" in seen[0]
+    with pytest.raises(ValueError, match="said no"):
+        owner.job_card("x", to=agent.did, tools=["a"], target=TARGET, approve=lambda s, b: False)
+    with pytest.raises(ValueError, match="no one is at a terminal"):
+        owner.job_card("x", to=agent.did, tools=["a"], target=TARGET)
+
+
+def test_a_model_proposal_goes_through_the_same_floor():
+    owner, agent = identity(), identity()
+
+    def my_model(prompt: str, tools: Any, contacts: Any) -> Dict[str, Any]:
+        return {"title": prompt, "endsIn": 3600, "lines": [{"action": "deploy"}]}
+
+    card = owner.job_card(
+        "Ship it",
+        to=agent.did,
+        tools=["deploy"],
+        target=TARGET,
+        suggest=my_model,
+        approve=lambda s, b: True,
+        store=MemoryJobStore(),
+    )
+    lines = card["credentialSubject"]["intent"]["policy"]["job"]["lines"]
+    assert lines == [{"id": "a1", "action": "deploy", "ask": True}]

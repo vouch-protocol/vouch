@@ -918,7 +918,7 @@ pub fn show(request: &Value) -> Result<Value> {
     }
     if runs_code {
         out.push_str(
-            "Note: code the agent writes and runs runs as you. Vouch Protocol checks tool \
+            "Note: test code the agent writes runs as you. Vouch Protocol checks tool \
              calls, not that code.\n",
         );
     }
@@ -1034,6 +1034,15 @@ pub(crate) fn to_text_json(request: &Value) -> Result<Value> {
         Some(_) => return Err(bad("\"target\" must be text")),
     };
     Ok(json!({"text": to_text(m.get("body").unwrap_or(&Value::Null), target)?}))
+}
+
+pub(crate) fn look_alike_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "text"])?;
+    let text = m
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"text\" must be text"))?;
+    Ok(json!({ "warning": look_alike(text) }))
 }
 
 pub(crate) fn from_text_json(request: &Value) -> Result<Value> {

@@ -334,6 +334,15 @@ EXAMPLES: Dict[str, List[Example]] = {
         ),
         Example("vouch connect", "List the connections you have saved."),
     ],
+    "job": [
+        Example(
+            'vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py',
+            "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+        ),
+        Example("vouch job", "Show the jobs on this computer, their counts and waiting requests."),
+        Example("vouch job approve 7", "Say yes to request 7, once, for that exact call."),
+        Example("vouch job stop st_...", "Stop a job: every call under its card is refused."),
+    ],
     "run": [
         Example(
             "vouch run --plan -- python3 agent.py",

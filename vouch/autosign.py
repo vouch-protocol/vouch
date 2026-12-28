@@ -1586,7 +1586,8 @@ def _resource_hint(parent: Optional[ParentCredential], arguments: Mapping[str, A
     """For a refusal under a grant of a tool that does not say what it acts on:
     what to write, from the granted resource and the call's own arguments."""
     granted = _parent_intent(parent).get("resource")
-    if parent is None:
+    if parent is None or _job_card_id(parent) is not None:
+        # Under a job card the resource is always the card's: no hint fits.
         return ""
     example = "'invoices/{invoice_id}'"
     plain = [n for kind in (str, int) for n, v in arguments.items() if isinstance(v, kind)]

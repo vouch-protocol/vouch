@@ -1298,6 +1298,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.callDigest", call_digest_json),
         ("job.check", check_json),
         ("job.answer", answer_json),
+        ("job.lines", lines_json),
         ("job.takeStep", take_step),
         ("job.suggest", crate::job_suggest::suggest),
         ("job.review", crate::job_suggest::review),
@@ -1305,6 +1306,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.fromText", crate::job_text::from_text_json),
         ("job.show", crate::job_text::show),
         ("job.family", crate::job_text::family),
+        ("job.lookAlike", crate::job_text::look_alike_json),
         ("approval.build", crate::job_approval::build_json),
         ("approval.verify", crate::job_approval::verify_json),
     ];
@@ -1412,6 +1414,26 @@ fn check_json(request: &Value) -> Result<Value> {
         m.get("call").unwrap_or(&Value::Null),
         store,
     )
+}
+
+/// `job.lines`: each line of a signed card with the key its counter keeps,
+/// so a view can name what each count is for.
+fn lines_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "card"])?;
+    let grant = m.get("card").unwrap_or(&Value::Null);
+    let card = Card::read(job_of(grant).ok_or_else(|| bad("\"card\" must be a signed job card"))?)?;
+    let digest = card_digest(grant)?;
+    let lines: Vec<Value> = card
+        .lines
+        .iter()
+        .map(|l| {
+            let mut out = l.to_json();
+            out["keyHex"] = json!(key_hex(&count_key(&digest, &l.id)));
+            out["counts"] = json!(counted_noun(l));
+            out
+        })
+        .collect();
+    Ok(json!({"cardDigest": digest, "lines": lines}))
 }
 
 fn answer_json(request: &Value) -> Result<Value> {
