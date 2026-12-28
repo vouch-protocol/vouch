@@ -720,7 +720,7 @@ pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Ze
     let mut text = zeroize::Zeroizing::new(Vec::new());
     if base58 {
         // At most 1.5 characters per byte (bs58's own bound).
-        text.resize(1 + bytes.len() + (bytes.len() + 1) / 2, 0);
+        text.resize(1 + bytes.len() + bytes.len().div_ceil(2), 0);
         text[0] = b'z';
         let n = bs58::encode(&bytes[..])
             .onto(&mut text[1..])

@@ -33,6 +33,10 @@ use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::compile_task as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::pace_epoch as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::safe_fetch_json as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::sign_image_native as _;
@@ -51,6 +55,8 @@ use vouch_core::sdk::AuditTrail as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuthorityEpochs as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::BudgetVerifier as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
@@ -68,6 +74,8 @@ use vouch_core::sdk::HasuraWebhook as _;
 use vouch_core::sdk::HeartbeatSession as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::ReputationEngine as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::RevocationRegistry as _;
 #[cfg(feature = "sdk")]

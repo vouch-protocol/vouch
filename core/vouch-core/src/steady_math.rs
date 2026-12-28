@@ -44,6 +44,8 @@ impl Pair {
 }
 
 /// ln 2 to about 33 digits: the nearest double, and the rest.
+// The digits stay as written, so the source shows both halves in full.
+#[allow(clippy::excessive_precision, clippy::approx_constant)]
 const LN2: Pair = Pair {
     hi: 6.931_471_805_599_452_862e-1,
     lo: 2.319_046_813_846_299_558e-17,
