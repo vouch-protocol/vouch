@@ -60,7 +60,7 @@ import { checkRobotCredentialStatus } from '../robotics/revocation';
 import { MemoryReplayStore, type ReplayStore } from '../replay';
 import type { Signer } from '../signer';
 import type { VouchCredential } from '../types';
-import { verify } from '../verifier';
+import { verify, type PublicKeyInput } from '../verifier';
 
 type Obj = Record<string, unknown>;
 
@@ -450,10 +450,13 @@ export interface CheckMotorCommandOptions {
   robot: string;
   /**
    * The robot's public key. A did:key robot carries it in its DID; for any
-   * other robot (did:web, for example) pass it here, or the order is refused.
-   * It only checks the robot's own signature and never starts a grant.
+   * other robot (did:web, for example) pass it here, or the command is
+   * refused with `robot_key_needed`. Take it from the controller's own
+   * configuration, never from the order or a message: it is what ties the
+   * order to the robot. It only checks the robot's own signature and never
+   * starts a grant.
    */
-  robotKey?: unknown;
+  robotKey?: PublicKeyInput;
   /** `{did: key}` of the operators whose grants the robot accepts. */
   trust: Record<string, unknown>;
   /** Where the command moves to, in meters, in the work area's frame. */
@@ -546,9 +549,10 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   const targets = new Set([opts.robot, ...(opts.fleet ?? [])]);
   if (await stopInForce(opts.stops, opts.stopAuthorities ?? {}, targets, moment)) return no(['stopped']);
   if (!isObj(order) || order.issuer !== opts.robot) return no(['order_not_verified']);
+  if (opts.robotKey === undefined && !String(opts.robot).startsWith('did:key:')) return no(['robot_key_needed']);
   let valid = false;
   try {
-    const result = await verify(order as unknown as VouchCredential, opts.robotKey as never, {
+    const result = await verify(order as unknown as VouchCredential, opts.robotKey, {
       trustedRoot: opts.trust as never,
       allowDidResolution: false,
       replayStore: false,

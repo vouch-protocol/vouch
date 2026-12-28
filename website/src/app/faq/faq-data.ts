@@ -1312,6 +1312,39 @@ Built-in profiles map clauses of ISO 10218, ISO/TS 15066, the EU Machinery Regul
         helpLinks: [{ label: 'Checking against safety regulations', href: '/help/#robotics-conformance' }],
       },
       {
+        q: 'What does Vouch Protocol check before a Gemini Robotics robot moves?',
+        a: `Gemini Robotics-ER 2 plans a task and asks for your robot's tools by function calling. Vouch Protocol checks each call before the tool runs.
+
+The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call.
+
+A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
+
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
+        q: 'How do I add it to my Gemini Robotics tools?',
+        a: `Install it, have the operator issue a grant, and wrap your tool functions once.
+
+\`\`\`
+pip install "vouch-protocol[gemini-robotics]"
+\`\`\`
+
+In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`.
+
+For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
+        q: 'What happens on an emergency stop, or when an approval comes late?',
+        a: `The robot does not move.
+
+A stop signed by someone allowed to stop this robot refuses every call. A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still counts. If a tool handed a step to the robot's own controller, \`check_motor_command\` also refuses each motor command after the stop. The robot's own emergency stop stays in charge of the hardware.
+
+An approval has to arrive in time (60 seconds unless you set another), and it holds for one call only. In a Live session, call \`robot_tools.supersede()\` when you send new text or speech, or after a reconnect. A call still waiting is dropped, and an approval that arrives later does nothing.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
         q: 'Does it work with ROS 2?',
         a: `Yes. The \`vouch_ros2\` package is a ROS 2 node that sits between a planner and the robot's actuators. It runs on ROS 2 Jazzy and Humble, and it's built and tested in the official ROS containers on every change.
 
@@ -1462,6 +1495,28 @@ The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID 
 The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
+      },
+      {
+        q: 'Can I load the key file `vouch init` made straight into the signer?',
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file.
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("~/.vouch/keyfiles/did-key-z6Mk....json"))  # the path vouch init printed after "Key file:"
+\`\`\`
+
+You can leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it. The \`agent.key.json\` from the MCP demo setup loads the same way.
+
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the \`chmod 600\` that fixes it.
+
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+        helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
       },
       {
         q: 'How do I sign post-quantum with an identity I already have?',

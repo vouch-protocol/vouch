@@ -558,7 +558,10 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     expect(await rt.call('run_instruction', { instruction: 'wipe the table' })).toEqual({ output: 'started' });
     const base = { robot: robot.did, trust: w.trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false };
     expect((await checkMotorCommand(orders[0], { ...base, robotKey })).ok).toBe(true);
-    expect((await checkMotorCommand(orders[0], base)).ok).toBe(false);
+    expect((await checkMotorCommand(orders[0], base)).reasons).toEqual(['robot_key_needed']);
+    for (const wrong of [await stranger.signer.getPublicKeyMultikey(), await operator.signer.getPublicKeyMultikey()]) {
+      expect((await checkMotorCommand(orders[0], { ...base, robotKey: wrong })).reasons).toEqual(['order_not_verified']);
+    }
     expect((await checkMotorCommand(orders[0], { ...base, robotKey, trust: { [robot.did]: robot.publicJwk } })).ok).toBe(false);
     const fromStranger = await guard({ ...w, grant: await make(stranger) } as never, ran);
     expect(await fromStranger.call('move_arm', { x: 0.5, y: 0.5, z: 0.5, speed_mps: 0.2 })).toEqual({
@@ -583,6 +586,10 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     changed.credentialSubject.intent.instruction = 'throw the cup';
     expect((await checkMotorCommand(changed, { ...base, point: [0.4, 0.5, 0.2] })).reasons).toEqual(['order_not_verified']);
     expect((await checkMotorCommand(order, { ...base, robot: w.stranger.did, point: [0.4, 0.5, 0.2] })).ok).toBe(false);
+    const own = await w.robot.signer.getPublicKeyMultikey();
+    const other = await w.stranger.signer.getPublicKeyMultikey();
+    expect((await checkMotorCommand(order, { ...base, robotKey: own, point: [0.4, 0.5, 0.2] })).ok).toBe(true);
+    expect((await checkMotorCommand(order, { ...base, robotKey: other, point: [0.4, 0.5, 0.2] })).ok).toBe(false);
     const later = new Date(Date.now() + 10 * 60_000);
     expect((await checkMotorCommand(order, { ...base, now: later, point: [0.4, 0.5, 0.2] })).reasons).toEqual([
       'order_not_verified',

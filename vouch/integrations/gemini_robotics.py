@@ -728,9 +728,11 @@ def check_motor_command(
     - the order is signed by ``robot`` under a tool grant from someone in
       ``trust``, and still holds at ``now``. A did:key robot carries its key
       in its DID; for any other robot (did:web, for example) pass its public
-      key as ``robot_key``, or the order cannot be checked and is refused.
-      ``robot_key`` only checks the robot's own signature: it never lets the
-      robot start a grant;
+      key as ``robot_key``, or the command is refused with
+      ``robot_key_needed``. Take that key from the controller's own
+      configuration, never from the order or a message: it is what ties the
+      order to the robot. ``robot_key`` only checks the robot's own signature:
+      it never lets the robot start a grant;
     - neither the tool grant nor the work area has been revoked. A grant that
       can be revoked needs ``status_lists`` (fetches a signed status list by
       its URL); without it, or when the list cannot be read, the command is
@@ -754,6 +756,8 @@ def check_motor_command(
         return MotorCheck(False, ["stopped"])
     if not isinstance(order, dict) or order.get("issuer") != robot:
         return MotorCheck(False, ["order_not_verified"])
+    if robot_key is None and not str(robot).startswith("did:key:"):
+        return MotorCheck(False, ["robot_key_needed"])
     try:
         outcome = vouch.verify(
             order,
@@ -1728,11 +1732,11 @@ class RobotTools:
         A ``tool_call_cancellation`` message (it has ``ids``) marks those
         calls replaced and returns an empty list.
         """
-        types = _genai_types()
         calls = getattr(tool_call, "function_calls", None)
         if calls is None and isinstance(getattr(tool_call, "ids", None), list):
             self.supersede(tool_call.ids)
             return []
+        types = _genai_types()
         if calls is None:
             calls = [tool_call]
         with self._lock:
