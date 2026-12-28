@@ -109,7 +109,7 @@ def test_a_planners_post_quantum_key_is_required_and_checked():
     d = plain.evaluate(json.dumps(pqs.sign_post_quantum(intent=intent, valid_seconds=30)))
     assert d.allowed is False and d.reasons == [g.REQUEST_NO_PQ_KEY]
     # With the key: the proof set verifies, a corrupted or stripped one does not.
-    keys = {pqk.did: pqk.mldsa44_keypair()[0]}
+    keys = {pqk.did: pqk.mldsa_keypair()[0]}
 
     def fresh_gate():
         v = g.RequestVerifier(

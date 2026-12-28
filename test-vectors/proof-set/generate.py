@@ -43,8 +43,8 @@ def _keys():
     with open(HYBRID, encoding="utf-8") as f:
         hybrid = json.load(f)
     seed = base64.b64decode(hybrid["ed25519"]["seed_b64"])
-    ml_public = base64.b64decode(hybrid["mldsa44"]["public_key_b64"])
-    ml_secret = base64.b64decode(hybrid["mldsa44"]["secret_key_b64"])
+    ml_public = base64.b64decode(hybrid["mldsa"]["public_key_b64"])
+    ml_secret = base64.b64decode(hybrid["mldsa"]["secret_key_b64"])
     return Ed25519PrivateKey.from_private_bytes(seed), ml_public, ml_secret
 
 
@@ -62,9 +62,9 @@ def _signed(ed_sk, ml_sk, credential_id: str, intent=None, proof_purpose="assert
     return H.sign_dual(
         _credential(credential_id, intent),
         ed25519_private_key=ed_sk,
-        mldsa44_secret_key=ml_sk,
+        mldsa_secret_key=ml_sk,
         ed25519_verification_method=ED_VM,
-        mldsa44_verification_method=ML_VM,
+        mldsa_verification_method=ML_VM,
         proof_purpose=proof_purpose,
         created=CREATED,
     )
@@ -222,14 +222,14 @@ def main() -> None:
             "Post-quantum proof set: a Vouch Credential whose proof is an array of two "
             "separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024, over the same document. "
             "For each case verify the credential at `now` with publicKey (Ed25519) and "
-            "mldsa44PublicKey (ML-DSA-44) supplied, so post-quantum is required; `valid` is "
+            "mldsaPublicKey (ML-DSA-44) supplied, so post-quantum is required; `valid` is "
             "the expected answer. The keys are those of test-vectors/hybrid-eddsa-mldsa44."
         ),
         "version": "1.0",
         "spec": "Specification 13.2 (dual-proof profile)",
         "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "publicKey": multikey.encode_ed25519_public(ed_public),
-        "mldsa44PublicKey": multikey.encode_mldsa44_public(ml_public),
+        "mldsaPublicKey": multikey.encode_mldsa_public(ml_public),
         "cases": cases(ed_sk, ml_secret),
     }
     path = os.path.join(HERE, "vector.json")

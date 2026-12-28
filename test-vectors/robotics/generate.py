@@ -66,7 +66,10 @@ def main():
     priv_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": b64u(ROBOT_SEED), "x": b64u(pub)})
     public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": b64u(pub)}
 
-    signer = Signer(private_key=priv_jwk, did=ROBOT_DID)
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    # The robot holds an ML-DSA-44 key too, made fresh on each run.
+    signer = Signer(private_key=priv_jwk, did=ROBOT_DID, mldsa_keypair=generate_mldsa_keypair())
     root = SoftwareRootOfTrust(seed=HW_SEED, kind="TPM")
     identity = mint_robot_identity(
         signer,
@@ -83,7 +86,7 @@ def main():
     # classical-plus-ML-DSA-44 cryptosuite. Other languages verify it (the ML-DSA
     # key is generated at build time and pinned alongside the credential).
     pq_identity = sign_robot_post_quantum(dict(identity), signer)
-    robot_mldsa44_public_multikey = signer.public_key_mldsa44_multikey()
+    robot_mldsa_public_multikey = signer.public_key_mldsa_multikey()
 
     config = {"temperature": 0.0, "max_torque": 12.5, "guardrails": ["no_humans_zone"]}
 
@@ -507,7 +510,7 @@ def main():
         "expected_conformance_report": conformance_report,
         "expected_conformance_report_digest": report_digest(conformance_report),
         "pq_robot_identity_credential": pq_identity,
-        "robot_mldsa44_public_multikey": robot_mldsa44_public_multikey,
+        "robot_mldsa_public_multikey": robot_mldsa_public_multikey,
         "embodiment_chain": [embodiment_a, embodiment_b],
         "embodiment_agent_key": agent_pub,
         "custody_chain": [handoff_1, handoff_2],

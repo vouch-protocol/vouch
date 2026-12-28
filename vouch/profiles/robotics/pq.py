@@ -43,43 +43,44 @@ from vouch.profiles.robotics.identity import RoboticsError
 # The Ed25519 proof, present on its own in a classical credential and as one
 # half of a post-quantum proof set.
 CLASSICAL_CRYPTOSUITE = "eddsa-jcs-2022"
-# The ML-DSA-44 proof emitted as the post-quantum half of a proof set.
+# The ML-DSA proof emitted as the post-quantum half of a proof set (its
+# level follows the key; this is the default level's suite).
 POST_QUANTUM_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
 
 
-def _mldsa44_secret(signer: Any) -> bytes:
-    # public_key_mldsa44() makes the ML-DSA-44 key ready. An AgentIdentity's signer
+def _mldsa_secret(signer: Any) -> bytes:
+    # public_key_mldsa() makes the ML-DSA key ready. An AgentIdentity's signer
     # whose identity holds none says how to add one.
     try:
-        signer.public_key_mldsa44()
+        signer.public_key_mldsa()
     except ValueError as exc:
-        raise RoboticsError(f"PQ signing requires a Signer with an ML-DSA-44 key: {exc}") from exc
-    secret = getattr(signer, "_mldsa44_secret", None)
+        raise RoboticsError(f"PQ signing requires a Signer with an ML-DSA key: {exc}") from exc
+    secret = getattr(signer, "_mldsa_secret", None)
     if secret is None:
-        raise RoboticsError("PQ signing requires a Signer with an ML-DSA-44 key")
+        raise RoboticsError("PQ signing requires a Signer with an ML-DSA key")
     return secret
 
 
-def _coerce_mldsa44_public(public_key: Any) -> bytes:
+def _coerce_mldsa_public(public_key: Any) -> bytes:
     if public_key is None:
-        raise RoboticsError("ML-DSA-44 public key is required")
+        raise RoboticsError("ML-DSA public key is required")
     if isinstance(public_key, (bytes, bytearray)):
         return bytes(public_key)
     if isinstance(public_key, str):
         try:
             alg, raw = multikey.decode(public_key)
         except (ValueError, TypeError) as exc:
-            raise RoboticsError("ML-DSA-44 multikey does not decode") from exc
+            raise RoboticsError("ML-DSA multikey does not decode") from exc
         if "mldsa" not in alg.lower() and "ml-dsa" not in alg.lower():
-            raise RoboticsError(f"expected an ML-DSA-44 multikey, got {alg}")
+            raise RoboticsError(f"expected an ML-DSA multikey, got {alg}")
         return raw
-    raise RoboticsError("ML-DSA-44 public key must be raw bytes or a Multikey string")
+    raise RoboticsError("ML-DSA public key must be raw bytes or a Multikey string")
 
 
 def sign_robot_post_quantum(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     """
     Attach a post-quantum proof set (a classical Ed25519 proof plus an
-    ML-DSA-44 proof) to a pre-built robot `credential`. Any existing proof is
+    ML-DSA proof) to a pre-built robot `credential`. Any existing proof is
     replaced.
     """
     raw_priv = getattr(signer, "_raw_priv", None)
@@ -89,37 +90,37 @@ def sign_robot_post_quantum(credential: Dict[str, Any], signer: Any) -> Dict[str
     return data_integrity_hybrid.sign_dual(
         body,
         ed25519_private_key=raw_priv,
-        mldsa44_secret_key=_mldsa44_secret(signer),
+        mldsa_secret_key=_mldsa_secret(signer),
         ed25519_verification_method=signer.verification_method_id(),
     )
 
 
-def _is_mldsa44_proof(proof: Any) -> bool:
-    return isinstance(proof, dict) and proof.get("cryptosuite") in (
-        data_integrity_hybrid.CRYPTOSUITE_MLDSA44,
-        data_integrity_hybrid.CRYPTOSUITE_MLDSA44_LEGACY,
+def _is_mldsa_proof(proof: Any) -> bool:
+    return (
+        isinstance(proof, dict)
+        and proof.get("cryptosuite") in data_integrity_hybrid.MLDSA_LEVEL_OF_SUITE
     )
 
 
 def is_post_quantum(credential: Dict[str, Any]) -> bool:
     """Return True if `credential` carries a post-quantum proof: a proof set
-    (an array) holding an ML-DSA-44 proof. One proof object is never
+    (an array) holding an ML-DSA proof. One proof object is never
     post-quantum: the earlier composite proof is refused by every verifier."""
     proof = credential.get("proof")
     if isinstance(proof, list):
-        return any(_is_mldsa44_proof(p) for p in proof)
+        return any(_is_mldsa_proof(p) for p in proof)
     return False
 
 
 def verify_robot_post_quantum(
     credential: Dict[str, Any],
     ed25519_public_key: Any,
-    mldsa44_public_key: Any,
+    mldsa_public_key: Any,
 ) -> bool:
     """
     Verify a post-quantum robot credential: a proof set whose Ed25519 and
-    ML-DSA-44 signatures both validate. One proof object is refused, the
-    earlier composite proof included. `mldsa44_public_key` is raw bytes or a
+    ML-DSA signatures both validate. One proof object is refused, the
+    earlier composite proof included. `mldsa_public_key` is raw bytes or a
     Multikey string.
     """
     if not isinstance(credential, dict):
@@ -131,7 +132,7 @@ def verify_robot_post_quantum(
     if resolved_ed is None:
         return False
     try:
-        resolved_ml = _coerce_mldsa44_public(mldsa44_public_key)
+        resolved_ml = _coerce_mldsa_public(mldsa_public_key)
     except RoboticsError:
         return False
     if not isinstance(credential.get("proof"), list):
@@ -140,7 +141,7 @@ def verify_robot_post_quantum(
         return data_integrity_hybrid.verify_dual(
             credential,
             ed25519_public_key=resolved_ed,
-            mldsa44_public_key=resolved_ml,
+            mldsa_public_key=resolved_ml,
         )
     except ValueError:
         return False
@@ -166,7 +167,7 @@ def verify_robot_credential(
     credential: Dict[str, Any],
     ed25519_public_key: Any,
     *,
-    mldsa44_public_key: Optional[Any] = None,
+    mldsa_public_key: Optional[Any] = None,
     expected_type: Optional[str] = None,
     now: Optional[Union[datetime, str]] = None,
     issuer_did: Optional[str] = None,
@@ -179,19 +180,19 @@ def verify_robot_credential(
     and a verification method of the issuer DID. The Ed25519 key must belong
     to the issuer: for a did:key issuer it is the key inside the DID (a
     different ``ed25519_public_key`` is refused); for any other DID pass a
-    ``{issuer_did: key}`` map or a resolver. ``mldsa44_public_key`` may also be
+    ``{issuer_did: key}`` map or a resolver. ``mldsa_public_key`` may also be
     such a map. ``validFrom`` / ``validUntil``, when present, must be strict
     protocol times with ``now`` inside them. When ``expected_type`` is given,
     the credential must carry it.
 
-    A post-quantum credential requires `mldsa44_public_key`; a classical
+    A post-quantum credential requires `mldsa_public_key`; a classical
     credential ignores it. This is the backward-compatible verify a fleet uses
     while migrating to PQ. Malformed input returns False.
     """
     if not isinstance(credential, dict):
         return False
     if is_post_quantum(credential):
-        if mldsa44_public_key is None:
+        if mldsa_public_key is None:
             return False
         issuer = issuer_id(credential.get("issuer"))
         if issuer is None or input_too_large(credential):
@@ -215,7 +216,7 @@ def verify_robot_credential(
             return False
         try:
             return verify_robot_post_quantum(
-                credential, ed_key, _pick_for_issuer(mldsa44_public_key, issuer)
+                credential, ed_key, _pick_for_issuer(mldsa_public_key, issuer)
             )
         except Exception:  # noqa: BLE001 - malformed input is a plain failure
             return False
@@ -224,7 +225,7 @@ def verify_robot_credential(
     # rather than verified under Ed25519 alone, so a post-quantum credential
     # whose ML-DSA proof was stripped cannot be accepted as a classical one. A
     # caller that intends to accept classical credentials passes no ML-DSA key.
-    if mldsa44_public_key is not None:
+    if mldsa_public_key is not None:
         return False
     res = verify_robotics_credential(
         credential,

@@ -65,7 +65,10 @@ def main() -> None:
     )
     fresh = fleet.sign_status_list(status, valid_from=now - timedelta(minutes=20))
 
-    def resolver(issuer, _vm):
+    def resolver(issuer, vm):
+        # The snapshot carries two proofs: each names the key it was made with.
+        if issuer == fleet.did and vm == fleet.mldsa_verification_method_id():
+            return fleet.public_key_mldsa_multikey()
         return fleet_key.get(issuer)
 
     def judge(snapshot, tier):

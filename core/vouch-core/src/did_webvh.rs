@@ -2585,11 +2585,11 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<Option<BTreeMap<Strin
 ///   default 0): the credential's own clock;
 /// - `trustedRoots` (optional): the DIDs a delegation chain must start from;
 ///   without it a credential carrying a chain is refused;
-/// - `requirePostQuantum` (default false);
+/// - `requirePostQuantum` (default true);
 /// - `grantKeys` (optional): Ed25519 keys (base64) of grant issuers that are
 ///   not did:key, by DID. They resolve grant signatures only and never make
 ///   a DID a trusted root;
-/// - `grantMldsaKeys` (optional): ML-DSA-44 keys (base64) of grant
+/// - `grantMldsaKeys` (optional): ML-DSA keys (base64) of grant
 ///   issuers, by DID;
 /// - `grantLogs` / `grantLogsB64` (optional): the `did.jsonl` of did:webvh
 ///   grant issuers, by DID, as text or base64 (a DID in at most one);

@@ -70,6 +70,7 @@ def _only_identity(keystore):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.post_quantum_default
 def test_init_without_domain_saves_a_did_key(temp_keystore, capsys):
     assert _init() == 0
     captured = capsys.readouterr()
@@ -408,7 +409,7 @@ def test_whoami_with_an_environment_key(temp_keystore, capsys, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _did_document(capsys, did=None, out=None, post_quantum=False):
+def _did_document(capsys, did=None, out=None, post_quantum=True):
     rc = cli.cmd_did_document(types.SimpleNamespace(did=did, out=out, post_quantum=post_quantum))
     captured = capsys.readouterr()
     return rc, captured.out, captured.err
@@ -422,11 +423,9 @@ def _serve(monkeypatch, document):
 
 def _signed_by(did, hybrid=False):
     keys = KeyManager().load_identity(did)
-    signer = Signer(
-        private_key=keys.private_key_jwk, did=did, mldsa44_keypair=keys.mldsa44_keypair()
-    )
+    signer = Signer(private_key=keys.private_key_jwk, did=did, mldsa_keypair=keys.mldsa_keypair())
     intent = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
-    return signer.sign_post_quantum(intent) if hybrid else signer.sign(intent)
+    return signer.sign_post_quantum(intent) if hybrid else signer.sign(intent, post_quantum=False)
 
 
 def _method_ids(document_text):
@@ -436,7 +435,7 @@ def _method_ids(document_text):
 def test_did_document_lists_the_signing_key(temp_keystore, capsys):
     assert _init("agent.example.org") == 0
     capsys.readouterr()
-    rc, out, err = _did_document(capsys)
+    rc, out, err = _did_document(capsys, post_quantum=False)
     assert rc == 0
     document = json.loads(out)
     did = "did:web:agent.example.org"
@@ -450,9 +449,10 @@ def test_did_document_lists_the_signing_key(temp_keystore, capsys):
     raw = parsed.assertion_key(did, f"{did}#key-1", "Ed25519")
     expected = json.loads(keys.public_key_jwk)["x"]
     assert base64.urlsafe_b64encode(raw).decode().rstrip("=") == expected
-    assert not parsed.publishes_mldsa44_assertion_key(did)
+    assert not parsed.publishes_mldsa_assertion_key(did)
 
 
+@pytest.mark.post_quantum_default
 def test_hosted_did_document_verifies_what_vouch_sign_makes(temp_keystore, capsys, monkeypatch):
     assert _init("agent.example.org") == 0
     capsys.readouterr()
@@ -460,10 +460,12 @@ def test_hosted_did_document_verifies_what_vouch_sign_makes(temp_keystore, capsy
     _serve(monkeypatch, json.loads(out))
     assert cli.cmd_sign(_sign_args('{"action":"read","target":"calendar","resource":"x"}')) == 0
     credential = json.loads(capsys.readouterr().out)
+    assert [p["cryptosuite"] for p in credential["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
     valid, passport = resolve_and_verify(credential, replay_store=False)
     assert valid and passport.issuer == "did:web:agent.example.org"
 
 
+@pytest.mark.post_quantum_default
 def test_did_document_with_the_post_quantum_key(temp_keystore, capsys, monkeypatch):
     assert _init("agent.example.org") == 0
     capsys.readouterr()
@@ -473,7 +475,7 @@ def test_did_document_with_the_post_quantum_key(temp_keystore, capsys, monkeypat
     assert _method_ids(out) == [f"{did}#key-1", f"{did}#key-2"]
     parsed = DIDDocument.from_json(json.loads(out))
     keys = KeyManager().load_identity(did)
-    assert parsed.get_mldsa44_public_key_multibase(f"{did}#key-2") == (
+    assert parsed.get_mldsa_public_key_multibase(f"{did}#key-2") == (
         keys.key_for(MLDSA44).public_key
     )
     assert "require a post-quantum proof" in err
@@ -483,13 +485,27 @@ def test_did_document_with_the_post_quantum_key(temp_keystore, capsys, monkeypat
     assert resolve_and_verify(_signed_by(did, hybrid=True), replay_store=False)[0]
     outcome = resolve_and_verify(_signed_by(did), replay_store=False)
     assert not outcome[0] and outcome.reason == "a post-quantum proof is required"
+    # The document publishes the ML-DSA key, so the opt-out does not help.
+    outcome = resolve_and_verify(_signed_by(did), replay_store=False, require_post_quantum=False)
+    assert not outcome[0]
+
+
+@pytest.mark.post_quantum_default
+def test_vouch_did_document_lists_the_post_quantum_key_by_default(temp_keystore, capsys):
+    assert _init("agent.example.org") == 0
+    capsys.readouterr()
+    did = "did:web:agent.example.org"
+    assert cli.main(["did-document"]) == 0
+    assert _method_ids(capsys.readouterr().out) == [f"{did}#key-1", f"{did}#key-2"]
+    assert cli.main(["did-document", "--no-post-quantum"]) == 0
+    assert _method_ids(capsys.readouterr().out) == [f"{did}#key-1"]
 
 
 def test_did_document_writes_a_file(temp_keystore, capsys, tmp_path):
     assert _init("agent.example.org") == 0
     capsys.readouterr()
     target = tmp_path / "did.json"
-    rc, out, _ = _did_document(capsys, out=str(target))
+    rc, out, _ = _did_document(capsys, out=str(target), post_quantum=False)
     assert rc == 0
     assert json.loads(target.read_text())["id"] == "did:web:agent.example.org"
     assert "written to" in out and "/.well-known/did.json" in out
@@ -505,7 +521,7 @@ def test_did_document_for_a_did_key_needs_nothing(temp_keystore, capsys):
 def test_did_document_post_quantum_key_of_a_locked_identity(temp_keystore, capsys, monkeypatch):
     keys = generate_identity("agent.example.org", post_quantum=True)
     KeyManager().save_identity(keys, password="correct horse")
-    rc, out, err = _did_document(capsys)
+    rc, out, err = _did_document(capsys, post_quantum=False)
     assert rc == 0 and _method_ids(out) == ["did:web:agent.example.org#key-1"]
 
     rc, out, err = _did_document(capsys, post_quantum=True)

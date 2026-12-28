@@ -1158,11 +1158,15 @@ def _signing_key(key: Any) -> Tuple[str, Callable[[bytes], Any]]:
     )
 
 
-def _first_entry(did: str, scid: str, update_key: str, version_time: str) -> Dict[str, Any]:
+def _first_entry(
+    did: str, scid: str, update_key: str, version_time: str, mldsa_key: Optional[str] = None
+) -> Dict[str, Any]:
     """The first log entry, without its proof, for ``did`` (which may hold
     the ``{SCID}`` placeholder, with ``scid`` the placeholder too). Its
-    versionId is the SCID, which is what the first entry hash chains to."""
-    return {
+    versionId is the SCID, which is what the first entry hash chains to.
+    ``mldsa_key`` (an ML-DSA Multikey) is listed as ``#key-2`` too."""
+    methods = [did + "#key-1"]
+    entry: Dict[str, Any] = {
         "versionId": scid,
         "versionTime": version_time,
         "parameters": {
@@ -1183,9 +1187,20 @@ def _first_entry(did: str, scid: str, update_key: str, version_time: str) -> Dic
                 }
             ],
             "authentication": [did + "#key-1"],
-            "assertionMethod": [did + "#key-1"],
+            "assertionMethod": methods,
         },
     }
+    if mldsa_key is not None:
+        entry["state"]["verificationMethod"].append(
+            {
+                "id": did + "#key-2",
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": mldsa_key,
+            }
+        )
+        methods.append(did + "#key-2")
+    return entry
 
 
 def create_log(
@@ -1193,6 +1208,7 @@ def create_log(
     domain: str,
     path: Optional[Union[str, Sequence[str]]] = None,
     now: Optional[datetime] = None,
+    mldsa_public_key: Optional[bytes] = None,
 ) -> Tuple[str, bytes]:
     """Create a new did:webvh DID for an Ed25519 key, with its log (spec
     3.6.1, "Create (Register)").
@@ -1226,6 +1242,9 @@ def create_log(
         ``/.well-known/``.
       now: the entry's versionTime (an aware datetime, cut to whole
         seconds); the current time when None.
+      mldsa_public_key: the identity's ML-DSA public key (raw bytes, any
+        level), listed as ``#key-2`` for its assertions. Verifiers that read
+        the log then require the ML-DSA proof on what the DID signs.
 
     Returns:
       ``(did, log_bytes)``: the new DID and the ``did.jsonl`` contents.
@@ -1239,6 +1258,7 @@ def create_log(
 
     location = _location(domain, path)
     update_key, sign = _signing_key(private_key_or_signer)
+    mldsa_key = None if mldsa_public_key is None else multikey.encode_mldsa_public(mldsa_public_key)
     moment = timefmt.resolve_now(now).astimezone(timezone.utc).replace(microsecond=0)
     # Four-digit years always: strftime writes year 1 as "1" on some systems.
     version_time = (
@@ -1247,9 +1267,9 @@ def create_log(
     )
 
     template = f"{PREFIX}{SCID_PLACEHOLDER}:{location}"
-    scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time))
+    scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time, mldsa_key))
     did = f"{PREFIX}{scid}:{location}"
-    entry = _first_entry(did, scid, update_key, version_time)
+    entry = _first_entry(did, scid, update_key, version_time, mldsa_key)
     entry["versionId"] = "1-" + _jcs_hash(entry)
     proof: Dict[str, Any] = {
         "type": PROOF_TYPE,

@@ -29,6 +29,7 @@ from vouch._person import offer_identity_soon
 from vouch._wrapped import settings_of, signed_outside
 from vouch.autosign import (
     AmountField,
+    _post_quantum_of,
     IntentField,
     OnSigned,
     SigningRefusedError,
@@ -127,7 +128,7 @@ class CallSigner:
             grant that caps spend (``maxSpend``).
         valid_seconds: How long each call's credential stays valid.
         post_quantum: Sign each call with the post-quantum proof set
-            (Ed25519 and ML-DSA-44, plus SLH-DSA when the signer holds that
+            (Ed25519 and ML-DSA, plus SLH-DSA when the signer holds that
             key), for a verifier that pins the agent's post-quantum key or
             requires one. Needs a signer with its keys in this process.
         on_signed: Receives each credential (one argument).
@@ -150,7 +151,7 @@ class CallSigner:
         valid_seconds: Optional[int] = None,
         on_signed: Optional[OnSigned] = None,
         on_refused: str = "answer",
-        post_quantum: bool = False,
+        post_quantum: bool = True,
     ) -> None:
         if on_refused not in ON_REFUSED:
             raise ValueError("on_refused is 'answer' or 'raise'")
@@ -182,7 +183,8 @@ class CallSigner:
             "amount": self.amount,
             "valid_seconds": self.valid_seconds,
             "on_signed": self.on_signed,
-            "post_quantum": self.post_quantum or None,
+            # Given only when turned off: sign_intent's default is on.
+            "post_quantum": None if self.post_quantum is True else False,
         }
 
     @property
@@ -218,7 +220,7 @@ class CallSigner:
             self.framework,
             on_refused=self.on_refused,
             **{name: now.get(name) for name in self._given() if name != "post_quantum"},
-            post_quantum=bool(now.get("post_quantum")),
+            **_post_quantum_of(now),
         )
         out._skip = tuple(now.get("skip_arguments") or ())
         out._default_target = now.get("default_target")
@@ -372,7 +374,7 @@ class CallSigner:
             parent_credential=parent_credential,
             valid_seconds=self.valid_seconds,
             extra=extra or None,
-            post_quantum=self.post_quantum,
+            **({} if self.post_quantum is True else {"post_quantum": False}),
         )
 
     def refused(self, error: SigningRefusedError) -> str:

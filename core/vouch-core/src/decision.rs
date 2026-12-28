@@ -52,6 +52,9 @@ use crate::time::{
 
 /// The refusal when the issuer's key cannot be established.
 pub const REASON_NO_KEY: &str = "no key to check the signature with";
+/// A proof set carries an ML-DSA proof, and no ML-DSA key was found for it.
+/// It lives here so the no_std build has it too.
+pub const REASON_NO_MLDSA_KEY: &str = "no ML-DSA key to check the post-quantum proof with";
 /// The refusal when a chained credential arrives and no trusted roots are
 /// known ("<root DID>" is replaced by the chain's starting point, see
 /// [`untrusted_root_reason`]).
@@ -1090,9 +1093,7 @@ fn check_proofs(
             if explicit {
                 return ProofCheck::MissingMldsaKey;
             }
-            return ProofCheck::Refused(
-                crate::verify_steps::REASON_NO_MLDSA_KEY.into(),
-            );
+            return ProofCheck::Refused(REASON_NO_MLDSA_KEY.into());
         }
         if proofs.slhdsa.is_some() && keys.slhdsa128.is_none() {
             return ProofCheck::Refused(

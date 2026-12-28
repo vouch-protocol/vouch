@@ -40,7 +40,7 @@ def test_case(case):
 
 def test_the_three_producers_are_all_there():
     producers = {c["producer"] for c in VECTOR["cases"]}
-    assert len(producers) == 3 and len(VECTOR["cases"]) == 48
+    assert len(producers) == 3 and len(VECTOR["cases"]) == 81
 
 
 def test_the_vector_is_what_the_artifacts_give():

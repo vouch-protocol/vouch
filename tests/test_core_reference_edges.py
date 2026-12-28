@@ -197,7 +197,7 @@ def test_document_key_checks_run_in_the_reference_order():
         doc.assertion_key("did:web:other.example", 5, "Ed25519")
     with pytest.raises(ValueError, match="not a key of this DID"):
         doc.assertion_key(did, 5, "Ed25519")
-    assert doc.publishes_mldsa44_assertion_key(5) is False
+    assert doc.publishes_mldsa_assertion_key(5) is False
 
 
 # --- proofs over deep documents, suites of odd credentials ------------------------

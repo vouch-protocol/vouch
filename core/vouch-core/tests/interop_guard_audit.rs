@@ -199,6 +199,16 @@ mod sdk {
     use super::*;
     use vouch_core::sdk::{AgentIdentity, Audit, Call, Guard, GuardOptions, Policy, Rules};
 
+    /// The agent's two public keys, as the policy file pins them. A did:key
+    /// names only the Ed25519 key, so the ML-DSA key is pinned beside it.
+    fn pins(agent: &AgentIdentity) -> Value {
+        let ml = agent.mldsa_public_key().unwrap();
+        json!({agent.did(): {
+            "ed25519": vouch_core::multikey::encode_ed25519_public(&agent.public_key()).unwrap(),
+            "mldsa": vouch_core::multikey::encode_mldsa_public(&ml).unwrap(),
+        }})
+    }
+
     fn lines(path: &Path) -> Vec<Value> {
         fs::read_to_string(path)
             .unwrap()
@@ -210,7 +220,7 @@ mod sdk {
     fn server(dir: &Path, agent: &AgentIdentity, audit: Option<Value>) -> PathBuf {
         let policy = dir.join("vouch-policy.json");
         let mut text = json!({
-            "version": 1, "target": "crm", "trust": {"issuers": [agent.did()]},
+            "version": 1, "target": "crm", "trust": {"issuers": [agent.did()], "keys": pins(agent)},
             "checks": {"revocation": false},
             "rules": [{"did": agent.did(), "allow": [{"action": "read", "resource": "customers/**"}]}],
         });

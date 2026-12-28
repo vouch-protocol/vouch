@@ -160,7 +160,7 @@ def test_bundle_custody_vectors(case):
 def test_post_quantum_vector():
     cred = MAIN["pq_robot_identity_credential"]
     ed = MAIN["robot_public_key_jwk"]
-    ml = MAIN["robot_mldsa44_public_multikey"]
+    ml = MAIN["robot_mldsa_public_multikey"]
     assert pq.is_post_quantum(cred) is True
     assert pq.verify_robot_post_quantum(cred, ed, ml) is True
     tampered = copy.deepcopy(cred)
@@ -175,7 +175,9 @@ def test_post_quantum_vector():
 
 
 def test_sign_robot_post_quantum_makes_two_signatures_that_verify():
-    kp, robot = _party("robot.example.com")
+    # The robot holds its own ML-DSA key: a key is never made up on the spot.
+    kp = generate_identity(domain="robot.example.com", post_quantum=True)
+    robot = Signer.from_keypair(kp)
     body = {k: v for k, v in MAIN["robot_identity_credential"].items() if k != "proof"}
     body["issuer"] = robot.did
     signed = pq.sign_robot_post_quantum(body, robot)
@@ -183,7 +185,7 @@ def test_sign_robot_post_quantum_makes_two_signatures_that_verify():
         pq.CLASSICAL_CRYPTOSUITE,
         pq.POST_QUANTUM_CRYPTOSUITE,
     ]
-    ml = robot.public_key_mldsa44()
+    ml = robot.public_key_mldsa()
     assert pq.verify_robot_post_quantum(signed, kp.public_key_jwk, ml) is True
     other_kp, _ = _party("other.example.com")
     assert pq.verify_robot_post_quantum(signed, other_kp.public_key_jwk, ml) is False

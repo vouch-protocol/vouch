@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.keys import (
+    MLDSA,
     MLDSA44,
     IdentityDamagedError,
     IdentityExposedError,
@@ -98,7 +99,7 @@ class ResolvedIdentity:
     private_jwk: str = field(repr=False)
     source: str = ""
     # The identity's saved ML-DSA-44 key as raw (public, secret) bytes, or None.
-    mldsa44: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
+    mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # The SLH-DSA-SHA2-128s key as raw (public, secret) bytes, or None.
     slhdsa128: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # True when the post-quantum key was created and saved just now.
@@ -186,7 +187,7 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
         did=keys.did,
         private_jwk=keys.private_jwk(),
         source=KEY_FROM_FILE,
-        mldsa44=keys.mldsa44,
+        mldsa=keys.mldsa,
         slhdsa128=keys.slhdsa128,
         file_names_identity=True,
     )
@@ -265,7 +266,7 @@ def _identity_from_keystore(
     except IdentityError as e:  # the file is not the one that was read above
         raise SetupError(str(e)) from None
     added = False
-    if need_post_quantum and keys.key_for(MLDSA44) is None:
+    if need_post_quantum and keys.key_for(MLDSA) is None:
         # An identity from before post-quantum keys were saved gains one here,
         # once. Its Ed25519 key is left as it is.
         try:
@@ -286,7 +287,7 @@ def _identity_from_keystore(
         did=did,
         private_jwk=_checked_private_jwk(keys.private_key_jwk),
         source=KEY_FROM_KEYSTORE,
-        mldsa44=keys.mldsa44_keypair(),
+        mldsa=keys.mldsa_keypair(),
         slhdsa128=keys.slhdsa128_keypair(),
         added_post_quantum_key=added,
     )

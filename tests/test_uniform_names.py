@@ -49,9 +49,15 @@ OFFLINE = {"allow_did_resolution": False, "replay_store": False}
 # ---------------------------------------------------------------------------
 
 
-def _signer(slh: bool = False) -> Signer:
-    """A fresh did:key signer, with an SLH-DSA key when asked."""
-    signer = Signer.from_keypair(root_of_trust.generate_did_key_identity())
+def _signer(slh: bool = False, pq: bool = False) -> Signer:
+    """A fresh did:key signer, with an ML-DSA-44 key and an SLH-DSA key when
+    asked (an Ed25519 key alone otherwise)."""
+    keys = root_of_trust.generate_did_key_identity()
+    signer = Signer(
+        private_key=keys.private_key_jwk,
+        did=keys.did,
+        mldsa_keypair=data_integrity_hybrid.generate_mldsa_keypair() if pq else None,
+    )
     if slh:
         signer._set_slhdsa128_keypair(data_integrity_hybrid.generate_slhdsa128_keypair())
     return signer
@@ -498,8 +504,8 @@ _OWN = object()
 
 
 class _Fleet:
-    def __init__(self) -> None:
-        self.root, self.device, self.other = _signer(), _signer(), _signer()
+    def __init__(self, pq_root: bool = False) -> None:
+        self.root, self.device, self.other = _signer(pq=pq_root), _signer(), _signer()
         self.grant = fleet.enroll_device(
             self.root,
             device_did=self.device.did,
@@ -699,7 +705,7 @@ def test_a_post_quantum_root_grant_gets_one_answer_by_did_or_by_map():
     # pins the root's Ed25519 key and takes no ML-DSA-44 key, so it refuses
     # the grant. Named by its DID alone, the root's key is read from the DID
     # and pinned the same way, so every form gives the same answer.
-    f = _Fleet()
+    f = _Fleet(pq_root=True)
     grant = f.root.sign_post_quantum(
         {
             "action": "read",
@@ -710,7 +716,7 @@ def test_a_post_quantum_root_grant_gets_one_answer_by_did_or_by_map():
     )
     assert len(grant["proof"]) == 2
     action = f.device.sign(intent=INTENT, parent_credential=grant)
-    expected = (False, "credential 0 needs an ML-DSA-44 key")
+    expected = (False, "credential 0 needs an ML-DSA key")
     by_map = {f.root.did: f.key}
     for form in (
         {"trusted_root": f.root.did},
@@ -912,11 +918,19 @@ def test_vouch_exports_the_passport_verify_returns():
 # ---------------------------------------------------------------------------
 
 
-def test_sign_makes_one_signature_whatever_keys_are_held():
-    assert _suites(_signer().sign(INTENT)) == [ED]
-    held = _signer(slh=True)
-    held._ensure_mldsa44_keypair()
-    assert _suites(held.sign(INTENT)) == [ED]
+@pytest.mark.post_quantum_default
+def test_sign_makes_every_signature_by_default_and_one_on_the_opt_out():
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
+    assert _suites(plain.sign(INTENT)) == [ED, ML]
+    assert _suites(held.sign(INTENT)) == [ED, ML, SLH]
+    # post_quantum=False makes one signature, whatever keys are held.
+    for signer in (plain, held):
+        assert _suites(signer.sign(INTENT, post_quantum=False)) == [ED]
+    # A signer with no ML-DSA key refuses by default and says how to fix it.
+    bare = _signer()
+    with pytest.raises(ValueError, match="holds no post-quantum key.*post_quantum=False"):
+        bare.sign(INTENT)
+    assert _suites(bare.sign(INTENT, post_quantum=False)) == [ED]
 
 
 def test_the_post_quantum_calls_have_one_name():
@@ -927,13 +941,13 @@ def test_the_post_quantum_calls_have_one_name():
 
 def test_sign_post_quantum_makes_a_proof_set():
     # Without an SLH-DSA key: Ed25519 and ML-DSA-44.
-    assert _suites(_signer().sign_post_quantum(INTENT)) == [ED, ML]
+    assert _suites(_signer(pq=True).sign_post_quantum(INTENT)) == [ED, ML]
     # With one: all three.
-    assert _suites(_signer(slh=True).sign_post_quantum(INTENT)) == [ED, ML, SLH]
+    assert _suites(_signer(pq=True, slh=True).sign_post_quantum(INTENT)) == [ED, ML, SLH]
 
 
 def test_post_quantum_suites_picks_the_signatures():
-    held, plain = _signer(slh=True), _signer()
+    held, plain = _signer(pq=True, slh=True), _signer(pq=True)
 
     def made(signer, suites):
         return _suites(signer.sign_post_quantum(INTENT, post_quantum_suites=suites))
@@ -942,17 +956,34 @@ def test_post_quantum_suites_picks_the_signatures():
     assert made(held, [ML]) == [ED, ML]
     assert made(held, [SLH, ML]) == [ED, ML, SLH]
     assert made(plain, (ML,)) == [ED, ML]
-    # An empty list, a repeat, a name that is no post-quantum suite, plain
-    # text, and SLH-DSA without the key: refused.
-    for bad in ([], [ML, ML], [ED], ["nope"], ML):
-        with pytest.raises(ValueError):
+    # An empty list, a repeat, a name that is no post-quantum suite, two
+    # ML-DSA levels, and the old composite suite: refused with one text.
+    # Plain text in place of a list is refused too.
+    named_wrong = (
+        "suites names the post-quantum proofs: one ML-DSA suite (mldsa44-jcs-2024, "
+        "mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each"
+    )
+    two_levels = [ML, "mldsa65-jcs-2024"]
+    for bad in ([], [ML, ML], [ED], ["nope"], two_levels, ["hybrid-eddsa-mldsa44-jcs-2026"]):
+        with pytest.raises(ValueError) as refused:
             held.sign_post_quantum(INTENT, post_quantum_suites=bad)
+        assert str(refused.value) == named_wrong
+    with pytest.raises(ValueError, match="suites is a list"):
+        held.sign_post_quantum(INTENT, post_quantum_suites=ML)
     with pytest.raises(ValueError, match="holds no SLH-DSA-SHA2-128s key"):
         plain.sign_post_quantum(INTENT, post_quantum_suites=[SLH])
+    # ML-DSA-87 is switched off; ML-DSA-65 needs an ML-DSA-65 key.
+    with pytest.raises(ValueError) as refused:
+        held.sign_post_quantum(INTENT, post_quantum_suites=["mldsa87-jcs-2024"])
+    assert str(refused.value) == (
+        "a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet"
+    )
+    with pytest.raises(ValueError, match="cannot sign with mldsa65-jcs-2024"):
+        held.sign_post_quantum(INTENT, post_quantum_suites=["mldsa65-jcs-2024"])
 
 
 def test_attach_proof_set_makes_the_same_signatures():
-    plain, held = _signer(), _signer(slh=True)
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
     for signer, expected in ((plain, [ED, ML]), (held, [ED, ML, SLH])):
         unsigned = {k: v for k, v in signer.sign(INTENT).items() if k != "proof"}
         signed = signer.attach_proof_set(unsigned)
@@ -966,10 +997,10 @@ def test_attach_proof_set_makes_the_same_signatures():
 
 
 def test_a_proof_set_verifies_only_with_every_key_and_untampered():
-    held = _signer(slh=True)
+    held = _signer(pq=True, slh=True)
     credential = held.sign_post_quantum(INTENT)
     keys = {
-        "mldsa44_public_key": held.public_key_mldsa44(),
+        "mldsa_public_key": held.public_key_mldsa(),
         "slhdsa128_public_key": held.public_key_slhdsa128(),
     }
     ed = held.get_public_key_multikey()
@@ -1040,16 +1071,21 @@ def _helpers(tmp_path):
     }
 
 
+@pytest.mark.post_quantum_default
 @pytest.mark.parametrize("name", ["sign_agent_card", "sign_model", "sign_safetensors"])
-def test_a_helper_signs_post_quantum_when_asked(tmp_path, name):
+def test_a_helper_signs_post_quantum_by_default(tmp_path, name):
     sign = _helpers(tmp_path)[name]
-    plain, held = _signer(), _signer(slh=True)
-    # Left out, or False: one signature.
-    for kwargs in ({}, {"post_quantum": False}):
-        assert _suites(sign(held, **kwargs)) == [ED]
-    # Asked for: a proof set. SLH-DSA is in it when the signer holds that key.
-    assert _suites(sign(plain, post_quantum=True)) == [ED, ML]
-    assert _suites(sign(held, post_quantum=True)) == [ED, ML, SLH]
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
+    # False: one signature.
+    assert _suites(sign(held, post_quantum=False)) == [ED]
+    # Left out, or asked for: a proof set. SLH-DSA is in it when the signer
+    # holds that key.
+    for kwargs in ({}, {"post_quantum": True}):
+        assert _suites(sign(plain, **kwargs)) == [ED, ML]
+        assert _suites(sign(held, **kwargs)) == [ED, ML, SLH]
+    # A signer with no ML-DSA key refuses unless it opts out.
+    with pytest.raises(ValueError, match="holds no post-quantum key"):
+        sign(_signer())
 
 
 # ---------------------------------------------------------------------------
@@ -1136,12 +1172,15 @@ def test_sign_intent_refuses_a_call_outside_the_grant():
         )
 
 
-def test_sign_intent_with_post_quantum_makes_a_proof_set():
-    plain, held = _signer(), _signer(slh=True)
+@pytest.mark.post_quantum_default
+def test_sign_intent_makes_a_proof_set_by_default():
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
     for signer, expected in ((plain, [ED, ML]), (held, [ED, ML, SLH])):
-        made = vouch.sign_intent("read", signer=signer, publish=False, post_quantum=True)
-        assert _suites(made) == expected
-        assert _suites(vouch.sign_intent("read", signer=signer, publish=False)) == [ED]
+        for kwargs in ({}, {"post_quantum": True}):
+            made = vouch.sign_intent("read", signer=signer, publish=False, **kwargs)
+            assert _suites(made) == expected
+        made = vouch.sign_intent("read", signer=signer, publish=False, post_quantum=False)
+        assert _suites(made) == [ED]
 
 
 def test_signed_signs_each_call_under_the_grant():

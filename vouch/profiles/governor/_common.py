@@ -67,7 +67,7 @@ def ed25519_key(signer: Any) -> Any:
         raise ValueError("signing needs a Signer that holds its Ed25519 key")
     if getattr(signer, "_no_key_of_its_own", None) is not None:
         return raw  # an AgentIdentity's signer
-    pq_keys = ("_mldsa44_provider", "_slhdsa128_secret", "_mldsa44_secret")
+    pq_keys = ("_mldsa_provider", "_slhdsa128_secret", "_mldsa_secret")
     if any(getattr(signer, name, None) is not None for name in pq_keys):
         raise ValueError(_NO_HYBRID)
     return raw

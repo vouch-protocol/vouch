@@ -111,14 +111,18 @@ class _Site:
         from vouch.keys import generate_identity
         from vouch.signer import Signer
 
-        self.key = generate_identity()
-        self.signer = Signer(private_key=self.key.private_key_jwk, did=self.did)
+        self.key = generate_identity(post_quantum=True)
+        self.signer = Signer(
+            private_key=self.key.private_key_jwk,
+            did=self.did,
+            mldsa_keypair=self.key.mldsa_keypair(),
+        )
 
     def document(self, did):
         assert did == self.did
         keys = [self.signer.get_public_key_multikey()]
         if self.post_quantum:
-            keys.append(self.signer.public_key_mldsa44_multikey())
+            keys.append(self.signer.public_key_mldsa_multikey())
         methods = [
             {
                 "id": f"{did}#key-{number}",
@@ -460,8 +464,9 @@ def test_an_agent_signs_as_its_signer_does(tmp_path):
     """Wherever a helper takes the signer, it takes the Agent that holds it."""
     from vouch import AgentIdentity
     from vouch.integrations import a2a, mlflow
+    from vouch.keys import generate_identity
 
-    agent = AgentIdentity(persist=False)
+    agent = AgentIdentity.from_keypair(generate_identity(post_quantum=True))
     card = {"name": "files", "url": "https://agent.example/a2a"}
     assert (
         a2a.sign_agent_card(agent, card, post_quantum=True)["vouchCredential"]["issuer"]
@@ -789,6 +794,9 @@ def test_a_file_in_shared_memory_is_a_file(at_home):
         assert len(spiffe.SpiffeBindings(file).spiffe_ids(did)) == 2
 
 
+# The command runs in its own process, with the real defaults, so the
+# identity init saves here holds its ML-DSA key.
+@pytest.mark.post_quantum_default
 def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     import os
     import subprocess
@@ -813,6 +821,9 @@ def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     assert "written to: /dev/stdout" in done.stderr
 
 
+# The command runs in its own process, with the real defaults, so the
+# identity init saves here holds its ML-DSA key.
+@pytest.mark.post_quantum_default
 def test_what_goes_to_the_output_is_added_to_it(at_home):
     """``{ echo first; vouch delegate --out /dev/stdout; echo last; } > all.txt``
     and ``>> all.txt``."""

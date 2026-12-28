@@ -66,7 +66,7 @@ from vouch.profiles.robotics import (
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 from vouch.profiles.robotics.capability import scope_problems
 from vouch.replay import MemoryReplayStore, ReplayStoreError
-from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
+from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSAKeyError
 from vouch.verifier import verify as verify_credential
 
 from .grants import (
@@ -1043,7 +1043,7 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 public_key=self.trusted[issuer],
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 allow_did_resolution=False,
                 check_status=False,
                 replay_store=self.replay_store,
@@ -1051,7 +1051,7 @@ class RequestVerifier:
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             return None, [f'request refused: {shown(outcome.reason, 512)}'], info
@@ -1162,14 +1162,14 @@ class RequestVerifier:
                 allow_did_resolution=False,
                 trusted_root=dict(self.operators),
                 key_resolver=self._key_for,
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 check_status=False,
                 replay_store=self.replay_store,
                 expected_resource=self.resource,
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             reason = str(outcome.reason or '')

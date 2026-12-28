@@ -504,7 +504,7 @@ def test_a_dual_proof_veto_counts(agent, boss):
     from vouch.crypto import data_integrity_hybrid as hybrid
 
     try:
-        _, ml_secret = hybrid.generate_mldsa44_keypair()
+        _, ml_secret = hybrid.generate_mldsa_keypair()
     except Exception as exc:  # the post-quantum library is not in this install
         pytest.skip(f"no ML-DSA-44 here: {exc}")
     intent = announce(agent, boss)
@@ -514,7 +514,7 @@ def test_a_dual_proof_veto_counts(agent, boss):
     dual = hybrid.sign_dual(
         body,
         ed25519_private_key=boss.signer._raw_priv,
-        mldsa44_secret_key=ml_secret,
+        mldsa_secret_key=ml_secret,
         ed25519_verification_method=boss.signer.verification_method_id(),
     )
     assert isinstance(dual["proof"], list) and len(dual["proof"]) == 2

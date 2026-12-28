@@ -1,5 +1,5 @@
 {
-  "description": "Delegation chain verification vectors (Specification 9.3). Each credential's delegationChain links embed the signed grant they came from (parentCredential). Evaluate verify_delegation_chain at `now` with the case's `trustedRoots`: `expected` is null for a valid chain, or the reason code. All identities are did:key, so every key resolves offline. Full credential verification at `now` with the same `trustedRoots` must succeed exactly when `expected` is null. The comparison rules are the ones in test-vectors/delegation-attenuation: a dimension a grant writes as null or with the wrong type is refused, a malformed root bound refuses the chain, unsafe resources are refused, rates compare exactly in integers with no burst the parent forbids, policies compare in the JSON data model, and there is no fixed depth limit.",
+  "description": "Delegation chain verification vectors (Specification 9.3). Each credential's delegationChain links embed the signed grant they came from (parentCredential). Evaluate verify_delegation_chain at `now` with the case's `trustedRoots` and `requirePostQuantum` (false: these grants carry the Ed25519 proof alone): `expected` is null for a valid chain, or the reason code. All identities are did:key, so every key resolves offline. Full credential verification at `now` with the same `trustedRoots` must succeed exactly when `expected` is null. The comparison rules are the ones in test-vectors/delegation-attenuation: a dimension a grant writes as null or with the wrong type is refused, a malformed root bound refuses the chain, unsafe resources are refused, rates compare exactly in integers with no burst the parent forbids, policies compare in the JSON data model, and there is no fixed depth limit.",
   "spec": "Specification 9.3",
   "version": "1.0",
   "cases": [
@@ -10,6 +10,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -230,6 +231,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -450,6 +452,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -672,6 +675,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -892,6 +896,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -993,6 +998,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1094,6 +1100,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1195,6 +1202,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1304,6 +1312,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1524,6 +1533,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1618,6 +1628,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -1838,6 +1849,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2058,6 +2070,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2151,6 +2164,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2226,6 +2240,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2446,6 +2461,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2663,6 +2679,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -2880,6 +2897,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -3097,6 +3115,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -3305,6 +3324,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -3520,6 +3540,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -3726,6 +3747,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -3943,6 +3965,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -4160,6 +4183,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -4380,6 +4404,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -4588,6 +4613,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -4796,6 +4822,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5004,6 +5031,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5223,6 +5251,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5434,6 +5463,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5535,6 +5565,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5636,6 +5667,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5737,6 +5769,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5838,6 +5871,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -5939,6 +5973,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6040,6 +6075,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6137,6 +6173,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6233,6 +6270,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6342,6 +6380,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6451,6 +6490,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6557,6 +6597,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -6666,6 +6707,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -9956,6 +9998,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10065,6 +10108,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10174,6 +10218,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10283,6 +10328,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10374,6 +10420,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10465,6 +10512,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10556,6 +10604,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10646,6 +10695,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10736,6 +10786,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10826,6 +10877,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -10916,6 +10968,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11006,6 +11059,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11096,6 +11150,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11187,6 +11242,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11272,11 +11328,12 @@
     },
     {
       "name": "grant_proof_set_ed_only",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: a one-member set",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: a one-member set",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11364,11 +11421,12 @@
     },
     {
       "name": "grant_proof_set_two_ed",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: two eddsa-jcs-2022 members",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: two eddsa-jcs-2022 members",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11464,11 +11522,12 @@
     },
     {
       "name": "grant_proof_set_ed_plus_unknown_suite",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: an unknown cryptosuite in the set",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: an unknown cryptosuite in the set",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11564,11 +11623,12 @@
     },
     {
       "name": "grant_proof_set_three_members",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: three members",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: three members",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11672,11 +11732,12 @@
     },
     {
       "name": "grant_proof_set_unbound_member",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: the ML-DSA member names a key of another DID",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: the ML-DSA member names a key of another DID",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11772,11 +11833,12 @@
     },
     {
       "name": "grant_proof_set_authentication_member",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: the ML-DSA member is for authentication",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: the ML-DSA member is for authentication",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11872,11 +11934,12 @@
     },
     {
       "name": "grant_proof_set_string_member",
-      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: a member that is a string",
+      "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: a member that is a string",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -11970,6 +12033,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12070,6 +12134,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12162,6 +12227,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12252,6 +12318,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12297,6 +12364,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12342,6 +12410,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12387,6 +12456,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12432,6 +12502,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12522,6 +12593,7 @@
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12614,6 +12686,7 @@
       "trustedRoots": [
         "did:web:root.example"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",
@@ -12697,6 +12770,7 @@
       "trustedRoots": [
         "did:web:root.example"
       ],
+      "requirePostQuantum": false,
       "credential": {
         "@context": [
           "https://www.w3.org/ns/credentials/v2",

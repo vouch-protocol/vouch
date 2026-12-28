@@ -187,8 +187,8 @@ def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
         (ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text()
     )
     keypair = (
-        base64.b64decode(vector["mldsa44"]["public_key_b64"]),
-        base64.b64decode(vector["mldsa44"]["secret_key_b64"]),
+        base64.b64decode(vector["mldsa"]["public_key_b64"]),
+        base64.b64decode(vector["mldsa"]["secret_key_b64"]),
     )
     log = gen.Log()
     template = gen.TEMPLATE
@@ -199,7 +199,7 @@ def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
     pq_vm["id"] = hybrid_verification_method_pair(template + "#key-1")[1]
     state["assertionMethod"][1] = pq_vm["id"]
     served(log.create([1], gen.at(0), gen.genesis([1]), state))
-    signer = _signer(log.did, mldsa44_keypair=keypair)
+    signer = _signer(log.did, mldsa_keypair=keypair)
     verifier = Verifier(allow_did_resolution=True, replay_store=False)
     ok, _ = verifier.check_vouch_credential(signer.sign(intent=INTENT))
     assert ok is False

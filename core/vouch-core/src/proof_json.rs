@@ -847,7 +847,8 @@ pub fn secret_multikey_decode(
             lax.decode(body)
                 .map_err(|_| value_error("secretKeyMultibase is not base64url"))?,
         );
-        if URL_SAFE_NO_PAD.encode(&raw[..]) != body {
+        // The spelling read back is the secret key too, so it is wiped.
+        if *zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(&raw[..])) != body {
             return Err(value_error("secretKeyMultibase is not canonical base64url"));
         }
         let public = [

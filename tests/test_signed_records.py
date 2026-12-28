@@ -2043,7 +2043,7 @@ def test_a_did_document_with_a_wide_number_still_gives_its_key(extra):
     ):
         wide = DIDDocument.from_json(doc)
         assert wide.assertion_key(did, did + "#key-1", "Ed25519") == expected
-        assert wide.publishes_mldsa44_assertion_key(did) is False
+        assert wide.publishes_mldsa_assertion_key(did) is False
         assert wide.publishes_slhdsa128_assertion_key(did) is False
     # A number where the rules want text is still refused, as before.
     for bad in (document(id=2**64), document(verificationMethod=[dict(method, controller=2**64)])):

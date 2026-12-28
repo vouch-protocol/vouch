@@ -40,6 +40,7 @@ def issue_replica_identity(
     replica: Optional[Any] = None,
     valid_seconds: int = 86400,
     credential_status: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = True,
 ) -> Tuple[Any, Dict[str, Any]]:
     """Make a replica identity of `parent` and the grant it acts under.
 
@@ -52,6 +53,8 @@ def issue_replica_identity(
       valid_seconds: how long the grant lasts.
       credential_status: a status list entry, so the parent can revoke the
         grant later.
+      post_quantum: sign the grant with both proofs, Ed25519 and ML-DSA (the
+        default). False signs it with the Ed25519 proof alone.
 
     Returns:
       (replica Signer, signed replica grant).
@@ -72,6 +75,7 @@ def issue_replica_identity(
         },
         valid_seconds=valid_seconds,
         credential_status=credential_status,
+        post_quantum=post_quantum,
     )
     return replica, grant
 
@@ -107,17 +111,12 @@ def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str
 
 
 def _new_did_key_signer() -> Any:
-    import base64
-    import json
-
+    """A new did:key identity's Signer. It holds the identity's ML-DSA key
+    too, as every new identity does, so it signs with both proofs."""
     from vouch.keys import generate_identity
-    from vouch.crypto.multikey import encode_ed25519_public
     from vouch.signer import Signer
 
-    identity = generate_identity()
-    x = json.loads(identity.public_key_jwk)["x"]
-    raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
-    return Signer(private_key=identity.private_key_jwk, did="did:key:" + encode_ed25519_public(raw))
+    return Signer.from_keypair(generate_identity())
 
 
 __all__ = [

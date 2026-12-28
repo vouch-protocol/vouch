@@ -11,6 +11,10 @@ import pytest
 
 from vouch.guard import _engine
 
+# The vector states every post-quantum setting itself, and one case takes the
+# real default: the whole file runs with the real defaults.
+pytestmark = pytest.mark.post_quantum_default
+
 VECTORS = Path(__file__).resolve().parents[1] / "test-vectors"
 
 

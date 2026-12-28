@@ -23,8 +23,9 @@ HOME = "{HOME}"
 
 
 def _bases() -> dict:
-    """The saved files, made with the reference's own writer."""
-    if VECTOR.exists():
+    """The saved files, made with the reference's own writer. They are kept
+    from the last run; ``--new-keys`` makes them again."""
+    if VECTOR.exists() and "--new-keys" not in sys.argv:
         return json.loads(VECTOR.read_text(encoding="utf-8"))["bases"]
     from vouch.keys import KeyManager, generate_identity
     from vouch.keys.keyfile import dumps, from_key_pair
@@ -48,7 +49,7 @@ def _bases() -> dict:
                 "privateJwk": pair.private_key_jwk,
                 "multikey": private_jwk_to_multikey(pair.private_key_jwk),
                 "keyFile": dumps(from_key_pair(pair)),
-                "mldsa44": pq,
+                "mldsa": pq,
             }
     web = generate_identity(domain="agent.example", post_quantum=False)
     bases["web"] = {"did": web.did, "keyFile": dumps(from_key_pair(web, web.did))}
@@ -224,7 +225,7 @@ def run(scenario: dict) -> dict:
             return {
                 "did": agent.did,
                 "publicKeyJwk": agent.public_key_jwk,
-                "mldsa44": bool(agent.keypair.mldsa44_keypair() or signer.has_saved_mldsa44_key()),
+                "mldsa": bool(agent.keypair.mldsa_keypair() or signer.has_saved_mldsa_key()),
             }
         finally:
             vouch.keys.KEYS_DIR, KeyManager.__init__.__defaults__ = keys_dir, defaults

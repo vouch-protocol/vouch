@@ -234,18 +234,22 @@ def key_spec(env: Optional[Mapping[str, str]] = None) -> Optional[KeySpec]:
     return parse_key_spec(value)
 
 
-def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
+#: A post-quantum key pair as raw (public, secret) bytes.
+_Pair = Optional[Tuple[bytes, bytes]]
+
+
+def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str], _Pair, _Pair]:
     from vouch.keys import keyfile
 
     stripped = text.strip()
     if stripped.startswith("z"):
-        return private_multikey_to_jwk(stripped), None
+        return private_multikey_to_jwk(stripped), None, None, None
     try:
         data = json.loads(stripped)
     except ValueError:
         raise KeySourceError(f"VOUCH_KEY: {where} holds no key") from None
     if isinstance(data, dict) and data.get("kty") == "OKP" and data.get("d"):
-        return stripped, None
+        return stripped, None, None, None
     try:
         keys = keyfile.loads(stripped)
     except keyfile.KeyFileError as e:
@@ -254,12 +258,26 @@ def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
         raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
     except Exception as e:  # noqa: BLE001 - one plain error, never echoing the text
         raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
-    return keys.private_jwk(), keys.did
+    return keys.private_jwk(), keys.did, keys.mldsa, keys.slhdsa128
 
 
 def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[str, Optional[str]]:
     """The private JWK an inline, file or keyring ``VOUCH_KEY`` holds, and the
     DID its key file names (None for a bare key).
+
+    Raises:
+      KeySourceError: the key cannot be read, or ``spec`` is another kind.
+    """
+    return load_keys(spec, passphrase)[:2]
+
+
+def load_keys(
+    spec: KeySpec, passphrase: Optional[str] = None
+) -> Tuple[str, Optional[str], _Pair, _Pair]:
+    """What :func:`load_private_key` gives, and the post-quantum keys the key
+    file or keyring entry holds: ``(private JWK, DID, ML-DSA pair, SLH-DSA
+    pair)``, each pair raw ``(public, secret)`` bytes or None. A bare key
+    holds no post-quantum key.
 
     Raises:
       KeySourceError: the key cannot be read, or ``spec`` is another kind.
@@ -275,7 +293,12 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
             raise KeySourceError(
                 f"VOUCH_KEY: the OS keyring entry cannot be read ({type(e).__name__})"
             ) from None
-        return pair.private_key_jwk, pair.did or spec.value
+        return (
+            pair.private_key_jwk,
+            pair.did or spec.value,
+            pair.mldsa_keypair(),
+            pair.slhdsa128_keypair(),
+        )
     if spec.kind != "file":
         raise KeySourceError(f"VOUCH_KEY={spec.kind}: is not a key this tool reads directly")
     path = spec.value

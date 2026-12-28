@@ -98,6 +98,7 @@ def _verified(case: Dict[str, Any]) -> None:
         now=parse_protocol_time(case["now"]),
         replay_store=False,
         allow_did_resolution=False,
+        require_post_quantum=case["requirePostQuantum"],
     )
     assert (outcome.valid, outcome.reason) == (case["valid"], case["reason"]), outcome.reason
 
@@ -428,6 +429,8 @@ def checks() -> List[Dict[str, Any]]:
             "kind": "verify",
             "credential": kit.compact(credential),
             "trustedRoots": roots,
+            # The spans are about the check, made with the Ed25519 proof alone.
+            "requirePostQuantum": False,
             "now": kit.NOW,
             "valid": valid,
             "reason": reason,
@@ -487,6 +490,7 @@ def reason_of(case: Dict[str, Any]) -> Optional[str]:
         now=now,
         replay_store=False,
         allow_did_resolution=False,
+        require_post_quantum=case["requirePostQuantum"],
     ).reason
 
 

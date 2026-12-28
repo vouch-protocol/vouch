@@ -129,7 +129,8 @@ def test_a_supplied_root_credential_must_verify_be_self_issued_and_name_the_pinn
 
 @pytest.mark.parametrize("resource", ["missing", "", None, 5, ["https://api.example/x"], {}])
 def test_no_credential_or_grant_is_issued_without_a_resource(resource):
-    root, agent = _signer(), _signer()
+    root = Signer.from_keypair(vouch.generate_identity(post_quantum=True))
+    agent = _signer()
     intent = {k: v for k, v in INTENT.items() if k != "resource"}
     if resource != "missing":
         intent["resource"] = resource
@@ -149,29 +150,44 @@ def test_no_credential_or_grant_is_issued_without_a_resource(resource):
 # ---------------------------------------------------------------------------
 
 
+_UNSUPPORTED = "a proof uses an unsupported cryptosuite"
+_SET_SHAPE = (
+    "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite "
+    "it carries"
+)
+
+
 @pytest.mark.parametrize("member", [0, 1])
 @pytest.mark.parametrize(
-    "field,value,reason",
+    "field,value,reasons",
     [
-        ("type", "Ed25519Signature2020", "a proof is not a DataIntegrityProof"),
-        ("cryptosuite", "mldsa65-jcs-2024", "a proof uses an unsupported cryptosuite"),
-        ("cryptosuite", "eddsa-rdfc-2022", "a proof uses an unsupported cryptosuite"),
+        ("type", "Ed25519Signature2020", ("a proof is not a DataIntegrityProof",) * 2),
+        # The Ed25519 proof re-labelled leaves a set with no eddsa-jcs-2022
+        # proof. The ML-DSA-44 proof re-labelled as ML-DSA-65 is checked with
+        # a key of another level, and the core reads that as malformed.
+        (
+            "cryptosuite",
+            "mldsa65-jcs-2024",
+            (_SET_SHAPE, "the credential is malformed (ValueError)"),
+        ),
+        # ML-DSA-87 is switched off, and the old composite suite is refused.
+        ("cryptosuite", "mldsa87-jcs-2024", (_UNSUPPORTED,) * 2),
+        ("cryptosuite", "hybrid-eddsa-mldsa44-jcs-2026", (_UNSUPPORTED,) * 2),
+        ("cryptosuite", "eddsa-rdfc-2022", (_UNSUPPORTED,) * 2),
     ],
 )
 def test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite(
-    member, field, value, reason
+    member, field, value, reasons
 ):
     k = vouch.generate_identity(post_quantum=True)
-    signer = vouch.Signer(
-        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
-    )
+    signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, mldsa_keypair=k.mldsa_keypair())
     cred = signer.sign_post_quantum(INTENT)
 
     def run(c):
         return vouch.verify(
             c,
             signer.get_public_key_jwk(),
-            mldsa44_public_key=k.mldsa44_keypair()[0],
+            mldsa_public_key=k.mldsa_keypair()[0],
             replay_store=False,
         )
 
@@ -179,7 +195,7 @@ def test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite(
     changed = copy.deepcopy(cred)
     changed["proof"][member][field] = value
     outcome = run(changed)
-    assert (outcome.valid, outcome.reason) == (False, reason)
+    assert (outcome.valid, outcome.reason) == (False, reasons[member])
 
 
 # ---------------------------------------------------------------------------

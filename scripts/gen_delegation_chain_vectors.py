@@ -166,10 +166,13 @@ def build() -> Dict[str, Any]:
 
     def case(name, credential, expected, now=NOW, note="", roots=None):
         roots = roots or default_roots
+        # These grants carry the Ed25519 proof alone, so each case says it
+        # does not require the post-quantum one (the default is to require it).
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(now.replace("Z", "+00:00")),
             trusted_root=roots,
+            require_post_quantum=False,
         )
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
@@ -179,6 +182,7 @@ def build() -> Dict[str, Any]:
                 "note": note,
                 "now": now,
                 "trustedRoots": roots,
+                "requirePostQuantum": False,
                 "credential": credential,
                 "expected": expected,
             }
@@ -494,7 +498,8 @@ def build() -> Dict[str, Any]:
         "description": (
             "Delegation chain verification vectors (Specification 9.3). Each credential's "
             "delegationChain links embed the signed grant they came from (parentCredential). "
-            "Evaluate verify_delegation_chain at `now` with the case's `trustedRoots`: "
+            "Evaluate verify_delegation_chain at `now` with the case's `trustedRoots` and "
+            "`requirePostQuantum` (false: these grants carry the Ed25519 proof alone): "
             "`expected` is null for a valid chain, or the reason code. All identities are "
             "did:key, so every key resolves offline. Full credential verification at `now` "
             "with the same `trustedRoots` must succeed exactly when `expected` is null. "
@@ -799,7 +804,7 @@ def _round2_cases(case, root, a, b) -> None:
         note="the grant's proof names a key of another DID",
     )
 
-    # A proof set is exactly one eddsa-jcs-2022 member plus one mldsa44 member.
+    # A proof set is exactly one eddsa-jcs-2022 member plus one mldsa member.
     for name, members, note in (
         ("grant_proof_set_ed_only", lambda c: [ed(c)], "a one-member set"),
         (
@@ -833,7 +838,7 @@ def _round2_cases(case, root, a, b) -> None:
             name,
             leaf_under(grant(members)),
             "delegation_signature_invalid",
-            note=f"the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: {note}",
+            note=f"the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa: {note}",
         )
     case(
         "grant_proof_set_ml_member_without_its_key_is_refused",
@@ -1013,10 +1018,10 @@ def pq_vector() -> Dict[str, Any]:
 
     keys = json.loads(
         (ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text(encoding="utf-8")
-    )["mldsa44"]
+    )["mldsa"]
     ml_public = base64.b64decode(keys["public_key_b64"])
     ml_secret = base64.b64decode(keys["secret_key_b64"])
-    ml_multikey = multikey.encode_mldsa44_public(ml_public)
+    ml_multikey = multikey.encode_mldsa_public(ml_public)
     root, a = _signer("root"), _signer("a")
     base = {"action": "read", "target": "calendar", "resource": CAL}
     seq = [980]
@@ -1041,21 +1046,21 @@ def pq_vector() -> Dict[str, Any]:
             cred["proof"] = hybrid.build_dual_proof(
                 cred,
                 ed25519_private_key=root._raw_priv,
-                mldsa44_secret_key=ml_secret,
+                mldsa_secret_key=ml_secret,
                 ed25519_verification_method=root.verification_method_id(),
-                mldsa44_verification_method=root.did + "#key-2",
+                mldsa_verification_method=root.did + "#key-2",
                 created=T0,
             )
             if proof_kind == "set_bad_ml":
                 ml = cred["proof"][1]
-                raw = bytearray(hybrid.decode_mldsa44_proof_value(ml["proofValue"]))
+                raw = bytearray(hybrid.decode_mldsa_proof_value(ml["proofValue"]))
                 raw[0] ^= 1
                 ml["proofValue"] = "u" + base64.urlsafe_b64encode(bytes(raw)).rstrip(b"=").decode()
         else:  # the earlier composite profile, built by the refusal helper
             cred["proof"] = _composite_builder()(
                 cred,
                 ed25519_private_key=root._raw_priv,
-                mldsa44_secret_key=ml_secret,
+                mldsa_secret_key=ml_secret,
                 verification_method=root.did + "#key-1",
                 created=T0,
             )
@@ -1176,7 +1181,7 @@ def pq_vector() -> Dict[str, Any]:
             credential,
             now=datetime.fromisoformat(NOW.replace("Z", "+00:00")),
             trusted_root=[root.did],
-            mldsa44_key_resolver=ml_keys.get,
+            mldsa_key_resolver=ml_keys.get,
             require_post_quantum=require_pq,
         )
         if got != expected:
@@ -1187,7 +1192,7 @@ def pq_vector() -> Dict[str, Any]:
                 "note": note,
                 "now": NOW,
                 "trustedRoots": [root.did],
-                "mldsa44Keys": ml_keys,
+                "mldsaKeys": ml_keys,
                 "requirePostQuantum": require_pq,
                 "credential": credential,
                 "expected": expected,
@@ -1196,7 +1201,7 @@ def pq_vector() -> Dict[str, Any]:
     return {
         "description": (
             "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with "
-            "`trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a "
+            "`trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsaKeys` (a "
             "missing DID means no key is known) and requiring post-quantum when "
             "`requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its "
             "key is known and required when post-quantum is required; the earlier composite "
@@ -1390,7 +1395,9 @@ def flat_vector() -> Dict[str, Any]:
 
     def case(name, credential, expected, note, roots=None):
         roots = roots or [root.did]
-        got = verify_delegation_chain(credential, now=at_now, trusted_root=roots)
+        got = verify_delegation_chain(
+            credential, now=at_now, trusted_root=roots, require_post_quantum=False
+        )
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
         cases.append(
@@ -1398,6 +1405,7 @@ def flat_vector() -> Dict[str, Any]:
                 "name": name,
                 "note": note,
                 "now": NOW,
+                "requirePostQuantum": False,
                 "trustedRoots": roots,
                 "credential": credential,
                 "expected": expected,
@@ -1559,7 +1567,9 @@ def flat_vector() -> Dict[str, Any]:
         ),
     ):
         leaf = _generated(form, n)
-        got = verify_delegation_chain(leaf, now=at_now, trusted_root=[gen_root])
+        got = verify_delegation_chain(
+            leaf, now=at_now, trusted_root=[gen_root], require_post_quantum=False
+        )
         if got != expected:
             raise SystemExit(f"{form} {n}: reference returned {got!r}, intended {expected!r}")
         generated.append(
@@ -1627,7 +1637,9 @@ def flat_vector() -> Dict[str, Any]:
     def fleet_case(name, creds, trusted_dids, expected, note):
         trusted = {did: keys[did] for did in trusted_dids}
         got = presented_chain_problem(creds)
-        result = verify_delegated_chain(creds, trusted_root=trusted, replay_store=False)
+        result = verify_delegated_chain(
+            creds, trusted_root=trusted, replay_store=False, require_post_quantum=False
+        )
         if got != expected or result.ok is not (expected is None):
             raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
         if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":
@@ -1637,6 +1649,7 @@ def flat_vector() -> Dict[str, Any]:
                 "name": name,
                 "note": note,
                 "trustedRoots": trusted,
+                "requirePostQuantum": False,
                 "credentials": creds,
                 "expected": None if expected is None else expected[1],
                 "index": None if expected is None else expected[0],
@@ -1829,7 +1842,7 @@ def flat_vector() -> Dict[str, Any]:
             "signed under a grant chain carries one delegationChain link per grant, root first. "
             "`digests`: grant_digest(grant) must equal `digest`, compared as exact strings. "
             "`cases`: the format of vector.json; evaluate verify_delegation_chain at `now` "
-            "with `trustedRoots`. First the verified credential's own binding fields (the full "
+            "with `trustedRoots` and `requirePostQuantum`. First the verified credential's own binding fields (the full "
             "verifiers apply the same rule in their shape check): a parentGrantDigest that is "
             "not a string, a delegationChain that is not a list, or a digest together with a "
             "non-empty delegationChain is malformed_delegation; a string digest and no chain is "

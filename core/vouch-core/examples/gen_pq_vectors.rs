@@ -553,8 +553,7 @@ fn main() {
 
     // ---- 2. proof-set/all-suites.json -------------------------------------
     let all = sign("urn:uuid:00000000-0000-4000-8000-0000000000e1", true, true);
-    let three =
-        json!({"publicKey": ed_mk, "mldsaPublicKey": ml_mk, "slhdsa128PublicKey": slh_mk});
+    let three = json!({"publicKey": ed_mk, "mldsaPublicKey": ml_mk, "slhdsa128PublicKey": slh_mk});
     let method = |slot: &str, mk: &str| json!({"id": vm(slot), "type": "Multikey", "controller": DID, "publicKeyMultibase": mk});
     let document = |slots: &[(&str, &str)]| {
         json!({
@@ -913,6 +912,10 @@ fn main() {
             r["slhdsa128PublicKey"] = json!(slh_mk);
         }
         r["requireSuites"] = suites;
+        // These cases are about requireSuites alone, so the verifier opts
+        // out of the post-quantum default (a classical credential is then
+        // judged by the suites rule only).
+        r["requirePostQuantum"] = json!(false);
         r
     };
     let mut legacy = ed_ml.clone();
@@ -1019,7 +1022,7 @@ fn main() {
     write_json(
         "require-suites/vector.json",
         &json!({
-            "description": "The verifier's requireSuites setting (credential.requireSuites in vouch-policy.json): a list of cryptosuite identifiers, from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, that a credential's proofs must include. A credential without one of them is refused with the reason in `reason`, before any signature is checked. Not set, or an empty list, is no rule. Each case names its credential (a member of `credentials`); its `request` is the rest of a verifier decision request (add the credential as `credential`), and `expect` the verdict and refusal text, or the error. Generated from the Rust core (core/vouch-core/examples/gen_pq_vectors.rs).",
+            "description": "The verifier's requireSuites setting (credential.requireSuites in vouch-policy.json): a list of cryptosuite identifiers, from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, that a credential's proofs must include. A credential without one of them is refused with the reason in `reason`, before any signature is checked. Not set, or an empty list, is no rule. Every request sets requirePostQuantum false, so the cases test this setting alone. Each case names its credential (a member of `credentials`); its `request` is the rest of a verifier decision request (add the credential as `credential`), and `expect` the verdict and refusal text, or the error. Generated from the Rust core (core/vouch-core/examples/gen_pq_vectors.rs).",
             "version": "1.0",
             "now": NOW,
             "reason": REQUIRED_MISSING,

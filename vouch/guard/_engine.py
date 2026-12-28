@@ -1105,7 +1105,7 @@ class Guard:
             post_quantum = bool(
                 p.credential.require_post_quantum
                 or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
-                or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
+                or (pinned is not None and (pinned.mldsa or pinned.slhdsa128))
             )
             binding_args = {
                 "presented": call.spiffe_binding,
@@ -1282,7 +1282,7 @@ class Guard:
 
         p = self._policy
         pinned = p.trust.keys
-        ml_keys = {did: key.mldsa44 for did, key in pinned.items() if key.mldsa44}
+        ml_keys = {did: key.mldsa for did, key in pinned.items() if key.mldsa}
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
@@ -1303,7 +1303,7 @@ class Guard:
         try:
             source = v._KeySource(
                 trusted_keys={did: key.ed25519 for did, key in pinned.items()},
-                mldsa44_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
+                mldsa_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
                 slhdsa128_key_resolver=(lambda did: slh_keys.get(did)) if slh_keys else None,
                 allow_did_resolution=p.network.did_resolution,
                 fetch_budget_seconds=p.network.fetch_budget,

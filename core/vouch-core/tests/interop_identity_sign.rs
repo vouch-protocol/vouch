@@ -54,8 +54,11 @@ fn public(keys: &Value) -> Value {
     out
 }
 
+/// Sign with an Ed25519-only identity (as `keys_of` makes): it says so.
 fn sign(keys: &Value, s: Value) -> String {
-    let answer = call(json!({"fn": "sign", "keys": keys, "now": NOW, "sign": s})).unwrap();
+    let answer =
+        call(json!({"fn": "sign", "keys": keys, "now": NOW, "sign": s, "postQuantum": false}))
+            .unwrap();
     answer["credential"].to_string()
 }
 
@@ -92,9 +95,11 @@ fn verify(mut request: Value, host: &Value, store: &str) -> Value {
     panic!("more than 64 rounds")
 }
 
+/// Verify as the identity `keys`, on opt-out of the post-quantum default:
+/// the credentials checked this way are Ed25519 only.
 fn verify_own(keys: &Value, credential: &str) -> Value {
-    let request =
-        json!({"credential": credential, "own": public(keys), "trusted": {}, "checkStatus": false});
+    let request = json!({"credential": credential, "own": public(keys), "trusted": {},
+                         "checkStatus": false, "requirePostQuantum": false});
     verify(request, &json!({}), "fresh")
 }
 
@@ -121,15 +126,25 @@ fn an_identity_is_made_read_and_grown_but_never_changed() {
         json!({"fn": "addKey", "keys": grown, "suite": SLH}),
         "never replaced",
     );
+    // One slot holds one ML-DSA key, of one level.
+    refused(
+        json!({"fn": "addKey", "keys": keys, "suite": "mldsa65-jcs-2024"}),
+        "already holds an ML-DSA key. A key is never replaced",
+    );
     refused(
         json!({"fn": "addKey", "keys": keys, "suite": "rsa"}),
-        "suite is mldsa44-jcs-2024 or slhdsa128-jcs-2024",
+        "suite is mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024",
     );
 
-    let plain = call(json!({"fn": "create"})).unwrap()["keys"].clone();
+    // A new identity holds an ML-DSA key by default; an empty list makes
+    // an Ed25519-only one.
+    let default = call(json!({"fn": "create"})).unwrap()["keys"].clone();
+    assert!(default.get("mldsaSecretKey").is_some(), "{default}");
+    let plain = call(json!({"fn": "create", "postQuantumSuites": []})).unwrap()["keys"].clone();
+    assert!(plain.get("mldsaSecretKey").is_none(), "{plain}");
     refused(
         json!({"fn": "addKey", "keys": plain, "suite": SLH}),
-        "holds no ML-DSA-44 key yet. Add that one first",
+        "holds no ML-DSA key yet. Add that one first",
     );
     assert!(plain["did"].as_str().unwrap().starts_with("did:key:z6Mk"));
     refused(json!({"fn": "create", "domain": "did:web:x.example"}), "");
@@ -227,7 +242,15 @@ fn a_credential_verifies_once_and_not_after_a_change() {
     let keys = keys_of(1);
     let s = json!({"action": "read", "target": "files", "resource": "reports/q3"});
     let credential = sign(&keys, s);
-    let request = json!({"credential": credential, "own": public(&keys), "trusted": {}, "checkStatus": false});
+    let request = json!({"credential": credential, "own": public(&keys), "trusted": {},
+                         "checkStatus": false, "requirePostQuantum": false});
+    // The default verifier refuses the Ed25519-only credential.
+    let mut strict = request.clone();
+    strict.as_object_mut().unwrap().remove("requirePostQuantum");
+    assert_eq!(
+        verify(strict, &json!({}), "fresh")["reason"],
+        "a post-quantum proof is required"
+    );
     let first = verify(request.clone(), &json!({}), "fresh");
     assert_eq!(first["valid"], true, "{first}");
     assert_eq!(first["issuer"], keys["did"]);
@@ -294,27 +317,61 @@ fn the_sixteen_post_quantum_combinations() {
                 .unwrap();
         let credential = answer["credential"].to_string();
         for own in &holds {
-            let outcome = verify_own(own, &credential);
-            let lacks_ml = signed_with.contains(&ML) && own.get("mldsaPublicKey").is_none();
-            let lacks_slh = signed_with.contains(&SLH) && own.get("slhdsa128PublicKey").is_none();
-            assert_eq!(
-                outcome["valid"],
-                !(lacks_ml || lacks_slh),
-                "{signed_with:?} {outcome}"
-            );
-            if lacks_ml {
+            let holds_ml = own.get("mldsaPublicKey").is_some();
+            let holds_slh = own.get("slhdsa128PublicKey").is_some();
+            let lacks_ml = signed_with.contains(&ML) && !holds_ml;
+            let lacks_slh = signed_with.contains(&SLH) && !holds_slh;
+            // The identity knows its own post-quantum keys, so their proofs
+            // are required even on opt-out.
+            let skips_known_ml = holds_ml && !signed_with.contains(&ML);
+            let skips_known_slh = holds_slh && !signed_with.contains(&SLH);
+            for opt_out in [false, true] {
+                let mut request = json!({"credential": credential, "own": public(own),
+                                         "trusted": {}, "checkStatus": false});
+                if opt_out {
+                    request["requirePostQuantum"] = json!(false);
+                }
+                let outcome = verify(request, &json!({}), "fresh");
+                let no_pq = signed_with.is_empty() && !opt_out;
                 assert_eq!(
-                    outcome["reason"],
-                    "no ML-DSA-44 key to check the post-quantum proof with"
+                    outcome["valid"],
+                    !(lacks_ml || lacks_slh || skips_known_ml || skips_known_slh || no_pq),
+                    "{signed_with:?} opt-out {opt_out} holds ML {holds_ml}: {outcome}"
                 );
+                // With no post-quantum proof at all, that is what is named
+                // (a known key asks for one even on opt-out); then a missing
+                // proof of a known key.
+                if signed_with.is_empty() && (no_pq || skips_known_ml || skips_known_slh) {
+                    assert_eq!(outcome["reason"], "a post-quantum proof is required");
+                } else if skips_known_ml || skips_known_slh {
+                    assert_eq!(
+                        outcome["reason"],
+                        "the credential's proofs do not include a required cryptosuite"
+                    );
+                } else if lacks_ml {
+                    assert_eq!(
+                        outcome["reason"],
+                        "no ML-DSA key to check the post-quantum proof with"
+                    );
+                } else if lacks_slh {
+                    assert_eq!(
+                        outcome["reason"],
+                        "no SLH-DSA key to check the post-quantum proof with"
+                    );
+                }
             }
         }
     }
-    // A suite the identity does not hold is never made up.
+    // A suite the identity does not hold is never made up, and by default
+    // an Ed25519-only identity refuses to sign.
     let plain = &holds[0];
     refused(
         json!({"fn": "sign", "keys": plain, "now": NOW, "sign": s, "postQuantum": true}),
         "holds no post-quantum key",
+    );
+    refused(
+        json!({"fn": "sign", "keys": plain, "now": NOW, "sign": s}),
+        "holds no post-quantum key, so it cannot sign with one",
     );
     refused(
         json!({"fn": "sign", "keys": holds[1], "now": NOW, "sign": s, "postQuantum": [SLH]}),
@@ -333,7 +390,7 @@ fn options_that_make_no_sense_are_refused() {
     let with = |name: &str, v: Value| {
         let mut s = base.clone();
         s[name] = v;
-        json!({"fn": "sign", "keys": keys, "now": NOW, "sign": s})
+        json!({"fn": "sign", "keys": keys, "now": NOW, "sign": s, "postQuantum": false})
     };
     refused(
         with("amount", json!(-1)),
@@ -362,11 +419,11 @@ fn options_that_make_no_sense_are_refused() {
     grant["delegatee"] = json!("did:web:helper.example");
     grant["amount"] = json!(5);
     refused(
-        json!({"fn": "sign", "keys": keys, "now": NOW, "sign": grant}),
+        json!({"fn": "sign", "keys": keys, "now": NOW, "sign": grant, "postQuantum": false}),
         "maxSpend",
     );
     refused(
-        json!({"fn": "sign", "keys": keys, "now": "yesterday", "sign": base}),
+        json!({"fn": "sign", "keys": keys, "now": "yesterday", "sign": base, "postQuantum": false}),
         "",
     );
 }
@@ -387,17 +444,18 @@ fn a_grant_under_a_grant_comes_back_as_the_whole_chain() {
     let one: Value = serde_json::from_str(&sign(&agent, act)).unwrap();
     assert!(one.is_object());
     let request = json!({"credential": one.to_string(), "own": public(&agent), "trusted": {},
-                         "trustedRoot": root["did"], "checkStatus": false});
+                         "trustedRoot": root["did"], "checkStatus": false,
+                         "requirePostQuantum": false});
     assert_eq!(verify(request, &json!({}), "fresh")["valid"], true);
     // Wider than the grant, or for someone else.
     let wide = json!({"action": "write", "target": "files", "resource": "reports", "parentCredential": grant});
     refused(
-        json!({"fn": "sign", "keys": agent, "now": NOW, "sign": wide}),
+        json!({"fn": "sign", "keys": agent, "now": NOW, "sign": wide, "postQuantum": false}),
         "",
     );
     let other = json!({"action": "read", "target": "files", "resource": "reports", "parentCredential": grant});
     refused(
-        json!({"fn": "sign", "keys": keys_of(2), "now": NOW, "sign": other}),
+        json!({"fn": "sign", "keys": keys_of(2), "now": NOW, "sign": other, "postQuantum": false}),
         "",
     );
 }

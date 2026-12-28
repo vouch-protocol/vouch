@@ -456,7 +456,7 @@ def test_stored_key_check_finds_every_flipped_bit_region():
         damaged = bytearray(public)
         damaged[offset] ^= 0x01
         bad = StoredKey(
-            key.id, key.alg, multikey.encode_mldsa44_public(bytes(damaged)), key.private_key
+            key.id, key.alg, multikey.encode_mldsa_public(bytes(damaged)), key.private_key
         )
         with pytest.raises(IdentityDamagedError, match="does not match"):
             _check_stored_key(bad)
@@ -474,11 +474,11 @@ def test_keystore_reads_and_checks_the_post_quantum_key_without_pqcrypto(tmp_pat
         raise ImportError("no pqcrypto")
 
     monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
-    assert km.load_identity(DID).mldsa44_keypair() == keys.mldsa44_keypair()
+    assert km.load_identity(DID).mldsa_keypair() == keys.mldsa_keypair()
     km.save_identity(km.load_identity(DID))  # saving checks the key too
 
     # Damage is still found: a public key that is not this private key's.
-    other = multikey.encode_mldsa44_public(bytes(1312))
+    other = multikey.encode_mldsa_public(bytes(1312))
     path = km._get_filename(DID)
     with open(path) as f:
         data = json.load(f)

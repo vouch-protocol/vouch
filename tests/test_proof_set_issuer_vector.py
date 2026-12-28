@@ -29,7 +29,7 @@ VECTORS = Path(__file__).resolve().parent.parent / "test-vectors"
 VECTOR = json.loads((VECTORS / "proof-set" / "issuer.json").read_text(encoding="utf-8"))
 NOW = datetime.fromisoformat(VECTOR["now"].replace("Z", "+00:00"))
 ED = public_key_from_bytes(multikey.decode(VECTOR["publicKey"])[1])
-ML = multikey.decode(VECTOR["mldsa44PublicKey"])[1]
+ML = multikey.decode(VECTOR["mldsaPublicKey"])[1]
 SLH = multikey.decode(VECTOR["slhdsa128PublicKey"])[1]
 CASES = VECTOR["cases"]
 SINGLE = VECTOR["singleCases"]
@@ -50,11 +50,11 @@ def test_the_low_level_checks(case):
     got = H.verify_proof_set(
         given,
         ed25519_public_key=ED,
-        mldsa44_public_key=ML if H.CRYPTOSUITE_MLDSA44 in case["keys"] else None,
+        mldsa_public_key=ML if H.CRYPTOSUITE_MLDSA44 in case["keys"] else None,
         slhdsa128_public_key=SLH if H.CRYPTOSUITE_SLHDSA128 in case["keys"] else None,
     )
     assert got is case["valid"]
-    assert H.verify_dual(given, ed25519_public_key=ED, mldsa44_public_key=ML) is case["dual"]
+    assert H.verify_dual(given, ed25519_public_key=ED, mldsa_public_key=ML) is case["dual"]
     assert pq.verify_robot_post_quantum(given, ED, ML) is case["dual"]
     assert given == case["credential"]  # nothing is changed
 
@@ -63,7 +63,7 @@ def test_the_low_level_checks(case):
 def test_the_full_check_gives_the_same_answer(case):
     keys = {}
     if H.CRYPTOSUITE_MLDSA44 in case["keys"]:
-        keys["mldsa44_public_key"] = VECTOR["mldsa44PublicKey"]
+        keys["mldsa_public_key"] = VECTOR["mldsaPublicKey"]
     if H.CRYPTOSUITE_SLHDSA128 in case["keys"]:
         keys["slhdsa128_public_key"] = VECTOR["slhdsa128PublicKey"]
     outcome = Verifier.verify(
@@ -91,8 +91,8 @@ def test_a_name_cannot_be_moved_after_signing():
     moved = copy.deepcopy(by_name["both proofs name another DID"])
     moved["issuer"] = moved["proof"][0]["verificationMethod"].split("#")[0]
     for changed in (renamed, moved):
-        assert not H.verify_proof_set(changed, ed25519_public_key=ED, mldsa44_public_key=ML)
-        assert not H.verify_dual(changed, ed25519_public_key=ED, mldsa44_public_key=ML)
+        assert not H.verify_proof_set(changed, ed25519_public_key=ED, mldsa_public_key=ML)
+        assert not H.verify_dual(changed, ed25519_public_key=ED, mldsa_public_key=ML)
 
 
 # ---------------------------------------------------------------------------
@@ -130,13 +130,13 @@ def test_a_post_quantum_endorsement_is_checked_one_proof_at_a_time():
         record,
         ed25519_private_key=endorser._raw_priv,
         ed25519_verification_method=endorser.verification_method_id(),
-        mldsa44_secret_key=endorser._mldsa44_secret,
+        mldsa_secret_key=endorser._mldsa_secret,
         created=NOW,
     )
     ed = endorser._raw_priv.public_key()
-    ml = endorser.public_key_mldsa44()
-    assert H.verify_proof_set(endorsed, ed25519_public_key=ed, mldsa44_public_key=ml) is False
-    assert H.verify_dual(endorsed, ed25519_public_key=ed, mldsa44_public_key=ml) is False
+    ml = endorser.public_key_mldsa()
+    assert H.verify_proof_set(endorsed, ed25519_public_key=ed, mldsa_public_key=ml) is False
+    assert H.verify_dual(endorsed, ed25519_public_key=ed, mldsa_public_key=ml) is False
 
     classical = endorsed["proof"][0]
     assert classical["cryptosuite"] == "eddsa-jcs-2022"
@@ -188,15 +188,15 @@ def test_every_grant_of_a_post_quantum_chain_is_checked_with_its_own_issuer():
         return H.verify_dual(
             credential,
             ed25519_public_key=signer._raw_priv.public_key(),
-            mldsa44_public_key=signer.public_key_mldsa44(),
+            mldsa_public_key=signer.public_key_mldsa(),
         )
 
     assert low(grant, owner) and low(leaf, agent)
     assert not low(grant, agent) and not low(leaf, owner)
-    known = {s.get_did(): s.public_key_mldsa44() for s in (owner, agent)}
+    known = {s.get_did(): s.public_key_mldsa() for s in (owner, agent)}
     outcome = Verifier.verify(
         leaf,
-        mldsa44_key_resolver=known.get,
+        mldsa_key_resolver=known.get,
         trusted_root=[owner.get_did()],
         replay_store=False,
         require_pinned_did_key=False,

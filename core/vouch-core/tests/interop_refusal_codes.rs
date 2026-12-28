@@ -213,6 +213,9 @@ fn embedded_chain_codes_match_the_expected_reasons() {
             let name = case["name"].as_str().unwrap();
             let mut input =
                 DecisionInput::new(case["credential"].clone(), case["now"].as_str().unwrap());
+            // These chains are Ed25519 only and test the chain rules, so the
+            // decision opts out of the post-quantum default.
+            input.require_post_quantum = false;
             input.trusted_roots = Some(TrustedRoots {
                 dids: case["trustedRoots"]
                     .as_array()

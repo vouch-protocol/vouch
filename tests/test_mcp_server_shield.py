@@ -18,14 +18,17 @@ pytest.importorskip("mcp", reason="MCP SDK not installed")
 from vouch.crypto import multikey
 from vouch.servers import mcp_signer as notary
 from vouch.autosign import reset_default_signer  # noqa: E402
-from vouch.keys import generate_identity  # noqa: E402
+from vouch.keys import KeyManager, generate_identity  # noqa: E402
 
 TARGET = "files"
 
 
 @pytest.fixture
 def notary_env(tmp_path, monkeypatch):
-    keypair = generate_identity()
+    # The identity is saved with its ML-DSA key, so a signer made from
+    # VOUCH_KEY finds that key when it is asked to sign post-quantum.
+    keypair = generate_identity(post_quantum=True)
+    KeyManager().save_identity(keypair)
     raw = base64.urlsafe_b64decode(json.loads(keypair.public_key_jwk)["x"] + "==")
     did = "did:key:" + multikey.encode_ed25519_public(raw)
 

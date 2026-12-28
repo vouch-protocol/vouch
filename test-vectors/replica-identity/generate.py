@@ -126,6 +126,7 @@ def issue(
                 replica=_signer(replica),
                 valid_seconds=valid_seconds,
                 credential_status=credential_status,
+                post_quantum=False,
             )
             expect: Dict[str, Any] = {"credential": signing.blank(raw)}
         except (ValueError, TypeError) as e:

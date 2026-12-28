@@ -54,7 +54,8 @@ def home(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def keys():
-    return generate_identity()
+    # The key file carries the ML-DSA key too; a bare JWK carries Ed25519 alone.
+    return generate_identity(post_quantum=True)
 
 
 # --key: where the key is, never the key itself
@@ -111,7 +112,9 @@ def test_key_file_path_signs_as_the_did_it_names(home, keys):
     assert done.returncode == 0, done.stderr
     credential = json.loads(done.stdout)
     assert credential["issuer"] == keys.did
-    ok, _ = Verifier.verify(credential, public_key=keys.public_key_jwk)
+    assert isinstance(credential["proof"], list)  # both proofs, by default
+    mldsa = keys.mldsa_keypair()[0]
+    ok, _ = Verifier.verify(credential, public_key=keys.public_key_jwk, mldsa_public_key=mldsa)
     assert ok
 
 
@@ -119,7 +122,11 @@ def test_bare_jwk_file_in_key_signs_with_did(home, keys):
     path = home / "agent.jwk"
     path.write_text(keys.private_key_jwk)
     os.chmod(path, 0o600)
-    done = _vouch(home, "sign", "read", "--key", str(path), "--did", keys.did)
+    # A bare JWK holds no ML-DSA key, and none is made up on the spot.
+    refused = _vouch(home, "sign", "read", "--key", str(path), "--did", keys.did)
+    assert refused.returncode == 1 and refused.stdout == ""
+    assert "holds no post-quantum key" in refused.stderr
+    done = _vouch(home, "sign", "read", "--key", str(path), "--did", keys.did, "--no-post-quantum")
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["issuer"] == keys.did
 
@@ -138,7 +145,10 @@ def test_ephemeral_key_signs_with_a_throwaway_identity(home):
 
 
 def test_vouch_key_env_still_takes_an_inline_key(home, keys):
-    done = _vouch(home, "sign", "read", env={"VOUCH_KEY": keys.private_key_jwk})
+    refused = _vouch(home, "sign", "read", env={"VOUCH_KEY": keys.private_key_jwk})
+    assert refused.returncode == 1 and "holds no post-quantum key" in refused.stderr
+    env = {"VOUCH_KEY": keys.private_key_jwk}
+    done = _vouch(home, "sign", "read", "--no-post-quantum", env=env)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["issuer"] == keys.did
 

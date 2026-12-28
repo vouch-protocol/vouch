@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import vouch
 from vouch import Signer, generate_identity
 from vouch.guard import Call, Guard
@@ -24,7 +26,7 @@ def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
     from vouch.identity import spiffe as sp
 
     k, s = _pq()
-    pin = {"ed25519": s.get_public_key_multikey(), "mldsa44": s.public_key_mldsa44_multikey()}
+    pin = {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
     pol = policy({"keys": {k.did: pin}}, [allow_all()], checks={"revocation": False})
     other = "spiffe://example.org/agent/evil"
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
@@ -73,7 +75,7 @@ def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quan
                 "id": k.did + "#key-2",
                 "type": "Multikey",
                 "controller": k.did,
-                "publicKeyMultibase": s.public_key_mldsa44_multikey(),
+                "publicKeyMultibase": s.public_key_mldsa_multikey(),
             },
         ],
         "assertionMethod": [k.did + "#key-1", k.did + "#key-2"],
@@ -133,28 +135,31 @@ def test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof(tmp_path)
     assert any(reason == "proof_malformed" for _, reason in seen["stripped"]), seen["stripped"]
 
 
+@pytest.mark.post_quantum_default
 def test_a_wrapper_can_sign_with_the_post_quantum_proof_set():
+    """A wrapper signs with both proofs by default, and with post_quantum=True.
+    With post_quantum=False it signs Ed25519 alone, which a guard that pins
+    the ML-DSA key refuses."""
     from _wrapper_beats import guard
 
     from vouch.guard import call_resource
     from vouch.integrations._toolsign import CallSigner
 
     k, s = _pq()
-    pin = {"ed25519": s.get_public_key_multikey(), "mldsa44": s.public_key_mldsa44_multikey()}
+    pin = {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
     g = guard({"keys": {k.did: pin}}, "calendar")
-    classical = CallSigner("x", signer=s, target="calendar").sign("read_day", {"user": "alice"})
-    assert (
-        g.check(json.dumps(classical), Call("read_day", call_resource({"user": "alice"}))).allowed
-        is False
-    )
-    hybrid = CallSigner("x", signer=s, target="calendar", post_quantum=True).sign(
+    call = Call("read_day", call_resource({"user": "alice"}))
+    classical = CallSigner("x", signer=s, target="calendar", post_quantum=False).sign(
         "read_day", {"user": "alice"}
     )
-    assert isinstance(hybrid["proof"], list)
-    assert (
-        g.check(json.dumps(hybrid), Call("read_day", call_resource({"user": "alice"}))).allowed
-        is True
-    )
+    assert isinstance(classical["proof"], dict)
+    assert g.check(json.dumps(classical), call).allowed is False
+    for options in ({}, {"post_quantum": True}):
+        hybrid = CallSigner("x", signer=s, target="calendar", **options).sign(
+            "read_day", {"user": "alice"}
+        )
+        assert isinstance(hybrid["proof"], list)
+        assert g.check(json.dumps(hybrid), call).allowed is True
 
 
 def test_sign_intent_takes_post_quantum():

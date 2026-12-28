@@ -729,6 +729,9 @@ def test_a_decorator_that_changes_the_amount_cannot_spend_past_the_grant(framewo
     assert ran == [] and words in said, said
 
 
+# With the real defaults: a signer that is told post_quantum=False counts as
+# one given an option, and this test is about a wrapper given none.
+@pytest.mark.post_quantum_default
 def test_a_partial_signs_what_it_passes_on():
     """A partial that fills in who is paid: the signed function signs that
     name, so a grant for alice refuses it, as before this change."""
@@ -2162,6 +2165,7 @@ def test_an_adapter_that_calls_agent_sign_runs_and_its_credential_counts_once():
     assert ran == ["bob"]
 
 
+@pytest.mark.post_quantum_default  # a new identity holds its ML-DSA key
 def test_a_proof_set_is_checked_proof_by_proof():
     from vouch.autosign import sign_intent
 
@@ -3251,8 +3255,12 @@ def test_ctrl_c_at_any_moment_leaves_the_next_call_signing_at_once(tmp_path):
         for name, value in os.environ.items()
         if name not in _ENV and not name.startswith(("COV_CORE_", "COVERAGE_"))
     }
+    # The loop signs with the real defaults: VOUCH_KEY names an identity saved
+    # with its ML-DSA key, where the child looks for that key.
+    saved = generate_identity(post_quantum=True)
+    KeyManager(key_dir=str(tmp_path / "keys")).save_identity(saved)
     env.update(
-        VOUCH_KEY=generate_identity().private_key_jwk,
+        VOUCH_KEY=saved.private_key_jwk,
         TEST_ADMIN_FOLDER=str(tmp_path / "etc-vouch"),
         TEST_KEYS=str(tmp_path / "keys"),
         PYTHONPATH=os.pathsep.join(path for path in sys.path if path),
@@ -5859,8 +5867,10 @@ def test_langchain_mcp_asks_once_and_sends_signed_on_yes(monkeypatch, a_person_a
 # Unchanged: the same result before and after this change
 # =============================================================================
 
-_MODULE_AGENT = generate_identity()
-_MODULE_SIGNER = Signer(private_key=_MODULE_AGENT.private_key_jwk, did=_MODULE_AGENT.did)
+# A spawn child imports this module again and signs with the real defaults,
+# so the module's signer holds its ML-DSA key.
+_MODULE_AGENT = generate_identity(post_quantum=True)
+_MODULE_SIGNER = Signer.from_keypair(_MODULE_AGENT)
 
 
 @vouch.signed(signer=_MODULE_SIGNER)

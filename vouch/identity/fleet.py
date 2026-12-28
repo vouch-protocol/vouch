@@ -42,7 +42,7 @@ from vouch.signer import Signer
 from vouch.verifier import (
     REASON_EXPIRED,
     CredentialPassport,
-    MissingMLDSA44KeyError,
+    MissingMLDSAKeyError,
     _has_ended,
     _status_refusal,
     verify,
@@ -208,6 +208,7 @@ def verify_delegated_chain(
     check_status: bool = True,
     replay_store: Optional[Any] = None,
     grants_only: bool = False,
+    require_post_quantum: bool = True,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -282,6 +283,9 @@ def verify_delegated_chain(
         after every other check passes (by default the process-wide in-memory
         store; False turns it off). The grants are standing authority and are
         not remembered.
+      require_post_quantum: every credential must carry its post-quantum
+        proof (the default). False takes credentials signed with the Ed25519
+        proof alone. A known ML-DSA key still asks for its proof.
 
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
@@ -302,7 +306,11 @@ def verify_delegated_chain(
     return _verify_delegated_chain(
         credentials,
         keys,
-        {"allow_did_resolution": allow_did_resolution, "check_status": check_status},
+        {
+            "allow_did_resolution": allow_did_resolution,
+            "check_status": check_status,
+            "require_post_quantum": bool(require_post_quantum),
+        },
         revoked=revoked,
         required=(
             ("action", require_action),
@@ -405,11 +413,11 @@ def _verify_delegated_chain(
                 as_grant=is_grant,
                 _list_ends=ends,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
             return FleetResult(
                 ok=False,
-                reason=f"credential {index} needs an ML-DSA-44 key",
-                code=code_of("missing_mldsa44_key"),
+                reason=f"credential {index} needs an ML-DSA key",
+                code=code_of("missing_mldsa_key"),
             )
         ok, passport = outcome
         if not ok or passport is None:

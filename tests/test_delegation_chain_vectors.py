@@ -73,7 +73,7 @@ def test_post_quantum_grant_verdict(case):
         case["credential"],
         now=_at(case["now"]),
         trusted_root=case["trustedRoots"],
-        mldsa44_key_resolver=case["mldsa44Keys"].get,
+        mldsa_key_resolver=case["mldsaKeys"].get,
         require_post_quantum=case["requirePostQuantum"],
     )
     assert got == case["expected"]

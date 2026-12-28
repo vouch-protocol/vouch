@@ -25,6 +25,7 @@ are refused with a reason that says to sign the file again.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -36,7 +37,7 @@ from typing import IO, Any, Dict, Optional, Tuple
 from vouch import Signer, Verifier
 from vouch.crypto import jcs
 from vouch.signer import ParentCredential
-from vouch.verifier import MissingMLDSA44KeyError, VerifyOutcome
+from vouch.verifier import MissingMLDSAKeyError, VerifyOutcome
 
 _META_KEY = "vouch_credential"
 # What a credential binds to. v2 covers the canonical header (credential slot
@@ -230,7 +231,7 @@ def sign_safetensors(
     out_path: Optional[str] = None,
     name: Optional[str] = None,
     parent_credential: Optional[ParentCredential] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Embed a Vouch Credential in a safetensors file's ``__metadata__``.
@@ -275,7 +276,7 @@ def sign_safetensors(
         }
         # An AgentIdentity signs with the signer it holds.
         signer = getattr(signer, "signer", signer)
-        issue = signer.sign_post_quantum if post_quantum else signer.sign
+        issue = functools.partial(signer.sign, post_quantum=post_quantum)
         credential = issue(
             intent=intent,
             parent_credential=parent_credential,
@@ -425,8 +426,8 @@ def verify_safetensors(
             # The signer is checked against the caller's anchor next.
             require_pinned_did_key=False,
         )
-    except MissingMLDSA44KeyError:
-        return VerifyOutcome(False, None, "the credential needs an ML-DSA-44 key to verify")
+    except MissingMLDSAKeyError:
+        return VerifyOutcome(False, None, "the credential needs an ML-DSA key to verify")
     ok, passport = outcome
     if not ok:
         return outcome

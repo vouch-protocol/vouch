@@ -139,7 +139,7 @@ def test_recovered_identity_saves_and_loads_with_both_keys(tmp_path):
     km = KeyManager(str(tmp_path))
     km.create_identity(recovered, password="pw")
     loaded = km.load_identity(keys.did, "pw")
-    assert loaded.mldsa44_keypair() == keys.mldsa44_keypair()
+    assert loaded.mldsa_keypair() == keys.mldsa_keypair()
 
 
 def test_did_comes_from_the_shares_and_must_match():
@@ -215,7 +215,7 @@ def test_agent_backup_keeps_the_post_quantum_key():
     keys = _pq_identity()
     agent = AgentIdentity.from_keypair(keys, allow_key_export=True)
     recovered = recover_identity(split_identity(agent, threshold=2, shares=3)[:2])
-    assert recovered.mldsa44_keypair() == keys.mldsa44_keypair()
+    assert recovered.mldsa_keypair() == keys.mldsa_keypair()
 
 
 def test_split_refuses_what_recovery_would_refuse():
@@ -244,7 +244,7 @@ def test_post_quantum_key_is_checked_and_backed_up_without_pqcrypto(monkeypatch)
     # backup can be made, and recovered, where pqcrypto is not installed.
     monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
     shares = split_identity(keys, threshold=2, shares=3)
-    assert recover_identity(shares[:2]).mldsa44_keypair() == keys.mldsa44_keypair()
+    assert recover_identity(shares[:2]).mldsa_keypair() == keys.mldsa_keypair()
     # A damaged key is still refused without it.
     damaged = bytearray(keys.additional_keys[0].private_key)
     damaged[-1] ^= 0x01  # inside t0

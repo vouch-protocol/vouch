@@ -346,7 +346,8 @@ impl Default for SigningPolicy {
         SigningPolicy {
             default_validity: 300,
             max_validity: 3600,
-            hybrid: false,
+            // Post-quantum by default: a signer adds the ML-DSA proof.
+            hybrid: true,
             consent: "never".into(),
             allow_any_action: false,
             allow_grants: false,
@@ -678,7 +679,12 @@ const HOSTS_MAX: usize = 1000;
 const LIFETIME_LIMIT: u64 = 12 * 3600;
 
 /// The signatures `credential.requireSuites` can name.
-const SUITES: [&str; 3] = ["eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"];
+const SUITES: [&str; 4] = [
+    "eddsa-jcs-2022",
+    "mldsa44-jcs-2024",
+    "mldsa65-jcs-2024",
+    "slhdsa128-jcs-2024",
+];
 
 /// Reads one document and keeps every error. A value it refuses gets its
 /// default, so that the reading goes on; the policy is still refused.
@@ -1060,7 +1066,8 @@ impl<'s> Reader<'s> {
                 match multikey_decode(text) {
                     Ok((algorithm, _))
                         if algorithm == want
-                            || (want == MLDSA && crate::pq::MlDsaLevel::of_name(algorithm).is_some()) =>
+                            || (want == MLDSA
+                                && crate::pq::MlDsaLevel::of_name(algorithm).is_some()) =>
                     {
                         return Some(text.clone())
                     }
@@ -1194,10 +1201,14 @@ impl<'s> Reader<'s> {
             Some(Json::Bool(on)) => audit.on = *on,
             Some(Json::Object(_)) => {
                 let s = self.obj(value, at, &["file", "required"]);
-                audit.file = member(s, "file").and_then(|value| self.file_name(value, "/audit/file"));
+                audit.file =
+                    member(s, "file").and_then(|value| self.file_name(value, "/audit/file"));
                 audit.required = self.boolean(s, "required", at, false);
             }
-            Some(_) => self.err(at, "must be false, true, or an object with \"file\" and \"required\""),
+            Some(_) => self.err(
+                at,
+                "must be false, true, or an object with \"file\" and \"required\"",
+            ),
         }
         audit
     }
@@ -1210,7 +1221,10 @@ impl<'s> Reader<'s> {
                 if text.chars().count() <= 4096 && !text.chars().any(|c| c < ' ' || c == '\u{7f}') {
                     return Some(text.clone());
                 }
-                self.err(pointer, "must be at most 4096 characters, with no control characters");
+                self.err(
+                    pointer,
+                    "must be at most 4096 characters, with no control characters",
+                );
             }
             _ => self.err(pointer, "must be a non-empty string"),
         }
@@ -1321,7 +1335,7 @@ impl<'s> Reader<'s> {
         let d = CredentialPolicy::default();
         let suite = |text: &str| SUITES.contains(&text).then(|| text.to_string());
         let not_a_suite =
-            "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\"";
+            "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\"";
         CredentialPolicy {
             max_lifetime: self.seconds(s, "maxLifetime", at, d.max_lifetime, (1, LIFETIME_LIMIT)),
             max_presentation_lifetime: self.seconds(

@@ -159,6 +159,8 @@ def test_every_loader_error_vector_is_documented_on_its_key():
     assert missing == []
 
 
+# The documented defaults are the real ones, post-quantum included.
+@pytest.mark.post_quantum_default
 def test_policy_defaults_are_the_loaders():
     from vouch.policy import Policy
 

@@ -108,7 +108,7 @@ def sign_toolset(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> VouchToolset:
     """Wrap a toolset so each call to one of its tools is signed first.
 

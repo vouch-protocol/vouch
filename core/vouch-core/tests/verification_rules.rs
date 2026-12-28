@@ -100,8 +100,12 @@ fn link(issuer: &str, subject: &str, grant: &Value) -> Value {
            "parentProofValue": binding(grant), "parentCredential": grant})
 }
 
+/// A decision on an Ed25519-only credential. These tests are about other
+/// rules, so they opt out of the post-quantum default (tests/pq_default.rs
+/// covers that default).
 fn decide_with(cred: &Value, roots: Option<Vec<String>>) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_roots = roots.map(|dids| TrustedRoots {
         dids,
         keys: BTreeMap::new(),
@@ -216,11 +220,14 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
     // A host that checks a grant on its own says so.
     let mut as_grant_input = DecisionInput::new(grant.clone(), NOW);
     as_grant_input.credential_role = credentials::SubjectRole::Grant;
+    as_grant_input.require_post_quantum = false;
     let checked = decision::decide(&as_grant_input).unwrap();
     assert!(checked.valid, "{:?}", checked.reason);
-    let json_grant =
-        decision::decide_json(&json!({"credential": grant, "now": NOW, "credentialRole": "grant"}))
-            .unwrap();
+    let json_grant = decision::decide_json(&json!({
+        "credential": grant, "now": NOW, "credentialRole": "grant",
+        "requirePostQuantum": false,
+    }))
+    .unwrap();
     assert_eq!(json_grant["valid"], json!(true), "{json_grant}");
     assert!(decision::decide_json(
         &json!({"credential": grant, "now": NOW, "credentialRole": "root"}),
@@ -430,12 +437,14 @@ fn a_budget_refusal_names_the_limit_reached() {
     );
     let answer = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoots": [root.did], "maxDepth": 0,
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
     assert_eq!(answer["limit"], json!("depth"));
     let fine = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoots": [root.did],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(fine["valid"], json!(true), "{fine}");
@@ -445,6 +454,7 @@ fn a_budget_refusal_names_the_limit_reached() {
         json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
     let answer = decision::decide_json(&json!({
         "credential": big, "now": NOW, "trustedRoots": [root.did],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
@@ -480,6 +490,7 @@ fn an_empty_trusted_root_list_trusts_no_issuer() {
     // The JSON request reads [] the same way.
     let answer = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoots": [],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["valid"], json!(false), "{answer}");
@@ -994,6 +1005,10 @@ fn a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists() {
         };
         let decide_list = |list: Value| {
             let mut input = DecisionInput::new(leaf.clone(), NOW);
+            // The leaf is Ed25519 only, so the verifier opts out. The root's
+            // published ML-DSA key still requires its proof on the grant and
+            // on the grant's list.
+            input.require_post_quantum = false;
             input.documents.insert(root.ed.did.clone(), root.document());
             input.trusted_roots = Some(TrustedRoots {
                 dids: vec![root.ed.did.clone()],
@@ -1077,6 +1092,7 @@ fn every_core_entry_point_refuses_a_member_named_twice() {
 
 fn decide_as(cred: &Value, roots: Vec<String>, grant: bool) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_roots = Some(TrustedRoots {
         dids: roots,
         keys: BTreeMap::new(),
@@ -1335,6 +1351,7 @@ fn one_key_two_names() -> (Value, Vec<Value>, Value, Party) {
 fn two_names_for_one_key_in_a_chain_are_a_loop() {
     let (leaf, grants, presented, root) = one_key_two_names();
     let mut input = DecisionInput::new(leaf.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_roots = Some(TrustedRoots {
         dids: vec![root.did.clone()],
         keys: [(root.did.clone(), KeyEntry::Ed25519(public(&root)))]
@@ -1434,8 +1451,11 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
         let chain = json!([link(&root.ed.did, &agent.did, grant)]);
         sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent)
     };
+    // The leaf is Ed25519 only, so the verifier opts out. The ML-DSA key the
+    // root publishes is still required on the grant.
     let decide_leaf = |leaf: &Value| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(root.ed.did.clone(), root.document());
         input.trusted_roots = Some(pinned_roots());
         decision::decide(&input).unwrap()
@@ -1462,8 +1482,10 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
     assert_eq!(bad.reason.as_deref(), Some("delegation_signature_invalid"));
 
     // A credential the root signs itself, its Ed25519 key handed over.
+    // Even on opt-out, the published ML-DSA key requires its proof.
     let decide_direct = |cred: &Value| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(root.ed.did.clone(), root.document());
         input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
         decision::decide(&input).unwrap()
@@ -1474,10 +1496,12 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
 
     // The fetch plan names a pinned did:web DID, so its document is read.
     let mut input = DecisionInput::new(root.sign_with(&own, false, false), NOW);
+    input.require_post_quantum = false;
     input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
     let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
     let mut input = DecisionInput::new(leaf_under(&root.sign_with(&body, false, false)), NOW);
+    input.require_post_quantum = false;
     input.trusted_roots = Some(pinned_roots());
     let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
@@ -1501,8 +1525,10 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
         &build(&issuer.ed.did, leaf_intent(), None, Some(status_entry())),
         &issuer.ed,
     );
+    // The issuer publishes no post-quantum key, so the verifier opts out.
     let decide_list = |list: Value| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(issuer.ed.did.clone(), doc.clone());
         input.status_lists.insert(STATUS_URL.into(), list);
         decision::decide(&input).unwrap()
@@ -1520,16 +1546,30 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     };
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": unlisted, "now": NOW,
-        "ed25519Key": b64(&public(&issuer.ed)),
+        "ed25519Key": b64(&public(&issuer.ed)), "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
-    // A post-quantum key handed over makes its proof required.
+    // An Ed25519-only list is refused by default, and taken on opt-out.
     let ed_only = sign(&body, &issuer.ed);
+    let plain = |opt_out: bool| {
+        let mut request = json!({
+            "op": "signature", "list": ed_only, "now": NOW,
+            "ed25519Key": b64(&public(&issuer.ed)),
+        });
+        if opt_out {
+            request["requirePostQuantum"] = json!(false);
+        }
+        status_list::rules_json(&request).unwrap()["ok"].clone()
+    };
+    assert_eq!(plain(false), json!(false));
+    assert_eq!(plain(true), json!(true));
+    // A post-quantum key handed over makes its proof required, even on
+    // opt-out.
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": ed_only, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
-        "mldsaKey": b64(&issuer.ml.public_key()),
+        "mldsaKey": b64(&issuer.ml.public_key()), "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
@@ -1577,8 +1617,11 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     );
     let chain = json!([link(&root_did, &agent.did, &grant)]);
     let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
+    // The leaf is Ed25519 only, so the verifier opts out. The grant's
+    // ML-DSA proof still needs its key.
     let decide_leaf = |ml: Option<Vec<u8>>| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.require_post_quantum = false;
         input.trusted_roots = Some(TrustedRoots {
             dids: vec![root_did.clone()],
             keys: BTreeMap::new(),
@@ -1663,6 +1706,7 @@ fn a_status_with_no_list_to_read_is_refused_before_a_fetch() {
     ];
     let plan = |cred: &Value, check_status: bool| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.trusted_roots = Some(TrustedRoots {
             dids: vec![root.did.clone()],
             keys: BTreeMap::new(),

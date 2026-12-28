@@ -79,9 +79,9 @@ def main():
                 "publicKey": b64(ed_public),
                 "text": multikey.encode_ed25519_public(ed_public),
             },
-            "mldsa44": {
+            "mldsa": {
                 "publicKey": b64(ml_public),
-                "text": multikey.encode_mldsa44_public(ml_public),
+                "text": multikey.encode_mldsa_public(ml_public),
             },
             "slhdsa128": {
                 "publicKey": b64(slh_public),

@@ -44,7 +44,7 @@ def test_round_trip(post_quantum):
     assert doc["verificationMethod"][0]["secretKeyMultibase"].startswith("z3u2")
     back = keyfile.loads(text)
     assert back.did == DID and back.ed25519_seed == keys.ed25519_seed
-    assert back.mldsa44 == pair.mldsa44_keypair()
+    assert back.mldsa == pair.mldsa_keypair()
     # The KeyPair it gives signs as the same identity.
     again = keyfile.to_key_pair(back)
     assert again.private_key_jwk == pair.private_key_jwk
@@ -343,7 +343,7 @@ def test_the_go_sidecar_reads_the_key_file_python_writes(tmp_path):
         ok = vouch.Verifier.verify(
             credential,
             public_key=pair.public_key_jwk,
-            mldsa44_public_key=pair.key_for("ML-DSA-44").public_key,
+            mldsa_public_key=pair.key_for("ML-DSA-44").public_key,
         )[0]
     else:
         ok = vouch.Verifier.verify(credential, public_key=pair.public_key_jwk)[0]

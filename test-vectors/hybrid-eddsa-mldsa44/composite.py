@@ -25,7 +25,7 @@ def build_composite_proof(
     credential: Dict[str, Any],
     *,
     ed25519_private_key: Any,
-    mldsa44_secret_key: bytes,
+    mldsa_secret_key: bytes,
     verification_method: str,
     proof_purpose: str = "assertionMethod",
     created: Optional[datetime] = None,
@@ -45,6 +45,6 @@ def build_composite_proof(
         "proofPurpose": proof_purpose,
     }
     digest = data_integrity.legacy_proof_digest(credential, proof)
-    combined = ed25519_private_key.sign(digest) + bytes(ml_dsa_44.sign(mldsa44_secret_key, digest))
+    combined = ed25519_private_key.sign(digest) + bytes(ml_dsa_44.sign(mldsa_secret_key, digest))
     proof["proofValue"] = "z" + _b58encode(combined)
     return proof

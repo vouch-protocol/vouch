@@ -27,6 +27,7 @@ fn lists_refuse_what_the_vector_says() {
             "trustedRoots": v["trustedRoots"],
             "resolvedKeys": v["resolvedKeys"],
             "checkStatus": false,
+            "requirePostQuantum": v["requirePostQuantum"],
             "revokedList": case["revokedList"],
         }))
         .expect("a decision");

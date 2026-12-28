@@ -10,7 +10,7 @@ import pytest
 
 from vouch import generate_identity
 from vouch.crypto import multikey
-from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
 pytest.importorskip("pqcrypto")
 
@@ -32,7 +32,7 @@ def _did_document(tmp_path, public):
                 "id": DID + "#key-2",
                 "type": "Multikey",
                 "controller": DID,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(public),
+                "publicKeyMultibase": multikey.encode_mldsa_public(public),
             }
         ],
     }
@@ -60,7 +60,7 @@ def _run(tmp_path, *extra):
 
 
 def test_the_secret_alone_makes_a_hybrid_badge(env, monkeypatch):
-    public, secret = generate_mldsa44_keypair()
+    public, secret = generate_mldsa_keypair()
     monkeypatch.setattr(mint, "DID_DOCUMENT", _did_document(env, public))
     monkeypatch.setenv("VOUCH_CONFORMANCE_MLDSA_SECRET", base64.b64encode(secret).decode())
     code, out = _run(env)
@@ -70,8 +70,8 @@ def test_the_secret_alone_makes_a_hybrid_badge(env, monkeypatch):
 
 
 def test_a_secret_that_is_not_the_published_key_is_refused(env, monkeypatch, capsys):
-    published, _ = generate_mldsa44_keypair()
-    _, secret = generate_mldsa44_keypair()
+    published, _ = generate_mldsa_keypair()
+    _, secret = generate_mldsa_keypair()
     monkeypatch.setattr(mint, "DID_DOCUMENT", _did_document(env, published))
     monkeypatch.setenv("VOUCH_CONFORMANCE_MLDSA_SECRET", base64.b64encode(secret).decode())
     code, out = _run(env)

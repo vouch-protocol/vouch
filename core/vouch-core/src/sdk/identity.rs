@@ -287,12 +287,14 @@ impl AgentIdentity {
     /// gives back the 64-byte signature, which is checked against
     /// `public_key` before the credential is handed out.
     ///
-    /// Such an identity signs, delegates and verifies. It cannot sign
-    /// post-quantum or be saved.
+    /// Such an identity signs, delegates and verifies. Its ML-DSA key is not
+    /// here, so it signs with the Ed25519 key alone, and only when told to
+    /// (`post_quantum: false`). A verifier takes that only when it opts out.
+    /// It cannot be saved.
     ///
     /// ```
     /// use vouch_core::keys::Ed25519KeyPair;
-    /// use vouch_core::sdk::AgentIdentity;
+    /// use vouch_core::sdk::{AgentIdentity, SignOptions, VerifyOptions};
     ///
     /// # fn main() -> vouch_core::Result<()> {
     /// let service = Ed25519KeyPair::generate()?; // stands in for a key service
@@ -300,8 +302,12 @@ impl AgentIdentity {
     /// let agent = AgentIdentity::from_backend("did:web:shop.example.com", &public_key, move |bytes| {
     ///     Ok(service.sign(bytes).to_vec())
     /// })?;
-    /// let credential = agent.sign("pay", "bank", "accounts/7")?;
-    /// assert!(agent.verify(&credential).valid);
+    /// assert!(agent.sign("pay", "bank", "accounts/7").is_err());
+    ///
+    /// let classical = SignOptions { post_quantum: false, ..Default::default() };
+    /// let credential = agent.sign_with("pay", "bank", "accounts/7", classical)?;
+    /// let opt_out = VerifyOptions { require_post_quantum: false, ..Default::default() };
+    /// assert!(agent.verify_with(&credential, &opt_out).valid);
     /// # Ok(())
     /// # }
     /// ```
@@ -632,6 +638,9 @@ impl AgentIdentity {
         sign["validSeconds"] = json!(request.valid_seconds);
         if let Some(parent) = &request.parent_credential {
             sign["parentCredential"] = parent.clone();
+        }
+        if let Some(status) = &request.credential_status {
+            sign["credentialStatus"] = status.clone();
         }
         let delegatee = sign.get("delegatee").is_some();
         if let Some(cap) = sign.get("policy").and_then(|p| p.get("maxSpend")).cloned() {
@@ -1109,7 +1118,12 @@ mod tests {
 
     #[test]
     fn a_status_entry_nobody_looked_at_refuses() {
-        let me = alone();
+        // Loaded from the seed alone, it holds no ML-DSA key: the opt-out can
+        // then take its Ed25519-only credential.
+        let full = alone();
+        let me = AgentIdentity::load(full.did(), &full.seed().unwrap())
+            .unwrap()
+            .replay_store(MemoryReplayStore::new());
         let request = IssueRequest {
             issuer_did: me.did().into(),
             intent: json!({"action": "read", "target": "files", "resource": "reports/7"}),
@@ -1133,6 +1147,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(why(me.verify_with(&credential, &options)), "status_unavailable");
+        // Its full self knows its own ML-DSA key, so it wants that proof
+        // even on the opt-out.
+        assert_eq!(
+            why(full.verify_with(&credential, &options)),
+            "a post-quantum proof is required"
+        );
     }
 
     #[test]

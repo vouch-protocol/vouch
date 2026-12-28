@@ -15,7 +15,7 @@ import shutil
 
 import pytest
 
-from vouch.keys import MLDSA44, KeyManager, _current_mldsa44_multikey
+from vouch.keys import MLDSA44, KeyManager
 
 FIXTURES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -63,9 +63,9 @@ def test_a_typescript_identity_file_opens_with_the_same_keys(tmp_path, name, whi
     pq = keys.key_for(MLDSA44)
     assert pq is not None
     assert pq.id == "#key-2"
-    # A file saved under the retired ML-DSA-44 multicodec opens with its key
-    # written under the current one.
-    assert pq.public_key == _current_mldsa44_multikey(identity["mldsa44_public_key"])
+    # The ML-DSA key is written in base64url ("u"), as in the W3C draft.
+    assert identity["mldsa_public_key"].startswith("u")
+    assert pq.public_key == identity["mldsa_public_key"]
     assert hashlib.sha256(pq.private_key).hexdigest() == identity["mldsa44_private_key_sha256"]
 
 
@@ -95,9 +95,38 @@ def test_typescript_keys_sign_credentials_that_verify(tmp_path, name, which, loc
     credential = signer.sign_post_quantum(INTENT)
 
     ed_public = multikey.decode(signer.get_public_key_multikey())[1]
-    pq_public = multikey.decode(_current_mldsa44_multikey(identity["mldsa44_public_key"]))[1]
+    pq_public = multikey.decode(identity["mldsa_public_key"])[1]
     assert data_integrity_hybrid.verify_dual(
         credential,
         ed25519_public_key=Ed25519PublicKey.from_public_bytes(ed_public),
-        mldsa44_public_key=pq_public,
+        mldsa_public_key=pq_public,
     )
+
+
+def _as_base58(multikey_text: str) -> str:
+    """The same ML-DSA key written in base58btc ("z"), the retired spelling."""
+    from vouch.crypto import multikey
+
+    if multikey_text.startswith("z"):
+        return multikey_text
+    body = multikey_text[1:]
+    raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    return "z" + multikey._b58encode(raw)
+
+
+def test_a_typescript_file_with_a_base58_mldsa_key_is_refused(tmp_path):
+    from vouch.crypto.multikey import REASON_PQ_KEY_NOT_BASE64URL
+    from vouch.keys import IdentityDamagedError
+
+    identity = _expected()["main"]
+    with open(os.path.join(FIXTURES, "ts-unlocked.json")) as f:
+        saved = json.load(f)
+    (row,) = [row for row in saved["keys"] if row["id"] == "#key-2"]
+    row["public_key"] = _as_base58(row["public_key"])
+    km = KeyManager(str(tmp_path))
+    with open(km._get_filename(identity["did"]), "w") as f:
+        json.dump(saved, f)
+    os.chmod(km._get_filename(identity["did"]), 0o600)
+    with pytest.raises(IdentityDamagedError) as refused:
+        km.load_identity(identity["did"])
+    assert REASON_PQ_KEY_NOT_BASE64URL in str(refused.value)

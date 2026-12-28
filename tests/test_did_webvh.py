@@ -883,7 +883,7 @@ def test_mldsa44_and_weak_update_keys_are_refused():
     from vouch.crypto.ed25519_check import small_order_encodings
 
     weak = multikey._b58encode(multikey.ED25519_PUB_PREFIX + sorted(small_order_encodings())[0])
-    for key in (gen.mldsa44_multikey(), "z" + weak):
+    for key in (gen.mldsa_multikey(), "z" + weak):
         log = gen.Log().create([1], at(0), gen.genesis([1], updateKeys=[gen.mk(1), key]))
         _refused(
             "invalidDid",
@@ -1199,7 +1199,7 @@ def _proof_log(**fields):
         ({"vm": gen.mk(1)}, "a log entry proof's verificationMethod must be did:key:<key>#<key>"),
         ({"vm": "did:key:z6Mk#z6Mk"}, "a log entry proof's key is not an Ed25519 Multikey"),
         (
-            {"vm": "did:key:" + gen.mldsa44_multikey() + "#" + gen.mldsa44_multikey()},
+            {"vm": "did:key:" + gen.mldsa_multikey() + "#" + gen.mldsa_multikey()},
             "a log entry proof's key is not an Ed25519 Multikey",
         ),
         (

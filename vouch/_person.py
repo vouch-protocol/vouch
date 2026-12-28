@@ -754,7 +754,7 @@ def make_identity_now(out: Any) -> Optional[Any]:
         signer = Signer(
             private_key=keys.private_key_jwk,
             did=keys.did,
-            mldsa44_keypair=keys.mldsa44_keypair(),
+            mldsa_keypair=keys.mldsa_keypair(),
             slhdsa128_keypair=keys.slhdsa128_keypair(),
         )
     except Exception as e:  # noqa: BLE001 - nothing to sign with, so the call is refused

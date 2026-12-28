@@ -128,7 +128,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> List[BaseTool]:
     """Sign every tool in a list for a LlamaIndex agent.
 

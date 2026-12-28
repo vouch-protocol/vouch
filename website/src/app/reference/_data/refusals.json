@@ -685,6 +685,17 @@
           ]
         },
         {
+          "reason": "no ML-DSA key to check the post-quantum proof with",
+          "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
+          "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa.",
+          "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
           "meaning": "The credential carries a delegation chain, and no trusted roots were given, so nothing says where a chain may start.",
           "fix": "Trust the chain's root: run the vouch trust command shown, or add the root to trust.roots.",
@@ -758,7 +769,7 @@
         {
           "reason": "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries",
           "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
-          "fix": "Sign again with sign_post_quantum (signPostQuantum): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
+          "fix": "Sign again with a current SDK: one eddsa-jcs-2022 proof plus one ML-DSA proof (mldsa44-jcs-2024 or mldsa65-jcs-2024), one slhdsa128-jcs-2024 proof, or both.",
           "help": "The credential's set of signatures is not in the right shape: it needs one standard signature and at most one of each post-quantum kind. Sign it again with the SDK's post-quantum signing, which builds the set for you.",
           "code": null,
           "sources": [
@@ -996,14 +1007,15 @@
           ]
         },
         {
-          "reason": "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set",
-          "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
-          "fix": "Sign with both proofs (signing.hybrid, or sign_post_quantum).",
+          "reason": "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set",
+          "meaning": "The credential has an ML-DSA proof alone. A post-quantum credential carries both proofs.",
+          "fix": "Sign again with a current SDK: sign adds both proofs by default.",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "the credential has no proof",
@@ -1017,19 +1029,9 @@
         },
         {
           "reason": "a post-quantum proof is required",
-          "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
-          "fix": "Sign with both proofs: set signing.hybrid, or use sign_post_quantum.",
+          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
+          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
           "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
-          "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-          "meaning": "The credential carries a post-quantum proof, and the verifier has no ML-DSA-44 key for the issuer.",
-          "fix": "Publish the ML-DSA-44 key in the issuer's DID document, or pin it in trust.keys under mldsa44.",
-          "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
@@ -1108,14 +1110,15 @@
           ]
         },
         {
-          "reason": "the ML-DSA-44 public key given is not a 1312-byte key",
-          "meaning": "The ML-DSA-44 key passed is not the right size.",
-          "fix": "Pass the issuer's ML-DSA-44 public key, which is 1,312 bytes.",
+          "reason": "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
+          "meaning": "The ML-DSA key passed is not the size of any ML-DSA level (1,312, 1,952 or 2,592 bytes).",
+          "fix": "Pass the issuer's ML-DSA public key as its Multikey (a u followed by base64url) or as its raw bytes.",
           "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "the SLH-DSA public key given is not a 32-byte key",
@@ -1139,7 +1142,7 @@
         },
         {
           "reason": "a proof uses an unsupported cryptosuite",
-          "meaning": "A proof's cryptosuite is not eddsa-jcs-2022 or mldsa44-jcs-2024.",
+          "meaning": "A proof's cryptosuite is not one a verifier accepts: eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024. The old composite suite hybrid-eddsa-mldsa44-jcs-2026 gets this answer, and so does mldsa87-jcs-2024 while the W3C draft does not define it.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
           "code": null,
@@ -1510,7 +1513,7 @@
         {
           "reason": "status list carries a proof whose key is not known",
           "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
-          "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys.",
+          "fix": "Publish the post-quantum key in the issuer's DID document, or pin it in trust.keys. An issuer whose verifiers accept the Ed25519 proof alone can sign the list with post_quantum=False.",
           "help": "The status list carries a post-quantum signature whose key this verifier does not know, so the list is not used. Ask the issuer to publish that key in its identity document.",
           "code": null,
           "sources": [
@@ -1520,7 +1523,7 @@
         {
           "reason": "status list proof does not carry the post-quantum proof the verifier requires",
           "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-          "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default.",
+          "fix": "Sign the status list with both proofs (post_quantum=True, the default), and give the verifier the issuer's ML-DSA key: publish it in the DID document, or pin it.",
           "help": "The verifier needs a post-quantum signature on the status list, and the list has only the standard one. Ask the issuer to sign the list with both signatures.",
           "code": null,
           "sources": [

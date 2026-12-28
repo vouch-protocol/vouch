@@ -26,7 +26,7 @@ The order of the checks, the same on every path:
   3. the delegation chain's grants, from the trusted root down: each DID in
      the chain is resolved only after the grant that names it has verified;
   4. the issuer's keys, then the proof (or every proof of a proof set:
-     Ed25519 with ML-DSA-44, SLH-DSA, or both);
+     Ed25519 with ML-DSA, SLH-DSA, or both);
   5. the credential's status (credentialStatus), on by default;
   6. replay, when a replay store is given.
 """
@@ -159,7 +159,7 @@ def _chain_root(chain: List[Any]) -> Optional[str]:
 
 
 _EDDSA = data_integrity.CRYPTOSUITE_ID
-_MLDSA = ("mldsa44-jcs-2024", "mldsa44-jcs-2026")
+_MLDSA = tuple(data_integrity_hybrid.MLDSA_LEVEL_OF_SUITE)
 # Errors a hostile credential can raise while it is turned into JSON for the
 # core; each one is a refusal, never an exception for the caller.
 _CONTENT_ERRORS = (
@@ -174,11 +174,11 @@ _CONTENT_ERRORS = (
 )
 
 
-class MissingMLDSA44KeyError(ValueError):
+class MissingMLDSAKeyError(ValueError):
     """A credential carries a post-quantum proof (a proof set of eddsa-jcs-2022
-    plus mldsa44-jcs-2024) but no ML-DSA-44
-    public key was available to check the post-quantum half. Pass
-    `mldsa44_public_key=`, or publish the key in the issuer's DID document. A
+    plus an ML-DSA proof) but no ML-DSA public key was available to check the
+    post-quantum half. Pass
+    `mldsa_public_key=`, or publish the key in the issuer's DID document. A
     did:key identifier encodes only the Ed25519 key."""
 
 
@@ -213,10 +213,11 @@ class VerifyOutcome(tuple):
 
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
-      outcome = vouch.verify(credential, agent.public_key_jwk)
+      mldsa = agent.signer.public_key_mldsa_multikey()  # checks the post-quantum proof
+      outcome = vouch.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa)
       print(outcome.valid, outcome.reason)  # True None
       ok, passport = outcome  # it also unpacks as a pair
-      again = vouch.verify(credential, agent.public_key_jwk)
+      again = vouch.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa)
       print(again.reason)  # this credential was already used
       print(again.help)  # This credential was already accepted once, ...
       print(again.code)  # nonce_replay
@@ -481,7 +482,8 @@ class CredentialPassport:
 
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
-      ok, passport = vouch.verify(credential, agent.public_key_jwk)
+      mldsa = agent.signer.public_key_mldsa_multikey()  # checks the post-quantum proof
+      ok, passport = vouch.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa)
       print(isinstance(passport, CredentialPassport))  # True
       print(passport.issuer == agent.did, passport.action, passport.resource)  # True read reports/q3
       ```
@@ -599,13 +601,13 @@ def _log_fetcher(fetcher: Any) -> Optional[Callable[[str], Any]]:
 @dataclass
 class _Keys:
     """The keys found for one signer: the Ed25519 key for the proof the
-    credential names, the ML-DSA-44 and SLH-DSA keys when they are known,
+    credential names, the ML-DSA and SLH-DSA keys when they are known,
     and whether the signer publishes a post-quantum key of each suite (so
     that suite's proof is required)."""
 
     ed25519: Optional[Ed25519PublicKey] = None
-    mldsa44: Optional[bytes] = None
-    publishes_mldsa44: bool = False
+    mldsa: Optional[bytes] = None
+    publishes_mldsa: bool = False
     slhdsa128: Optional[bytes] = None
     publishes_slhdsa128: bool = False
 
@@ -637,7 +639,7 @@ class _KeySource:
         *,
         trusted_keys: Optional[Mapping[str, Any]] = None,
         key_resolver: Optional[Callable[[str], Any]] = None,
-        mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+        mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
         allow_did_resolution: bool = False,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         fetch_timeout: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
@@ -650,7 +652,7 @@ class _KeySource:
         self.fetch_hosts = as_hosts(fetch_hosts)
         self._trusted = dict(trusted_keys or {})
         self._resolver = key_resolver
-        self._ml_resolver = mldsa44_key_resolver
+        self._ml_resolver = mldsa_key_resolver
         self._slh_resolver = slhdsa128_key_resolver
         self._allow_resolution = allow_did_resolution
         self._documents: Dict[str, Optional[did_web.DIDDocument]] = {}
@@ -725,10 +727,10 @@ class _KeySource:
             try:
                 ml = self._ml_resolver(did)
             except Exception as e:  # noqa: BLE001
-                logger.debug("mldsa44_key_resolver failed: %s", type(e).__name__)
+                logger.debug("mldsa_key_resolver failed: %s", type(e).__name__)
                 ml = None
             if ml is not None:
-                found.mldsa44 = _coerce_mldsa44_public_key(ml)
+                found.mldsa = _coerce_mldsa_public_key(ml)
         if self._slh_resolver is not None:
             try:
                 slh = self._slh_resolver(did)
@@ -763,17 +765,17 @@ class _KeySource:
             doc = self._document(did)
             if doc is None or doc.id != did:
                 return found
-            found.publishes_mldsa44 = doc.publishes_mldsa44_assertion_key(did)
+            found.publishes_mldsa = doc.publishes_mldsa_assertion_key(did)
             if ed_vm is not None:
                 try:
                     found.ed25519 = _ed25519_from_raw(doc.assertion_key(did, ed_vm, "Ed25519"))
                 except ValueError as e:
                     logger.debug("DID document refused the Ed25519 key: %s", e)
-            if ml_vm is not None and found.mldsa44 is None:
+            if ml_vm is not None and found.mldsa is None:
                 try:
-                    found.mldsa44 = doc.assertion_key(did, ml_vm, "ML-DSA-44")
+                    found.mldsa = doc.assertion_key(did, ml_vm, "ML-DSA")
                 except ValueError as e:
-                    logger.debug("DID document refused the ML-DSA-44 key: %s", e)
+                    logger.debug("DID document refused the ML-DSA key: %s", e)
             found.publishes_slhdsa128 = doc.publishes_slhdsa128_assertion_key(did)
             if slh_vm is not None and found.slhdsa128 is None:
                 try:
@@ -786,12 +788,12 @@ class _KeySource:
 class _Supplied:
     """What a verification hands the core about signers' keys: the keys the
     caller's sources answered (Multikey text, or False for an answer that is
-    not a usable key), ML-DSA-44 and SLH-DSA keys, and fetched DID
+    not a usable key), ML-DSA and SLH-DSA keys, and fetched DID
     documents."""
 
     def __init__(self) -> None:
         self.keys: Dict[str, Any] = {}
-        self.mldsa44: Dict[str, str] = {}
+        self.mldsa: Dict[str, str] = {}
         self.slhdsa128: Dict[str, str] = {}
         self.documents: Dict[str, Any] = {}
         self.asked: set = set()
@@ -801,7 +803,7 @@ class _Supplied:
         return dict(
             request,
             resolvedKeys=dict(self.keys),
-            mldsa44Keys=dict(self.mldsa44),
+            mldsaKeys=dict(self.mldsa),
             slhdsa128Keys=dict(self.slhdsa128),
             documents=dict(self.documents),
         )
@@ -823,7 +825,7 @@ _UNUSABLE_KEY = "unusable"
 
 
 def _supply_post_quantum(source: "_KeySource", did: str, into: _Supplied) -> None:
-    """Ask the caller's ML-DSA-44 and SLH-DSA lookups for ``did``. An
+    """Ask the caller's ML-DSA and SLH-DSA lookups for ``did``. An
     answer is a key, which makes that proof required; None is no answer; a
     lookup that raises, or answers something that is not a key, gives an
     unusable key, so the requirement stands and the credential is refused."""
@@ -834,15 +836,13 @@ def _supply_post_quantum(source: "_KeySource", did: str, into: _Supplied) -> Non
         try:
             ml = source._ml_resolver(did)
         except Exception as e:  # noqa: BLE001 - a failed lookup refuses
-            logger.debug("mldsa44_key_resolver failed: %s", type(e).__name__)
-            into.mldsa44[did] = _UNUSABLE_KEY
+            logger.debug("mldsa_key_resolver failed: %s", type(e).__name__)
+            into.mldsa[did] = _UNUSABLE_KEY
         else:
             if ml is not None:
-                coerced = _coerce_mldsa44_public_key(ml)
-                into.mldsa44[did] = (
-                    multikey.encode_mldsa44_public(coerced)
-                    if coerced is not None
-                    else _UNUSABLE_KEY
+                coerced = _coerce_mldsa_public_key(ml)
+                into.mldsa[did] = (
+                    multikey.encode_mldsa_public(coerced) if coerced is not None else _UNUSABLE_KEY
                 )
     if source._slh_resolver is not None:
         try:
@@ -862,7 +862,7 @@ def _supply_post_quantum(source: "_KeySource", did: str, into: _Supplied) -> Non
 
 def _supply(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]) -> None:
     """Ask the caller's sources for ``did``'s keys, once, in the order the
-    core reads them: the ML-DSA-44 and SLH-DSA resolvers, then the trusted
+    core reads them: the ML-DSA and SLH-DSA resolvers, then the trusted
     keys (the only key for that DID), then the key resolver, then (for a did:web or
     did:webvh DID the core named in its fetch plan) the DID document. A
     did:key needs nothing fetched: the core reads its key from the DID."""
@@ -962,13 +962,13 @@ def _micro(moment: datetime) -> str:
 
 def _ask(name: str, request: Dict[str, Any]) -> Union[Dict[str, Any], str]:
     """Ask the core. A refusal the core reports as an error (a post-quantum
-    credential with no ML-DSA-44 key handed over, or a credential with no
+    credential with no ML-DSA key handed over, or a credential with no
     JSON form) comes back as a reason; any other error is the caller's
     settings.
 
     Raises:
-      MissingMLDSA44KeyError: the issuer's Ed25519 key was handed over, the
-        credential carries a post-quantum proof, and no ML-DSA-44 key was.
+      MissingMLDSAKeyError: the issuer's Ed25519 key was handed over, the
+        credential carries a post-quantum proof, and no ML-DSA key was.
       TypeError: the request's settings are not acceptable.
     """
     from vouch._corecall import CoreError, call, message
@@ -977,8 +977,8 @@ def _ask(name: str, request: Dict[str, Any]) -> Union[Dict[str, Any], str]:
         return call(name, request)
     except CoreError as e:
         text = message(e)
-        if text.startswith("missing_mldsa44_key"):
-            raise MissingMLDSA44KeyError(_MISSING_MLDSA44) from None
+        if text.startswith("missing_mldsa_key"):
+            raise MissingMLDSAKeyError(_MISSING_MLDSA) from None
         if text.startswith("json:"):
             return "the credential is malformed (ValueError)"
         raise TypeError(text) from None
@@ -986,9 +986,9 @@ def _ask(name: str, request: Dict[str, Any]) -> Union[Dict[str, Any], str]:
         return f"the credential is malformed ({type(e).__name__})"
 
 
-_MISSING_MLDSA44 = (
-    "this credential carries an ML-DSA-44 post-quantum proof; pass "
-    "mldsa44_public_key= (raw bytes or Multikey) or publish the key in "
+_MISSING_MLDSA = (
+    "this credential carries an ML-DSA post-quantum proof; pass "
+    "mldsa_public_key= (raw bytes or Multikey) or publish the key in "
     "the issuer's DID document. A did:key identifier encodes only the "
     "Ed25519 key."
 )
@@ -1337,7 +1337,7 @@ def _trusted_root_key(key: str) -> jwk.JWK:
 class Verifier:
     """
     Verifies Vouch Credentials: the Ed25519 signature always, and the
-    ML-DSA-44 and SLH-DSA signatures of a proof set.
+    ML-DSA and SLH-DSA signatures of a proof set.
 
     Validates the Data Integrity proof, the validity window, the intent, any
     delegation chain, and the credential's status, and finds the issuer's key
@@ -1353,10 +1353,11 @@ class Verifier:
 
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
+      mldsa = agent.signer.public_key_mldsa_multikey()  # checks the post-quantum proof
       verifier = Verifier()  # keep one verifier: it remembers used credentials
-      ok, passport = verifier.verify(credential, agent.public_key_jwk)
+      ok, passport = verifier.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa)
       print(ok, passport.issuer == agent.did)  # True True
-      print(verifier.verify(credential, agent.public_key_jwk).reason)  # this credential was already used
+      print(verifier.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa).reason)  # this credential was already used
       ```
     """
 
@@ -1376,7 +1377,7 @@ class Verifier:
         replay_store: Optional[Any] = None,
         check_status: bool = True,
         status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
-        require_post_quantum: bool = False,
+        require_post_quantum: bool = True,
         max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         require_trusted_issuer: bool = False,
@@ -1407,7 +1408,10 @@ class Verifier:
           check_status: Check a credential's credentialStatus (default on).
           status_fetch: Optional ``url -> status list credential`` fetcher.
           require_post_quantum: Require the post-quantum proof on every
-            credential and grant.
+            credential and grant (default True). False accepts a credential
+            with the Ed25519 proof alone, unless the issuer's ML-DSA key is
+            known (handed over, pinned, looked up or published): a known key
+            always requires its proof.
           require_suites: Cryptosuite names every credential's proofs must
             include (from ``eddsa-jcs-2022``, ``mldsa44-jcs-2024`` and
             ``slhdsa128-jcs-2024``); a credential without one is refused.
@@ -1596,15 +1600,15 @@ class Verifier:
         key_resolver: Optional[Callable[[str], Any]] = None,
         trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
         now: Optional[datetime] = None,
-        mldsa44_public_key: Optional[Union[bytes, str]] = None,
+        mldsa_public_key: Optional[Union[bytes, str]] = None,
         allow_did_resolution: bool = True,
-        require_post_quantum: bool = False,
+        require_post_quantum: bool = True,
         expected_resource: Optional[str] = None,
         check_status: bool = True,
         status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
         replay_store: Optional[Any] = None,
         max_depth: Optional[int] = None,
-        mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+        mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
         max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         did_webvh_record: Optional[Any] = None,
@@ -1641,14 +1645,16 @@ class Verifier:
              For a chained credential this happens only after the whole
              chain has verified.
           5. Verify the proof. A proof set (one eddsa-jcs-2022 proof plus an
-             mldsa44-jcs-2024 proof, an slhdsa128-jcs-2024 proof, or both)
-             needs every proof in it to verify. The earlier composite
-             `hybrid-eddsa-mldsa44-jcs-2026` proof is refused like any
-             unsupported cryptosuite. When the caller
-             supplies a post-quantum key or sets `require_post_quantum`, or
-             the issuer's DID document publishes a post-quantum key, a
-             classical proof alone is refused, and a proof set must carry
-             the proof of each suite whose key was supplied or published.
+             ML-DSA proof, mldsa44-jcs-2024 or mldsa65-jcs-2024, an
+             slhdsa128-jcs-2024 proof, or both) needs every proof in it to
+             verify. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026`
+             proof is refused like any unsupported cryptosuite, and so is
+             mldsa87-jcs-2024 while the W3C draft does not define it. By
+             default (`require_post_quantum`) a classical proof alone is
+             refused. When the caller supplies a post-quantum key, or the
+             issuer's DID document publishes one, a proof set must carry the
+             proof of each suite whose key was supplied or published, even
+             with `require_post_quantum=False`.
           6. Check credentialStatus, when present (unless `check_status=False`).
           7. Accept the credential only once: Vouch Protocol remembers every
              short-lived credential (valid 12 hours or less) it accepts until it
@@ -1674,8 +1680,9 @@ class Verifier:
             empty list trusts nobody.
           now: Evaluation time, timezone-aware (default: now, UTC). A naive
             datetime is refused.
-          mldsa44_public_key: The issuer's ML-DSA-44 public key (1312 raw bytes
-            or a Multikey string). Supplying it requires the ML-DSA-44 proof.
+          mldsa_public_key: The issuer's ML-DSA public key (raw bytes or a
+            "u" Multikey string; ML-DSA-44 or ML-DSA-65). Supplying it
+            requires the ML-DSA proof, of that key's level.
           slhdsa128_public_key: The issuer's SLH-DSA-SHA2-128s public key (32
             raw bytes or a Multikey string). Supplying it requires the SLH-DSA
             proof.
@@ -1687,7 +1694,9 @@ class Verifier:
             keys (default True). With False only `public_key`, `trusted_root` keys,
             `key_resolver` and did:key are used.
           require_post_quantum: Require the post-quantum proof on the
-            credential and on every delegation grant.
+            credential and on every delegation grant (default True). False
+            accepts the Ed25519 proof alone from an issuer whose ML-DSA key is
+            not known; a known key always requires its proof.
           expected_resource: When given, intent.resource must equal it.
           check_status: Check credentialStatus (default True). Turning it off
             means a revoked credential still verifies.
@@ -1698,12 +1707,12 @@ class Verifier:
             verify, or False to turn replay protection off.
           max_depth: Optional most links a delegation chain may have. There is
             no fixed depth limit.
-          mldsa44_key_resolver: Optional `did -> ML-DSA-44 key` callable for
-            delegation grant issuers.
+          mldsa_key_resolver: Optional `did -> ML-DSA key` callable for
+            the issuer and for delegation grant issuers.
           slhdsa128_key_resolver: Optional `did -> SLH-DSA-SHA2-128s key`
             callable (32 raw bytes or a Multikey), for the issuer and for
-            delegation grant issuers, as `mldsa44_key_resolver` is for
-            ML-DSA-44. Its key checks an `slhdsa128-jcs-2024` proof the
+            delegation grant issuers, as `mldsa_key_resolver` is for
+            ML-DSA. Its key checks an `slhdsa128-jcs-2024` proof the
             credential carries. To require that proof of the issuer, pass
             `slhdsa128_public_key` or name the suite in `require_suites`.
           max_replay_window: With replay protection on, credentials valid this
@@ -1740,8 +1749,8 @@ class Verifier:
           or None)` and carries `.reason` when not valid.
 
         Raises:
-          MissingMLDSA44KeyError: `public_key` was given, the credential
-            carries a post-quantum proof, and no ML-DSA-44 key was given.
+          MissingMLDSAKeyError: `public_key` was given, the credential
+            carries a post-quantum proof, and no ML-DSA key was given.
           vouch.timefmt.ProtocolTimeError: `now` is naive or the skew is out
             of range.
           TypeError: `trusted_root` is not a DID, a list of DIDs or a map, or
@@ -1752,12 +1761,12 @@ class Verifier:
         return _verify(
             credential,
             explicit_key=public_key,
-            explicit_ml_key=mldsa44_public_key,
+            explicit_ml_key=mldsa_public_key,
             explicit_slh_key=slhdsa128_public_key,
             require_suites=require_suites,
             source=_KeySource(
                 key_resolver=key_resolver,
-                mldsa44_key_resolver=mldsa44_key_resolver,
+                mldsa_key_resolver=mldsa_key_resolver,
                 slhdsa128_key_resolver=slhdsa128_key_resolver,
                 allow_did_resolution=allow_did_resolution,
                 fetch_budget_seconds=fetch_budget_seconds,
@@ -1837,7 +1846,7 @@ class Verifier:
         *,
         key_resolver: Optional[Callable[[str], Any]] = None,
         trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
-        mldsa44_public_key: Optional[Union[bytes, str]] = None,
+        mldsa_public_key: Optional[Union[bytes, str]] = None,
         now: Optional[datetime] = None,
         expected_resource: Optional[str] = None,
         check_status: Optional[bool] = None,
@@ -1854,10 +1863,10 @@ class Verifier:
         did:web document or the latest state of its did:webvh log, using the
         verificationMethod each proof names.
 
-        For a post-quantum proof the ML-DSA-44 key comes from
-        `mldsa44_public_key` or the issuer's DID document; a did:key issuer
+        For a post-quantum proof the ML-DSA key comes from
+        `mldsa_public_key` or the issuer's DID document; a did:key issuer
         has none, so its post-quantum credential is refused. When the issuer's
-        DID document publishes an ML-DSA-44 key, its credentials must carry
+        DID document publishes an ML-DSA key, its credentials must carry
         the post-quantum proof. The SLH-DSA key comes from
         `slhdsa128_public_key` or the issuer's DID document in the same way.
         The Ed25519 signature is always needed.
@@ -1877,7 +1886,7 @@ class Verifier:
             credential,
             key_resolver=key_resolver,
             trusted_root=trusted_root,
-            mldsa44_public_key=mldsa44_public_key,
+            mldsa_public_key=mldsa_public_key,
             slhdsa128_public_key=slhdsa128_public_key,
             now=now,
             expected_resource=expected_resource,
@@ -1896,7 +1905,7 @@ class Verifier:
         public_key: Any = None,
         key_resolver: Optional[Callable[[str], Any]] = None,
         trusted_root: Optional[Any] = None,
-        mldsa44_public_key: Any = None,
+        mldsa_public_key: Any = None,
         slhdsa128_public_key: Any = None,
         now: Optional[datetime] = None,
         expected_resource: Optional[str] = None,
@@ -1932,7 +1941,7 @@ class Verifier:
         return _verify(
             credential,
             explicit_key=public_key,
-            explicit_ml_key=mldsa44_public_key,
+            explicit_ml_key=mldsa_public_key,
             explicit_slh_key=slhdsa128_public_key,
             require_suites=self._require_suites,
             source=_KeySource(
@@ -1977,15 +1986,15 @@ class Verifier:
             did_log_fetcher=self._did_log_fetcher,
         )
 
-    def _resolve_mldsa44_public_key(
+    def _resolve_mldsa_public_key(
         self, did: str, verification_method_id: Optional[str] = None
     ) -> Optional[bytes]:
-        """The issuer's ML-DSA-44 key from its DID document, for the method
+        """The issuer's ML-DSA key from its DID document, for the method
         the proof names (did:web and did:webvh only; did:key encodes only
         Ed25519)."""
         if not (self._allow_resolution and _has_did_document(did) and verification_method_id):
             return None
-        return self._key_source().keys(did, None, verification_method_id).mldsa44
+        return self._key_source().keys(did, None, verification_method_id).mldsa
 
     def _resolve_credential_public_key(
         self,
@@ -2101,7 +2110,7 @@ def _status_list_passes(
     allowed_issuers: Iterable[str],
     moment: datetime,
     skew: Union[int, float],
-    require_post_quantum: bool = False,
+    require_post_quantum: bool = True,
     require_suites: Optional[List[str]] = None,
     any_window: bool = False,
 ) -> bool:
@@ -2137,7 +2146,7 @@ def _status_list_passes(
         found = source.keys(issuer, ed_vm, ml_vm, slh_vm)
         if (
             (ed_vm is not None and found.ed25519 is None)
-            or (ml_vm is not None and found.mldsa44 is None)
+            or (ml_vm is not None and found.mldsa is None)
             or (slh_vm is not None and found.slhdsa128 is None)
         ):
             return False  # a proof with no key to check it is refused
@@ -2153,7 +2162,7 @@ def _status_list_passes(
         # Each post-quantum key the issuer publishes asks for its own proof,
         # by name: a proof of the other suite does not stand in for it.
         suites = list(require_suites or [])
-        publishes_ml, publishes_slh = found.publishes_mldsa44, found.publishes_slhdsa128
+        publishes_ml, publishes_slh = found.publishes_mldsa, found.publishes_slhdsa128
         if source.reads(issuer):
             # Read even when the Ed25519 key was pinned: the post-quantum keys
             # the document publishes are required on the issuer's lists.
@@ -2161,10 +2170,16 @@ def _status_list_passes(
             if isinstance(doc, dict):
                 doc = did_web.DIDDocument.from_json(doc)
             if isinstance(doc, did_web.DIDDocument) and doc.id == issuer:
-                publishes_ml = publishes_ml or doc.publishes_mldsa44_assertion_key(issuer)
+                publishes_ml = publishes_ml or doc.publishes_mldsa_assertion_key(issuer)
                 publishes_slh = publishes_slh or doc.publishes_slhdsa128_assertion_key(issuer)
+        published_ml_suite = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
+        if found.mldsa is not None:
+            try:
+                published_ml_suite = data_integrity_hybrid.mldsa_suite_of_public(found.mldsa)
+            except ValueError:
+                pass
         for published, suite in (
-            (publishes_ml, data_integrity_hybrid.CRYPTOSUITE_MLDSA44),
+            (publishes_ml, published_ml_suite),
             (publishes_slh, data_integrity_hybrid.CRYPTOSUITE_SLHDSA128),
         ):
             if published and suite not in suites:
@@ -2176,11 +2191,11 @@ def _status_list_passes(
             "now": _time_text(moment),
             "clockSkewSeconds": skew,
             "ed25519Key": ed,
-            "mldsa44Key": b64(found.mldsa44),
+            "mldsaKey": b64(found.mldsa),
             "slhdsa128Key": b64(found.slhdsa128),
         }
-        if require_post_quantum:
-            request["requirePostQuantum"] = True
+        # Always said: the core requires the proof when it is left out.
+        request["requirePostQuantum"] = bool(require_post_quantum)
         if suites:
             request["requireSuites"] = suites
         res = _corecall.call("status_list_rules", request)
@@ -2417,8 +2432,8 @@ def _verify_core(
     if explicit:
         request["publicKey"] = _key_text(explicit_key)
     if explicit_ml_key is not None:
-        ml = _coerce_mldsa44_public_key(explicit_ml_key)
-        request["mldsa44PublicKey"] = False if ml is None else multikey.encode_mldsa44_public(ml)
+        ml = _coerce_mldsa_public_key(explicit_ml_key)
+        request["mldsaPublicKey"] = False if ml is None else multikey.encode_mldsa_public(ml)
     if explicit_slh_key is not None:
         slh = _coerce_slhdsa128_public_key(explicit_slh_key)
         request["slhdsa128PublicKey"] = (
@@ -2629,16 +2644,16 @@ def verify(
     allow_did_resolution: bool = True,
     key_resolver: Optional[Callable[[str], Any]] = None,
     trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
-    mldsa44_public_key: Optional[Union[bytes, str]] = None,
+    mldsa_public_key: Optional[Union[bytes, str]] = None,
     now: Optional[datetime] = None,
     expected_resource: Optional[str] = None,
     check_status: bool = True,
     replay_store: Optional[Any] = None,
-    require_post_quantum: bool = False,
+    require_post_quantum: Optional[bool] = None,
     status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
     max_depth: Optional[int] = None,
     clock_skew_seconds: int = 30,
-    mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+    mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
     fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
     did_webvh_record: Optional[Any] = None,
@@ -2682,7 +2697,7 @@ def verify(
         list of DIDs, or a ``{did: key}`` map (a bare domain means its
         did:web). When omitted there are none, and a chained credential is
         refused. An empty list trusts nobody.
-      mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
+      mldsa_public_key: the issuer's ML-DSA key for a post-quantum proof
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
         (or a did:webvh issuer's latest state) is consulted.
       did_webvh_record: the record of the highest version seen of each
@@ -2699,7 +2714,7 @@ def verify(
         if you run more than one server, give them one shared store (for
         example ``vouch.replay.RedisReplayStore``). False turns it off.
       now, expected_resource, check_status, require_post_quantum,
-      status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,
+      status_fetch, max_depth, clock_skew_seconds, mldsa_key_resolver,
       max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
       every one is passed through.
       policy: a :class:`vouch.policy.Policy`, :class:`vouch.policy.Rules`, a
@@ -2748,11 +2763,17 @@ def verify(
         supported option); see :meth:`Verifier.verify`.
 
     Which signatures: the Ed25519 signature is always needed, and every other
-    signature the credential carries (ML-DSA-44, SLH-DSA) must check out too.
-    Giving ``mldsa44_public_key`` or ``slhdsa128_public_key`` makes that
-    signature required, and so does a DID document that publishes the key.
-    ``require_post_quantum`` needs one of the two, and ``require_suites``
-    names the ones needed.
+    signature the credential carries (ML-DSA, SLH-DSA) must check out too.
+    Giving ``mldsa_public_key`` or ``slhdsa128_public_key`` makes that
+    signature required, and so does a DID document that publishes the key,
+    or a key pinned in the policy, whatever ``require_post_quantum`` says.
+    ``require_post_quantum`` (on by default) needs one of the two: a
+    credential signed with the Ed25519 key alone is refused. Left out, it is
+    True, or with ``policy`` the policy's ``credential.requirePostQuantum``
+    (true unless the file says false). Pass ``require_post_quantum=False``
+    to accept a credential with the Ed25519 proof alone from an issuer whose
+    post-quantum key is not known. ``require_suites`` names the proofs
+    needed.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2769,7 +2790,8 @@ def verify(
 
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
-      ok, passport = vouch.verify(credential, agent.public_key_jwk)
+      mldsa = agent.signer.public_key_mldsa_multikey()  # checks the post-quantum proof
+      ok, passport = vouch.verify(credential, agent.public_key_jwk, mldsa_public_key=mldsa)
       print(ok, passport.issuer == agent.did)  # True True
       ```
     """
@@ -2793,7 +2815,7 @@ def verify(
             policy,
             credential,
             public_key=public_key,
-            mldsa44_public_key=mldsa44_public_key,
+            mldsa_public_key=mldsa_public_key,
             slhdsa128_public_key=slhdsa128_public_key,
             key_resolver=key_resolver,
             trusted_root=trusted_root,
@@ -2815,13 +2837,16 @@ def verify(
         freshness = options["freshness"]
         target = options["target"]
         public_key = options["public_key"]
-        mldsa44_public_key = options["mldsa44_public_key"]
+        mldsa_public_key = options["mldsa_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
         key_resolver = options["key_resolver"]
         trusted_root = options["trusted_root"]
         replay_store = options["replay_store"]
         clock_skew_seconds = options["clock_skew_seconds"]
-        require_post_quantum = require_post_quantum or options["require_post_quantum"]
+        if require_post_quantum is None:
+            require_post_quantum = options["require_post_quantum"]
+        else:
+            require_post_quantum = require_post_quantum or options["require_post_quantum"]
         # The suites the policy requires are added to the ones asked for here.
         require_suites = list(require_suites or ()) + [
             suite for suite in options["require_suites"] if suite not in (require_suites or ())
@@ -2832,7 +2857,7 @@ def verify(
         fetch_budget_seconds = min(fetch_budget_seconds, options["fetch_budget_seconds"])
         if options["issuer_listed"]:
             require_pinned_did_key = False
-        mldsa44_key_resolver = _first_answer(options["mldsa44_key_resolver"], mldsa44_key_resolver)
+        mldsa_key_resolver = _first_answer(options["mldsa_key_resolver"], mldsa_key_resolver)
         slhdsa128_key_resolver = _first_answer(
             options["slhdsa128_key_resolver"], slhdsa128_key_resolver
         )
@@ -2850,20 +2875,22 @@ def verify(
                 replay_store = False
                 too_long = True
 
+    if require_post_quantum is None:
+        require_post_quantum = Verifier.verify.__kwdefaults__["require_post_quantum"]
     # One set of options for every verification below, so none is left out of one.
     given: Dict[str, Any] = dict(
         public_key=public_key,
         clock_skew_seconds=clock_skew_seconds,
         key_resolver=key_resolver,
         trusted_root=trusted_root,
-        mldsa44_public_key=mldsa44_public_key,
+        mldsa_public_key=mldsa_public_key,
         allow_did_resolution=allow_did_resolution,
         require_post_quantum=require_post_quantum,
         expected_resource=expected_resource,
         check_status=check_status,
         status_fetch=status_fetch,
         max_depth=max_depth,
-        mldsa44_key_resolver=mldsa44_key_resolver,
+        mldsa_key_resolver=mldsa_key_resolver,
         max_replay_window=max_replay_window,
         fetch_budget_seconds=fetch_budget_seconds,
         did_webvh_record=did_webvh_record,
@@ -3447,7 +3474,7 @@ def _policy_options(
     credential: Any,
     *,
     public_key: Any,
-    mldsa44_public_key: Any,
+    mldsa_public_key: Any,
     key_resolver: Optional[Callable[[str], Any]],
     trusted_root: Optional[Any],
     replay_store: Optional[Any],
@@ -3465,7 +3492,7 @@ def _policy_options(
       (with ``acceptDelegates``, on by default with roots) carry a chain,
       which verification proves starts at a root; ``allowAnyIssuer`` accepts
       any issuer. A pinned key is the issuer's key and the grant issuers'
-      keys; a pinned ML-DSA-44 or SLH-DSA key is the issuer's too, and makes
+      keys; a pinned ML-DSA or SLH-DSA key is the issuer's too, and makes
       that suite's proof required. ``roots`` (else the issuers and pinned DIDs) are the chain's
       trusted starting points unless ``trusted_root`` is given.
     - ``credential``: ``maxBytes``, ``maxLifetime``, ``maxGrantLifetime``, ``clockSkew``,
@@ -3511,8 +3538,8 @@ def _policy_options(
             public_key = pinned.ed25519
         elif not _same_ed25519(public_key, pinned.ed25519):
             return REASON_POLICY_KEY_NOT_PINNED
-        if mldsa44_public_key is None and pinned.mldsa44:
-            mldsa44_public_key = pinned.mldsa44
+        if mldsa_public_key is None and pinned.mldsa:
+            mldsa_public_key = pinned.mldsa
         if slhdsa128_public_key is None and pinned.slhdsa128:
             slhdsa128_public_key = pinned.slhdsa128
     if trust.keys:
@@ -3545,10 +3572,10 @@ def _policy_options(
         replay_store = replay_store_for(policy)
     return {
         "public_key": public_key,
-        "mldsa44_public_key": mldsa44_public_key,
+        "mldsa_public_key": mldsa_public_key,
         "slhdsa128_public_key": slhdsa128_public_key,
         "key_resolver": key_resolver,
-        "mldsa44_key_resolver": pinned_pq("mldsa44"),
+        "mldsa_key_resolver": pinned_pq("mldsa"),
         "slhdsa128_key_resolver": pinned_pq("slhdsa128"),
         "trusted_root": trusted_root,
         "replay_store": replay_store,
@@ -3586,8 +3613,8 @@ def verify_delegation_chain(
     trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     clock_skew_seconds: int = 30,
     now: Optional[datetime] = None,
-    require_post_quantum: bool = False,
-    mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+    require_post_quantum: bool = True,
+    mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
     allow_did_resolution: bool = False,
     max_depth: Optional[int] = None,
     did_webvh_record: Optional[Any] = None,
@@ -3603,8 +3630,8 @@ def verify_delegation_chain(
     trusted and a chain is refused.
 
     Which signatures: each grant's Ed25519 signature is always checked. With
-    `require_post_quantum`, each grant needs a post-quantum signature too
-    (ML-DSA-44 or SLH-DSA).
+    `require_post_quantum` (the default), each grant needs a post-quantum
+    signature too (ML-DSA or SLH-DSA).
 
     First, before any signature is checked:
 
@@ -3643,7 +3670,7 @@ def verify_delegation_chain(
         assertionMethod, and its eddsa-jcs-2022 proof
         verifies; with `require_post_quantum` (or
         when the grant issuer's DID document publishes
-        an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid
+        an ML-DSA key) its post-quantum proof too     -> delegation_signature_invalid
       - `parentProofValue` is required and binds to it -> delegation_link_tampered (missing: malformed_delegation)
       - the grant names a delegatee ...              -> delegation_no_delegatee
         ... who is the link's subject                -> delegation_subject_mismatch
@@ -3706,7 +3733,7 @@ def verify_delegation_chain(
     source = _KeySource(
         trusted_keys=root_keys,
         key_resolver=key_resolver,
-        mldsa44_key_resolver=mldsa44_key_resolver,
+        mldsa_key_resolver=mldsa_key_resolver,
         slhdsa128_key_resolver=slhdsa128_key_resolver,
         allow_did_resolution=allow_did_resolution,
         webvh_record=webvh_record,
@@ -3785,30 +3812,33 @@ def _required_suites(require_suites: Optional[Iterable[str]]) -> List[str]:
         return []
     if isinstance(require_suites, (str, bytes)):
         raise ValueError("require_suites is a list of cryptosuite names")
-    from vouch.crypto.data_integrity_hybrid import PROOF_SET_SUITES
+    from vouch.crypto import data_integrity_hybrid as hybrid
 
     out: List[str] = []
     for suite in require_suites:
-        if suite not in PROOF_SET_SUITES or suite in out:
+        if suite == hybrid.CRYPTOSUITE_MLDSA87 and not hybrid.mldsa87_on():
+            raise ValueError(hybrid.REASON_SUITE_NOT_DEFINED)
+        if suite not in hybrid.PROOF_SET_SUITES or suite in out:
             raise ValueError(
-                "require_suites names eddsa-jcs-2022, mldsa44-jcs-2024 or "
+                "require_suites names eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or "
                 "slhdsa128-jcs-2024, each at most once"
             )
         out.append(suite)
     return out
 
 
-def _coerce_mldsa44_public_key(key: Union[bytes, str]) -> Optional[bytes]:
-    """Raw ML-DSA-44 public key bytes (exactly 1312) from raw bytes or a
-    Multikey string."""
+def _coerce_mldsa_public_key(key: Union[bytes, str]) -> Optional[bytes]:
+    """Raw ML-DSA public key bytes, of any level (1312, 1952 or 2592 bytes),
+    from raw bytes or a Multikey string ("u", base64url). A "z" ML-DSA
+    Multikey is refused (None), as the core refuses it."""
     if isinstance(key, (bytes, bytearray)):
-        return bytes(key) if len(key) == multikey.PUBLIC_KEY_LENGTHS["ML-DSA-44"] else None
-    if isinstance(key, str) and key.startswith("z"):
+        return bytes(key) if multikey.mldsa_algorithm_of_length(len(key)) else None
+    if isinstance(key, str) and key.startswith("u"):
         try:
             alg, raw = multikey.decode(key)
         except ValueError:
             return None
-        return raw if alg == "ML-DSA-44" else None
+        return raw if alg in multikey.MLDSA_ALGORITHMS else None
     return None
 
 

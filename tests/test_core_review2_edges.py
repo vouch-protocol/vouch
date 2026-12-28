@@ -330,7 +330,7 @@ def test_different_lone_surrogates_never_name_the_same_did(in_document, asked):
     # A document the core can read lists no key for the other DID; one it
     # cannot read (a lone surrogate in its id) requires the proofs.
     readable = in_document == "\ufffd"
-    assert document.publishes_mldsa44_assertion_key(_DID + asked) is not readable
+    assert document.publishes_mldsa_assertion_key(_DID + asked) is not readable
 
 
 def test_a_lone_surrogate_did_still_matches_itself():
@@ -515,13 +515,13 @@ def test_an_unreadable_document_requires_the_post_quantum_proofs(change):
                 "id": did + "#key-2",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(b"\x07" * 1312),
+                "publicKeyMultibase": multikey.encode_mldsa_public(b"\x07" * 1312),
             }
         ],
         "assertionMethod": [did + "#key-2"],
     }
-    assert DIDDocument.from_json(document).publishes_mldsa44_assertion_key(did) is True
+    assert DIDDocument.from_json(document).publishes_mldsa_assertion_key(did) is True
     change(document)
     parsed = DIDDocument.from_json(document)
-    assert parsed.publishes_mldsa44_assertion_key(did) is True
+    assert parsed.publishes_mldsa_assertion_key(did) is True
     assert parsed.publishes_slhdsa128_assertion_key(did) is True

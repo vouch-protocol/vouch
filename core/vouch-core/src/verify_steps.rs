@@ -63,7 +63,7 @@ pub const REASON_NOT_AN_OBJECT: &str = "the credential is not a JSON object";
 pub const REASON_UNTRUSTED_ISSUER: &str = "the issuer is not one of the trusted keys";
 pub const REASON_DID_NOT_VERIFY: &str = "the credential did not verify";
 pub const REASON_STORE_FAILED: &str = "the replay store could not answer";
-pub const REASON_NO_MLDSA_KEY: &str = "no ML-DSA key to check the post-quantum proof with";
+pub const REASON_NO_MLDSA_KEY: &str = crate::decision::REASON_NO_MLDSA_KEY;
 
 /// Whether a cryptosuite name is an ML-DSA suite this build checks (each
 /// level, and the older ML-DSA-44 name).
@@ -137,19 +137,6 @@ fn root_keys_as_multikeys(value: &Value) -> Result<Value> {
 fn needed<'a>(m: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
     m.get(name)
         .ok_or_else(|| bad(format!("\"{name}\" is missing")))
-}
-
-/// The suites of the proofs `credential` carries.
-fn suites_of(credential: &Value) -> Vec<&str> {
-    let proofs = match credential.get("proof") {
-        Some(Value::Array(proofs)) => proofs.iter().collect(),
-        Some(proof) => vec![proof],
-        None => Vec::new(),
-    };
-    proofs
-        .into_iter()
-        .filter_map(|p| p.get("cryptosuite").and_then(Value::as_str))
-        .collect()
 }
 
 /// The links of a credential's delegation chain, none when it has none.
@@ -346,9 +333,9 @@ impl ListCheck<'_> {
         }
         let pq = self.settings.get("requirePostQuantum") != Some(&Value::Bool(false))
             || self.publishes(issuer, decision::mldsa_key_from_json);
-        if pq {
-            request["requirePostQuantum"] = json!(true);
-        }
+        // Always said: the status list rules require the proof when it is
+        // left out.
+        request["requirePostQuantum"] = json!(pq);
         if !suites.is_empty() {
             request["requireSuites"] = Value::Array(suites);
         }
@@ -542,26 +529,6 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
                 .filter_map(|l| issuer_of(l).map(String::from)),
         )
         .collect();
-    // The suites of the proofs this identity made in the credential: its own
-    // post-quantum keys go only to those, so that what it signed with the
-    // Ed25519 key alone verifies. For its own credential that is the
-    // credential's proofs. For another issuer's, it is the proofs of the
-    // grants in the chain that this identity issued.
-    let carried: Vec<String> = match &own {
-        None => Vec::new(),
-        Some(own) if claimed.as_deref() == Some(own.did.as_str()) => suites_of(&credential)
-            .into_iter()
-            .map(String::from)
-            .collect(),
-        Some(own) => chain_of(&credential)
-            .iter()
-            .map(|l| &l["parentCredential"])
-            .filter(|c| decision::issuer_did(c) == Some(own.did.as_str()))
-            .flat_map(suites_of)
-            .map(String::from)
-            .collect(),
-    };
-
     // What the verifier is told.
     let multikey_of = |raw: &[u8]| multikey::encode_ed25519_public(raw);
     let mut trusted_keys = Map::new();
@@ -592,14 +559,12 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     }
     if let Some(own) = &own {
         trusted_keys.insert(own.did.clone(), json!(multikey_of(&own.ed25519)?));
-        let ml = own
-            .mldsa
-            .as_ref()
-            .filter(|_| carried.iter().any(|s| is_mldsa_suite(s)));
-        let slh = own
-            .slhdsa128
-            .as_ref()
-            .filter(|_| carried.iter().any(|s| s == SLHDSA128_SUITE));
+        // An identity always knows its own post-quantum keys, so each one
+        // asks for its proof, even when the caller opts out of requiring a
+        // post-quantum proof: on its own credential, and on the grants in a
+        // chain that it issued.
+        let ml = own.mldsa.as_ref();
+        let slh = own.slhdsa128.as_ref();
         if claimed.as_deref() == Some(own.did.as_str()) {
             // Its own credential is checked with the keys it holds, as the
             // reference's identity checks it.

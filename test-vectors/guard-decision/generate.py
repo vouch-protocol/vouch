@@ -707,7 +707,12 @@ def compact(value: Any) -> str:
 
 
 def policy(trust: Dict[str, Any], **sections: Any) -> str:
-    """A policy file's text. A section given as ``...`` is left out."""
+    """A policy file's text. A section given as ``...`` is left out.
+
+    Most cases are about another rule and use credentials with the Ed25519
+    proof alone, so their policy opts out of the post-quantum default
+    (``"credential": {"requirePostQuantum": false}``) unless the case says
+    otherwise. ``credential=...`` leaves the section out: the real default."""
     document: Dict[str, Any] = {
         "version": 1,
         "target": TARGET,
@@ -715,6 +720,10 @@ def policy(trust: Dict[str, Any], **sections: Any) -> str:
         "rules": WHO_READS,
     }
     document.update(sections)
+    if "credential" not in sections:
+        document["credential"] = {"requirePostQuantum": False}
+    elif isinstance(sections["credential"], dict):
+        document["credential"] = {"requirePostQuantum": False, **sections["credential"]}
     return compact({key: value for key, value in document.items() if value is not ...})
 
 
@@ -1413,7 +1422,7 @@ def build_cases() -> List[Dict[str, Any]]:
             "id": f"{web.did}#key-2",
             "type": "Multikey",
             "controller": web.did,
-            "publicKeyMultibase": kept["mldsa44PublicKey"],
+            "publicKeyMultibase": kept["mldsaPublicKey"],
         }
     )
     both_keys["assertionMethod"].append(f"{web.did}#key-2")
@@ -1814,7 +1823,7 @@ def build_cases() -> List[Dict[str, Any]]:
 
     # -- post-quantum proofs
     users = {"action": "read", "resource": "https://api.example.com/v1/users"}
-    ed, ml, slh = (kept[key] for key in ("publicKey", "mldsa44PublicKey", "slhdsa128PublicKey"))
+    ed, ml, slh = (kept[key] for key in ("publicKey", "mldsaPublicKey", "slhdsa128PublicKey"))
     pq_did = kept["credentials"]["classical"]["issuer"]
     any_place = [{"did": "*", "allow": [{"id": "all", "action": "read", "resource": "**"}]}]
 
@@ -1826,8 +1835,16 @@ def build_cases() -> List[Dict[str, Any]]:
             **({"credential": settings} if settings else {}),
         )
 
+    by_default = policy({"keys": {pq_did: ed}}, target="users", rules=any_place, credential=...)
     for name, text, which, step in (
-        ("one proof is enough when nobody asks for more", pq(ed), "classical", 10),
+        ("one proof is refused by default", by_default, "classical", 6),
+        (
+            "the default takes the proof set",
+            pq({"ed25519": ed, "mldsa": ml}),
+            "Ed25519 and ML-DSA-44",
+            10,
+        ),
+        ("one proof is enough when the policy opts out", pq(ed), "classical", 10),
         (
             "the policy asks for a post-quantum proof",
             pq(ed, requirePostQuantum=True),
@@ -1836,13 +1853,13 @@ def build_cases() -> List[Dict[str, Any]]:
         ),
         (
             "the policy asks for a post-quantum proof, and it is there",
-            pq({"ed25519": ed, "mldsa44": ml}, requirePostQuantum=True),
+            pq({"ed25519": ed, "mldsa": ml}, requirePostQuantum=True),
             "Ed25519 and ML-DSA-44",
             10,
         ),
         (
-            "a pinned ML-DSA-44 key asks for its proof",
-            pq({"ed25519": ed, "mldsa44": ml}),
+            "a pinned ML-DSA-44 key asks for its proof, even when the policy opts out",
+            pq({"ed25519": ed, "mldsa": ml}),
             "classical",
             6,
         ),
@@ -1861,7 +1878,7 @@ def build_cases() -> List[Dict[str, Any]]:
         (
             "the policy names all three suites, and one is not there",
             pq(
-                {"ed25519": ed, "mldsa44": ml},
+                {"ed25519": ed, "mldsa": ml},
                 requireSuites=["eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"],
             ),
             "Ed25519 and ML-DSA-44",
@@ -1870,7 +1887,7 @@ def build_cases() -> List[Dict[str, Any]]:
         (
             "the policy names all three suites, and all are there",
             pq(
-                {"ed25519": ed, "mldsa44": ml, "slhdsa128": slh},
+                {"ed25519": ed, "mldsa": ml, "slhdsa128": slh},
                 requireSuites=["eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"],
             ),
             "all three",

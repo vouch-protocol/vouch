@@ -26,13 +26,17 @@ COMPANY = "did:web:company.example"
 
 
 def _identity(did=None):
-    keypair = generate_identity()
+    # Each identity holds an ML-DSA key too, for the tests that sign with both
+    # proofs. The others sign with Ed25519 alone.
+    keypair = generate_identity(post_quantum=True)
     raw = vouch.Signer(
         private_key=keypair.private_key_jwk, did=did or keypair.did or "did:web:x.example"
     )
     if did is None:
         did = "did:key:" + raw.get_public_key_multikey()
-    return Signer(private_key=keypair.private_key_jwk, did=did)
+    return Signer(
+        private_key=keypair.private_key_jwk, did=did, mldsa_keypair=keypair.mldsa_keypair()
+    )
 
 
 def _key(signer):
@@ -187,7 +191,7 @@ def test_a_lookup_that_fails_or_gives_no_key_refuses(company, agent, resolver):
 
 def test_the_post_quantum_proof_is_checked_with_its_key(boss, agent, caplog):
     grant = boss.sign_post_quantum({**SCOPE, "delegatee": agent.did}, valid_seconds=3600)
-    pinned = PinnedKey(ed25519=_key(boss), mldsa44=boss.public_key_mldsa44_multikey())
+    pinned = PinnedKey(ed25519=_key(boss), mldsa=boss.public_key_mldsa_multikey())
     known = {boss.did: pinned}.get
     with caplog.at_level(logging.WARNING, logger="vouch.signer"):
         agent.sign(CALL, parent_credential=grant, key_resolver=known)
@@ -395,10 +399,10 @@ def test_a_post_quantum_key_counts_in_every_form(company):
     grant = company.sign_post_quantum(
         {"action": "read", "target": "files", "resource": "reports", "delegatee": helper.did}
     )
-    raw = company.public_key_mldsa44()
-    text = multikey.encode_mldsa44_public(raw)
+    raw = company.public_key_mldsa()
+    text = multikey.encode_mldsa_public(raw)
     for key in (raw, text):
-        pair = {"ed25519": _key(company), "mldsa44": key}
+        pair = {"ed25519": _key(company), "mldsa": key}
         for form in (pair, SimpleNamespace(**pair)):
             known = {"key_resolver": lambda did, form=form: form}
             assert check_parent_grants(grant, **known) == {"refusal": None, "unchecked": []}

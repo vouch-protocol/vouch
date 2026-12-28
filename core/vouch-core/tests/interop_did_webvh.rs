@@ -545,12 +545,15 @@ mod credentials_with_a_log {
         let v = vector();
         let create = case(&v, "create");
         let did = create["did"].as_str().unwrap();
+        // The issuer's state publishes Ed25519 alone, so the verifier opts
+        // out of the post-quantum default.
         let req = json!({
             "credential": signed(did, 100, "#key-1"),
             "issuerLog": create["log"],
             "now": NOW,
             "clockSkewSeconds": 30,
             "trustedRoots": [],
+            "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();
         assert_eq!(out["valid"], true, "{out}");
@@ -600,9 +603,15 @@ mod credentials_with_a_log {
             r[name] = bad;
             assert!(did_webvh::verify_credential_json(&r).is_err(), "{name}");
         }
-        // Requiring post-quantum refuses the single classical proof.
+        // Requiring post-quantum refuses the single classical proof, and so
+        // does the default.
         let mut pq = req.clone();
         pq["requirePostQuantum"] = json!(true);
+        assert_eq!(
+            did_webvh::verify_credential_json(&pq).unwrap()["proofValid"],
+            false
+        );
+        pq.as_object_mut().unwrap().remove("requirePostQuantum");
         assert_eq!(
             did_webvh::verify_credential_json(&pq).unwrap()["proofValid"],
             false
@@ -650,7 +659,8 @@ mod credentials_with_a_log {
         );
         // The JSON request: logNow fixes the log clock; without it the logs
         // use the clock the caller of the JSON function gives.
-        let req = json!({"credential": cred, "issuerLog": log, "now": early});
+        let req = json!({"credential": cred, "issuerLog": log, "now": early,
+                         "requirePostQuantum": false});
         assert_eq!(
             did_webvh::verify_credential_json(&req).unwrap()["valid"],
             true
@@ -753,6 +763,9 @@ mod credentials_with_a_log {
         .unwrap()
     }
 
+    /// The leaf is Ed25519 only, so the verifier opts out of the
+    /// post-quantum default. A post-quantum key a grant issuer's log
+    /// publishes is still required on its grant.
     fn leaf_request(cred: &Value, leaf: &(String, [u8; 32]), extra: Value) -> Value {
         let mut req = json!({
             "credential": cred,
@@ -760,6 +773,7 @@ mod credentials_with_a_log {
                 vouch_core::keys::Ed25519KeyPair::from_seed(&leaf.1).public_key()),
             "now": CHAIN_NOW,
             "clockSkewSeconds": 30,
+            "requirePostQuantum": false,
         });
         for (k, val) in extra.as_object().unwrap() {
             req[k] = val.clone();
@@ -1002,6 +1016,7 @@ mod credentials_with_a_log {
         let req = json!({
             "credential": cred, "issuerLog": update["log"], "now": CHAIN_NOW,
             "clockSkewSeconds": 30, "trustedRoots": [root], "grantLogs": {root: root_log},
+            "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();
         assert_eq!(out["valid"], true, "{out}");

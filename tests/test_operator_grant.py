@@ -675,6 +675,11 @@ def server(process, tmp_path):
 
 
 def test_the_signer_server_signs_under_it(process, server):
+    # The program's identity is saved with an ML-DSA key, so a signer made
+    # from VOUCH_KEY finds it when it is asked to sign post-quantum.
+    process.me.add_post_quantum_key()
+    process.me.save()
+    reset_default_signer()
     given = {"target": "files", "resource": "reports/q3"}
     assert len(_links(json.loads(server.sign(action="read", **given)))) == 1
     assert len(_links(json.loads(server.sign(action="read", post_quantum=True, **given)))) == 1

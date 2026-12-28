@@ -62,6 +62,10 @@
       "description": "A public key in Multikey form: a z followed by base58btc text. Ed25519 keys start with z6Mk."
     },
     {
+      "name": "mldsaMultikey",
+      "description": "An ML-DSA public key (ML-DSA-44 or ML-DSA-65) as a Multikey: a u followed by base64url with no padding, as the W3C draft writes it."
+    },
+    {
       "name": "slhdsa128Multikey",
       "description": "An SLH-DSA-SHA2-128s public key as a Multikey: base64url with no padding."
     },
@@ -213,7 +217,7 @@
       "key": "trust.keys",
       "pointer": "/trust/keys",
       "section": "trust",
-      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa keys (the ML-DSA key of any level, ML-DSA-44 or ML-DSA-65). With mldsa set, that issuer's credentials must carry the post-quantum proof too, even when requirePostQuantum is false. A did:key names only its Ed25519 key, so pin its ML-DSA key here.",
       "type": "map of DID to key",
       "allowed": "",
       "example": {
@@ -240,7 +244,11 @@
         },
         {
           "value": null,
-          "message": "is not an ML-DSA-44 Multikey"
+          "message": "is not an ML-DSA Multikey"
+        },
+        {
+          "value": null,
+          "message": "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft"
         },
         {
           "value": null,
@@ -452,15 +460,15 @@
       "key": "credential.requirePostQuantum",
       "pointer": "/credential/requirePostQuantum",
       "section": "credential",
-      "description": "Every credential, and every grant in its delegation chain, must carry the ML-DSA-44 post-quantum proof as well as the Ed25519 one.",
+      "description": "Every credential, and every grant in its delegation chain, must carry a post-quantum proof (ML-DSA or SLH-DSA) as well as the Ed25519 one. On by default. Set it to false to accept credentials signed with the Ed25519 key alone from issuers whose post-quantum key is not known.",
       "type": "boolean",
       "allowed": "true or false",
-      "default": false,
-      "example": true,
+      "default": true,
+      "example": false,
       "snippet": {
         "version": 1,
         "credential": {
-          "requirePostQuantum": true
+          "requirePostQuantum": false
         }
       },
       "refusals": [
@@ -476,7 +484,7 @@
       "section": "credential",
       "description": "The cryptosuites that every credential, and every grant in its delegation chain, must carry a proof for. A credential or grant without one of them is refused. Not set: no such rule.",
       "type": "list of strings",
-      "allowed": "at most 3 items; no repeats",
+      "allowed": "at most 4 items; no repeats",
       "example": [
         "eddsa-jcs-2022",
         "mldsa44-jcs-2024"
@@ -499,11 +507,11 @@
           "value": [
             "urgent"
           ],
-          "message": "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+          "message": "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
         },
         {
           "value": null,
-          "message": "must have at most 3 items"
+          "message": "must have at most 4 items"
         }
       ]
     },
@@ -2328,15 +2336,15 @@
       "key": "signing.hybrid",
       "pointer": "/signing/hybrid",
       "section": "signing",
-      "description": "Sign with both proofs, Ed25519 and ML-DSA-44, so the credential is post-quantum too.",
+      "description": "Sign with both proofs, Ed25519 and ML-DSA, so the credential is post-quantum too. On by default; false signs with Ed25519 alone.",
       "type": "boolean",
       "allowed": "true or false",
-      "default": false,
-      "example": true,
+      "default": true,
+      "example": false,
       "snippet": {
         "version": 1,
         "signing": {
-          "hybrid": true
+          "hybrid": false
         }
       },
       "refusals": [

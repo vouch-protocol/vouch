@@ -256,8 +256,15 @@ def sign_governed_call(
     elif "maxSpend" in policy:
         intent["amount"] = 0  # under a spend cap a call states what it spends: nothing
     reasoned, act_at = reasoned_action(worker_signer, intent, anchors, escrow=escrow, clock=clock)
+    # One Ed25519 proof: the justification is added and signed again with
+    # that key alone (see attach_justification), so a post-quantum proof
+    # made here would be refused there.
     credential = worker_signer.sign(
-        intent, parent_credential=grant, valid_seconds=valid_seconds, valid_from=act_at
+        intent,
+        parent_credential=grant,
+        valid_seconds=valid_seconds,
+        valid_from=act_at,
+        post_quantum=False,
     )
     return GovernedCall(attach_justification(credential, worker_signer, reasoned), reasoned)
 

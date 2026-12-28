@@ -84,12 +84,20 @@ def passphrase_from_env(environ: Optional[Mapping[str, str]] = None) -> Optional
     return None
 
 
-# The post-quantum key of an identity. It sits in the "#key-2" slot next to the
-# Ed25519 key in "#key-1", the same slots a DID document publishes them under.
+# The post-quantum key of an identity: one ML-DSA key, of one level. It sits in
+# the "#key-2" slot next to the Ed25519 key in "#key-1", the same slots a DID
+# document publishes them under. Its row names its level.
 MLDSA44 = "ML-DSA-44"
-MLDSA44_KEY_ID = "#key-2"
+MLDSA65 = "ML-DSA-65"
+MLDSA87 = "ML-DSA-87"
+MLDSA_ALGORITHMS = (MLDSA44, MLDSA65, MLDSA87)
+#: Any ML-DSA level, for :meth:`KeyPair.key_for`.
+MLDSA = "ML-DSA"
+MLDSA_KEY_ID = "#key-2"
 MLDSA44_PUBLIC_KEY_SIZE = 1312
 MLDSA44_SECRET_KEY_SIZE = 2560
+# The (public, secret) key sizes of each ML-DSA level (FIPS 204).
+MLDSA_KEY_SIZES = {MLDSA44: (1312, 2560), MLDSA65: (1952, 4032), MLDSA87: (2592, 4896)}
 
 # The optional second post-quantum key of an identity: SLH-DSA-SHA2-128s (the
 # stateless hash-based signature of FIPS 205), in the "#key-3" slot.
@@ -99,7 +107,12 @@ SLHDSA128_PUBLIC_KEY_SIZE = 32
 SLHDSA128_SECRET_KEY_SIZE = 64
 
 # The slot each further key of an identity is saved in.
-_KEY_SLOTS = {MLDSA44: MLDSA44_KEY_ID, SLHDSA128: SLHDSA128_KEY_ID}
+_KEY_SLOTS = {
+    MLDSA44: MLDSA_KEY_ID,
+    MLDSA65: MLDSA_KEY_ID,
+    MLDSA87: MLDSA_KEY_ID,
+    SLHDSA128: SLHDSA128_KEY_ID,
+}
 
 
 @dataclass
@@ -108,7 +121,7 @@ class StoredKey:
 
     Attributes:
       id: the key's slot on the identity's DID, such as "#key-2".
-      alg: the algorithm, such as "ML-DSA-44".
+      alg: the algorithm, such as "ML-DSA-44" or "ML-DSA-65".
       public_key: the public key as a Multikey string.
       private_key: the raw private key bytes.
     """
@@ -141,17 +154,19 @@ class KeyPair:
     other_keys: List[Dict[str, Any]] = field(default_factory=list, repr=False)
 
     def key_for(self, alg: str) -> Optional[StoredKey]:
-        """Return this identity's key for ``alg``, or None if it has none."""
+        """Return this identity's key for ``alg``, or None if it has none.
+        ``MLDSA`` ("ML-DSA") finds its ML-DSA key, whatever its level."""
         for key in self.additional_keys:
-            if key.alg == alg:
+            if key.alg == alg or (alg == MLDSA and key.alg in MLDSA_ALGORITHMS):
                 return key
         return None
 
-    def mldsa44_keypair(self) -> Optional[Tuple[bytes, bytes]]:
-        """The saved ML-DSA-44 key as raw (public, secret) bytes, or None."""
+    def mldsa_keypair(self) -> Optional[Tuple[bytes, bytes]]:
+        """The saved ML-DSA key (of any level) as raw (public, secret) bytes,
+        or None."""
         from vouch.crypto import multikey
 
-        key = self.key_for(MLDSA44)
+        key = self.key_for(MLDSA)
         if key is None:
             return None
         return multikey.decode(key.public_key)[1], key.private_key
@@ -181,15 +196,23 @@ def new_slhdsa128_key() -> StoredKey:
     )
 
 
-def new_post_quantum_key() -> StoredKey:
-    """Generate a fresh ML-DSA-44 key for an identity's "#key-2" slot."""
+def new_post_quantum_key(suite: str = "mldsa44-jcs-2024") -> StoredKey:
+    """Generate a fresh ML-DSA key for an identity's "#key-2" slot, for
+    ``suite``: "mldsa44-jcs-2024" (ML-DSA-44, the default) or
+    "mldsa65-jcs-2024" (ML-DSA-65).
+
+    Raises:
+      ValueError: ``suite`` is not one of the two ("mldsa87-jcs-2024" is
+        refused while it is switched off).
+    """
     from vouch.crypto import data_integrity_hybrid, multikey
 
-    public, secret = data_integrity_hybrid.generate_mldsa44_keypair()
+    level = data_integrity_hybrid.mldsa_level_of_suite(suite)
+    public, secret = data_integrity_hybrid.generate_mldsa_keypair(level)
     return StoredKey(
-        id=MLDSA44_KEY_ID,
-        alg=MLDSA44,
-        public_key=multikey.encode_mldsa44_public(public),
+        id=MLDSA_KEY_ID,
+        alg=f"ML-DSA-{level}",
+        public_key=multikey.encode_mldsa_public(public),
         private_key=secret,
     )
 
@@ -235,25 +258,26 @@ def _check_stored_key(key: StoredKey) -> None:
         not the one key generation makes for its public half.
     """
     from vouch.crypto import multikey
-    from vouch.crypto.mldsa_check import mldsa44_keys_match
+    from vouch.crypto.mldsa_check import mldsa_keys_match
 
     if key.alg == SLHDSA128:
         _check_slhdsa128_key(key)
         return
-    if key.alg != MLDSA44:
+    if key.alg not in MLDSA_ALGORITHMS:
         return
+    public_size, secret_size = MLDSA_KEY_SIZES[key.alg]
     try:
         alg, public = multikey.decode(key.public_key)
-    except ValueError:
+    except ValueError as e:
+        if str(e) == multikey.REASON_PQ_KEY_NOT_BASE64URL:
+            # An ML-DSA key in the retired base58btc form is named plainly.
+            raise IdentityDamagedError(f"saved {key.alg} public key: {e}") from None
         raise IdentityDamagedError(f"saved {key.alg} public key is not a Multikey") from None
-    if alg != MLDSA44 or len(public) != MLDSA44_PUBLIC_KEY_SIZE:
-        raise IdentityDamagedError(f"saved {key.alg} public key is not an {MLDSA44} key")
-    if (
-        not isinstance(key.private_key, (bytes, bytearray))
-        or len(key.private_key) != MLDSA44_SECRET_KEY_SIZE
-    ):
+    if alg != key.alg or len(public) != public_size:
+        raise IdentityDamagedError(f"saved {key.alg} public key is not an {key.alg} key")
+    if not isinstance(key.private_key, (bytes, bytearray)) or len(key.private_key) != secret_size:
         raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
-    if not mldsa44_keys_match(public, bytes(key.private_key)):
+    if not mldsa_keys_match(public, bytes(key.private_key)):
         raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
 
 
@@ -335,8 +359,8 @@ def _read_rows(
 
     Returns the keys this release knows, and the rows of key types it does not
     know, unchanged, so a later save carries them through. A row in the
-    ML-DSA-44 slot ("#key-2"), or one that names a post-quantum algorithm
-    (ML-DSA-44, SLH-DSA-SHA2-128s), must be exactly that algorithm's key in
+    ML-DSA slot ("#key-2"), or one that names a post-quantum algorithm
+    (ML-DSA-44, -65 or -87, SLH-DSA-SHA2-128s), must be exactly that algorithm's key in
     its own slot: anything else in it is damage, never an unknown key. A row
     in "#key-3" that names another algorithm is still an unknown key, as it
     was before that slot had an owner.
@@ -359,17 +383,18 @@ def _read_rows(
             raise _damaged("a key entry is not an object")
         alg, key_id, public_key = row.get("alg"), row.get("id"), row.get("public_key")
         known_alg = isinstance(alg, str) and alg in _KEY_SLOTS
-        if not known_alg and key_id != MLDSA44_KEY_ID:
+        if not known_alg and key_id != MLDSA_KEY_ID:
             # A key type this release does not know. Keep it as it is.
             unknown.append(row)
             continue
-        # The algorithm the row is read as: the one it names, else ML-DSA-44
+        # The algorithm the row is read as: the one it names, else ML-DSA
         # (a row in its slot).
-        name = alg if known_alg else MLDSA44
+        name = alg if known_alg else MLDSA
         if not known_alg or _KEY_SLOTS[alg] != key_id or not isinstance(public_key, str):
             raise _damaged(f"its {name} entry is malformed")
-        if any(key.alg == alg for key in loaded):
-            raise _damaged(f"it holds two {name} keys")
+        is_mldsa = alg in MLDSA_ALGORITHMS
+        if any(key.alg == alg or (is_mldsa and key.alg in MLDSA_ALGORITHMS) for key in loaded):
+            raise _damaged(f"it holds two {MLDSA if is_mldsa else name} keys")
         try:
             if cipher is not None:
                 # A locked file keeps every private key locked: a row that
@@ -399,37 +424,12 @@ def _read_rows(
         key = StoredKey(
             id=key_id,
             alg=alg,
-            public_key=(_current_mldsa44_multikey(public_key) if alg == MLDSA44 else public_key),
+            public_key=public_key,
             private_key=private_key,
         )
         _check_stored_key(key)
         loaded.append(key)
     return loaded, unknown
-
-
-# The ML-DSA-44 public-key code this package wrote before it moved to the
-# registered mldsa-44-pub code (0x1210), as a varint.
-_RETIRED_MLDSA44_PUB_PREFIX = bytes([0x87, 0x24])
-
-
-def _current_mldsa44_multikey(public_key: str) -> str:
-    """The saved ML-DSA-44 public key, written under the current multicodec.
-
-    Identity files saved before the move to the registered ML-DSA-44 code
-    hold the key under the retired code. Only this reader of saved files
-    translates it (the row was still checked and opened under the text it was
-    saved with); a key written that way is refused everywhere else, and the
-    next save writes the current form.
-    """
-    from vouch.crypto import multikey
-
-    try:
-        raw = multikey._b58decode(public_key[1:]) if public_key.startswith("z") else b""
-    except ValueError:
-        return public_key
-    if raw[:2] == _RETIRED_MLDSA44_PUB_PREFIX and len(raw) == 2 + MLDSA44_PUBLIC_KEY_SIZE:
-        return multikey.encode_mldsa44_public(raw[2:])
-    return public_key
 
 
 # Limits every reader of identity files shares (Python, Go, TypeScript).
@@ -1371,16 +1371,22 @@ class KeyManager:
             store.close()
 
     def ensure_post_quantum_key(
-        self, did: str, password: Optional[str] = None, timeout: float = 10.0
+        self,
+        did: str,
+        password: Optional[str] = None,
+        timeout: float = 10.0,
+        suite: str = "mldsa44-jcs-2024",
     ) -> KeyPair:
         """
-        Make sure the identity has a saved ML-DSA-44 key, and return the identity.
+        Make sure the identity has a saved ML-DSA key (ML-DSA-44), and return the identity.
 
         An identity created before post-quantum keys were saved (a file with no
         key list) gains one here, once, and keeps it. Its Ed25519 key is left as
         it is. A file that has a key list but no post-quantum key has been
         altered, and is refused rather than given a new key. Two programs that
-        call this at the same moment end up with the same key.
+        call this at the same moment end up with the same key. ``suite``
+        picks the level of a new key: "mldsa44-jcs-2024" (the default) or
+        "mldsa65-jcs-2024".
 
         Raises:
           FileNotFoundError: no identity is saved for ``did``.
@@ -1389,11 +1395,11 @@ class KeyManager:
         """
         self._sweep_temporary_files(self._get_filename(did))
         identity = self.load_identity(did, password)
-        if identity.key_for(MLDSA44) is not None:
+        if identity.key_for(MLDSA) is not None:
             return identity
         with self._identity_lock(did, timeout):
             identity = self.load_identity(did, password)
-            if identity.key_for(MLDSA44) is not None:
+            if identity.key_for(MLDSA) is not None:
                 return identity
             data = self._read_identity(did)
             if "keys" in data or not _is_version_one(data):
@@ -1401,7 +1407,7 @@ class KeyManager:
                     "it has a key list but no post-quantum key, so it was altered. "
                     "Restore it from a backup"
                 )
-            identity.additional_keys.append(new_post_quantum_key())
+            identity.additional_keys.append(new_post_quantum_key(suite))
             self.save_identity(identity, password)
             logger.warning(
                 "Added a post-quantum key (#key-2) to the saved identity %s. Publish it in the "
@@ -1464,7 +1470,7 @@ class KeyManager:
 
     def post_quantum_public_key(self, did: str, password: Optional[str] = None) -> Optional[str]:
         """
-        The identity's saved ML-DSA-44 public key (a Multikey), or None.
+        The identity's saved ML-DSA public key (a Multikey), or None.
 
         The key is returned only after the identity has been fully read and
         checked, so a locked identity needs its passphrase. Without it the
@@ -1478,7 +1484,7 @@ class KeyManager:
             identity = self.load_identity(did, password)
         except IdentityLockedError:
             return None
-        key = identity.key_for(MLDSA44)
+        key = identity.key_for(MLDSA)
         return key.public_key if key else None
 
     def get_public_key(self, did: str) -> Optional[str]:
@@ -1559,16 +1565,24 @@ def _did_key_of_public_jwk(public_key_jwk: str) -> str:
     return "did:key:" + multikey.encode_ed25519_public(raw)
 
 
-def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) -> KeyPair:
-    """Generate a new Ed25519 keypair for agent identity.
+def generate_identity(
+    domain: Optional[str] = None,
+    post_quantum: bool = True,
+    post_quantum_suite: str = "mldsa44-jcs-2024",
+) -> KeyPair:
+    """Generate a new identity: an Ed25519 key pair and, by default, an
+    ML-DSA key for post-quantum signing.
 
     With a ``domain`` the identity is ``did:web:<domain>``, whose DID document
     is then hosted at that domain. Without one it is a ``did:key``: the DID
     carries its own public key, so what it signs verifies offline with
     nothing hosted.
 
-    With ``post_quantum`` the identity also gets an ML-DSA-44 key, so that both
-    keys are saved, and can be published, from the start.
+    The identity also gets an ML-DSA key, so that both keys are saved, and
+    can be published, from the start. ``post_quantum_suite`` picks its level:
+    "mldsa44-jcs-2024" (ML-DSA-44, the default) or "mldsa65-jcs-2024"
+    (ML-DSA-65). ``post_quantum=False`` makes an Ed25519-only identity, for
+    the rare case that needs one: it then signs only with post_quantum=False.
 
     Example:
       ```python
@@ -1576,8 +1590,12 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
 
       keys = generate_identity(domain="agent.example.com")
       print(keys.did)  # did:web:agent.example.com
-      pq_keys = generate_identity(post_quantum=True)  # also carries an ML-DSA-44 key
+      level_65 = generate_identity(post_quantum_suite="mldsa65-jcs-2024")
       ```
+
+    Raises:
+      ValueError: ``post_quantum_suite`` is not one of the two
+        ("mldsa87-jcs-2024" is refused while it is switched off).
     """
     key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
     private_key = key.export_private()
@@ -1585,7 +1603,7 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
     did = f"did:web:{domain}" if domain else _did_key_of_public_jwk(public_key)
     identity = KeyPair(private_key_jwk=private_key, public_key_jwk=public_key, did=did)
     if post_quantum:
-        identity.additional_keys.append(new_post_quantum_key())
+        identity.additional_keys.append(new_post_quantum_key(post_quantum_suite))
     return identity
 
 
@@ -1607,16 +1625,17 @@ def quiet_plaintext_log() -> Iterator[None]:
         target.removeFilter(notice)
 
 
-def new_keys(did: Optional[str] = None) -> KeyPair:
+def new_keys(did: Optional[str] = None, post_quantum_suite: str = "mldsa44-jcs-2024") -> KeyPair:
     """The keys of a new identity, as ``vouch init`` makes them: an Ed25519
-    key and an ML-DSA-44 key. The identity is the did:web ``did`` names, else
-    a did:key. When the post-quantum package is missing, only the Ed25519 key
-    is made (``keys.mldsa44_keypair()`` is then None)."""
+    key and an ML-DSA key (ML-DSA-44 unless ``post_quantum_suite`` names
+    "mldsa65-jcs-2024"). The identity is the did:web ``did`` names, else a
+    did:key. When the post-quantum package is missing, only the Ed25519 key
+    is made (``keys.mldsa_keypair()`` is then None)."""
     domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
     try:
-        return generate_identity(domain, post_quantum=True)
+        return generate_identity(domain, post_quantum_suite=post_quantum_suite)
     except ImportError:
-        return generate_identity(domain)
+        return generate_identity(domain, post_quantum=False)
 
 
 def key_file_path(km: "KeyManager", did: str) -> str:

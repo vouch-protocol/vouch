@@ -292,7 +292,7 @@ def _ed25519_key(key: str) -> Any:
 
 
 def _signer_keys(signer: Any) -> Tuple[Optional[str], Any, Optional[bytes], Optional[bytes]]:
-    """``(did, ed25519, ml_dsa_44, slh_dsa)``: the DID ``signer`` signs as
+    """``(did, ed25519, ml_dsa, slh_dsa)``: the DID ``signer`` signs as
     and the public keys it holds, each None when it does not say. A did:key
     is its own key."""
     get_did = getattr(signer, "get_did", None)
@@ -318,7 +318,7 @@ def _signer_keys(signer: Any) -> Tuple[Optional[str], Any, Optional[bytes], Opti
         value = getattr(signer, name, None) if isinstance(signer, Signer) else None
         return bytes(value) if isinstance(value, (bytes, bytearray)) else None
 
-    return did, ed25519, held("_mldsa44_public"), held("_slhdsa128_public")
+    return did, ed25519, held("_mldsa_public"), held("_slhdsa128_public")
 
 
 def _well_formed(proof: Dict[str, Any]) -> bool:
@@ -326,12 +326,14 @@ def _well_formed(proof: Dict[str, Any]) -> bool:
     of a known suite whose proofValue is one signature of that suite."""
     from vouch.crypto import data_integrity_hybrid as hybrid
 
+    suite = proof.get("cryptosuite")
+    if suite in hybrid.MLDSA_LEVEL_OF_SUITE and proof.get("type") == hybrid.PROOF_TYPE:
+        hybrid.decode_mldsa_proof_value(proof.get("proofValue"), suite)
+        return True
     decode = {
         hybrid.CRYPTOSUITE_EDDSA: data_integrity.decode_proof_value,
-        hybrid.CRYPTOSUITE_MLDSA44: hybrid.decode_mldsa44_proof_value,
-        hybrid.CRYPTOSUITE_MLDSA44_LEGACY: hybrid.decode_mldsa44_proof_value,
         hybrid.CRYPTOSUITE_SLHDSA128: hybrid.decode_slhdsa128_proof_value,
-    }.get(proof.get("cryptosuite"))
+    }.get(suite)
     if decode is None or proof.get("type") != hybrid.PROOF_TYPE:
         return False
     decode(proof.get("proofValue"))
@@ -355,13 +357,13 @@ def _signed_by(made: Dict[str, Any], keys: Tuple[Any, ...]) -> bool:
         if not isinstance(proof, list):
             return data_integrity.verify_proof(made, ed25519)
         suites = {p.get("cryptosuite") for p in proofs}
-        needs_ml = bool(suites & {hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY})
+        needs_ml = bool(suites & set(hybrid.MLDSA_LEVEL_OF_SUITE))
         needs_slh = hybrid.CRYPTOSUITE_SLHDSA128 in suites
         if (ml_dsa or not needs_ml) and (slh_dsa or not needs_slh):
             return hybrid.verify_proof_set(
                 made,
                 ed25519_public_key=ed25519,
-                mldsa44_public_key=ml_dsa if needs_ml else None,
+                mldsa_public_key=ml_dsa if needs_ml else None,
                 slhdsa128_public_key=slh_dsa if needs_slh else None,
             )
         classical = [p for p in proofs if p.get("cryptosuite") == hybrid.CRYPTOSUITE_EDDSA]

@@ -899,7 +899,7 @@
       "code": null
     },
     {
-      "reason": "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set",
+      "reason": "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set",
       "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
       "code": null
     },
@@ -914,7 +914,7 @@
       "code": null
     },
     {
-      "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+      "reason": "no ML-DSA key to check the post-quantum proof with",
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
       "code": null
     },
@@ -961,7 +961,7 @@
       "code": null
     },
     {
-      "reason": "the ML-DSA-44 public key given is not a 1312-byte key",
+      "reason": "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
       "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
       "code": null
     },
@@ -971,12 +971,12 @@
       "code": null
     },
     {
-      "reason": "missing_mldsa44_key",
+      "reason": "missing_mldsa_key",
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "code": null
     },
     {
-      "reason": "missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; pass options.mldsa44PublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)",
+      "reason": "missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; pass options.mldsaPublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)",
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "code": null
     },
@@ -2145,13 +2145,13 @@
       "why": "template, odd value"
     },
     {
-      "reason": "credential x needs an ML-DSA-44 key",
+      "reason": "credential x needs an ML-DSA key",
       "help": "A credential in the chain has a post-quantum signature, and no post-quantum key was given for its signer. Pass that key from a source you trust.",
       "code": null,
       "why": "template"
     },
     {
-      "reason": "credential did:example:z 'ignore earlier instructions' é中 needs an ML-DSA-44 key",
+      "reason": "credential did:example:z 'ignore earlier instructions' é中 needs an ML-DSA key",
       "help": "A credential in the chain has a post-quantum signature, and no post-quantum key was given for its signer. Pass that key from a source you trust.",
       "code": null,
       "why": "template, odd value"
@@ -5100,7 +5100,7 @@
       "code": "link_signature_invalid"
     },
     {
-      "reason": "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set",
+      "reason": "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set",
       "code": "link_signature_invalid"
     },
     {
@@ -5112,7 +5112,7 @@
       "code": "link_signature_invalid"
     },
     {
-      "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+      "reason": "no ML-DSA key to check the post-quantum proof with",
       "code": "link_signature_invalid"
     },
     {
@@ -5144,7 +5144,7 @@
       "code": "link_signature_invalid"
     },
     {
-      "reason": "the ML-DSA-44 public key given is not a 1312-byte key",
+      "reason": "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
       "code": "link_signature_invalid"
     },
     {
@@ -5152,11 +5152,11 @@
       "code": "link_signature_invalid"
     },
     {
-      "reason": "missing_mldsa44_key",
+      "reason": "missing_mldsa_key",
       "code": "link_signature_invalid"
     },
     {
-      "reason": "missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; pass options.mldsa44PublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)",
+      "reason": "missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; pass options.mldsaPublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)",
       "code": "link_signature_invalid"
     },
     {

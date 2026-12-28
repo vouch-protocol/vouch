@@ -28,7 +28,7 @@ reissue = importlib.import_module("reissue_badges")
 
 from vouch import Signer, generate_identity
 from vouch.crypto import multikey
-from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair  # noqa: E402
 from vouch.status.list import StatusList  # noqa: E402
 
 pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
@@ -36,7 +36,7 @@ pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not 
 ENV = (
     "VOUCH_KEY",
     "VOUCH_DID",
-    "VOUCH_MLDSA44_SECRET_KEY",
+    "VOUCH_MLDSA_SECRET_KEY",
     "VOUCH_KEY_PASSPHRASE",
     "VOUCH_TRUSTED_ROOTS",
 )
@@ -62,7 +62,7 @@ def _signed_list(root, bits, mldsa=None, days_ago=10, days=90):
     lst = StatusList(status_list_id=checks.STATUS_LIST_URL)
     for index in bits:
         lst.revoke(index)
-    signer = Signer(private_key=root.private_key_jwk, did=checks.ROOT_DID, mldsa44_keypair=mldsa)
+    signer = Signer(private_key=root.private_key_jwk, did=checks.ROOT_DID, mldsa_keypair=mldsa)
     return signer.sign_status_list(
         lst,
         valid_seconds=days * 86400,
@@ -130,8 +130,8 @@ def _remint(repo, *extra):
     return remint.main(["--key-file", repo["key"], "--repo", str(repo["dir"]), *extra])
 
 
-def _secret_file(tmp_path, name="root-mldsa44.key"):
-    public, secret = generate_mldsa44_keypair()
+def _secret_file(tmp_path, name="root-mldsa.key"):
+    public, secret = generate_mldsa_keypair()
     path = tmp_path / name
     path.write_text(base64.b64encode(secret).decode("ascii") + "\n", encoding="ascii")
     return public, str(path)
@@ -165,7 +165,7 @@ def test_a_key_that_is_not_the_root_key_is_refused_and_nothing_is_written(
     assert "not the root key" in capsys.readouterr().err
     monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
     out = tmp_path / "never-made.key"
-    args = ["--repo", str(repo["dir"]), "--post-quantum", "--mldsa44-secret-out", str(out)]
+    args = ["--repo", str(repo["dir"]), "--post-quantum", "--mldsa-secret-out", str(out)]
     assert remint.main(args) == 1
     assert not out.exists()
     assert _hashes(repo["dir"]) == before
@@ -196,13 +196,13 @@ def test_hybrid_with_a_secret_that_is_not_an_mldsa_key_is_refused(repo, tmp_path
     before = _hashes(repo["dir"])
     junk = tmp_path / "junk.key"
     junk.write_text(base64.b64encode(b"\x00" * 2560).decode(), encoding="ascii")
-    assert _remint(repo, "--post-quantum", "--mldsa44-secret", str(junk)) == 1
+    assert _remint(repo, "--post-quantum", "--mldsa-secret", str(junk)) == 1
     assert "not an ML-DSA-44 secret key" in capsys.readouterr().err
     assert _hashes(repo["dir"]) == before
 
 
 def test_hybrid_with_a_secret_that_is_not_the_published_key_2_is_refused(repo, tmp_path, capsys):
-    published, _ = generate_mldsa44_keypair()
+    published, _ = generate_mldsa_keypair()
     doc_path = repo["dir"] / checks.ROOT_DID_DOCUMENT
     doc = _load(repo["dir"], checks.ROOT_DID_DOCUMENT)
     doc["verificationMethod"].append(
@@ -210,13 +210,13 @@ def test_hybrid_with_a_secret_that_is_not_the_published_key_2_is_refused(repo, t
             "id": checks.ROOT_KEY_2,
             "type": "Multikey",
             "controller": checks.ROOT_DID,
-            "publicKeyMultibase": multikey.encode_mldsa44_public(published),
+            "publicKeyMultibase": multikey.encode_mldsa_public(published),
         }
     )
     _write(doc_path, doc)
     before = _hashes(repo["dir"])
     _, secret = _secret_file(tmp_path)
-    assert _remint(repo, "--post-quantum", "--mldsa44-secret", secret) == 1
+    assert _remint(repo, "--post-quantum", "--mldsa-secret", secret) == 1
     assert "another ML-DSA-44 key" in capsys.readouterr().err
     assert _hashes(repo["dir"]) == before
 
@@ -271,7 +271,7 @@ def test_dry_run_refuses_key_options(repo, capsys):
 def _stand_in_issuer(folder: Path, spec, mldsa=False):
     """Replace an issuer's DID document with one for a throwaway key."""
     issuer = generate_identity()
-    pair = generate_mldsa44_keypair() if mldsa else None
+    pair = generate_mldsa_keypair() if mldsa else None
     _write(
         folder / spec.did_document,
         remint._issuer_document(spec.delegatee, issuer.public_key_jwk, pair and pair[0]),
@@ -429,9 +429,9 @@ def test_a_second_classical_run_changes_only_what_it_signs(repo):
 
 def test_post_quantum_run_lists_key_2_and_signs_everything_with_a_proof_set(repo, tmp_path, capsys):
     public, secret = _secret_file(tmp_path)
-    assert _remint(repo, "--post-quantum", "--mldsa44-secret", secret) == 0
+    assert _remint(repo, "--post-quantum", "--mldsa-secret", secret) == 0
     out = capsys.readouterr().out
-    assert f"--mldsa44-secret {secret}" in out
+    assert f"--mldsa-secret {secret}" in out
 
     for spec in checks.GRANTS:
         grant = _load(repo["dir"], spec.path)
@@ -475,19 +475,19 @@ def test_post_quantum_secret_from_the_environment_and_a_new_one_on_request(
     shutil.copytree(repo["dir"], untouched)
 
     _, secret = _secret_file(tmp_path)
-    monkeypatch.setenv("VOUCH_MLDSA44_SECRET_KEY", Path(secret).read_text().strip())
+    monkeypatch.setenv("VOUCH_MLDSA_SECRET_KEY", Path(secret).read_text().strip())
     assert _remint(repo, "--post-quantum") == 0
-    monkeypatch.delenv("VOUCH_MLDSA44_SECRET_KEY")
+    monkeypatch.delenv("VOUCH_MLDSA_SECRET_KEY")
     assert checks.main(["--repo", str(repo["dir"])]) == 0
 
     # A new key is made on request, into a file that does not exist yet.
     out = tmp_path / "new-mldsa44.key"
     args = ["--key-file", repo["key"], "--repo", str(untouched), "--post-quantum"]
-    assert remint.main(args + ["--mldsa44-secret-out", str(out)]) == 0
+    assert remint.main(args + ["--mldsa-secret-out", str(out)]) == 0
     if os.name == "posix":
         assert oct(out.stat().st_mode & 0o777) == "0o600"
     assert checks.main(["--repo", str(untouched)]) == 0
-    assert remint.main(args + ["--mldsa44-secret-out", str(out)]) == 1  # never overwritten
+    assert remint.main(args + ["--mldsa-secret-out", str(out)]) == 1  # never overwritten
 
 
 # ---------------------------------------------------------------------------
@@ -529,13 +529,13 @@ def test_resigning_keeps_exactly_the_same_bits(repo):
 
 def test_status_list_generator_follows_the_did_document(repo, tmp_path, capsys):
     _, secret = _secret_file(tmp_path)
-    assert _remint(repo, "--post-quantum", "--mldsa44-secret", secret) == 0
+    assert _remint(repo, "--post-quantum", "--mldsa-secret", secret) == 0
     args = ["--key-file", repo["key"], "--repo", str(repo["dir"])]
     snapshot = _hashes(repo["dir"])
     assert status_tool.main(args) == 1  # the document lists #key-2: the secret is needed
     assert "ML-DSA-44 secret" in capsys.readouterr().err
     assert _hashes(repo["dir"]) == snapshot
-    assert status_tool.main(args + ["--mldsa44-secret", secret]) == 0
+    assert status_tool.main(args + ["--mldsa-secret", secret]) == 0
     assert checks.is_post_quantum(_load(repo["dir"], checks.STATUS_LIST))
     assert checks.main(["--repo", str(repo["dir"])]) == 0
 

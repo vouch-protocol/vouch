@@ -492,7 +492,7 @@ def check_hybrid_pq() -> CheckResult:
             CRYPTOSUITE_EDDSA,
             CRYPTOSUITE_MLDSA44,
             REASON_UNSUPPORTED_CRYPTOSUITE,
-            generate_mldsa44_keypair,
+            generate_mldsa_keypair,
             sign_dual,
             verify_dual,
         )
@@ -501,7 +501,7 @@ def check_hybrid_pq() -> CheckResult:
 
     ed_priv = Ed25519PrivateKey.generate()
     ed_pub = ed_priv.public_key()
-    ml_pub, ml_sec = generate_mldsa44_keypair()
+    ml_pub, ml_sec = generate_mldsa_keypair()
     unsigned = vc.build_vouch_credential(
         issuer_did="did:web:conformance.test",
         intent={
@@ -513,7 +513,7 @@ def check_hybrid_pq() -> CheckResult:
     credential = sign_dual(
         unsigned,
         ed25519_private_key=ed_priv,
-        mldsa44_secret_key=ml_sec,
+        mldsa_secret_key=ml_sec,
         ed25519_verification_method="did:web:conformance.test#key-1",
     )
 
@@ -529,12 +529,12 @@ def check_hybrid_pq() -> CheckResult:
         return CheckResult("hybrid_pq", Status.FAIL, "the Ed25519 proofValue is not base58btc")
     if not proofs[1].get("proofValue", "").startswith("u"):
         return CheckResult("hybrid_pq", Status.FAIL, "the ML-DSA-44 proofValue is not base64url")
-    if not verify_dual(credential, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub):
+    if not verify_dual(credential, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub):
         return CheckResult("hybrid_pq", Status.FAIL, "both proofs did not verify")
 
     tampered = json.loads(json.dumps(credential))
     tampered["credentialSubject"]["intent"]["action"] = "tampered"
-    if verify_dual(tampered, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub):
+    if verify_dual(tampered, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub):
         return CheckResult("hybrid_pq", Status.FAIL, "a tampered proof set verified")
 
     # The earlier composite proof is never issued, and the verifier refuses
@@ -547,7 +547,7 @@ def check_hybrid_pq() -> CheckResult:
     outcome = Verifier.verify(
         composite,
         public_key=ed_pub,
-        mldsa44_public_key=ml_pub,
+        mldsa_public_key=ml_pub,
         allow_did_resolution=False,
         check_status=False,
         replay_store=False,

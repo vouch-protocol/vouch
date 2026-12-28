@@ -114,8 +114,8 @@ def _decision_rust(request: Dict[str, Any]) -> Outcome:
     try:
         got = json.loads(_core.call("verify_decision", json.dumps(request)))
     except _core.CoreError as e:
-        if "missing_mldsa44_key" in str(e):
-            return {"error": "missing_mldsa44_key"}
+        if "missing_mldsa_key" in str(e):
+            return {"error": "missing_mldsa_key"}
         return {"error": "invalid_request"}
     return {"valid": got["valid"], "reason": got.get("reason")}
 
@@ -132,7 +132,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
     docs = req.get("documents") or {}
     lists = req.get("statusLists") or {}
     resolved = req.get("resolvedKeys")
-    ml_keys = req.get("mldsa44Keys")
+    ml_keys = req.get("mldsaKeys")
     fetched: List[str] = []
     try:
         now = timefmt.parse_protocol_time(req["now"])
@@ -162,7 +162,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     replay_store=replay_store,
                     check_status=req.get("checkStatus", True),
                     status_fetch=lambda url: copy.deepcopy(lists[url]),
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     max_replay_window=window,
                     require_trusted_issuer=req.get("requireTrustedIssuer", False),
                 )
@@ -171,7 +171,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     public_key=req.get("publicKey"),
                     key_resolver=key_resolver if resolved is not None else None,
                     trusted_root=req.get("trustedRoots"),
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     now=now,
                     expected_resource=req.get("expectedResource"),
                     max_depth=req.get("maxDepth"),
@@ -187,22 +187,20 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     key_resolver=key_resolver if resolved is not None else None,
                     trusted_root=req.get("trustedRoots"),
                     now=now,
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     allow_did_resolution=True,
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     expected_resource=req.get("expectedResource"),
                     check_status=req.get("checkStatus", True),
                     status_fetch=lambda url: copy.deepcopy(lists[url]),
                     replay_store=replay_store,
                     max_depth=req.get("maxDepth"),
-                    mldsa44_key_resolver=(lambda d: ml_keys.get(d))
-                    if ml_keys is not None
-                    else None,
+                    mldsa_key_resolver=(lambda d: ml_keys.get(d)) if ml_keys is not None else None,
                     max_replay_window=window,
                     require_pinned_did_key=False,
                 )
-    except verifier.MissingMLDSA44KeyError:
-        return {"error": "missing_mldsa44_key", "fetched": fetched}
+    except verifier.MissingMLDSAKeyError:
+        return {"error": "missing_mldsa_key", "fetched": fetched}
     except (ValueError, TypeError):
         return {"error": "invalid_request", "fetched": fetched}
     return {"valid": outcome.valid, "reason": outcome.reason, "fetched": fetched}
@@ -267,7 +265,11 @@ def _sign_py(inp: Dict[str, Any]) -> Outcome:
     intent = dict(inp.get("intent") or {})
     if inp.get("nanField"):
         intent[inp["nanField"]] = math.nan
-    kw: Dict[str, Any] = {"credential_id": inp.get("credentialId")}
+    # As in the core's issuance request: one Ed25519 proof unless postQuantum.
+    kw: Dict[str, Any] = {
+        "credential_id": inp.get("credentialId"),
+        "post_quantum": bool(inp.get("postQuantum", False)),
+    }
     if "validSeconds" in inp:
         kw["valid_seconds"] = inp["validSeconds"]
     if "validFrom" in inp:
@@ -296,6 +298,8 @@ def _sign_rust(inp: Dict[str, Any]) -> Outcome:
     }
     if inp.get("credentialId"):
         request["credentialId"] = inp["credentialId"]
+    if "postQuantum" in inp:
+        request["postQuantum"] = inp["postQuantum"]
     if "validSeconds" in inp:
         request["validSeconds"] = inp["validSeconds"]
     if "validFrom" in inp:
@@ -317,14 +321,14 @@ def _composite_py(inp: Dict[str, Any]) -> Outcome:
     from vouch.crypto import data_integrity, data_integrity_hybrid
 
     ed = Ed25519PublicKey.from_public_bytes(base64.b64decode(inp["ed25519PublicB64"]))
-    ml = base64.b64decode(inp["mldsa44PublicB64"])
+    ml = base64.b64decode(inp["mldsaPublicB64"])
     checks = [
         lambda: data_integrity.verify_proof(copy.deepcopy(inp["credential"]), ed),
         lambda: data_integrity_hybrid.verify_proof_set(
-            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa44_public_key=ml
+            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa_public_key=ml
         ),
         lambda: data_integrity_hybrid.verify_dual(
-            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa44_public_key=ml
+            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa_public_key=ml
         ),
     ]
     accepted = False

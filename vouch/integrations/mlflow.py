@@ -18,6 +18,7 @@ to sign the model again.
 
 from __future__ import annotations
 
+import functools
 import errno
 import hashlib
 import os
@@ -27,7 +28,7 @@ from typing import IO, Any, Dict, List, Optional, Tuple, Union
 
 from vouch import Signer, Verifier
 from vouch.signer import ParentCredential
-from vouch.verifier import MissingMLDSA44KeyError, VerifyOutcome
+from vouch.verifier import MissingMLDSAKeyError, VerifyOutcome
 
 _RESOURCE_PREFIX = "model:v2:sha256:"
 _RESOURCE_PREFIX_V1 = "model:sha256:"
@@ -381,7 +382,7 @@ def sign_model(
     *,
     name: Optional[str] = None,
     parent_credential: Optional[ParentCredential] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Issue a Vouch Credential binding the model at ``path`` to the signer.
@@ -415,7 +416,7 @@ def sign_model(
     intent = {"action": "register", "target": target, "resource": f"{_RESOURCE_PREFIX}{digest}"}
     # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
-    issue = signer.sign_post_quantum if post_quantum else signer.sign
+    issue = functools.partial(signer.sign, post_quantum=post_quantum)
     return issue(
         intent=intent,
         parent_credential=parent_credential,
@@ -569,8 +570,8 @@ def verify_model(
             # The signer is checked against the caller's anchor next.
             require_pinned_did_key=False,
         )
-    except MissingMLDSA44KeyError:
-        return VerifyOutcome(False, None, "the credential needs an ML-DSA-44 key to verify")
+    except MissingMLDSAKeyError:
+        return VerifyOutcome(False, None, "the credential needs an ML-DSA key to verify")
     ok, passport = outcome
     if not ok:
         return outcome

@@ -25,7 +25,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import data_integrity, multikey
-from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 from vouch.profiles.reputation.grade import evidence_signals
 from vouch.status.list import StatusList
 
@@ -57,7 +57,7 @@ def _raw_pub(key: Ed25519PrivateKey) -> bytes:
 
 KEY1 = _key("vouch-protocol grade vector key-1")
 STRANGER = _key("vouch-protocol grade vector stranger")
-MLDSA_PUB, _MLDSA_PRIV = generate_mldsa44_keypair()
+MLDSA_PUB, _MLDSA_PRIV = generate_mldsa_keypair()
 
 
 def _jwk_vm(fragment: str, key: Ed25519PrivateKey, controller: str = DID) -> dict:

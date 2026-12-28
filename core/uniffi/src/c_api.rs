@@ -4594,9 +4594,12 @@ mod tests {
             ),
         )
         .unwrap();
+        // Signed with the Ed25519 key alone, so the check opts out of the
+        // post-quantum proof.
         let req = serde_json::json!({
             "credential": signed, "issuerLog": create["log"],
             "now": "2026-11-30T00:00:00Z", "trustedRoots": [],
+            "requirePostQuantum": false,
         });
         let out: serde_json::Value =
             serde_json::from_str(&call(vouch_verify_with_did_webvh_log, &req.to_string()).unwrap())
@@ -4676,9 +4679,12 @@ mod tests {
         )
         .unwrap();
         let general = |extra: serde_json::Value| -> serde_json::Value {
+            // Every key here is Ed25519 alone, so the check opts out of the
+            // post-quantum proof.
             let mut r = serde_json::json!({
                 "credential": leaf_cred, "publicKey": b64(&leaf.public_key()),
                 "now": "2026-04-26T10:01:00Z", "clockSkewSeconds": 30,
+                "requirePostQuantum": false,
             });
             for (k, v) in extra.as_object().unwrap() {
                 r[k] = v.clone();
@@ -6675,10 +6681,18 @@ mod decision_abi_tests {
             "ed25519Seed": STANDARD.encode([1u8; 32]),
         });
         let cred = call(vouch_issue_credential, &request.to_string()).unwrap();
-        let decision = serde_json::json!({
+        // The credential carries the Ed25519 proof alone: the default
+        // refuses it, and the opt-out takes it.
+        let mut decision = serde_json::json!({
             "credential": serde_json::from_str::<serde_json::Value>(&cred).unwrap(),
             "now": "2026-05-01T12:01:00Z",
         });
+        let refused: serde_json::Value =
+            serde_json::from_str(&call(vouch_verify_decision, &decision.to_string()).unwrap())
+                .unwrap();
+        assert_eq!(refused["valid"], false);
+        assert_eq!(refused["reason"], "a post-quantum proof is required");
+        decision["requirePostQuantum"] = serde_json::json!(false);
         let out: serde_json::Value =
             serde_json::from_str(&call(vouch_verify_decision, &decision.to_string()).unwrap())
                 .unwrap();
@@ -6855,7 +6869,8 @@ mod wave4_abi_tests {
         let (_, ml) = keys();
         let secret = ml["secret_b64"].as_str().unwrap();
         let public = ml["public_b64"].as_str().unwrap();
-        assert!(ml["multikey"].as_str().unwrap().starts_with('z'));
+        // ML-DSA Multikeys are written in base64url, as in the W3C draft.
+        assert!(ml["multikey"].as_str().unwrap().starts_with('u'));
         let message = STANDARD.encode(b"hello");
         let sig = three(vouch_mldsa_sign, secret, public, &message).unwrap();
         assert_eq!(

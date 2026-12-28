@@ -84,7 +84,9 @@ fn decisions_match_reference() {
 fn artifacts_of_release_4_3_0() {
     let v = vector("compat-4.3.0");
     let cases = v["cases"].as_array().expect("cases");
-    assert_eq!(cases.len(), 48);
+    // 16 requests for each of 3 producers, and 11 of each asked again with
+    // requirePostQuantum false, where 5.0 answers otherwise than 4.4.
+    assert_eq!(cases.len(), 81);
     for case in cases {
         let (name, expect) = (case["name"].as_str().unwrap(), &case["expect"]);
         let got = match decide_json(&case["request"]) {

@@ -868,6 +868,8 @@ def _under_grant(
             valid_seconds=valid_seconds,
             parent_credential=under.parent,
             key_resolver=_policy().trust.keys.get,
+            # A probe that is never handed out: the Ed25519 proof is enough.
+            post_quantum=False,
         )
     except ValueError as exc:
         return 0, f"Error: {exc}{_which_grant(under)}"
@@ -899,7 +901,7 @@ def sign(
     action: str,
     target: str,
     resource: str = "",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
     parent: OptionalJsonText = None,
     amount: Optional[float] = None,
@@ -916,10 +918,11 @@ def sign(
         resource: The specific object, e.g. 'customer:123'. Defaults to target.
             Signed exactly as given, so it can be the JCS text of a tool
             call's arguments.
-        post_quantum: If true, the credential carries a post-quantum proof
-            set: an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, each
-            checkable on its own. The post-quantum key is part of every
-            install.
+        post_quantum: True by default: the credential carries a
+            post-quantum proof set, an eddsa-jcs-2022 proof and an ML-DSA
+            proof (mldsa44-jcs-2024), each checkable on its own, made with
+            the saved post-quantum key. False signs with the Ed25519 key
+            alone; verifiers then need requirePostQuantum false.
         valid_seconds: How long the credential stays valid, in seconds.
             Leave it out for the default of five minutes. At most
             signing.maxValidity (default 3600).
@@ -977,18 +980,19 @@ def sign(
         intent["amount"] = spends
     try:
         if grant is not None:
-            credential = (signer.sign_post_quantum if post_quantum else signer.sign)(
+            credential = signer.sign(
                 intent,
                 valid_seconds=valid_seconds,
                 parent_credential=grant,
                 key_resolver=_policy().trust.keys.get,
+                post_quantum=bool(post_quantum),
             )
         elif post_quantum:
             credential = signer.sign_post_quantum(intent, valid_seconds=valid_seconds)
         elif requested is not None or valid_seconds != getattr(signer, "default_expiry", 300):
             # The caller chose how long this credential lasts, or the limit
             # is shorter than the default.
-            credential = signer.sign(intent=intent, valid_seconds=valid_seconds)
+            credential = signer.sign(intent=intent, valid_seconds=valid_seconds, post_quantum=False)
         else:
             credential = sign_intent(
                 action,
@@ -997,6 +1001,7 @@ def sign(
                 signer=signer,
                 extra=None if spends is None else {"amount": spends},
                 publish=False,
+                post_quantum=False,
             )
         return json.dumps(credential, separators=(",", ":"))
     except Exception as e:
@@ -1287,14 +1292,14 @@ def _against_the_pin(credential: Any, key: Any) -> Optional[str]:
     return REASON_POLICY_KEY_NOT_PINNED
 
 
-def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[Any, Optional[str]]":
+def _held_to_the_pin(credential: Any, key: Any, mldsa: Any = None) -> "tuple[Any, Optional[str]]":
     """``(the credential to check, None)`` for a tool that is given the
-    issuer's ``key`` (and perhaps its ``mldsa44`` one) and checks one proof, or
+    issuer's ``key`` (and perhaps its ``mldsa`` one) and checks one proof, or
     ``(.., why not)`` when the policy pins another key, or asks for a
     post-quantum proof that is not there or does not verify. Once a proof set
     is checked, its Ed25519 proof is left."""
     from vouch.policy import PinnedKey
-    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _coerce_mldsa44_public_key
+    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _coerce_mldsa_public_key
 
     unpinned = _against_the_pin(credential, key)
     if unpinned is not None:
@@ -1302,19 +1307,19 @@ def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[A
     policy = _policy()
     pin = next(iter(_pins_of(*_issuers_of(credential))), None)
     asked = policy.credential.require_post_quantum or policy.credential.require_suites
-    if not asked and (pin is None or not (pin.mldsa44 or pin.slhdsa128)):
+    if not asked and (pin is None or not (pin.mldsa or pin.slhdsa128)):
         return credential, None
-    if mldsa44 and pin is not None and pin.mldsa44:
+    if mldsa and pin is not None and pin.mldsa:
         try:
-            same = _coerce_mldsa44_public_key(mldsa44) == _coerce_mldsa44_public_key(pin.mldsa44)
+            same = _coerce_mldsa_public_key(mldsa) == _coerce_mldsa_public_key(pin.mldsa)
         except (TypeError, ValueError):
             same = False
         if not same:
             return credential, REASON_POLICY_KEY_NOT_PINNED
-    elif mldsa44 and pin is not None:
-        return credential, "the policy pins no ML-DSA-44 key for this issuer"
-    elif mldsa44:
-        pin = PinnedKey(ed25519=key, mldsa44=mldsa44)
+    elif mldsa and pin is not None:
+        return credential, "the policy pins no ML-DSA key for this issuer"
+    elif mldsa:
+        pin = PinnedKey(ed25519=key, mldsa=mldsa)
     refusal = _post_quantum_refusal(credential, pin)
     if refusal is not None or not isinstance(credential.get("proof"), list):
         return credential, refusal
@@ -1366,7 +1371,7 @@ def _key_source() -> Any:
     return _KeySource(
         trusted_keys={did: key.ed25519 for did, key in pins.items()},
         key_resolver=_own_key_resolver(),
-        mldsa44_key_resolver=lambda did: pins[did].mldsa44 if did in pins else None,
+        mldsa_key_resolver=lambda did: pins[did].mldsa if did in pins else None,
         slhdsa128_key_resolver=lambda did: pins[did].slhdsa128 if did in pins else None,
         allow_did_resolution=policy.network.did_resolution,
         fetch_budget_seconds=policy.network.fetch_budget,
@@ -2062,14 +2067,17 @@ def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
     from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.verifier import (
         _coerce_ed25519_public_key,
-        _coerce_mldsa44_public_key,
+        _coerce_mldsa_public_key,
         _coerce_slhdsa128_public_key,
     )
 
     policy = _policy()
     required = set(policy.credential.require_suites or ())
-    if pinned is not None and pinned.mldsa44:
-        required.add(hybrid.CRYPTOSUITE_MLDSA44)
+    if pinned is not None and pinned.mldsa:
+        pinned_ml = _coerce_mldsa_public_key(pinned.mldsa)
+        required.add(
+            hybrid.mldsa_suite_of_public(pinned_ml) if pinned_ml else hybrid.CRYPTOSUITE_MLDSA44
+        )
     if pinned is not None and pinned.slhdsa128:
         required.add(hybrid.CRYPTOSUITE_SLHDSA128)
     proof = credential.get("proof")
@@ -2088,9 +2096,7 @@ def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
         ok = hybrid.verify_proof_set(
             credential,
             ed25519_public_key=_coerce_ed25519_public_key(pinned.ed25519),
-            mldsa44_public_key=_coerce_mldsa44_public_key(pinned.mldsa44)
-            if pinned.mldsa44
-            else None,
+            mldsa_public_key=_coerce_mldsa_public_key(pinned.mldsa) if pinned.mldsa else None,
             slhdsa128_public_key=(
                 _coerce_slhdsa128_public_key(pinned.slhdsa128) if pinned.slhdsa128 else None
             ),
@@ -3659,7 +3665,7 @@ def robot_verify_conformance_attestation(
 def robot_verify_credential(
     credential_json: JsonText,
     ed25519_public_key_jwk: JsonText,
-    mldsa44_public_key: OptionalJsonText = None,
+    mldsa_public_key: OptionalJsonText = None,
     issuer_did: Optional[str] = None,
 ) -> str:
     """Check a robot credential's signature, bound to its issuer, classical or post-quantum.
@@ -3691,7 +3697,7 @@ def robot_verify_credential(
         credential_json: The robot credential as JSON.
         ed25519_public_key_jwk: The issuer's Ed25519 public key as a JWK JSON
             string (or a Multikey).
-        mldsa44_public_key: Optional ML-DSA-44 public key (multikey string)
+        mldsa_public_key: Optional ML-DSA-44 public key (multikey string)
             for a post-quantum proof set.
         issuer_did: The DID the key belongs to. Required for a non-did:key
             issuer.
@@ -3710,14 +3716,14 @@ def robot_verify_credential(
     if not isinstance(credential, dict):
         return "INVALID: the credential must be a JSON object."
 
-    signed, refusal = _held_to_the_pin(credential, ed25519_public_key_jwk, mldsa44_public_key)
+    signed, refusal = _held_to_the_pin(credential, ed25519_public_key_jwk, mldsa_public_key)
     if refusal is not None:
         return f"INVALID: {refusal}."
     keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
     try:
         # A set that was checked above is not checked again.
-        given = mldsa44_public_key if signed is credential else None
-        ok = verify_robot_credential(signed, keys, mldsa44_public_key=given)
+        given = mldsa_public_key if signed is credential else None
+        ok = verify_robot_credential(signed, keys, mldsa_public_key=given)
     except Exception as e:
         return f"Error verifying credential: {e}"
 

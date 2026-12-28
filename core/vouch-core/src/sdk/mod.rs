@@ -11,14 +11,25 @@
 //! An agent signs what it is about to do, and a server asks its guard before
 //! it does it:
 //!
+//! An identity signs with an Ed25519 key and an ML-DSA key. A did:key names
+//! only the Ed25519 key, so the guard's policy pins the ML-DSA key beside it:
+//!
 //! ```
+//! use serde_json::json;
+//! use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
 //! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 //! let agent = AgentIdentity::create()?;
+//! let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+//! let keys = json!({agent.did(): {
+//!     "ed25519": encode_ed25519_public(&agent.public_key())?,
+//!     "mldsa": encode_mldsa_public(&mldsa)?,
+//! }});
+//! let policy = json!({"version": 1, "target": "crm", "trust": {"roots": [agent.did()], "keys": keys}});
 //! let gate = Guard::new(
-//!     Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")?,
+//!     Rules::from_json(&policy.to_string())?.allow("read_customer", "customers/**")?,
 //! )?;
 //!
 //! let credential = agent.sign("read_customer", "crm", "customers/7")?;

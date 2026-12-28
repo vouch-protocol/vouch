@@ -56,8 +56,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--slh-dsa": (
             "Use it with --add-post-quantum-key when you want a third, hash-based signature next "
-            "to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three "
+            "to the ML-DSA one. Credentials signed with post-quantum proofs then carry three "
             "proofs and are about 10 KB larger; ordinary signing is unchanged."
+        ),
+        "--post-quantum-suite SUITE": (
+            "Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep "
+            "the default, ML-DSA-44, which is smaller and faster to check."
         ),
         "--did DID": (
             "Use it when you have saved more than one identity and need to say which one: to add "
@@ -85,10 +89,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and need the DID document for one of "
             "them. Without it the command uses VOUCH_DID, or the only saved identity."
         ),
-        "--post-quantum": (
-            "Use it when you sign with both a classical and a post-quantum proof, for example a "
-            "sidecar whose policy sets signing.hybrid. Verifiers then require both proofs on "
-            "everything this DID signs, so list the key only when you really sign with it."
+        "--post-quantum, --no-post-quantum": (
+            "The key is listed by default, and verifiers then require both proofs on everything "
+            "this DID signs. Use --no-post-quantum only for a DID that signs with Ed25519 alone, "
+            "such as one whose key sits in a cloud key service."
         ),
         "--out FILE": (
             "Use it when you are about to upload the file: write did.json here, then put it at "
@@ -134,6 +138,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--no-parent": (
             "Use it when VOUCH_GRANT is set and this one signature is not under that grant, such "
             "as a statement you make for yourself."
+        ),
+        "--post-quantum, --no-post-quantum": (
+            "Every credential carries both proofs by default. Use --no-post-quantum only when the "
+            "key you sign with has no post-quantum key, and the verifier sets requirePostQuantum "
+            "to false."
         ),
     },
     "delegate": {
@@ -186,6 +195,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--out FILE": (
             "Use it when you hand the grant over as a file, to a sub-agent's container or a "
             "teammate. Without it the grant is printed."
+        ),
+        "--post-quantum, --no-post-quantum": (
+            "Every grant carries both proofs by default. Use --no-post-quantum only when your key "
+            "has no post-quantum key, and whoever checks the grant sets requirePostQuantum to "
+            "false."
         ),
         "--key KEY": _KEY_FORMS,
         "--did DID": (
@@ -275,7 +289,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--key DID=KEY": (
             "Use it to give the key of any signer you want counted: a grant from anyone other "
             "than the agent, a vitals service's live passes, or a signer that is not a did:key. Give "
-            "DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one"
+            "DID=KEY. DID=mldsa:MULTIKEY adds its post-quantum key, and its records without one"
             " then fail."
         ),
         "--log-key KEY": (
@@ -1045,9 +1059,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to see what the wizard would do before it writes anything. Nothing is written"
             " to disk."
         ),
-        "--post-quantum": (
-            "Use it when you want to sign with both proofs from the start. did.json lists the "
-            "post-quantum key and vouch-policy.json sets signing.hybrid."
+        "--post-quantum, --no-post-quantum": (
+            "Both proofs are the default: did.json lists the post-quantum key and the sidecar "
+            "signs with both. Use --no-post-quantum only when every verifier you serve still "
+            "checks Ed25519 alone."
         ),
     },
 }

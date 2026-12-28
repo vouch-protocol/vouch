@@ -122,8 +122,7 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
     env = _env(home)
 
     argv = [*vouch_command, "onboard", "--quick", "--out-dir", str(out)]
-    if post_quantum:
-        argv.append("--post-quantum")
+    argv.append("--post-quantum" if post_quantum else "--no-post-quantum")
     wizard = subprocess.run(
         argv,
         cwd=out,

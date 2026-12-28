@@ -1012,7 +1012,7 @@ def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
     hybrid = Signer(
         private_key=keys.private_key_jwk,
         did=keys.did,
-        mldsa44_provider=lambda: (b"\0" * 1312, b"\0" * 2560),
+        mldsa_provider=lambda: (b"\0" * 1312, b"\0" * 2560),
     )
     grant = gv.issue_task_grant(
         w.gov, w.standing, worker_did=hybrid.did, tools=RULES, target=TARGET
@@ -1038,6 +1038,7 @@ def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
     assert signed["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
+@pytest.mark.post_quantum_default
 def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_quantum(w):
     """An AgentIdentity's identity holds post-quantum keys: ML-DSA-44, and maybe
     SLH-DSA too. The governor takes its signer every time, and each governed
@@ -1048,9 +1049,9 @@ def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_qu
     from vouch.keys import new_post_quantum_key, new_slhdsa128_key
     from vouch.profiles.governor._common import ed25519_key
 
-    keys = generate_identity()
+    keys = generate_identity(post_quantum=False)
     keys.additional_keys.append(new_post_quantum_key())
-    both = generate_identity()
+    both = generate_identity(post_quantum=False)
     both.additional_keys += [new_post_quantum_key(), new_slhdsa128_key()]
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
@@ -1059,7 +1060,7 @@ def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_qu
         AgentIdentity.from_keypair(keys),
         AgentIdentity.from_keypair(both),
     ):
-        assert agent.signer.has_saved_mldsa44_key()
+        assert agent.signer.has_saved_mldsa_key()
         grant = gv.issue_task_grant(
             w.gov, w.standing, worker_did=agent.did, tools=RULES, target=TARGET
         )

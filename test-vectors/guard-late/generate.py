@@ -461,7 +461,7 @@ def workspace(out: Cases) -> None:
     vectors = json.loads(
         (kit.VECTORS / "require-suites" / "vector.json").read_text(encoding="utf-8")
     )
-    keys = {"ed25519": vectors["publicKey"], "mldsa44": vectors["mldsa44PublicKey"]}
+    keys = {"ed25519": vectors["publicKey"], "mldsa": vectors["mldsaPublicKey"]}
     users = {"action": "read", "resource": "https://api.example.com/v1/users", "peerSpiffeId": HOME}
     any_place = [{"did": "*", "allow": [{"id": "all", "action": "read", "resource": "**"}]}]
 

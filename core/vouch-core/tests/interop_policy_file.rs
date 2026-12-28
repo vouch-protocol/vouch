@@ -139,7 +139,7 @@ fn the_smallest_policy_gets_every_default() {
         },
         "credential": {
             "maxLifetime": "1h", "maxPresentationLifetime": "30d", "clockSkew": "30s",
-            "requirePostQuantum": false, "maxBytes": 262144,
+            "requirePostQuantum": true, "maxBytes": 262144,
         },
         "checks": {"revocation": true, "chain": "auto", "requireResource": true},
         "freshness": {
@@ -158,7 +158,7 @@ fn the_smallest_policy_gets_every_default() {
         },
         "heartbeat": {"vitals": [], "quorum": 1, "client": {"interval": "1m"}},
         "signing": {
-            "defaultValidity": "5m", "maxValidity": "1h", "hybrid": false,
+            "defaultValidity": "5m", "maxValidity": "1h", "hybrid": true,
             "consent": "never", "allowAnyAction": false, "allowGrants": false,
         },
         "robotics": {"maxInputBytes": 67108864, "maxItems": 1000000},
@@ -286,14 +286,24 @@ fn a_weak_key_and_a_key_of_the_wrong_kind_are_refused() {
         }
     }
     let good = "z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyx";
+    // The same Ed25519 Multikey written in base64url, as a post-quantum key is.
+    let good_u = format!(
+        "u{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(bs58::decode(&good[1..]).into_vec().unwrap())
+    );
+    const Z_REFUSED: &str = "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft";
     for (kind, value, want) in [
         ("ed25519", json!(slh), "is not an Ed25519 Multikey"),
         ("ed25519", json!(null), "is not an Ed25519 Multikey"),
-        ("mldsa", json!(good), "is not an ML-DSA-44 Multikey"),
-        ("mldsa", json!("z"), "is not an ML-DSA-44 Multikey"),
+        // A post-quantum key in base58btc is refused for that alone.
+        ("mldsa", json!(good), Z_REFUSED),
+        ("mldsa", json!("z"), Z_REFUSED),
+        ("mldsa", json!(good_u), "is not an ML-DSA Multikey"),
+        ("slhdsa128", json!(good), Z_REFUSED),
         (
             "slhdsa128",
-            json!(good),
+            json!(good_u),
             "is not an SLH-DSA-SHA2-128s Multikey",
         ),
         (

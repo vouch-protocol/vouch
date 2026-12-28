@@ -266,7 +266,7 @@ def _b58_decode(value: str) -> Optional[bytes]:
         return None
 
 
-def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
+def _mldsa_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
     """None when `vm` does not present an ML-DSA-44 key at all, otherwise
     (well_formed, detail)."""
     from vouch.crypto.multikey import MLDSA44_PUB_PREFIX
@@ -298,7 +298,7 @@ def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
     assertion = _assertion_ids(doc, did)
     problems: List[str] = []
     for vm_id, vm in _methods(doc, did).items():
-        claim = _mldsa44_claim(vm)
+        claim = _mldsa_claim(vm)
         if claim is None:
             continue
         well_formed, detail = claim

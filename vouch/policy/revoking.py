@@ -109,7 +109,7 @@ class RevokeResult:
 
 
 #: What gives, for a grant, lookups of keys by DID, by suite (``ed25519``,
-#: ``mldsa44``, ``slhdsa128``; a lookup may be None).
+#: ``mldsa``, ``slhdsa128``; a lookup may be None).
 SavedKeys = Callable[[Dict[str, Any]], Mapping[str, Any]]
 
 
@@ -535,6 +535,12 @@ def signed_problem(
     except (TypeError, ValueError):
         return "it has no start date"
     pins = {} if policy is None else policy.trust.keys
+    # The grant is checked as the policy's guard checks it: a policy that
+    # takes a classical proof alone takes it here too. With no policy, the
+    # verifier's default holds.
+    options: Dict[str, Any] = {}
+    if policy is not None:
+        options["require_post_quantum"] = policy.credential.require_post_quantum
     saved = {} if saved_keys is None else saved_keys(grant)
 
     def finder(suite: str) -> Callable[[str], Any]:
@@ -552,11 +558,12 @@ def signed_problem(
         check_status=False,
         allow_did_resolution=True,
         key_resolver=finder("ed25519"),
-        mldsa44_key_resolver=finder("mldsa44"),
+        mldsa_key_resolver=finder("mldsa"),
         slhdsa128_key_resolver=finder("slhdsa128"),
         require_pinned_did_key=False,
         replay_store=False,
         now=moment,
+        **options,
     )
     return None if outcome.valid else str(outcome.reason)
 
