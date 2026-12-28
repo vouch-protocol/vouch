@@ -9,6 +9,11 @@ Run from the repository root:
 
     PYTHONPATH=. python test-vectors/gemini-robotics/generate.py          # write it
     PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
+    PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --declarations
+
+--declarations writes only declarations.json: the Gemini function
+declarations Google's Gen AI SDK makes for the vector's tools, which every
+SDK's guard must give for the same tools. It needs google-genai.
 
 Writing makes new grants (they are signed now and hold for 20 years), so
 the file changes each time. --check plays the saved file against the
@@ -49,6 +54,7 @@ from vouch.status.list import StatusList
 
 HERE = Path(__file__).resolve().parent
 VECTOR = HERE / "vector.json"
+DECLARATIONS = HERE / "declarations.json"
 TWENTY_YEARS = 20 * 365 * 24 * 3600
 AREA = {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
@@ -666,6 +672,29 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def declarations() -> List[Dict[str, Any]]:
+    """The function declarations the Python guard gives for the vector's tools."""
+    parties = {"operator": Party(1), "robot": Party(2)}
+    grant = issue_robot_grant(
+        parties["operator"].signer,
+        robot=parties["robot"].did,
+        tools=GRANTED,
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=3600,
+    )
+    rt = guard_robot_tools(
+        [make_tool(spec, []) for spec in TOOLS],
+        robot=parties["robot"].signer,
+        grant=grant,
+        trust={parties["operator"].did: parties["operator"].public_jwk},
+        where=lambda: [0.5, 0.5, 0.5],
+        approve=lambda request: None,
+        approvers={parties["operator"].did: parties["operator"].public_jwk},
+    )
+    return [d.model_dump(mode="json", exclude_none=True) for d in rt.declarations()]
+
+
 def build() -> Dict[str, Any]:
     parties = {"operator": Party(1), "robot": Party(2), "person": Party(3), "stranger": Party(4)}
     vector = {
@@ -707,6 +736,10 @@ def build() -> Dict[str, Any]:
 
 
 def main() -> None:
+    if "--declarations" in sys.argv:
+        DECLARATIONS.write_text(json.dumps(declarations(), indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {DECLARATIONS}")
+        return
     if "--check" in sys.argv:
         vector = json.loads(VECTOR.read_text(encoding="utf-8"))
         bad = 0
@@ -716,9 +749,12 @@ def main() -> None:
             if got != want:
                 bad += 1
                 print(f"differs: {case['name']}\n  want {want}\n  got  {got}")
+        if json.loads(DECLARATIONS.read_text(encoding="utf-8")) != declarations():
+            bad += 1
+            print("differs: the function declarations")
         if bad:
             sys.exit(1)
-        print(f"{len(vector['cases'])} cases play the same")
+        print(f"{len(vector['cases'])} cases play the same, and the declarations match")
         return
     VECTOR.write_text(json.dumps(build(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {VECTOR}")

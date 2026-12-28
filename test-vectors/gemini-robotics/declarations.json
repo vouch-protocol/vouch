@@ -1,0 +1,131 @@
+[
+ {
+  "name": "move_arm",
+  "parameters": {
+   "properties": {
+    "x": {
+     "type": "NUMBER"
+    },
+    "y": {
+     "type": "NUMBER"
+    },
+    "z": {
+     "type": "NUMBER"
+    },
+    "speed_mps": {
+     "type": "NUMBER"
+    }
+   },
+   "required": [
+    "x",
+    "y",
+    "z",
+    "speed_mps"
+   ],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "grip",
+  "parameters": {
+   "properties": {
+    "force_n": {
+     "type": "NUMBER"
+    }
+   },
+   "required": [
+    "force_n"
+   ],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "open_gripper",
+  "parameters": {
+   "properties": {
+    "wide": {
+     "default": true,
+     "type": "BOOLEAN"
+    },
+    "tries": {
+     "default": 1,
+     "type": "INTEGER"
+    }
+   },
+   "required": [],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "navigate",
+  "parameters": {
+   "properties": {
+    "x": {
+     "type": "NUMBER"
+    },
+    "y": {
+     "type": "NUMBER"
+    },
+    "z": {
+     "type": "NUMBER"
+    }
+   },
+   "required": [
+    "x",
+    "y",
+    "z"
+   ],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "pick_at",
+  "parameters": {
+   "properties": {
+    "point": {
+     "type": "ARRAY"
+    },
+    "label": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "point",
+    "label"
+   ],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "run_instruction",
+  "parameters": {
+   "properties": {
+    "instruction": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "instruction"
+   ],
+   "type": "OBJECT"
+  }
+ },
+ {
+  "name": "drive",
+  "parameters": {
+   "properties": {
+    "vx": {
+     "type": "NUMBER"
+    },
+    "vy": {
+     "type": "NUMBER"
+    }
+   },
+   "required": [
+    "vx",
+    "vy"
+   ],
+   "type": "OBJECT"
+  }
+ }
+]

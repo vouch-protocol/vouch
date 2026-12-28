@@ -230,9 +230,15 @@ fn multikey_ed25519(s: &str) -> Option<Vec<u8>> {
 }
 
 /// The 32 raw bytes of an Ed25519 public key: a Multikey (`z...`), base64 or
-/// base64url text of the 32 bytes, or a JWK object.
+/// base64url text of the 32 bytes, or a JWK (an object, or its JSON text).
 fn raw_key(v: &Value) -> Option<Vec<u8>> {
     let raw = match v {
+        Value::String(s) if s.trim_start().starts_with('{') => {
+            return match serde_json::from_str::<Value>(s) {
+                Ok(jwk @ Value::Object(_)) => raw_key(&jwk),
+                _ => None,
+            };
+        }
         // A Multikey starts with z, and so does one base64url key in 64: a
         // text that is no Ed25519 Multikey is read as base64.
         Value::String(s) if s.starts_with('z') && s.len() > 40 && multikey_ed25519(s).is_some() => {
@@ -299,15 +305,18 @@ fn keys_for(keys: &Map<String, Value>, credentials: &[&Value]) -> Value {
 }
 
 /// Run a robotics facade where any refusal is a plain "no": None.
-fn facade(name: &str, request: Value, now: &str) -> Option<Value> {
+fn facade(name: &str, mut request: Value, now: &str) -> Option<Value> {
     let text = Zeroizing::new(request.to_string());
+    crate::jcs::wipe_strings(&mut request);
     let answer = crate::robotics_call::call(name, &text, now).ok()?;
     serde_json::from_str(&answer).ok()
 }
 
 /// Run a robotics facade that builds: its error is the caller's error.
-fn build(name: &str, request: Value, now: &str) -> Result<Value> {
+/// The request may hold a seed: its strings are wiped once it is text.
+fn build(name: &str, mut request: Value, now: &str) -> Result<Value> {
     let text = Zeroizing::new(request.to_string());
+    crate::jcs::wipe_strings(&mut request);
     let answer = crate::robotics_call::call(name, &text, now)?;
     serde_json::from_str(&answer).map_err(|e| bad(format!("json: {e}")))
 }
@@ -627,6 +636,41 @@ fn tool_spec(t: &Value) -> Result<Value> {
     }))
 }
 
+/// The Gemini function declaration for a tool, the same as Google's Gen AI
+/// SDK writes for the Python function: `{"name", "description"?,
+/// "parameters": {"type": "OBJECT", "properties": {name: {"type",
+/// "default"?}}, "required"}}`. A kind it does not know gets no type, and a
+/// default of null counts as none, as the Gen AI SDK writes them.
+fn declaration(spec: &Value, description: Option<&str>) -> Value {
+    let empty = Map::new();
+    let params = spec["parameters"].as_object().unwrap_or(&empty);
+    let defaults = spec["defaults"].as_object().unwrap_or(&empty);
+    let mut properties = Map::new();
+    let mut required: Vec<Value> = Vec::new();
+    for (name, kind) in params {
+        let mut p = Map::new();
+        let kind = kind.as_str().unwrap_or_default();
+        if ["number", "integer", "boolean", "string", "array", "object"].contains(&kind) {
+            p.insert("type".into(), kind.to_uppercase().into());
+        }
+        match defaults.get(name).filter(|d| !d.is_null()) {
+            Some(d) => {
+                p.insert("default".into(), d.clone());
+            }
+            None => required.push(name.clone().into()),
+        }
+        properties.insert(name.clone(), Value::Object(p));
+    }
+    let mut out = json!({
+        "name": spec["name"],
+        "parameters": {"type": "OBJECT", "properties": properties, "required": required},
+    });
+    if let Some(d) = description {
+        out["description"] = d.into();
+    }
+    out
+}
+
 /// The grant's two credentials, or an error saying what a grant is.
 fn grant_parts(grant: &Value) -> Result<(&Value, &Value)> {
     let g = obj(grant)
@@ -703,8 +747,10 @@ fn robot_public(seed: &[u8]) -> Result<Vec<u8>> {
 
 /// `start` `{robot: {did}, grant, trust, tools, where, approve, approvers,
 /// threshold, approvalTimeoutSeconds, stops, stopAuthorities, fleet,
-/// repeatWindowSeconds}` to `{"tools", "resource", "grantDigest",
-/// "statusUrls"}`, or an error that says what to fix. Run once, when the
+/// repeatWindowSeconds}` to `{"tools", "declarations", "resource",
+/// "grantDigest", "statusUrls"}`, or an error that says what to fix.
+/// `declarations` are the tools' Gemini function declarations; a tool may
+/// carry a `description` for its declaration. Run once, when the
 /// guard is made. `where`, `approve` and `stops` say whether the host was
 /// given those functions.
 fn start(request: &Value) -> Result<Value> {
@@ -727,6 +773,7 @@ fn start(request: &Value) -> Result<Value> {
         .and_then(Value::as_array)
         .ok_or_else(|| bad("tools must be a list of the robot's tools"))?;
     let mut specs: Vec<Value> = Vec::new();
+    let mut declarations: Vec<Value> = Vec::new();
     for t in tools {
         let spec = tool_spec(t)?;
         let name = spec["name"].as_str().unwrap_or_default();
@@ -735,6 +782,12 @@ fn start(request: &Value) -> Result<Value> {
                 "tool names must be unique and present, got {name:?}"
             )));
         }
+        let description = match t.get("description") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(d)) => Some(d.as_str()),
+            Some(_) => return Err(bad(format!("{name}: description must be text"))),
+        };
+        declarations.push(declaration(&spec, description));
         specs.push(spec);
     }
     let threshold = match given(o, "threshold") {
@@ -829,6 +882,7 @@ fn start(request: &Value) -> Result<Value> {
     let resource = intent_of(tool_grant).and_then(|i| text(i.get("resource")));
     Ok(json!({
         "tools": specs,
+        "declarations": declarations,
         "resource": resource,
         "grantDigest": sha256_jcs(tool_grant),
         "statusUrls": urls,
@@ -1463,7 +1517,18 @@ fn check(request: &Value) -> Result<Value> {
     // 2. The tool is in the signed grant, which holds now and is not revoked.
     let signed = match given(o, "signed") {
         Some(s) => {
-            if !signed_call_holds(s, robot, &robot_key, &trust, &now) {
+            // A call checked again must be the call that was signed: the
+            // same tool, the same arguments and the same call id.
+            let intent = s
+                .get("credentialSubject")
+                .and_then(|c| c.get("intent"))
+                .and_then(Value::as_object);
+            let bound = intent.is_some_and(|i| {
+                text(i.get("action")) == Some(name)
+                    && text(i.get("argumentsSha256")) == Some(sha256_jcs(&args).as_str())
+                    && text(i.get("callId")) == Some(cid.as_str())
+            });
+            if !bound || !signed_call_holds(s, robot, &robot_key, &trust, &now) {
                 return Ok(no("grant_not_verified"));
             }
             s.clone()
@@ -1639,8 +1704,9 @@ fn approval_request(request: &Value) -> Result<Value> {
 /// `approval` `{robot: {did}, actionId, tool, callId, arguments, answer
 /// (what the approve function returned; null for none, a failure or the
 /// end of the wait), used (whether this action id was already used),
-/// approvers, threshold, nowMs}` to `{"ok": true, "approvers"}` (mark the
-/// action id used) or `{"ok": false, "decision"}`.
+/// approvers, threshold, expires (from approvalRequest), nowMs}` to `{"ok":
+/// true, "approvers"}` (mark the action id used) or `{"ok": false,
+/// "decision"}`. An answer after `expires` is refused as no approval.
 fn approval(request: &Value) -> Result<Value> {
     let o = req_obj(request)?;
     let robot = robot_did(o)?;
@@ -1649,6 +1715,12 @@ fn approval(request: &Value) -> Result<Value> {
     let cid = text(o.get("callId")).unwrap_or("");
     let args = o.get("arguments").cloned().unwrap_or(Value::Null);
     let no = |code: &str| json!({"ok": false, "decision": Decision::refused(tool, cid, code, "", &args).json()});
+    let ms = now_ms(o)?;
+    let expires = crate::time::parse_protocol_time_ns(text_member(o, "expires")?)
+        .map_err(|_| bad("expires must be the time the wait ends"))?;
+    if i128::from(ms) * 1_000_000 > expires {
+        return Ok(no("no_approval"));
+    }
     let approvals = match o.get("answer") {
         Some(a @ Value::Object(_)) => vec![a.clone()],
         Some(Value::Array(a)) if !a.is_empty() => a.clone(),
@@ -1672,7 +1744,7 @@ fn approval(request: &Value) -> Result<Value> {
             "approverSet": set,
             "maxApprovalSeconds": MAX_APPROVAL_SECONDS,
         }}),
-        &iso_ms(now_ms(o)?),
+        &iso_ms(ms),
     );
     match answer {
         Some(a) if a["authorized"] == true => {
@@ -1911,11 +1983,14 @@ fn signed_record(request: &Value) -> Result<Value> {
     let seed = robot_seed(o)?;
     let text_ = text_member(o, "text")?;
     let ms = now_ms(o)?;
-    let mut answer = crate::accountability_json::rules_json(&json!({
+    let mut export_request = json!({
         "fn": "signedExport",
         "text": text_,
         "signer": {"did": robot, "created": iso_seconds(ms), "seed": STANDARD.encode(&*seed)},
-    }))?;
+    });
+    let answer = crate::accountability_json::rules_json(&export_request);
+    crate::jcs::wipe_strings(&mut export_request);
+    let mut answer = answer?;
     let export = serde_json::from_str::<Value>(answer["document"].as_str().unwrap_or_default())
         .map_err(|e| bad(format!("json: {e}")))?;
     answer["export"] = export;
@@ -1987,6 +2062,10 @@ fn motor_check(request: &Value) -> Result<Value> {
         }
         (Some(own), _) => own.to_vec(),
         (None, Some(given)) => given,
+        // A did:key that does not decode is a bad order, not a missing key.
+        (None, None) if robot.starts_with("did:key:") => {
+            return Ok(no("order_not_verified", ""));
+        }
         (None, None) => return Ok(no("robot_key_needed", "")),
     };
     if !signed_call_holds(order, robot, &robot_key, &trust, &now) {

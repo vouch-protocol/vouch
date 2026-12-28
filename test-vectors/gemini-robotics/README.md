@@ -15,6 +15,11 @@ PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
 Writing signs new grants (they hold for 20 years), so the file changes each
 time it is written. `--check` plays the saved file.
 
+`declarations.json` holds the Gemini function declarations Google's Gen AI
+SDK makes for the vector's tools. Every guard gives these same declarations
+for the same tools. Write it on its own with `--declarations` (it needs
+google-genai); `--check` checks it too.
+
 The parties are fixed Ed25519 seeds. Each tool answers `<name> ran` when it
 runs. A step's `approval` says what the approval function returns:
 
