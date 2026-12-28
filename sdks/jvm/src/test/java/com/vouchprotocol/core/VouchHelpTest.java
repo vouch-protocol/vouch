@@ -126,9 +126,11 @@ class VouchHelpTest {
     }
 
     @Test
-    void errorWithoutHelpHasNullHelp() {
+    void errorWithoutItsOwnHelpGetsTheGeneralLine() {
         Vouch.VouchException e = new Vouch.VouchException("something nobody planned for");
         assertEquals("something nobody planned for", e.getMessage());
-        assertNull(e.help());
+        assertNotNull(e.help());
+        assertEquals(Vouch.helpFor("the call was refused", null), e.help());
+        assertNull(e.code());
     }
 }

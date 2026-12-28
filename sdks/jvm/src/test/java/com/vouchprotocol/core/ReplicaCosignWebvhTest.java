@@ -85,11 +85,6 @@ class ReplicaCosignWebvhTest {
         return (List<Object>) value;
     }
 
-    private static String words(String error) {
-        int at = error.indexOf(": ");
-        return at < 0 ? error : error.substring(at + 2);
-    }
-
     private static byte[] seed(long n) {
         byte[] seed = new byte[32];
         for (int i = 0; i < 8; i++) seed[31 - i] = (byte) (n >> (8 * i));
@@ -131,7 +126,7 @@ class ReplicaCosignWebvhTest {
                 String request = GuardNative.write(c.get("request"));
                 if (expect.get("error") != null) {
                     Vouch.VouchException e = assertThrows(Vouch.VouchException.class, () -> identityRules(request));
-                    assertEquals(expect.get("error"), words(e.getMessage()), (String) c.get("name"));
+                    assertEquals(expect.get("error"), e.getMessage(), (String) c.get("name"));
                 } else {
                     Map<String, Object> credential = map(editable(identityRules(request)).get("credential"));
                     assertTrue(((String) credential.get("id")).startsWith("urn:uuid:"));
@@ -238,7 +233,7 @@ class ReplicaCosignWebvhTest {
             Object error = map(c.get("expect")).get("error");
             if (error != null) {
                 Vouch.VouchException e = assertThrows(Vouch.VouchException.class, () -> Vouch.authorityStateRules(request));
-                assertEquals(error, words(e.getMessage()));
+                assertEquals(error, e.getMessage());
             } else {
                 assertEquals(c.get("expect"), JsonReader.objectStrict(Vouch.authorityStateRules(request)), (String) c.get("name"));
             }

@@ -38,13 +38,11 @@ private func coreMessage(_ error: Error) -> String {
     return String(describing: error)
 }
 
-/// A core refusal without its "json error: " or "crypto error: " prefix.
+/// A core refusal without its "crypto error: " prefix.
 private func words(_ error: Error) -> String {
     let message = coreMessage(error)
-    for prefix in ["json error: ", "crypto error: "] where message.hasPrefix(prefix) {
-        return String(message.dropFirst(prefix.count))
-    }
-    return message
+    let prefix = "crypto error: "
+    return message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : message
 }
 
 private extension Json {

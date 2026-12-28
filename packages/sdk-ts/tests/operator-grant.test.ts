@@ -233,13 +233,20 @@ describe.each([
     const other = await AgentIdentity.create(undefined, { persist: false });
     expect((await call(wrap, 'read', { signer: other })).ran).toBe(1);
     expect(warned.join()).toContain('is for a DID with unusual characters');
-    expect(`${refused}${warned.join()}`).not.toContain('RED');
+    // The signers' own DIDs and the grant's path are shown, and a random
+    // did:key or folder name can hold the letters RED. Only the grant's own
+    // text must never come back.
+    const fromGrant = (text: string): string =>
+      [me.did, other.did, file].reduce((left, shown) => left.split(shown).join(''), text);
+    expect(fromGrant(`${refused}${warned.join()}`)).not.toContain('RED');
+    expect(`${refused}${warned.join()}`).not.toContain('\u001b');
     // This agent's own DID with something behind it is another name.
     strange.credentialSubject.intent.delegatee = `${me.did}#\n\u001b[31mRED`;
     fs.writeFileSync(file, JSON.stringify(strange));
     const again = await call(wrap, 'read');
     expect(again.refused).toContain('is for a DID with unusual characters');
-    expect(`${again.refused}${warned.join()}`).not.toContain('RED');
+    expect(fromGrant(`${again.refused}${warned.join()}`)).not.toContain('RED');
+    expect(`${again.refused}${warned.join()}`).not.toContain('\u001b');
   });
 
   it('says what to write when a tool does not name its resource', async () => {

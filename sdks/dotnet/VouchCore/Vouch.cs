@@ -10,11 +10,13 @@ public sealed class VouchException : Exception
 {
     public VouchException(string message) : base(message)
     {
-        Help = Vouch.HelpFor(message);
+        // A message with no row of its own still gets a next step. One holding a
+        // zero character gets none, as in every other language.
+        Help = Vouch.HelpFor(message) ?? (message.Contains('\0') ? null : Vouch.HelpFor("the call was refused"));
         Code = Vouch.CodeFor(message);
     }
 
-    /// <summary>What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.</summary>
+    /// <summary>What to do next, in one or two plain sentences. A message with no help of its own gets a general line. Fixed text from the core's table. It never repeats what the caller sent.</summary>
     public string? Help { get; }
 
     /// <summary>One fixed word when a chain of grants was refused or a credential was already used, such as <c>scope_exceeds_parent</c>, or null when there is none. It is spelled the same in every language.</summary>

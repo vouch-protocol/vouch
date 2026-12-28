@@ -93,7 +93,7 @@ fn set_err(err_out: *mut *mut c_char, msg: String) {
     if !err_out.is_null() {
         // A NUL inside the text would cut it short in C, so it is replaced;
         // the error pointer is never left NULL for a failed call.
-        let text = msg.replace('\0', "\u{fffd}");
+        let text = crate::error_words(msg).replace('\0', "\u{fffd}");
         let out = CString::new(text)
             .or_else(|_| CString::new("error"))
             .map(|c| c.into_raw())
@@ -6243,8 +6243,8 @@ pub extern "C" fn vouch_status_list_rules(
 /// "mldsaPublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
 /// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
 /// base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
-/// or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
-/// each with the reference's text. A request may carry an ML-DSA-44 secret
+/// or signature the strict Ed25519 rules refuse, and the words alone
+/// otherwise, each with the reference's text. A request may carry an ML-DSA-44 secret
 /// key: the core wipes its copy.
 #[no_mangle]
 pub extern "C" fn vouch_proof_rules(

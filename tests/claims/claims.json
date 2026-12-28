@@ -29,6 +29,15 @@
       ]
     },
     {
+      "id": "cl-624-motion-and-safety-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**A badly formed motion digest or safety summary is refused in plain words,** without `json error: ` in front.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::a_digest_or_summary_refusal_is_its_words_alone",
+        "go-sidecar/robotics::TestRefusalsArePlainWords"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-with-no-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A budget says who issued it.** A budget with no issuer is refused with `budget_issuer_missing`.",
@@ -553,6 +562,16 @@
       ]
     },
     {
+      "id": "cl-624-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
+      "tests": [
+        "core/uniffi/src/lib.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
       "id": "cl-pq-two-signatures-by-default",
       "source": "CHANGELOG.md",
       "text": "**Signing with two signatures is now the default, and verifiers expect both.** If someone strips the post-quantum signature off, the credential is refused.",
@@ -588,6 +607,14 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "cl-624-the-star-refusal-has-help",
+      "source": "CHANGELOG.md",
+      "text": "**The help guide explains the `*` refusal** and what to grant instead.",
+      "tests": [
+        "tests/test_refusal_help.py::test_every_reason_case_gets_its_help"
       ]
     },
     {

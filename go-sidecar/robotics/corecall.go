@@ -61,7 +61,7 @@ func rcallLimited(name string, req map[string]any, limits *Limits) ([]byte, erro
 	if err != nil {
 		var ce *core.Error
 		if errors.As(err, &ce) {
-			return nil, errors.New(strings.TrimPrefix(ce.Msg, "json error: "))
+			return nil, errors.New(ce.Msg)
 		}
 		return nil, err
 	}

@@ -123,10 +123,12 @@ public class VouchHelpTests
     }
 
     [Fact]
-    public void ErrorWithoutHelpHasNullHelp()
+    public void ErrorWithoutItsOwnHelpGetsTheGeneralLine()
     {
         var e = new VouchException("something nobody planned for");
         Assert.Equal("something nobody planned for", e.Message);
-        Assert.Null(e.Help);
+        Assert.Equal(Vouch.HelpFor("the call was refused"), e.Help);
+        Assert.NotNull(e.Help);
+        Assert.Null(e.Code);
     }
 }
