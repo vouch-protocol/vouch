@@ -166,6 +166,10 @@ mod job_approval;
 #[cfg(feature = "revoked-file")]
 mod job_store;
 #[cfg(feature = "std")]
+mod job_suggest;
+#[cfg(feature = "std")]
+mod job_text;
+#[cfg(feature = "std")]
 pub mod justification;
 #[cfg(feature = "std")]
 pub mod kernel_rules;

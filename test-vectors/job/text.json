@@ -1,0 +1,171 @@
+{
+  "about": [
+    "The job card YAML the owner reads and edits: job.toText writes exactly this text, and job.fromText reads it back to the same body.",
+    "A plain path that ends in / is 'inside this folder'; quoted text is always a value; a list is 'one of these'.",
+    "Each text under 'refused' is refused, and the message names the line when 'line' is given."
+  ],
+  "cases": [
+    {
+      "body": {
+        "title": "Fix the login bug and email Asha when done",
+        "endsIn": 3600,
+        "lines": [
+          {
+            "action": "read_file",
+            "where": {
+              "path": {
+                "within": "acme-app/"
+              }
+            }
+          },
+          {
+            "action": "edit_file",
+            "where": {
+              "path": {
+                "within": "acme-app/"
+              }
+            }
+          },
+          {
+            "action": "run_tests"
+          },
+          {
+            "action": "crm_lookup",
+            "different": "customer_id",
+            "max": 20
+          },
+          {
+            "action": "send_email",
+            "max": 1,
+            "where": {
+              "to": {
+                "value": "asha@acme.com"
+              }
+            }
+          },
+          {
+            "action": "deploy",
+            "ask": true
+          },
+          {
+            "action": "delete_file",
+            "ask": true
+          },
+          {
+            "action": "pay",
+            "ask": true
+          }
+        ]
+      },
+      "text": "job: Fix the login bug and email Asha when done\nends_in: 1h\ntarget: acme-dev\nfree:\n  - read_file: { path: acme-app/ }\n  - edit_file: { path: acme-app/ }\n  - run_tests\nlimited:\n  - crm_lookup: { different: customer_id, max: 20 }\n  - send_email: { max: 1, to: asha@acme.com }\nask_first:\n  - deploy\n  - delete_file\n  - pay\n",
+      "target": "acme-dev"
+    },
+    {
+      "body": {
+        "title": "Pay up to 500 in invoices",
+        "endsIn": 5400,
+        "lines": [
+          {
+            "action": "list_invoices"
+          },
+          {
+            "action": "pay_invoice",
+            "total": {
+              "argument": "amount",
+              "max": 500
+            }
+          }
+        ]
+      },
+      "text": "job: Pay up to 500 in invoices\nends_in: 1h30m\nfree:\n  - list_invoices\nlimited:\n  - pay_invoice: { total: amount, max: 500 }\n"
+    },
+    {
+      "body": {
+        "title": "Say: \"hi\" # not a comment",
+        "endsIn": 90,
+        "lines": [
+          {
+            "action": "a",
+            "where": {
+              "n": {
+                "value": "20"
+              },
+              "p": {
+                "value": "x/"
+              },
+              "q": {
+                "within": "plain"
+              },
+              "r": {
+                "value": 7
+              },
+              "s": {
+                "oneOf": [
+                  "x",
+                  2,
+                  true
+                ]
+              },
+              "t": {
+                "value": {
+                  "k": [
+                    1
+                  ]
+                }
+              },
+              "u": {
+                "value": "true"
+              },
+              "v": {
+                "value": " padded"
+              }
+            }
+          },
+          {
+            "action": "odd: name",
+            "max": 3
+          },
+          {
+            "action": "b",
+            "ask": true,
+            "where": {
+              "env": {
+                "value": "prod"
+              }
+            }
+          }
+        ]
+      },
+      "text": "job: \"Say: \\\"hi\\\" # not a comment\"\nends_in: 1m30s\nfree:\n  - a: { n: \"20\", p: \"x/\", q: { within: \"plain\" }, r: 7, s: [x, 2, true], t: { value: { k: [1] } }, u: \"true\", v: \" padded\" }\nlimited:\n  - \"odd: name\": { max: 3 }\nask_first:\n  - b: { env: prod }\n"
+    }
+  ],
+  "refused": [
+    {
+      "text": "job: x\nends_in: 1h\nwatched_by: [a]\nfree:\n  - a\n",
+      "line": 3
+    },
+    {
+      "text": "job: x\nends_in: 1h\nlimited:\n  - send_email\n",
+      "line": 4
+    },
+    {
+      "text": "job: x\nends_in: 1h\nfree:\n  - a: { max: 2 }\n",
+      "line": 4
+    },
+    {
+      "text": "job: x\nends_in: 1 hour\nfree:\n  - a\n",
+      "line": 2
+    },
+    {
+      "text": "job: x\nends_in: 1h\nfree:\n  - a: { path: ../etc/ }\n"
+    },
+    {
+      "text": "job: x\nends_in: 1h\n  - a\n",
+      "line": 3
+    },
+    {
+      "text": "job: x\njob: y\nends_in: 1h\nfree:\n  - a\n",
+      "line": 2
+    }
+  ]
+}
