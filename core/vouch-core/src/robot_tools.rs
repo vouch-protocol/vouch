@@ -330,16 +330,17 @@ fn keys_for(keys: &Map<String, Value>, credentials: &[&Value]) -> Value {
 
 /// Run a robotics facade where any refusal is a plain "no": None.
 fn facade(name: &str, mut request: Value, now: &str) -> Option<Value> {
-    let text = Zeroizing::new(request.to_string());
+    let text = Zeroizing::new(crate::jcs::exact_json_text(&request));
     crate::jcs::wipe_strings(&mut request);
     let answer = crate::robotics_call::call(name, &text, now).ok()?;
     serde_json::from_str(&answer).ok()
 }
 
 /// Run a robotics facade that builds: its error is the caller's error.
-/// The request may hold a seed: its strings are wiped once it is text.
+/// The request may hold a seed: its text is written into a buffer of
+/// exactly its size, and its strings are wiped once it is text.
 fn build(name: &str, mut request: Value, now: &str) -> Result<Value> {
-    let text = Zeroizing::new(request.to_string());
+    let text = Zeroizing::new(crate::jcs::exact_json_text(&request));
     crate::jcs::wipe_strings(&mut request);
     let answer = crate::robotics_call::call(name, &text, now)?;
     serde_json::from_str(&answer).map_err(|e| bad(format!("json: {e}")))

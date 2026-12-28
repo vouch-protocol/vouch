@@ -46,7 +46,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::replay::{MemoryReplayStore, ReplayStore};
 use super::{guarded, AgentIdentity, BoxError};
@@ -243,8 +243,11 @@ impl std::fmt::Debug for RobotTools {
     }
 }
 
+/// Run a rule. The request may hold a seed: its text is written into a
+/// buffer of exactly its size, every string of the request is wiped once it
+/// is text, and the core wipes the text.
 fn rules(request: Value) -> Result<Value> {
-    crate::robot_tools::rules_json_text(request.to_string())
+    crate::robot_tools::rules_json_text(crate::jcs::secret_json_text(request))
 }
 
 fn error_of(e: &BoxError) -> String {
@@ -267,7 +270,7 @@ impl RobotTools {
             return Err(crate::rule_request::refused(GIVE_OFFSET));
         }
         let seed = Zeroizing::new(robot.seed()?);
-        let seed_b64 = Zeroizing::new(STANDARD.encode(*seed));
+        let seed_b64 = Zeroizing::new(STANDARD.encode(seed.as_slice()));
         let mut request = json!({
             "fn": "start",
             "robot": {"did": robot.did()},
@@ -432,12 +435,19 @@ impl RobotTools {
         })
     }
 
-    /// A request for a rule that signs, so it carries the robot's seed
-    /// (`check`, `readPeer` and `signedRecord`).
-    fn signing(&self, function: &str) -> Value {
-        let mut req = self.base(function);
+    /// Run a rule that signs (`check`, `readPeer` and `signedRecord`) on
+    /// `req`, a request from [`Self::base`]. The robot's seed is in it only
+    /// while its text is written (into a buffer of exactly its size), then
+    /// wiped and taken out again, so `req` can be used for a second call.
+    fn signed_rules(&self, req: &mut Value) -> Result<Value> {
         req["robot"]["seed"] = (*self.seed_b64).clone().into();
-        req
+        let text = crate::jcs::exact_json_text(req);
+        if let Some(robot) = req["robot"].as_object_mut() {
+            if let Some(Value::String(mut seed)) = robot.remove("seed") {
+                seed.zeroize();
+            }
+        }
+        crate::robot_tools::rules_json_text(text)
     }
 
     /// Run the standing checks on a call (again, after a wait, with what the
@@ -449,7 +459,7 @@ impl RobotTools {
         cid: Option<&str>,
         earlier: Option<&Value>,
     ) -> Result<Value> {
-        let mut req = self.signing("check");
+        let mut req = self.base("check");
         req["name"] = name.into();
         req["tool"] = self.tools.get(name).map_or(Value::Null, |t| t.0.clone());
         req["arguments"] = args.clone();
@@ -502,7 +512,7 @@ impl RobotTools {
                 req["world"] = e["world"].clone();
             }
         }
-        let mut answer = rules(req.clone())?;
+        let mut answer = self.signed_rules(&mut req)?;
         if answer["next"] == "resolve" {
             let resolve = o
                 .resolve
@@ -514,7 +524,7 @@ impl RobotTools {
             req["world"] = got;
             req["signed"] = answer["signed"].clone();
             req["callId"] = answer["callId"].clone();
-            answer = rules(req)?;
+            answer = self.signed_rules(&mut req)?;
         }
         Ok(answer)
     }
@@ -873,10 +883,10 @@ impl RobotTools {
     /// Every message, accepted or not, goes into the audit trail.
     pub fn read_peer_message(&self, message: &Value) -> Result<Option<String>> {
         let peers = self.options.peers.clone().unwrap_or(Value::Null);
-        let mut req = self.signing("readPeer");
+        let mut req = self.base("readPeer");
         req["peers"] = peers;
         req["message"] = message.clone();
-        let answer = rules(req)?;
+        let answer = self.signed_rules(&mut req)?;
         let mut accepted = answer["ok"] == true;
         if accepted {
             let store = self
@@ -922,9 +932,9 @@ impl RobotTools {
     /// `VouchAuditTrailExport`).
     pub fn signed_record(&self) -> Result<Value> {
         let text = self.trail_text();
-        let mut req = self.signing("signedRecord");
+        let mut req = self.base("signedRecord");
         req["text"] = text.into();
-        Ok(rules(req)?["export"].clone())
+        Ok(self.signed_rules(&mut req)?["export"].clone())
     }
 }
 
