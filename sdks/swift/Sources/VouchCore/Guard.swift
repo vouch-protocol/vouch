@@ -522,7 +522,9 @@ public final class Guard: @unchecked Sendable {
         }
     }
 
-    private func checked(_ credential: String?, _ call: Call, amount: (() -> Double?)?) -> Decision {
+    private func checked(
+        _ credential: String?, _ call: Call, amount: (() -> Double?)?, last: LastCheck? = nil
+    ) -> Decision {
         var sent = Json.null
         let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
         let decision = settled({ seen }) {
@@ -539,7 +541,7 @@ public final class Guard: @unchecked Sendable {
             }
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
-            return try decide(credential, sent, amount: amount)
+            return try decide(credential, sent, amount: amount, last: last)
         }
         return spanned("function", sent) { decision }
     }
@@ -716,18 +718,21 @@ public final class Guard: @unchecked Sendable {
 
     /// Ask the core, fetch what it wants, and ask again, until it is done. `call` is
     /// handed over as it is.
-    func decide(_ credential: String?, _ call: Json, amount: (() -> Double?)? = nil) throws -> (Decision, line: String) {
+    func decide(
+        _ credential: String?, _ call: Json, amount: (() -> Double?)? = nil, last: LastCheck? = nil
+    ) throws -> (Decision, line: String) {
         var usedOnce = true
         if case .bool(false)? = call["consume"] { usedOnce = false }
         return try decide(
             input: [Json.Member("credential", .text(credential)), Json.Member("call", call)], consume: usedOnce,
-            livePass: call["livePass"]?.text, amount: amount)
+            livePass: call["livePass"]?.text, amount: amount, last: last)
     }
 
     /// `input` says which call this is: `credential` and `call`, or `card` and
     /// `singleUse`. `consume`: the credential is used up.
     private func decide(
-        input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?
+        input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?,
+        last: LastCheck? = nil
     ) throws -> (Decision, line: String) {
         let list = try revokedText()
         let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
@@ -756,7 +761,7 @@ public final class Guard: @unchecked Sendable {
                 // A yes for a credential that works once comes through the store only.
                 return try finished(answer["decision"], yesMayStand: !usedOnce)
             case "mark":
-                return try mark(answer, now: now)
+                return try mark(answer, now: now, last: last)
             case "fetch":
                 try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
             default:
@@ -778,7 +783,7 @@ public final class Guard: @unchecked Sendable {
     /// A store may forget a credential once it has ended. So the clock is read again
     /// before the store is asked and after it answered, and a credential that has
     /// ended by then is refused.
-    private func mark(_ answer: Json, now: Date) throws -> (Decision, line: String) {
+    private func mark(_ answer: Json, now: Date, last: LastCheck?) throws -> (Decision, line: String) {
         guard let key = answer["replay"]?["key"]?.string, !key.isEmpty,
             case .number(let seconds)? = answer["replay"]?["expiresAt"], let expiry = Double(seconds),
             expiry.isFinite
@@ -787,6 +792,12 @@ public final class Guard: @unchecked Sendable {
             let later = max(now, try time())
             guard later.timeIntervalSince1970 <= expiry else { throw GuardFailure.ended }
             return later
+        }
+        if let last = last {
+            let pending = try finished(answer["ifFirst"], yesMayStand: true).0
+            if pending.allowed, let refusal = try last(pending) {
+                return (refusal, Guard.failureLine(refusal))
+            }
         }
         let asked = try timeNow()
         let firstUse: Bool
@@ -885,5 +896,52 @@ public final class Guard: @unchecked Sendable {
         let whole = protocolTime(Date(timeIntervalSince1970: TimeInterval(seconds)))
         let part = String(1_000_000 + rest).dropFirst()
         return "\(whole.dropLast()).\(part)Z"
+    }
+}
+
+/// One more check of a call, after every other check passed and before its
+/// credential is marked used. It gives a refusal, or nil.
+typealias LastCheck = (Decision) throws -> Decision?
+
+extension Decision {
+    /// A refusal in the words given. It can never be a yes.
+    static func refused(_ answer: Json, issuer: String?, passport: String? = nil) throws -> Decision {
+        var members = (answer.members ?? []).filter { !["help", "issuer", "passport"].contains($0.name) }
+        let help = answer["reason"]?.string.flatMap { Vouch.help(forReason: $0, detail: answer["detail"]?.string) }
+        members.append(Json.Member("help", .text(help)))
+        members.append(Json.Member("issuer", .text(issuer)))
+        if let passport = passport { members.append(Json.Member("passport", try JsonReader.read(passport))) }
+        return try Decision(.object(members), yesMayStand: false)
+    }
+
+    func with(arguments text: String) -> Decision {
+        var decision = self
+        if decision.allowed { decision.arguments = text }
+        return decision
+    }
+}
+
+/// What the limit wrappers need of a guard.
+extension Guard {
+    /// ``check(_:_:)`` with one more check before the credential is marked used.
+    func check(_ credential: String?, _ call: Call, last: LastCheck) -> Decision {
+        withoutActuallyEscaping(last) { checked(credential, call, amount: nil, last: $0) }
+    }
+
+    /// Records and logs a refusal of a call that never reached the checks.
+    func refuse(_ call: Call, _ refusal: () throws -> Decision) -> Decision {
+        let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
+        return settled({ seen }) {
+            let refused = try refusal()
+            return (refused, Guard.failureLine(refused))
+        }
+    }
+
+    var replayMarks: ReplayStore { store }
+
+    func clockTime() throws -> Date { try time() }
+
+    var clockSkewText: String? {
+        (try? JsonReader.read(policy.json))?["credential"]?["clockSkew"]?.string
     }
 }

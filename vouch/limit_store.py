@@ -412,8 +412,9 @@ def _busy(error: Exception) -> bool:
 
 def _check_links(path: str) -> None:
     """Raise LimitStoreError unless every link on the way to ``path`` sits in
-    a folder that passes :func:`_check_folder`, so nobody else can point it at
-    another file. A link that points to another link is followed, one link at
+    a folder that passes :func:`_check_folder`, with folders above it that
+    pass :func:`_check_above`, so nobody else can point it at another file or
+    put another folder with another link in its place. A link that points to another link is followed, one link at
     a time, and each one is checked. Parts of the path that are not there yet
     are left for later."""
     at = os.sep  # the folder reached so far: it holds no link
@@ -434,6 +435,7 @@ def _check_links(path: str) -> None:
         if links > _MAX_LINKS:
             raise LimitStoreError(f"too many links on the way to the limit file {path}")
         _check_folder(at)  # an OSError is for the caller
+        _check_above(at)
         target = pathlib.PurePath(os.readlink(step))
         if target.is_absolute():
             at = os.sep
