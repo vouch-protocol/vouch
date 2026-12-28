@@ -58,7 +58,16 @@ DECLARATIONS = HERE / "declarations.json"
 TWENTY_YEARS = 20 * 365 * 24 * 3600
 AREA = {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
-KINDS = {"number": float, "integer": int, "boolean": bool, "string": str, "array": list}
+KINDS = {
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+    "string": str,
+    "array": list,
+    "object": dict,
+    # A kind the declaration mapping does not know: it gets no type.
+    "any": Any,
+}
 LIST_URL = "https://operator.example/status/robots/1"
 FLEET = "fleet:cell-1"
 GRANTED = ["move_arm", "grip", "open_gripper", "pick_at", "run_instruction", "drive"]
@@ -99,6 +108,16 @@ TOOLS = [
         "name": "drive",
         "parameters": {"vx": "number", "vy": "number"},
         "robotTool": {"force": 0, "speed": ["vx", "vy"]},
+    },
+    {
+        # Only declared, never granted: a description, an object argument, an
+        # argument of a kind the declaration mapping does not know, and a
+        # default of None (which the Gen AI SDK writes as no default).
+        "name": "label_item",
+        "description": "Write a label on the item the arm holds.",
+        "parameters": {"fields": "object", "style": "any", "note": "string"},
+        "defaults": {"note": None},
+        "robotTool": {"force": 0, "speed": 0},
     },
 ]
 PICK = {"point": [500, 2000], "label": "red cup"}
@@ -574,6 +593,7 @@ def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
         return f"{name} ran"
 
     tool.__name__ = name
+    tool.__doc__ = spec.get("description")
     tool.__signature__ = inspect.Signature(params)  # type: ignore[attr-defined]
     tool.__annotations__ = {p.name: p.annotation for p in params}
     rt = spec["robotTool"]
@@ -703,7 +723,8 @@ def build() -> Dict[str, Any]:
             "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
             "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
             "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its "
-            "arguments' default values. A step's approval says what the approve function "
+            "arguments' default values and its 'description' is what its declaration says "
+            "about it. A step's approval says what the approve function "
             "returns: approve (the person approves this call), none (no answer), reject (the "
             "person says no), stranger (someone not listed approves), otherCall (an approval "
             "for another action id), otherRobot (for another robot), repeat (the approval of "

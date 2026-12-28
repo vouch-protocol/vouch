@@ -127,5 +127,26 @@
    ],
    "type": "OBJECT"
   }
+ },
+ {
+  "description": "Write a label on the item the arm holds.",
+  "name": "label_item",
+  "parameters": {
+   "properties": {
+    "fields": {
+     "type": "OBJECT"
+    },
+    "style": {},
+    "note": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "fields",
+    "style",
+    "note"
+   ],
+   "type": "OBJECT"
+  }
  }
 ]
