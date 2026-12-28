@@ -463,7 +463,7 @@ String state = Vouch.verifyAuthorityStateBound(stateJson, request);     // {"val
 
 // follow an agent back to its organization and a root you trust
 String recognized = RootOfTrust.buildRecognizedIssuer(rootKey, org.did(), null, null);
-String identity = RootOfTrust.buildAgentIdentity(org, agent.did(), "{\"owner\":\"Acme\"}", null);
+String identity = RootOfTrust.buildAgentIdentityCredential(org, agent.did(), "{\"owner\":\"Acme\"}", null);
 RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did());
 
 // check a did:webvh log you downloaded
@@ -580,15 +580,15 @@ import java.util.*;
 String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
     + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
-String robot = VouchRobotics.mintIdentity(seed, params);
+String robot = VouchRobotics.mintRobotIdentity(seed, params);
 
 // check an identity a robot shows you; "null" means no
-String subject = VouchRobotics.verifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+String subject = VouchRobotics.verifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com");
 
 // what the robot may do, and one action checked against it
-String scope = VouchRobotics.buildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+String scope = VouchRobotics.buildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
     + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
-String verdict = VouchRobotics.checkAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+String verdict = VouchRobotics.checkSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
     publicB64, did, null);      // {"ok":true,...}
 
 // sign a file, then check it

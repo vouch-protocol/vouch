@@ -457,7 +457,7 @@ string state = Vouch.VerifyAuthorityStateBound(stateJson, request);     // {"val
 
 // follow an agent back to its organization and a root you trust
 string recognized = RootOfTrust.BuildRecognizedIssuer(rootKey, org.Did);
-string identity = RootOfTrust.BuildAgentIdentity(org, agent.Did, "{\"owner\":\"Acme\"}");
+string identity = RootOfTrust.BuildAgentIdentityCredential(org, agent.Did, "{\"owner\":\"Acme\"}");
 RootOfTrust.ChainResult trusted = RootOfTrust.VerifyIdentityChain(identity, recognized, rootKey.Did);
 
 // check a did:webvh log you downloaded
@@ -582,15 +582,15 @@ using System.Text.Json.Nodes;
 string parameters = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
     + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
-string robot = VouchRobotics.MintIdentity(seed, parameters);
+string robot = VouchRobotics.MintRobotIdentity(seed, parameters);
 
 // check an identity a robot shows you; "null" means no
-string subject = VouchRobotics.VerifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+string subject = VouchRobotics.VerifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com");
 
 // what the robot may do, and one action checked against it
-string scope = VouchRobotics.BuildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+string scope = VouchRobotics.BuildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
     + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
-string verdict = VouchRobotics.CheckAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+string verdict = VouchRobotics.CheckSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
     publicB64, did);      // {"ok":true,...}
 
 // sign a file, then check it

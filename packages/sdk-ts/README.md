@@ -394,7 +394,7 @@ const did = `did:key:${encodeEd25519Public(raw)}`;
 
 const signer = Signer.fromBackend(did, encodeEd25519Public(raw), (data) => crypto.sign(null, data, pair.privateKey));
 const credential = await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } });
-console.log((await verify(credential, encodeEd25519Public(raw))).isValid); // true
+console.log((await verify(credential, encodeEd25519Public(raw))).valid); // true
 console.log(ed25519KeyFromDidKey(did).asymmetricKeyType); // ed25519
 
 const tools = signTools({ search: async (args: { q: string }) => `results for ${args.q}` }, { signer });

@@ -24,8 +24,8 @@ int main() {
   text << in.rdbuf();
   const vouch::detail::Json vector = vouch::detail::Json::parse(text.str());
 
-  const vouch::Agent agent = vouch::Agent::create();
-  const std::string to = vouch::Agent::create().did();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const std::string to = vouch::AgentIdentity::create().did();
   int refused = 0;
   int granted = 0;
   for (const auto& one : vector.at("cases").as_list()) {

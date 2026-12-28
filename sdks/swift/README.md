@@ -481,7 +481,7 @@ let root = try RootOfTrust.generateDidKeyIdentity()
 let bank = try RootOfTrust.generateDidKeyIdentity()
 let agent = try RootOfTrust.generateDidKeyIdentity()
 let recognized = try RootOfTrust.buildRecognizedIssuer(root, issuerDid: bank.did)
-let identity = try RootOfTrust.buildAgentIdentity(
+let identity = try RootOfTrust.buildAgentIdentityCredential(
     bank, subjectDid: agent.did, attributesJson: #"{"owner":"Acme"}"#)
 let found = try RootOfTrust.verifyIdentityChain(
     identityCredential: identity, recognizedIssuerCredential: recognized, trustedRoot: root.did)
@@ -683,7 +683,7 @@ let chip = try Vouch.generateEd25519()
 
 // A robot's identity, tied to its hardware. attestation is your hardware
 // root's statement, as multibase.
-let robot = try VouchRobotics.mintIdentity(
+let robot = try VouchRobotics.mintRobotIdentity(
     robotSeed: key.seed,
     paramsJson: #"{"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm","serial":"7","#
         + #""rootKind":"TPM","rootPublicMultibase":"\#(chip.didKey.dropFirst(8))","#

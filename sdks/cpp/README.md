@@ -64,14 +64,14 @@ helper a permission, and guards a call.
 
 int main() {
   // Sign one action.
-  vouch::Agent boss = vouch::Agent::create();
+  vouch::AgentIdentity boss = vouch::AgentIdentity::create();
   std::string credential = boss.sign("read_customer", "crm", "customers/7");
 
   // Verify it.
   std::cout << boss.verify(credential) << "\n";  // 1
 
   // Delegate: the helper may read customers for you.
-  vouch::Agent helper = vouch::Agent::create();
+  vouch::AgentIdentity helper = vouch::AgentIdentity::create();
   std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
   vouch::SignOptions under;
   under.parent_credential = grant;
@@ -300,18 +300,18 @@ names that 4.4.0 does not have. `vouch_trust.hpp` has
 #include "vouch_trust.hpp"
 
 // An identity for your own domain, saved locked with a password.
-vouch::Agent shop = vouch::Agent::create("shop.example.com");
+vouch::AgentIdentity shop = vouch::AgentIdentity::create("shop.example.com");
 std::string where = shop.save("a long passphrase");
 
 // Open it again. VOUCH_KEY_PASSPHRASE unlocks it.
 setenv("VOUCH_KEY_PASSPHRASE", "a long passphrase", 1);
-vouch::Agent again = vouch::Agent::load(shop.did());
+vouch::AgentIdentity again = vouch::AgentIdentity::load(shop.did());
 
 // A key that stays in a key service. Your function gets the bytes to sign in
 // base64 and gives back the signature in base64.
 auto service = vouch::root_of_trust::generate_did_key_identity();  // stands in for yours
 std::string public_key = service.did.substr(std::string("did:key:").size());
-vouch::Agent remote = vouch::Agent::from_backend(
+vouch::AgentIdentity remote = vouch::AgentIdentity::from_backend(
     "did:web:shop.example.com", public_key, [service](const std::string& bytes_b64) {
       char* err = nullptr;
       return vouch::detail::take(
@@ -326,8 +326,8 @@ std::string paid = remote.sign("pay", "bank", "accounts/7");
 #include <iostream>
 #include "vouch.hpp"
 
-vouch::Agent boss = vouch::Agent::create();
-vouch::Agent helper = vouch::Agent::create();
+vouch::AgentIdentity boss = vouch::AgentIdentity::create();
+vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 
 // The helper may pay from this account, at most 50 each time.
 vouch::DelegateOptions cap;
@@ -340,7 +340,7 @@ pay.amount = 20;
 std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
 
 // A third party accepts the helper because its permission starts at the boss.
-vouch::Agent server = vouch::Agent::create();
+vouch::AgentIdentity server = vouch::AgentIdentity::create();
 server.trust(helper.did(), helper.public_key_b64());
 vouch::AgentVerifyOptions from;
 from.trusted_root = {boss.did()};
@@ -355,7 +355,7 @@ std::cout << outcome.valid << " " << outcome.reason << "\n";
 #include "vouch.hpp"
 #include "vouch_trust.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 std::string credential = agent.sign("read", "crm", "customers/7");
 
 // What it says. This reads it and does not verify it.
@@ -385,7 +385,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 #include <iostream>
 #include "vouch_guard.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
                            .allow("read_customer", "customers/**")
@@ -452,7 +452,7 @@ vouch::Guard gate(vouch::Rules("crm")
 ```cpp
 #include "vouch_call.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 
 // Your own functions: each run is signed first.
 vouch::SignToolsOptions for_reports;
@@ -534,7 +534,7 @@ auto root = rot::generate_did_key_identity();
 auto bank = rot::generate_did_key_identity();
 auto agent = rot::generate_did_key_identity();
 std::string recognized = rot::build_recognized_issuer(root, bank.did);
-std::string identity = rot::build_agent_identity(bank, agent.did, R"({"owner":"Acme"})");
+std::string identity = rot::build_agent_identity_credential(bank, agent.did, R"({"owner":"Acme"})");
 vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recognized, root.did);
 std::cout << found.ok << " " << found.issuer_did << "\n";
 ```
@@ -547,8 +547,8 @@ std::cout << found.ok << " " << found.issuer_did << "\n";
 #include "vouch_json.hpp"
 #include "vouch_trust.hpp"
 
-vouch::Agent fleet = vouch::Agent::create();
-vouch::Agent device = vouch::Agent::create();
+vouch::AgentIdentity fleet = vouch::AgentIdentity::create();
+vouch::AgentIdentity device = vouch::AgentIdentity::create();
 std::string grant = fleet.delegate(device.did(), "read", "depot", "shelves");
 vouch::SignOptions under;
 under.parent_credential = grant;
@@ -769,7 +769,7 @@ auto chip = vouch::root_of_trust::generate_did_key_identity();
 
 // A robot's identity, tied to its hardware. attestation is your hardware
 // root's statement, as multibase.
-std::string robot = vouch::robotics::mint_identity(
+std::string robot = vouch::robotics::mint_robot_identity(
     key.seed_b64, R"({"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm",)"
                   R"("serial":"7","rootKind":"TPM","rootPublicMultibase":")" +
                       chip.did.substr(8) +
@@ -819,7 +819,7 @@ refuses it, `revokedEntry` names what is on the list.
 #include "vouch_json.hpp"
 
 using vouch::detail::Json;
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 std::string credential = agent.sign("read", "crm", "customers/7");
 
 // Check it as if it were years later, so it has ended.
@@ -861,8 +861,8 @@ In code, `Rules::from_json` sets the limit and `RuleOptions::except` sets the li
 #include <iostream>
 #include "vouch_guard.hpp"
 
-vouch::Agent boss = vouch::Agent::create();
-vouch::Agent helper = vouch::Agent::create();
+vouch::AgentIdentity boss = vouch::AgentIdentity::create();
+vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 
 vouch::RuleOptions not_pay;
 not_pay.except = {"reports/pay/**"};

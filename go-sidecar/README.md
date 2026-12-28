@@ -670,11 +670,11 @@ leaf := must(device.Sign(signer.SignOptions{Action: "read", Target: "files", Res
     ParentChain: []map[string]any{grant}}))
 keys := map[string][]byte{root.DID(): root.PublicKey()}
 out := signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoots: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 devices.Revoke(device.DID())
 out = signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoots: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 
 // Each permission in a chain must be no wider than the one before
@@ -868,7 +868,7 @@ issuer := must(signer.NewAgentIdentity(""))
 agent := must(signer.NewAgentIdentity(""))
 recognized := must(signer.BuildRecognizedIssuer(org.Signer(), signer.RecognizedIssuerOptions{
     IssuerDID: issuer.DID(), RecognizedActions: []string{signer.ActionIssueAgentIdentity}, ValidSeconds: 3600}))
-who := must(signer.BuildAgentIdentity(issuer.Signer(), signer.AgentIdentityOptions{
+who := must(signer.BuildAgentIdentityCredential(issuer.Signer(), signer.BuildAgentIdentityCredentialOptions{
     SubjectDID: agent.DID(), Attributes: map[string]any{"name": "billing bot"}, ValidSeconds: 3600}))
 chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
     IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(), RequiredAction: signer.ActionIssueAgentIdentity})
