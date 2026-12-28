@@ -5646,7 +5646,7 @@ def cmd_media_sign(args: argparse.Namespace) -> int:
 def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     """The (private key JWK, DID) `vouch media sign` signs with.
 
-    --key signs with the key it names (a key file path, keyring:<did> or
+    --key signs with the key it names (a key file path or
     ephemeral; its did:key unless --did, VOUCH_DID or the key file names the
     DID). Otherwise it is the identity the other signing commands use:
     VOUCH_KEY, else the saved identity (--did or VOUCH_DID picks one). With

@@ -48,7 +48,7 @@ Lead with the one-line path:
 - Sign: `agent.tools = sign_tools([tool_a, tool_b])` (`from vouch import sign_tools`).
 - Verify: `vouch.verify(credential)`.
 - Delegate: `vouch.delegate(..., to=agent_did)`, then `sign_tools([...], parent=grant)`. A sub-agent gets the full grant chain from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
-- `VOUCH_KEY` is the one setting that names a signing key (a key file, `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).
+- `VOUCH_KEY` is the one setting that names a signing key (a key file, `kms:aws:<key>`, or `ephemeral`). `vouch init` keeps the key's lock in the OS vault (Keychain, DPAPI, TPM or desktop keyring), so no passphrase is needed; export a backup with `vouch keys convert --from-keystore <did> --out <file>`.
 
 Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every guard: plain functions, MCP 1.x or 2.x (`from vouch.guard.mcp import FastMCP`), FastAPI (`vouch.guard.fastapi.RouteGuard`), Hasura, A2A cards and OpenAI tool calls. Each binds a credential to the exact call, once.

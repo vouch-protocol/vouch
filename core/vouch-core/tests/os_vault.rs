@@ -102,14 +102,23 @@ fn with_no_passphrase_the_lock_goes_to_the_vault() {
     for vault in ["secret-service", "systemd-creds", "auto"] {
         let home = Home::new(&format!("put-{vault}"));
         let keys = new_keys();
-        let saved = home.call(json!({"fn": "save", "keys": keys}), home.env(vault, json!({})));
-        let location = saved["location"].as_str().unwrap_or_else(|| panic!("{saved}"));
+        let saved = home.call(
+            json!({"fn": "save", "keys": keys}),
+            home.env(vault, json!({})),
+        );
+        let location = saved["location"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{saved}"));
         assert!(location.contains("locked by"), "{location}");
         let data = home.data();
         assert_eq!(data["encrypted"], true);
         assert_eq!(data["kdf"]["algo"], "os-vault");
         // auto tries the TPM first.
-        let expected = if vault == "auto" { "systemd-creds" } else { vault };
+        let expected = if vault == "auto" {
+            "systemd-creds"
+        } else {
+            vault
+        };
         assert_eq!(data["kdf"]["params"]["vault"], expected, "{data}");
         // No private key is in the clear, the ML-DSA-44 one included.
         let text = std::fs::read_to_string(home.file()).unwrap();
@@ -135,7 +144,12 @@ fn with_no_vault_the_save_is_refused_unless_a_passphrase_or_plain_is_asked() {
         let said = refusal(&said);
         assert!(said.contains("VOUCH_KEY_PASSPHRASE"), "{said}");
         assert!(said.contains("--no-passphrase"), "{said}");
-        assert!(!home.root.join(".vouch/keys").read_dir().unwrap().any(|_| true));
+        assert!(!home
+            .root
+            .join(".vouch/keys")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
     }
     let env = home.env("none", json!({"VOUCH_KEY_PASSPHRASE": "pass"}));
     let saved = home.call(json!({"fn": "save", "keys": keys}), env.clone());
@@ -180,7 +194,10 @@ fn a_vault_that_refuses_the_lock_back_is_said_plainly() {
     let mut gone = env.clone();
     gone["PATH"] = json!("/nonexistent-folder");
     let said = home.call(json!({"fn": "load"}), gone);
-    assert!(refusal(&said).contains("secret-tool is not installed"), "{said}");
+    assert!(
+        refusal(&said).contains("secret-tool is not installed"),
+        "{said}"
+    );
     // The lock taken out of the vault.
     for kept in home.kept() {
         std::fs::remove_file(kept).unwrap();
@@ -223,8 +240,9 @@ fn a_changed_file_is_refused() {
     data["cipher"]["ciphertext"] = json!(flip(good["cipher"]["ciphertext"].as_str().unwrap()));
     changes.push(("damaged", data));
     let mut data = good.clone();
-    data["keys"][0]["cipher"]["ciphertext"] =
-        json!(flip(good["keys"][0]["cipher"]["ciphertext"].as_str().unwrap()));
+    data["keys"][0]["cipher"]["ciphertext"] = json!(flip(
+        good["keys"][0]["cipher"]["ciphertext"].as_str().unwrap()
+    ));
     changes.push(("damaged", data));
     let mut data = good.clone();
     data["kdf"]["params"]["item"] = json!("0".repeat(32));
@@ -309,7 +327,10 @@ fn files_saved_before_still_open() {
     // A plain file and a passphrase file, as earlier releases wrote them,
     // open with the vault in place.
     let env = home.env("secret-service", json!({}));
-    home.call(json!({"fn": "save", "keys": keys, "plain": true}), env.clone());
+    home.call(
+        json!({"fn": "save", "keys": keys, "plain": true}),
+        env.clone(),
+    );
     assert_eq!(home.call(json!({"fn": "load"}), env.clone())["keys"], keys);
     home.call(
         json!({"fn": "save", "keys": keys, "passphrase": "old pass"}),
@@ -317,7 +338,10 @@ fn files_saved_before_still_open() {
     );
     let got = home.call(json!({"fn": "load"}), env.clone());
     assert!(refusal(&got).contains("VOUCH_KEY_PASSPHRASE"), "{got}");
-    let with = home.env("secret-service", json!({"VOUCH_KEY_PASSPHRASE": "old pass"}));
+    let with = home.env(
+        "secret-service",
+        json!({"VOUCH_KEY_PASSPHRASE": "old pass"}),
+    );
     assert_eq!(home.call(json!({"fn": "load"}), with)["keys"], keys);
     // The saved-identity vector files, written by the Python reference.
     let vector: Value = serde_json::from_str(
@@ -380,7 +404,9 @@ fn vouch_key_keyring_is_gone() {
 
 fn base64_decode(text: &str) -> Vec<u8> {
     use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.decode(text).unwrap()
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .unwrap()
 }
 
 fn base64_encode(raw: &[u8]) -> String {

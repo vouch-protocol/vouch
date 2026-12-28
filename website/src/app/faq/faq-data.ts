@@ -1485,7 +1485,7 @@ Guards read the credential from the \`Vouch-Credential\` header and accept up to
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
-        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file.
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
 
 \`\`\`python
 from pathlib import Path
@@ -1500,7 +1500,7 @@ Only you may be able to read the file. If other users can read or change it, it 
 
 A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
 
-A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
 
 Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
         helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],

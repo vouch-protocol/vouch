@@ -89,7 +89,7 @@ type keyOptions struct {
 // With nothing configured it looks in the keystore, the folder where
 // `vouch init` saves identities: the identity for --did, or the only identity
 // there when --did is not given. A key named by --key or VOUCH_KEY (a key
-// file, keyring:<did>, or the key itself) takes its place, and ephemeral
+// file or the key itself) takes its place, and ephemeral
 // swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {

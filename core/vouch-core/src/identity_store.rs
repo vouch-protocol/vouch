@@ -258,8 +258,12 @@ fn owner_rule(_: &std::fs::Metadata) -> Said<()> {
 fn windows_owner(file: &std::fs::File, path: &str) -> Said<()> {
     let (owner, list) = crate::windows_acl::owner_and_list(file)
         .map_err(|e| format!("the owner of the key file cannot be read ({})", words(&e)))?;
-    let me = crate::windows_acl::current_user()
-        .map_err(|e| format!("the user this program runs as cannot be read ({})", words(&e)))?;
+    let me = crate::windows_acl::current_user().map_err(|e| {
+        format!(
+            "the user this program runs as cannot be read ({})",
+            words(&e)
+        )
+    })?;
     owner_is_trusted(&owner, &me)?;
     windows_list_rule(path, &owner, list.as_deref(), &me)
 }
@@ -1123,7 +1127,9 @@ fn save(
         .and_then(|(_, data)| vault_params(&data).and_then(os_vault::read_params));
     let text = match &seal {
         Seal::Passphrase(p) => crate::identity_file::sealed_text(&keys, p),
-        Seal::Vault(lock) => crate::identity_file::vault_sealed_text(&keys, &lock.key, &lock.params),
+        Seal::Vault(lock) => {
+            crate::identity_file::vault_sealed_text(&keys, &lock.key, &lock.params)
+        }
         Seal::Plain => crate::identity_file::plain_text(&keys),
     };
     let new_lock = match &seal {
@@ -1258,7 +1264,9 @@ fn write_identity_file(path: &str, text: &str) -> Said<Value> {
             .map_err(|_| "\"textB64\" must be standard base64".to_string())?,
     );
     if !path.ends_with(".json") || !Path::new(path).parent().is_some_and(Path::is_dir) {
-        return Err(format!("{path} is not an identity file in a folder that exists"));
+        return Err(format!(
+            "{path} is not an identity file in a folder that exists"
+        ));
     }
     if is_link(path) {
         return Err(format!("the identity file {path} {IS_A_LINK}"));
@@ -1390,7 +1398,9 @@ fn rules(request: &Value) -> Result<Value> {
                 match members.get("plain") {
                     None | Some(Value::Null) => false,
                     Some(Value::Bool(b)) => *b,
-                    Some(_) => return Err(CoreError::Json("\"plain\" must be true or false".into())),
+                    Some(_) => {
+                        return Err(CoreError::Json("\"plain\" must be true or false".into()))
+                    }
                 },
                 text(members, "keyDir")?,
             )
@@ -1452,7 +1462,10 @@ mod tests {
         list[2..4].copy_from_slice(&size.to_le_bytes());
         let said = windows_list_rule("C:\\k.json", me, Some(&list), me).unwrap_err();
         assert!(said.contains("Users (S-1-5-32-545)"), "{said}");
-        assert!(said.contains("icacls \"C:\\k.json\" /inheritance:r"), "{said}");
+        assert!(
+            said.contains("icacls \"C:\\k.json\" /inheritance:r"),
+            "{said}"
+        );
         assert!(windows_list_rule("C:\\k.json", me, None, me).is_err());
     }
 
@@ -1501,7 +1514,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
         // Only a .json file in a folder that exists, never through a link.
         assert!(ask(dir.join("x.txt").to_str().unwrap(), "e30=")["refusal"].is_string());
-        assert!(ask(dir.join("no").join("x.json").to_str().unwrap(), "e30=")["refusal"].is_string());
+        assert!(
+            ask(dir.join("no").join("x.json").to_str().unwrap(), "e30=")["refusal"].is_string()
+        );
         assert!(ask(path_text, "not base64")["refusal"].is_string());
         #[cfg(unix)]
         {

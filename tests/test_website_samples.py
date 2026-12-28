@@ -114,11 +114,15 @@ OWN_SETUP = {
         "_did = 'did:key:' + multikey.encode_ed25519_public(_raw)\n"
         "keyfile.save('agent.key.json', keyfile.from_key_pair(_keys, did=_did))"
     ),
-    # The page's file name stands for the one `vouch init` wrote.
+    # The page's file name stands for the one `vouch init --no-passphrase`
+    # writes; a plain `vouch init` keeps the key's lock in the OS vault.
     '"~/.vouch/keyfiles/did-key-z6Mk....json"': (
-        "import glob, os, shutil\n"
-        "_made = glob.glob(os.path.expanduser('~/.vouch/keyfiles/*.json'))[0]\n"
-        "shutil.copy(_made, os.path.expanduser('~/.vouch/keyfiles/did-key-z6Mk....json'))"
+        "import os\n"
+        "from vouch.keys import generate_identity, keyfile\n"
+        "_keys = generate_identity()\n"
+        "os.makedirs(os.path.expanduser('~/.vouch/keyfiles'), mode=0o700, exist_ok=True)\n"
+        "keyfile.save(os.path.expanduser('~/.vouch/keyfiles/did-key-z6Mk....json'), "
+        "keyfile.from_key_pair(_keys, did=_keys.did))"
     ),
     'backend="local-file"': (
         "import json, os\nfrom vouch.keys import KeyManager, generate_identity\n"

@@ -438,7 +438,16 @@ mod tests {
         assert!(why.contains("owned by Everyone"), "{why}");
         // Reading counts, as on Unix with chmod 600: read only, FILE_READ_DATA
         // or GENERIC_READ.
-        for right in [0x0012_0089, 0x1, 0x8000_0000, 0x2, 0x4, 0x1_0000, 0x4_0000, 0x1000_0000] {
+        for right in [
+            0x0012_0089,
+            0x1,
+            0x8000_0000,
+            0x2,
+            0x4,
+            0x1_0000,
+            0x4_0000,
+            0x1000_0000,
+        ] {
             let why = judged(USER, &[(0, 0, right, "S-1-5-32-545")]);
             assert!(why.unwrap().contains("Users (S-1-5-32-545)"), "{right:x}");
         }

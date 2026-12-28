@@ -301,7 +301,9 @@ pub(crate) fn read_params(params: &Value) -> Option<Where> {
     let item = match params.get("item") {
         None => None,
         Some(Value::String(t))
-            if t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+            if t.len() == 32
+                && t.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
         {
             Some(t.clone())
         }
@@ -343,7 +345,12 @@ pub(crate) fn get(setting: &Setting, did: &str, found: &Where) -> Said<Zeroizing
             }
             let tool = find(setting, "systemd-creds")?;
             let name = format!("--name=vouch-{item}");
-            run(&tool, &["decrypt", "--user", &name, "-", "-"], wrapped, setting)?
+            run(
+                &tool,
+                &["decrypt", "--user", &name, "-", "-"],
+                wrapped,
+                setting,
+            )?
         }
         Kind::SecretService => {
             if !cfg!(unix) {
@@ -454,8 +461,14 @@ fn run(tool: &Path, args: &[&str], input: &[u8], setting: &Setting) -> Said<Zero
             }
         })
     };
-    let out = child.stdout.take().map(|o| std::thread::spawn(move || drain(o, MAX_WRAPPED)));
-    let err = child.stderr.take().map(|e| std::thread::spawn(move || drain(e, 1024)));
+    let out = child
+        .stdout
+        .take()
+        .map(|o| std::thread::spawn(move || drain(o, MAX_WRAPPED)));
+    let err = child
+        .stderr
+        .take()
+        .map(|e| std::thread::spawn(move || drain(e, 1024)));
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -479,7 +492,14 @@ fn run(tool: &Path, args: &[&str], input: &[u8], setting: &Setting) -> Said<Zero
         return Ok(out);
     }
     let said = String::from_utf8_lossy(&err);
-    let said: String = said.lines().next().unwrap_or("").trim().chars().take(200).collect();
+    let said: String = said
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(200)
+        .collect();
     Err(if said.is_empty() {
         format!("{shown} said no ({status})")
     } else {
@@ -532,29 +552,35 @@ mod keychain {
         options
     }
 
+    // The options hold Core Foundation pointers, which may not cross
+    // threads, so each is built inside the thread that makes the call.
     pub(super) fn set(account: &str, did: &str, lock: &[u8], wait: Duration) -> Said<()> {
-        let mut options = options(account);
-        options.set_label(&format!("Vouch Protocol identity lock ({did})"));
+        let (account, label) = (
+            account.to_owned(),
+            format!("Vouch Protocol identity lock ({did})"),
+        );
         let lock = Zeroizing::new(lock.to_vec());
         within(wait, WHO, move || {
+            let mut options = options(&account);
+            options.set_label(&label);
             passwords::set_generic_password_options(&lock, options)
                 .map_err(|e| format!("the Keychain said no ({e})"))
         })
     }
 
     pub(super) fn get(account: &str, wait: Duration) -> Said<Zeroizing<Vec<u8>>> {
-        let options = options(account);
+        let account = account.to_owned();
         within(wait, WHO, move || {
-            passwords::generic_password(options)
+            passwords::generic_password(options(&account))
                 .map(Zeroizing::new)
                 .map_err(|e| format!("the Keychain said no ({e})"))
         })
     }
 
     pub(super) fn delete(account: &str, wait: Duration) {
-        let options = options(account);
+        let account = account.to_owned();
         let _ = within(wait, WHO, move || {
-            passwords::delete_generic_password_options(options).map_err(|e| e.to_string())
+            passwords::delete_generic_password_options(options(&account)).map_err(|e| e.to_string())
         });
     }
 }
@@ -697,11 +723,18 @@ mod tests {
 
     #[test]
     fn vouch_vault_names_a_vault_or_none() {
-        assert!(matches!(put(&setting("none"), "did:key:z").unwrap(), Put::NoVault(_)));
+        assert!(matches!(
+            put(&setting("none"), "did:key:z").unwrap(),
+            Put::NoVault(_)
+        ));
         let said = put(&setting("safe"), "did:key:z").err().unwrap();
         assert!(said.contains("VOUCH_VAULT"), "{said}");
         // A vault named that is not here is refused, not passed over.
-        let other = if cfg!(target_os = "macos") { "dpapi" } else { "keychain" };
+        let other = if cfg!(target_os = "macos") {
+            "dpapi"
+        } else {
+            "keychain"
+        };
         let said = put(&setting(other), "did:key:z").err().unwrap();
         assert!(said.contains("not on this system"), "{said}");
     }
@@ -710,8 +743,17 @@ mod tests {
     fn a_lock_is_64_hex_digits() {
         let text = "ab".repeat(32);
         assert_eq!(lock_of(text.as_bytes()).unwrap()[..], [0xab; 32]);
-        assert_eq!(lock_of(format!(" {text}\n").as_bytes()).unwrap()[..], [0xab; 32]);
-        for bad in ["", "ab", &"ab".repeat(33), &"zz".repeat(32), &format!("{text}x")] {
+        assert_eq!(
+            lock_of(format!(" {text}\n").as_bytes()).unwrap()[..],
+            [0xab; 32]
+        );
+        for bad in [
+            "",
+            "ab",
+            &"ab".repeat(33),
+            &"zz".repeat(32),
+            &format!("{text}x"),
+        ] {
             assert!(lock_of(bad.as_bytes()).is_none(), "{bad}");
         }
     }
@@ -720,12 +762,18 @@ mod tests {
     fn the_params_of_a_lock_are_read_strictly() {
         let item = "0123456789abcdef0123456789abcdef";
         let read = |v: Value| read_params(&v).map(|w| w.kind);
-        assert_eq!(read(json!({"vault": "keychain", "item": item})), Some(Kind::Keychain));
+        assert_eq!(
+            read(json!({"vault": "keychain", "item": item})),
+            Some(Kind::Keychain)
+        );
         assert_eq!(
             read(json!({"vault": "secret-service", "item": item})),
             Some(Kind::SecretService)
         );
-        assert_eq!(read(json!({"vault": "dpapi", "wrapped": "AAEC"})), Some(Kind::Dpapi));
+        assert_eq!(
+            read(json!({"vault": "dpapi", "wrapped": "AAEC"})),
+            Some(Kind::Dpapi)
+        );
         assert_eq!(
             read(json!({"vault": "systemd-creds", "item": item, "wrapped": "AAEC"})),
             Some(Kind::SystemdCreds)
