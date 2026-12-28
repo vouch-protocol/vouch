@@ -318,6 +318,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **`Signer` now reads a key file.** Before, `Signer(private_key=open("agent.key.json").read())` failed, because it only took a JWK. Now it takes the key file that `vouch init` or the MCP demo setup writes. You can leave `did` out, since the key file names it, and the key file's post-quantum key signs too.
 - `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
 - **A rule written in Go can leave part of what it allows out**, with `policy.WithExcept("reports/private/**")`. Python already had this, and TypeScript code now type checks when you write `except`.
 - **The C++ build script works on a fresh copy.** It makes the `lib` folder itself.
