@@ -174,7 +174,9 @@ proof attached as a sibling object. It is human-readable JSON.
 
 TypeScript and Go equivalents in `reference/typescript-sdk.md` and
 `reference/go-sidecar.md`. The lower-level way, with `generate_identity` and
-`Signer`, is in `reference/python-sdk.md`.
+`Signer`, is in `reference/python-sdk.md`. New in the next release, in Python:
+`Signer(private_key=Path("agent.key.json"))` loads a key file, and `did` comes
+from the file.
 
 For someone new who wants a protected MCP server, point them to the lesson in
 the repository, `docs/lessons/first-protected-mcp-server.md` (it also runs as a
@@ -841,7 +843,7 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/revocation.md` - DID-level and credential-level revocation
 - `reference/state-verifiability.md` - Heartbeat, vitals service quorum, behavioral attestation, Authority Freshness (authority state as an input to freshness, the consequence tiers, and the live co-sign)
 - `reference/outcome-evidence.md` - Commit-before-outcome verdicts, settlement, track record
-- `reference/budgets-limits-audit.md` - Budget credentials and the payment verifier, rate limiters, hash-chained audit trails with signed heads, reputation policy checks
+- `reference/budgets-limits-audit.md` - Budget credentials and the payment verifier, rate limiters, hash-chained audit trails with signed heads, reputation policy checks, and the limit names in every language
 - `reference/reputation-evidence.md` - Evidence-backed reputation: receipts, aggregation, ledger, policy, threshold proofs, disputes
 - `reference/robotics.md` - Robot identity, provenance, physical scope, handshake, black box and kill switch, passport, liveness heartbeat, revocation, safety record, perception provenance, delegation lease, physical quorum, lifecycle (ownership transfer, key rotation, decommission), regulatory conformance (ISO 10218, ISO/TS 15066, EU Machinery Regulation, EU AI Act, UL 3300 profiles plus signed conformance attestation), post-quantum signing (an Ed25519 proof and an ML-DSA-44 proof for robot credentials), cross-embodiment identity continuity (one agent identity across successive robot bodies, with a continuity chain and a no-fork check), physical custody handoff (a receiver-signed chain of who held a task or object as it passes from person to robot to robot, with holder-at-time and condition-change localization), robot-to-infrastructure bounded access (an operator-signed grant naming a resource, operations, an optional zone, and a window, against which a robot's signed request is authorized offline at the resource, with narrow-only sub-grants), fused-sensor provenance (a robot-signed attestation binding a fused world model's hash to the ordered input frame hashes, a digest over those inputs, and a fusion method, verified by reproducing the input digest and the output hash and tracing every fused input back to a frame in the signed perception log), wear and degradation attestation (a robot-signed, hash-linked history of its own wear level with optional metrics, from which `attenuate_for_wear` derives a physical capability scope whose caps are scaled down by the wear level, a valid attenuation of the original), bystander-consent evidence (a robot-signed `BystanderConsentEvidence` credential binding a capture, by its hash, to a consent basis from `CONSENT_BASES` and, for explicit consent, to bystander-signed `BystanderConsentToken`s bound to that one capture, referenced by proof value, so consent is provable and replay-proof while only hashes are stored), and the two worked flows: the regulatory evidence pack (all five conformance profiles, one signed attestation per profile) and the VLA accountability loop (provenance-on-load, pre-actuation scope gate, tamper-evident black box)
 - `reference/integrations.md` - LangChain, CrewAI, MCP, AutoGen, Vertex AI, Microsoft Agent Framework, Pydantic AI, Strands, LlamaIndex, Claude Agent SDK and Mastra patterns
@@ -851,7 +853,7 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/disconnected-edge.md` - Trust at the disconnected edge (space, subsea, tactical): offline verification and bounded-staleness revocation
 - `reference/ai-assistants.md` - The four AI surfaces (Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant) and how they compare
 - `reference/conformance.md` - Implementation conformance levels (L1-L3), the self-test runner, and the verified re-checkable badge
-- `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`, Python): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
+- `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`; pace records and load permission are in every language): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
 - `reference/troubleshooting.md` - Common errors and fixes
 - `reference/verified-contributor.md` - The Vouch Verified Contributor credential earned on a merged PR, and how to verify it
 - `reference/cli-flags.md` - Every `vouch` command-line flag with a note on when to use it and a real case

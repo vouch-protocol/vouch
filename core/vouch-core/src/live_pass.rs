@@ -184,6 +184,8 @@ fn trust_of(inputs: &TrustInputs, elapsed: f64) -> f64 {
 /// multiplication, division and exact bit operations, so every build of the
 /// core (Python, Go, the C ABI and the WebAssembly the TypeScript SDK runs)
 /// gets the same bits.
+// The fdlibm constants stay digit for digit as fdlibm writes them.
+#[allow(clippy::excessive_precision, clippy::approx_constant)]
 fn det_exp(x: f64) -> f64 {
     const HALF: [f64; 2] = [0.5, -0.5];
     const LN2HI: f64 = 6.931_471_803_691_238e-1; // 0x3fe62e42 fee00000

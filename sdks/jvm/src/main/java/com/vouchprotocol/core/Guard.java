@@ -61,6 +61,7 @@ public final class Guard {
     private final DidVersions versions;
     private final String escrowKey;
     private final long fetchBudget;
+    private final long clockSkew;
     private final String target;
     private final SpiffeBindings spiffe;
     private final Consumer<Map<String, Object>> span;
@@ -87,6 +88,7 @@ public final class Guard {
      */
     public Guard(Policy policy, Options options) {
         this.policy = policy.text();
+        this.clockSkew = policy.clockSkewSeconds();
         this.core = policy.core();
         this.store = storeFor(policy, options.replayStore);
         this.clock = options.clock;
@@ -251,6 +253,38 @@ public final class Guard {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call == null ? null : call.action(),
                 () -> decide(credential, sent[0] = call.toJson(), null, null), () -> shown(sent[0])));
+    }
+
+    /** One more rule, asked when the guard would allow and before the credential is marked used. */
+    interface LastCheck {
+        /** The refusal, or null to go on. */
+        Decision refusal(Decision ifFirst);
+    }
+
+    /** {@link #check} with one more rule, asked after every other check passed. */
+    Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last) {
+        Map<String, Object>[] sent = holder();
+        return spanned("function", sent, decided(() -> call.action(),
+                () -> decide(credential, sent[0] = call.toJson(), arguments, null, last), () -> shown(sent[0])));
+    }
+
+    /** Record and log a refusal made before the guard was asked. */
+    Decision refuseCall(Call call, Decision refusal) {
+        Map<String, Object>[] sent = holder();
+        sent[0] = call.toJson();
+        return spanned("function", sent, decided(() -> call.action(), () -> refusal, () -> shown(sent[0])));
+    }
+
+    Instant now() {
+        return clock.instant();
+    }
+
+    long clockSkewSeconds() {
+        return clockSkew;
+    }
+
+    ReplayStore replayStore() {
+        return store;
     }
 
     /**
@@ -636,11 +670,16 @@ public final class Guard {
      */
     private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments,
             Supplier<Double> amount) throws Exception {
+        return decide(credential, call, arguments, amount, null);
+    }
+
+    private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments,
+            Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("credential", credential);
         input.put("call", call);
         String livePass = call.get("livePass") == null ? null : GuardNative.write(call.get("livePass"));
-        return decide(input, !Boolean.FALSE.equals(call.get("consume")), livePass, arguments, amount);
+        return decide(input, !Boolean.FALSE.equals(call.get("consume")), livePass, arguments, amount, last);
     }
 
     /**
@@ -648,9 +687,14 @@ public final class Guard {
      * {@code call}, or {@code card} and {@code singleUse}. {@code consume}:
      * the credential is used up.
      */
-    @SuppressWarnings("unchecked")
     private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
             Supplier<Double> amount) throws Exception {
+        return decide(input, consume, livePass, arguments, amount, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
+            Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> request = request("step");
         request.putAll(input);
         request.put("revokedList", revokedNow());
@@ -680,8 +724,12 @@ public final class Guard {
                 if (decision.allowed() && consume) {
                     throw new BadAnswer("the core allowed a call and did not mark its credential used");
                 }
+                if (decision.allowed() && last != null) {
+                    Decision refusal = last.refusal(decision);
+                    if (refusal != null) decision = refusal;
+                }
             } else if ("mark".equals(next)) {
-                decision = mark(answer, arguments, trouble[0], now);
+                decision = mark(answer, arguments, trouble[0], now, last);
             } else {
                 throw new BadAnswer("the core asked for an unknown step");
             }
@@ -694,7 +742,8 @@ public final class Guard {
     }
 
     /** Marks the credential used, last of all, and takes the decision the core made for the store's answer. */
-    private Decision mark(Map<String, Object> answer, Map<String, Object> arguments, String trouble, Instant asked) {
+    private Decision mark(Map<String, Object> answer, Map<String, Object> arguments, String trouble, Instant asked,
+            LastCheck last) {
         Map<String, Object> replay = GuardNative.object(answer.get("replay"));
         String key = JsonReader.string(replay, "key");
         Object ends = replay.get("expiresAt");
@@ -709,6 +758,16 @@ public final class Guard {
         }
         if (trouble != null) {
             throw new BadAnswer(trouble);
+        }
+        // A rule of this SDK's own may still refuse, before anything is used up.
+        if (last != null && ifFirst.allowed()) {
+            Decision refusal = last.refusal(ifFirst);
+            if (refusal != null) {
+                if (refusal.allowed()) {
+                    throw new BadAnswer("a refusal that allows");
+                }
+                return refusal;
+            }
         }
         // Time has passed since the core was told the time.
         Instant now = stillGood(asked, expiresAt);

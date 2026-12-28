@@ -219,7 +219,7 @@ public key or its Multikey.</p>
                     <div class="attr variable">
             <span class="name">LOCKED_KEY_FILE</span>        =
 <input id="LOCKED_KEY_FILE-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="LOCKED_KEY_FILE-view-value"></label><span class="default_value">&#39;private_key is a locked identity file. Open it with its passphrase: <a href="#Signer.from_keypair">Signer.from_keypair</a>(<a href="keys.html#load_identity_file">vouch.keys.load_identity_file</a>(path, passphrase))&#39;</span>
+            <label class="view-value-button pdoc-button" for="LOCKED_KEY_FILE-view-value"></label><span class="default_value">&#39;private_key is a locked identity file. Open it with its passphrase: from <a href="keys.html">vouch.keys</a> import load_identity_file, then <a href="#Signer.from_keypair">Signer.from_keypair</a>(load_identity_file(path, passphrase))&#39;</span>
 
         
     </div>
@@ -269,7 +269,7 @@ public key or its Multikey.</p>
                             <div id="Signer.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa44_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa44_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -283,7 +283,9 @@ public key or its Multikey.</p>
 <li><strong>private_key:</strong>  The Ed25519 private key, as a JWK JSON string, the
 text of a key file (what <code>vouch init</code> and <code>vouch keys convert</code>
 write) or a private Multikey (z...). A key file's post-quantum
-keys are used too.</li>
+keys are used too. A path (<code>pathlib.Path</code>) reads that file,
+and refuses it when other users can read or change it
+(<code>chmod 600</code> fixes that).</li>
 <li><strong>did:</strong>  The Decentralized Identifier (DID) of the signing agent. It can
 be left out for a key file, which names its own.</li>
 <li><strong>default_expiry_seconds:</strong>  Token validity period (default: 5 minutes).</li>
@@ -301,9 +303,11 @@ slhdsa128-jcs-2024 proof to its post-quantum proof sets.</li>
 
 <ul>
 <li><strong>ValueError:</strong>  If private_key or did is missing or invalid, a key file
-names a different DID or is locked or damaged, the DID is a
+names a different DID, is locked or damaged, or (given as a path)
+other users can read or change it, the DID is a
 did:key of a different key, or the ML-DSA-44 key is the wrong
 size.</li>
+<li><strong>OSError:</strong>  private_key is a path that cannot be read.</li>
 </ul>
 </div>
 
