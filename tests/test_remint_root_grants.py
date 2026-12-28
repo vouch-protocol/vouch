@@ -31,7 +31,6 @@ from vouch.crypto import multikey
 from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair  # noqa: E402
 from vouch.status.list import StatusList  # noqa: E402
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 ENV = (
     "VOUCH_KEY",

@@ -358,7 +358,7 @@
             },
             {
               "signature": "public static bool VerifyWith(string credentialJson, string publicB64, string? mldsaPublicB64 = null)",
-              "summary": "Check a credential's signature and validity window under the issuer's keys (base64), with no issuer check, no replay memory and no look at a status list. A credential with a post-quantum proof needs mldsaPublicB64; with it, that proof is required. Prefer `Verify(string)`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under the issuer's keys (base64), with no issuer check, no replay memory and no look at a status list. A credential with a post-quantum proof needs mldsaPublicB64; with it, that proof is required. A post-quantum proof is required, so a credential signed with Ed25519 alone is not valid here: check one with `Vouch.VerifyWithKeys(string, VerifyOptions)` and RequirePostQuantum = false. Prefer `Verify(string)`, which pins the issuer."
             },
             {
               "signature": "public static string? PublicKeyForIssuer(string? issuer)",
@@ -2869,6 +2869,10 @@
             {
               "signature": "public bool RequirePostQuantum",
               "summary": "Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and on every grant. Default: true. Set it to false to accept a credential with the Ed25519 signature alone."
+            },
+            {
+              "signature": "public IReadOnlyDictionary<string, string>? MldsaKeys",
+              "summary": "ML-DSA public keys (base64) of grant issuers, by DID: a grant whose issuer has a key here has its ML-DSA signature checked. A did:key names only its Ed25519 key, so pin each ML-DSA key here. Default: none."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
@@ -3049,7 +3053,7 @@
             },
             {
               "signature": "public static string VerifyWithKeys(string credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A post-quantum signature is required unless `VerifyOptions.RequirePostQuantum` is false. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: set it to false, or use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.",
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A post-quantum signature is required unless `VerifyOptions.RequirePostQuantum` is false. A map of keys also resolves the grants its roots signed, and `VerifyOptions.MldsaKeys` gives the grant issuers' ML-DSA keys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.",
               "newIn": "4.5.0"
             },
             {
@@ -3780,8 +3784,8 @@
               "newIn": "4.5.0"
             },
             {
-              "signature": "public static bool VerifyRobotCredential(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64 = null, string? issuerDid = null, string? nowIso = null)",
-              "summary": "Verify a robot credential carrying a classical or a hybrid proof, auto-detected. Pass the ML-DSA-44 public key (base64) for a hybrid credential, or null for a classical one. nowIso is the moment to check at (RFC 3339 UTC), or null for the host clock.",
+              "signature": "public static bool VerifyRobotCredential(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64 = null, string? issuerDid = null, string? nowIso = null, bool requirePostQuantum = true)",
+              "summary": "Verify a robot credential carrying a hybrid proof set (Ed25519 and ML-DSA), with the issuer's ML-DSA public key (base64). A classical (Ed25519-only) credential is refused unless requirePostQuantum is false and no ML-DSA key is given. nowIso is the moment to check at (RFC 3339 UTC), or null for the host clock.",
               "newIn": "4.5.0"
             },
             {
@@ -4597,7 +4601,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 875,
+      "memberCount": 876,
       "undocumented": 195
     },
     {
@@ -4837,7 +4841,7 @@
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64)",
-              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `#verify`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `#verify`, which pins the issuer. A post-quantum proof is required, so a credential signed with Ed25519 alone is not valid here: check one with `Vouch#verifyWithKeys(String, VerifyOptions)` and `requirePostQuantum(false)`."
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64, String mldsaPublicB64)",
@@ -7190,6 +7194,10 @@
             {
               "signature": "public VerifyOptions requirePostQuantum(boolean requirePostQuantum)",
               "summary": "Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and on every grant. Default: true. Set it to false to accept a credential with the Ed25519 signature alone."
+            },
+            {
+              "signature": "public VerifyOptions mldsaKeys(Map<String, String> keysByDid)",
+              "summary": "ML-DSA public keys (base64) of grant issuers, by DID: a grant whose issuer has a key here has its ML-DSA signature checked. A did:key names only its Ed25519 key, so pin each ML-DSA key here. Default: none."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java",
@@ -7319,7 +7327,7 @@
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A post-quantum signature is required unless `requirePostQuantum` is false. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: set it to false, or use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.\n\nof keys is given together with a post-quantum option",
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A post-quantum signature is required unless `requirePostQuantum` is false. A map of keys also resolves the grants its roots signed, and `mldsaKeys` gives the grant issuers' ML-DSA keys. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.",
               "newIn": "4.5.0"
             },
             {
@@ -7777,15 +7785,20 @@
             },
             {
               "signature": "public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String issuerDid)",
-              "summary": "Verify a robot credential carrying a classical Ed25519 proof. Convenience overload for credentials without a post-quantum proof."
+              "summary": "Verify a robot credential with its Ed25519 key only. Since 5.0 the post-quantum proof is required, so this refuses every credential: pass the ML-DSA key, or `requirePostQuantum` false, with the longer overloads."
             },
             {
               "signature": "public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid)",
-              "summary": "Verify a robot credential whether it carries a classical or a hybrid proof, auto-detected from the proof. Pass the ML-DSA-44 public key (base64) for a hybrid credential, or `null` for a classical one."
+              "summary": "Verify a robot credential carrying a hybrid proof set, with the issuer's ML-DSA public key (base64). A classical credential is refused unless `requirePostQuantum` is false (the longest overload)."
             },
             {
               "signature": "public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso)",
               "summary": "As `#verifyRobotCredential(String, String, String, String)`, checked at `nowIso` (RFC 3339 UTC), or the host clock when null."
+            },
+            {
+              "signature": "public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso, boolean requirePostQuantum)",
+              "summary": "As `#verifyRobotCredential(String, String, String, String, String)`. A classical (Ed25519-only) credential is refused unless `requirePostQuantum` is false and no ML-DSA key is given.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String authorizeAccess(String paramsJson, String operatorPublicB64, String robotPublicB64)",
@@ -8739,7 +8752,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 853,
+      "memberCount": 855,
       "undocumented": 96
     },
     {
@@ -8990,7 +9003,7 @@
             },
             {
               "signature": "public static func verifyWith(_ credentialJson: String, publicKey: Data, mldsaPublicKey: Data? = nil) throws -> Bool",
-              "summary": "Check a credential's signature and validity window under one key, with no issuer check, no replay memory and no look at a status list. Prefer `verify(_:)`, which pins the issuer. A credential with a post-quantum proof needs the issuer's `mldsaPublicKey`, and with it that proof is required."
+              "summary": "Check a credential's signature and validity window under one key, with no issuer check, no replay memory and no look at a status list. Prefer `verify(_:)`, which pins the issuer. A credential with a post-quantum proof needs the issuer's `mldsaPublicKey`, and with it that proof is required. A post-quantum proof is required, so a credential signed with Ed25519 alone is not valid here: check one with `Vouch.verifyWithKeys` and `requirePostQuantum: false`."
             },
             {
               "signature": "public static func publicKeyForIssuer(_ issuer: String?) -> Data?",
@@ -11566,8 +11579,8 @@
               "newIn": "4.5.0"
             },
             {
-              "signature": "public static func verifyWithKeys(_ credentialJson: String, publicKey: Data, mldsaPublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String? = nil, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, requirePostQuantum: Bool = true) throws -> VerifyResult",
-              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. A post-quantum signature is required unless `requirePostQuantum` is false. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: set it to false, or use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`).",
+              "signature": "public static func verifyWithKeys(_ credentialJson: String, publicKey: Data, mldsaPublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String? = nil, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, requirePostQuantum: Bool = true, mldsaKeys: [String: Data] = [:]) throws -> VerifyResult",
+              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. A post-quantum signature is required unless `requirePostQuantum` is false. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key (its keys also resolve the grants those roots signed). With none, a credential that carries a chain is refused. `mldsaKeys` gives the grant issuers' ML-DSA keys, by DID: a did:key names only its Ed25519 key. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`).",
               "newIn": "4.5.0"
             },
             {
@@ -12081,8 +12094,8 @@
               "newIn": "4.5.0"
             },
             {
-              "signature": "public static func verifyRobotCredential(_ credentialJson: String, ed25519Public: Data, mldsaPublic: Data? = nil, issuerDid: String?, now: String? = nil) throws -> Bool",
-              "summary": "Verify a robot credential whether it carries a classical or a hybrid proof, auto-detected from the proof. Pass the ML-DSA-44 public key for a hybrid credential, or `nil` for a classical one.",
+              "signature": "public static func verifyRobotCredential(_ credentialJson: String, ed25519Public: Data, mldsaPublic: Data? = nil, issuerDid: String?, now: String? = nil, requirePostQuantum: Bool = true) throws -> Bool",
+              "summary": "Verify a robot credential carrying a hybrid proof set, with the issuer's ML-DSA public key. A classical (Ed25519-only) credential is refused unless `requirePostQuantum` is false and `mldsaPublic` is `nil`.",
               "newIn": "4.5.0"
             },
             {

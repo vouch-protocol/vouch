@@ -17,6 +17,63 @@ use vouch_core::jcs;
 use vouch_core::keys::{self, Ed25519KeyPair};
 use vouch_core::robotics::{check_physical_action, PhysicalAction};
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_roots: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
+
 const NOW: &str = "2026-05-01T12:01:00Z";
 
 fn vector(rel: &str) -> Value {
@@ -90,17 +147,17 @@ fn sign_and_verify_with_a_caller_seed_and_caller_time() {
     let proof = BuildProofOptions::new(format!("{did}#key-1"), "2026-05-01T12:00:00Z");
     let cred = credentials::sign_vouch_credential(&opts, &pair.seed(), &proof).unwrap();
 
-    let ok = credentials::verify(&cred, &pair.public_key(), NOW, 30).unwrap();
+    let ok = classic_verify(&cred, &pair.public_key(), NOW, 30).unwrap();
     assert!(ok.proof_valid && ok.time_valid && ok.chain_valid);
 
     // The caller's clock decides the window: an hour later it has expired.
-    let late = credentials::verify(&cred, &pair.public_key(), "2026-05-01T13:00:00Z", 30).unwrap();
+    let late = classic_verify(&cred, &pair.public_key(), "2026-05-01T13:00:00Z", 30).unwrap();
     assert!(late.proof_valid && !late.time_valid);
 
     // Another key never verifies it.
     let other = Ed25519KeyPair::from_seed(&[8u8; 32]);
     assert!(
-        !credentials::verify(&cred, &other.public_key(), NOW, 30)
+        !classic_verify(&cred, &other.public_key(), NOW, 30)
             .unwrap()
             .proof_valid
     );
@@ -197,7 +254,7 @@ fn no_std_build_refuses_deep_json_on_a_small_stack() {
             cred.insert("issuer".into(), json!("did:example:x"));
             cred.insert("credentialSubject".into(), Value::Object(subject));
             let cred = Value::Object(cred);
-            out.push(credentials::verify(&cred, &[0u8; 32], NOW, 30).err());
+            out.push(classic_verify(&cred, &[0u8; 32], NOW, 30).err());
             out.push(verify_proof(&cred, &[0u8; 32]).err());
             // Dropping it recurses (serde_json); the test leaves it.
             std::mem::forget(cred);

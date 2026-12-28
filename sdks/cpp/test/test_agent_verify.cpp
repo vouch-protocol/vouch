@@ -150,7 +150,11 @@ int main() {
               "load: " + c.at("name").text + ": signs, or says the DID is not one to sign with");
       }
       if (!made.empty()) {
-        check(vouch::AgentIdentity::verify_with(made, agent.public_key_b64()),
+        // Signed with Ed25519 alone, so it checks with the opt-out.
+        vouch::VerifyOptions opt_out;
+        opt_out.public_key_b64 = agent.public_key_b64();
+        opt_out.require_post_quantum = false;
+        check(vouch::detail::json_member(vouch::verify_with_keys(made, opt_out), "valid") == "true",
               "load: " + c.at("name").text + ": signs with its own key");
       }
     } catch (const vouch::VouchError& e) {

@@ -4444,7 +4444,7 @@
       },
       "expect": {
         "valid": false,
-        "reason": "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
+        "reason": "the ML-DSA public key given is not a usable ML-DSA key",
         "passport": null,
         "replay": null
       }

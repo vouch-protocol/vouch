@@ -604,7 +604,7 @@ class Signer:
         it. A signer with no ML-DSA key refuses and says how to add one, or
         to sign with ``post_quantum=False``. Hand the public key to whoever
         verifies (:meth:`public_key_mldsa`), or publish it in the DID
-        document. Requires the `pqcrypto` package to be installed.
+        document.
         """
         check_valid_seconds(valid_seconds)
         if self._raw_priv is None:

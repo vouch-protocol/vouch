@@ -50,7 +50,7 @@ public class PqDefaultTests
     public void EveryCaseOfTheSharedVectorGetsItsVerdict()
     {
         JsonArray cases = Vector()["cases"]!.AsArray();
-        Assert.True(cases.Count >= 21);
+        Assert.True(cases.Count >= 23);
         var wrong = new List<string>();
         foreach (JsonNode? c in cases)
         {

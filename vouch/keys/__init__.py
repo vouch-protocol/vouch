@@ -1629,13 +1629,9 @@ def new_keys(did: Optional[str] = None, post_quantum_suite: str = "mldsa44-jcs-2
     """The keys of a new identity, as ``vouch init`` makes them: an Ed25519
     key and an ML-DSA key (ML-DSA-44 unless ``post_quantum_suite`` names
     "mldsa65-jcs-2024"). The identity is the did:web ``did`` names, else a
-    did:key. When the post-quantum package is missing, only the Ed25519 key
-    is made (``keys.mldsa_keypair()`` is then None)."""
+    did:key."""
     domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
-    try:
-        return generate_identity(domain, post_quantum_suite=post_quantum_suite)
-    except ImportError:
-        return generate_identity(domain, post_quantum=False)
+    return generate_identity(domain, post_quantum_suite=post_quantum_suite)
 
 
 def key_file_path(km: "KeyManager", did: str) -> str:

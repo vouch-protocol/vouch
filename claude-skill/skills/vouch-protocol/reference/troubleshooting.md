@@ -111,18 +111,6 @@ Good to know:
 
 ## Installation
 
-### `pip install vouch-protocol` fails while building `pqcrypto`
-
-**Why.** `pqcrypto` is the post-quantum library. It ships ready-made wheels for
-common platforms. On an unusual one, pip builds it from source, which needs a C
-compiler and the Python headers.
-
-**Fix.** Install those, then retry:
-
-- macOS: `xcode-select --install` then retry
-- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
-- Windows: install Visual C++ Build Tools or use WSL
-
 ### `npm install @vouch-protocol-official/sdk` fails on Node 16
 
 The SDK needs Node 18+. Upgrade Node.

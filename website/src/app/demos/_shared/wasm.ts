@@ -8,13 +8,12 @@ export type Core = {
   didKeyFromEd25519: (publicB64: string) => string;
   ed25519Verify: (publicB64: string, messageB64: string, signatureB64: string) => boolean;
   issueCredential: (requestJson: string) => string;
-  /** An ML-DSA key pair of a level: "ML-DSA-44" (also when none is given) or "ML-DSA-65". */
-  generateMldsa: (level?: string) => string;
+  generateMldsa44: () => string;
   slhdsa128Generate: () => string;
   verifyWithKeys: (
     credentialJson: string,
     ed25519PublicB64: string,
-    mldsaPublicB64: string | null,
+    mldsa44PublicB64: string | null,
     nowIso: string,
     skewSeconds: number,
     trustedRootsJson: string,

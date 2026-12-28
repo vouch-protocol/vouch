@@ -88,6 +88,9 @@ public sealed class VerifyOptions
 
     /// <summary>Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and on every grant. Default: true. Set it to false to accept a credential with the Ed25519 signature alone.</summary>
     public bool RequirePostQuantum { get; set; } = true;
+
+    /// <summary>ML-DSA public keys (base64) of grant issuers, by DID: a grant whose issuer has a key here has its ML-DSA signature checked. A did:key names only its Ed25519 key, so pin each ML-DSA key here. Default: none.</summary>
+    public IReadOnlyDictionary<string, string>? MldsaKeys { get; set; }
 }
 
 /// <summary>

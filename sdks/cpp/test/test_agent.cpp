@@ -837,8 +837,14 @@ int main() {
           "an identity verifies what its twin signed, with the opt-out");
     vouch::AgentIdentity fresh = vouch::AgentIdentity::create();
     check(fresh.did().rfind("did:key:", 0) == 0, "AgentIdentity::create with no domain gives a did:key");
-    check(vouch::AgentIdentity::verify_with(first.sign("write", "t", "r", classical), second.public_key_b64()),
-          "a credential checks with the identity's key");
+    const std::string ed25519_alone = first.sign("write", "t", "r", classical);
+    check(!vouch::AgentIdentity::verify_with(ed25519_alone, second.public_key_b64()),
+          "a credential with the Ed25519 proof alone is refused by default");
+    vouch::VerifyOptions opt_out;
+    opt_out.public_key_b64 = second.public_key_b64();
+    opt_out.require_post_quantum = false;
+    check(vouch::detail::json_member(vouch::verify_with_keys(ed25519_alone, opt_out), "valid") == "true",
+          "a credential checks with the identity's key, with the opt-out");
   }
 
   // Two identities verify each other once trusted, and the usual refusals

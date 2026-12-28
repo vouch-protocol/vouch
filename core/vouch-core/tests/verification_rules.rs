@@ -17,6 +17,63 @@ use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::slh::SlhDsa128KeyPair;
 use vouch_core::{attenuation, fleet, grant_chain, multikey, status_list};
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_roots: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
+
 const NOW: &str = "2026-04-26T10:01:00Z";
 const CREATED: &str = "2026-04-26T10:00:00Z";
 const STATUS_URL: &str = "https://root.example/status/1";
@@ -124,7 +181,7 @@ fn every_required_credential_field_is_enforced() {
     let body = build(&agent.did, leaf_intent(), None, None);
     let good = sign(&body, &agent);
     assert!(decide_with(&good, None).valid);
-    let explained = credentials::verify(&good, &public(&agent), NOW, 30).unwrap();
+    let explained = classic_verify(&good, &public(&agent), NOW, 30).unwrap();
     assert!(explained.is_valid());
 
     let mut cases: Vec<(&str, Value)> = Vec::new();
@@ -152,7 +209,7 @@ fn every_required_credential_field_is_enforced() {
     for (what, unsigned) in cases {
         let signed = sign(&unsigned, &agent);
         assert!(!decide_with(&signed, None).valid, "decide accepted: {what}");
-        let direct = credentials::verify(&signed, &public(&agent), NOW, 30);
+        let direct = classic_verify(&signed, &public(&agent), NOW, 30);
         assert!(
             direct.map_or(true, |r| !r.is_valid()),
             "verify accepted: {what}"
@@ -186,7 +243,7 @@ fn every_required_credential_field_is_enforced() {
         refused.reason.as_deref(),
         Some("a proof has no created time")
     );
-    let direct = credentials::verify(&no_created, &public(&agent), NOW, 30).unwrap();
+    let direct = classic_verify(&no_created, &public(&agent), NOW, 30).unwrap();
     assert!(!direct.is_valid());
 }
 
@@ -204,7 +261,7 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
     let grant = sign(&body, &root);
     let as_grant = ChainOptions {
         credential_role: credentials::SubjectRole::Grant,
-        ..Default::default()
+        ..classic_opts()
     };
     assert!(
         credentials::verify_with_keys(&grant, &public(&root), None, NOW, 30, &as_grant)
@@ -212,7 +269,7 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
             .0
             .is_valid()
     );
-    let leaf = credentials::verify(&grant, &public(&root), NOW, 30).unwrap_err();
+    let leaf = classic_verify(&grant, &public(&root), NOW, 30).unwrap_err();
     assert!(
         leaf.to_string().contains("intent.target is missing"),
         "{leaf}"
@@ -287,7 +344,7 @@ fn action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did() {
         let decided = decide_with(&cred, None);
         assert!(!decided.valid, "{field} = {value}");
         assert!(
-            credentials::verify(&cred, &public(&agent), NOW, 30).is_err(),
+            classic_verify(&cred, &public(&agent), NOW, 30).is_err(),
             "{field} = {value}"
         );
     }
@@ -463,7 +520,7 @@ fn a_budget_refusal_names_the_limit_reached() {
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
         max_depth: Some(0),
-        ..Default::default()
+        ..classic_opts()
     };
     let reason = delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts);
     assert_eq!(
@@ -526,7 +583,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let roots = vec![root.clone()];
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts),
@@ -538,7 +595,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let roots = vec![root];
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&unbound, NOW, 30, &opts),
@@ -589,7 +646,7 @@ fn a_chain_that_revisits_a_principal_is_refused() {
     let roots = vec![root.clone()];
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),
@@ -796,7 +853,7 @@ fn required_suites_hold_for_the_credential_itself() {
     let wanted = [Suite::Eddsa, Suite::Slhdsa128];
     let opts = ChainOptions {
         require_suites: &wanted,
-        ..Default::default()
+        ..classic_opts()
     };
     let (r, _) =
         credentials::verify_with_keys(&cred, &public(&agent), None, NOW, 30, &opts).unwrap();
@@ -807,7 +864,7 @@ fn required_suites_hold_for_the_credential_itself() {
         None,
         NOW,
         30,
-        &ChainOptions::default(),
+        &classic_opts(),
     )
     .unwrap();
     assert!(r.is_valid());
@@ -1146,7 +1203,7 @@ fn a_grant_to_its_own_issuer_is_refused_everywhere() {
         Some(grant_chain::REASON_DELEGATION_CYCLE)
     );
     let direct =
-        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &ChainOptions::default());
+        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &classic_opts());
     assert!(direct.map_or(true, |(r, _)| !r.is_valid()));
     // A did:web issuer whose delegatee differs from it only in the case of
     // its host is the same principal.
@@ -1178,7 +1235,7 @@ fn a_grant_that_hands_authority_back_up_its_own_chain_is_refused() {
     let roots = vec![root.did.clone()];
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&back, NOW, 30, &opts),
@@ -1646,7 +1703,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     let roots = vec![root_did.clone()];
     let opts = ChainOptions {
         trusted_roots: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),

@@ -17,8 +17,8 @@
 //! refused ([`REASON_SUITE_NOT_DEFINED`]) unless the core is built with the
 //! `mldsa87-draft` feature.
 //!
-//! One pre-alignment identifier is accepted on verification and never
-//! emitted: `mldsa44-jcs-2026`. The v1.6.x composite proof
+//! The pre-alignment identifier `mldsa44-jcs-2026` and the pre-alignment
+//! signing input are refused since 5.0. The v1.6.x composite proof
 //! (`hybrid-eddsa-mldsa44-jcs-2026`, one proofValue holding both signatures)
 //! is refused by every verifier as of 4.0; such credentials are issued again
 //! as a proof set.
@@ -38,8 +38,6 @@ use crate::slh::{self, SlhDsa128KeyPair, SLHDSA128_SIG_LEN};
 pub const EDDSA_CRYPTOSUITE_ID: &str = "eddsa-jcs-2022";
 /// The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-44 over JCS.
 pub const MLDSA44_CRYPTOSUITE_ID: &str = "mldsa44-jcs-2024";
-/// Pre-alignment identifier, accepted on verification only.
-pub const MLDSA44_LEGACY_CRYPTOSUITE_ID: &str = "mldsa44-jcs-2026";
 /// The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-65 over JCS
 /// (editor's draft, added 2026-12-04; hashes with SHA-384).
 pub const MLDSA65_CRYPTOSUITE_ID: &str = "mldsa65-jcs-2024";
@@ -117,14 +115,14 @@ impl Suite {
         }
     }
 
-    /// The suite a cryptosuite identifier names, matched exactly (the
-    /// pre-alignment `mldsa44-jcs-2026` is ML-DSA-44). None for every other
-    /// identifier, the v1.6.x composite included, and for `mldsa87-jcs-2024`
-    /// while it is switched off ([`MLDSA87_ON`]).
+    /// The suite a cryptosuite identifier names, matched exactly. None for
+    /// every other identifier: the v1.6.x composite, the pre-alignment
+    /// `mldsa44-jcs-2026` (refused since 5.0), and `mldsa87-jcs-2024` while
+    /// it is switched off ([`MLDSA87_ON`]).
     pub fn of(id: &str) -> Option<Suite> {
         match id {
             EDDSA_CRYPTOSUITE_ID => Some(Suite::Eddsa),
-            MLDSA44_CRYPTOSUITE_ID | MLDSA44_LEGACY_CRYPTOSUITE_ID => Some(Suite::Mldsa44),
+            MLDSA44_CRYPTOSUITE_ID => Some(Suite::Mldsa44),
             MLDSA65_CRYPTOSUITE_ID => Some(Suite::Mldsa65),
             MLDSA87_CRYPTOSUITE_ID if MLDSA87_ON => Some(Suite::Mldsa87),
             SLHDSA128_CRYPTOSUITE_ID => Some(Suite::Slhdsa128),
@@ -625,14 +623,7 @@ fn verify_pq_member(base: &Value, proof: &Value, suite: Suite, public: &[u8]) ->
     let Some(level) = level else {
         return slh::verify(public, &signing_input, &sig);
     };
-    if pq::verify(level, public, &signing_input, &sig)? {
-        return Ok(true);
-    }
-    if suite != Suite::Mldsa44 {
-        return Ok(false);
-    }
-    let legacy = data_integrity::legacy_proof_digest(base, &unsigned)?;
-    pq::verify(level, public, &legacy, &sig)
+    pq::verify(level, public, &signing_input, &sig)
 }
 
 /// Which members of a set verified, or None when one did not.
@@ -681,7 +672,7 @@ fn verify_members(
             Some(Suite::Eddsa) => {
                 let mut c = base.clone();
                 c.as_object_mut().unwrap().insert("proof".into(), p.clone());
-                if !data_integrity::verify_proof(&c, ed25519_public)? {
+                if !data_integrity::verify_proof_current(&c, ed25519_public)? {
                     return Ok(None);
                 }
                 seen.eddsa = true;
@@ -728,8 +719,8 @@ fn verify_members(
 /// (proofPurpose "assertionMethod" and a verificationMethod of the issuer's
 /// DID). A
 /// post-quantum member must have type "DataIntegrityProof", its cryptosuite
-/// identifier exactly (`mldsa44-jcs-2024`, the pre-alignment
-/// `mldsa44-jcs-2026`, `mldsa65-jcs-2024`, or `slhdsa128-jcs-2024`), and a
+/// identifier exactly (`mldsa44-jcs-2024`, `mldsa65-jcs-2024`, or
+/// `slhdsa128-jcs-2024`), and a
 /// strict proofValue ([`decode_mldsa_proof_value`],
 /// [`decode_slhdsa128_proof_value`]). An ML-DSA member's key must be of the
 /// member's level.
@@ -978,10 +969,10 @@ mod tests {
         future["cryptosuite"] = json!("some-unregistered-suite-2030");
         // A composite proof with two valid signatures inside.
         let composite = composite_for_tests(&cred(), &seed, &ml, vm, created)["proof"].clone();
-        // The pre-alignment identifier is ML-DSA-44 too, so it is a second
-        // proof of that suite.
+        // The pre-alignment identifier is refused since 5.0, as an unknown
+        // suite is.
         let mut legacy_ml = ml_proof.clone();
-        legacy_ml["cryptosuite"] = json!(MLDSA44_LEGACY_CRYPTOSUITE_ID);
+        legacy_ml["cryptosuite"] = json!("mldsa44-jcs-2026");
 
         let cases: Vec<(&str, Value)> = vec![
             (
@@ -1007,8 +998,12 @@ mod tests {
                 json!([ed_proof, ml_proof, ml_proof]),
             ),
             (
-                "two ML-DSA-44 proofs under both identifiers",
+                "a member under the pre-alignment identifier",
                 json!([ed_proof, ml_proof, legacy_ml]),
+            ),
+            (
+                "the pre-alignment identifier in place of the ML-DSA proof",
+                json!([ed_proof, legacy_ml]),
             ),
             (
                 "a member that is not an object",

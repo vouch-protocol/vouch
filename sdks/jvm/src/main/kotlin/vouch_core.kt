@@ -1848,7 +1848,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_range_observation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`requirePostQuantum`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_identity_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -3453,7 +3453,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 35090.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 48884.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 47150.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 54366.toShort()) {
@@ -4327,6 +4327,38 @@ public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
         } else {
             buf.put(1)
             FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
         }
     }
 }
@@ -7042,11 +7074,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyRobotCredential`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.Boolean {
+    @Throws(VouchException::class) fun `roboticsVerifyRobotCredential`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `requirePostQuantum`: kotlin.Boolean?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterOptionalByteArray.lower(`mldsaPublic`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterOptionalByteArray.lower(`mldsaPublic`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }

@@ -883,7 +883,6 @@ def test_a_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p, chain):
 
 
 def test_a_post_quantum_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p):
-    pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
     root, b = p["root"], p["b"]
     # The delegate holds its own ML-DSA key, so only the parent is wrong.
     a = Signer.from_keypair(generate_identity(post_quantum=True))

@@ -90,7 +90,7 @@ static void replay_vector(const std::string& vectors) {
     }
     ran++;
   }
-  check(ran >= 21, "pq-default: every case ran");
+  check(ran >= 23, "pq-default: every case ran");
 }
 
 // The proofs of a credential, and a copy of it with other proofs.

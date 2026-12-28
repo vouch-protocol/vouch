@@ -182,8 +182,10 @@ def main() -> None:
         verify_robot_post_quantum(pq_identity, car.get_public_key_multikey(), ml_key),
     )
     print(
-        "   older classical credential still verifies:",
-        verify_robot_credential(identity, car.get_public_key_multikey()),
+        "   older classical credential verifies once the verifier opts out:",
+        verify_robot_credential(
+            identity, car.get_public_key_multikey(), require_post_quantum=False
+        ),
     )
     tampered = copy.deepcopy(pq_identity)
     tampered["credentialSubject"]["serial"] = "VIN-CLONED"

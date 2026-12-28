@@ -23,10 +23,9 @@ from pathlib import Path
 
 import pytest
 
-pqcrypto = pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from vouch import _core
 from vouch.crypto import data_integrity, data_integrity_hybrid, jcs, multikey
 
 
@@ -69,7 +68,7 @@ def test_the_composite_credential_carries_two_valid_signatures():
     combined = multikey._b58decode(proof["proofValue"][1:])
     assert len(combined) == 64 + 2420
     ed_pub.verify(combined[:64], digest)
-    assert data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, digest, combined[64:])
+    assert _core.mldsa_verify_proof(ml_pub, digest, combined[64:])
 
 
 def test_every_python_verifier_refuses_the_composite_credential():

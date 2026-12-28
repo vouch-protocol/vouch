@@ -60,7 +60,7 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 pip install vouch-protocol
 \`\`\`
 
-Post-quantum signing comes in the box and is on by default. Every credential carries two proofs, an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof, and there is nothing extra to install for it.
+Post-quantum signing comes in the box and is on by default. Every credential that \`sign\` and \`delegate\` make carries two proofs, an \`eddsa-jcs-2022\` proof and an ML-DSA proof (\`mldsa44-jcs-2024\`, or \`mldsa65-jcs-2024\` when the identity was made with ML-DSA-65), and there is nothing extra to install for it.
 
 The package has the Vouch Protocol Rust core built in. So the signer, the verifier and the delegation checks give the same answers as every other SDK.
 
@@ -1423,7 +1423,7 @@ Python:
 pip install vouch-protocol
 \`\`\`
 
-The \`pqcrypto\` library that does ML-DSA-44 comes with it. It has ready-made wheels for all the common Python versions and platforms, so you need no compiler.
+ML-DSA runs on the Rust core inside the wheel, so there is nothing else to install and no compiler is needed.
 
 TypeScript: it comes with \`@vouch-protocol-official/sdk\`. Nothing to add.
 

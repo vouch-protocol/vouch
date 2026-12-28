@@ -108,6 +108,10 @@ func (a Audit) given() (any, error) {
 	return given, nil
 }
 
+// workingFolder is the folder a guard with no policy file records in: the
+// current one. The package's tests point it at a temporary folder.
+var workingFolder = os.Getwd
+
 // startRecording works out where the guard records, and checks it can write
 // there. A file named on purpose that cannot be written stops the start.
 func (g *Guard) startRecording() error {
@@ -126,7 +130,7 @@ func (g *Guard) startRecording() error {
 	if g.policy.PolicyFile != "" {
 		request["policyFile"] = g.policy.PolicyFile
 	} else {
-		folder, err := os.Getwd()
+		folder, err := workingFolder()
 		if err != nil {
 			return fmt.Errorf("%w: the working directory is not known (%v)", ErrGuardPolicy, err)
 		}

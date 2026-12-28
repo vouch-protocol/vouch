@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,9 @@ func loadPolicy(t *testing.T, doc map[string]any) *policy.Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := policy.Parse(raw, "test", func(string) string { return "" })
+	// A policy named by a path in its own folder: a guard records next to
+	// its policy file, so never in the source tree.
+	p, err := policy.Parse(raw, filepath.Join(t.TempDir(), "test"), func(string) string { return "" })
 	if err != nil {
 		t.Fatalf("policy: %v", err)
 	}

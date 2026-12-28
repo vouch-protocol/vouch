@@ -158,6 +158,7 @@ fn run(c: &Value) -> Value {
                     Some(Keys::Bare(s.as_bytes())),
                     None,
                     now,
+                    true,
                 ),
                 m => {
                     let map: BTreeMap<String, Vec<u8>> = m
@@ -172,6 +173,7 @@ fn run(c: &Value) -> Value {
                         Some(Keys::Map(&map)),
                         None,
                         now,
+                        true,
                     )
                 }
             }
@@ -369,7 +371,7 @@ fn run_facade(c: &Value) -> Value {
                 Value::String(s) => s.as_bytes().to_vec(),
                 m => m.to_string().into_bytes(),
             };
-            json!({"ok": rj::verify_robot_credential(&c["credential"].to_string(), &ed, Some(&ml), Some(did), now).unwrap()})
+            json!({"ok": rj::verify_robot_credential(&c["credential"].to_string(), &ed, Some(&ml), Some(did), now, true).unwrap()})
         }
         "passport_issuer" => {
             let r = parse(

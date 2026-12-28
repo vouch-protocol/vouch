@@ -8,7 +8,6 @@ import pytest
 
 from vouch.crypto.mldsa_check import KEY_SIZES, mldsa_keys_match
 
-pytest.importorskip("pqcrypto")
 
 # The ML-DSA-44 sizes: the pair the default key generation makes.
 PUBLIC_KEY_BYTES, SECRET_KEY_BYTES = KEY_SIZES[0]

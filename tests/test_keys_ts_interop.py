@@ -84,7 +84,6 @@ def test_a_typescript_locked_file_needs_its_passphrase(tmp_path):
 
 @pytest.mark.parametrize("name,which,locked", CASES)
 def test_typescript_keys_sign_credentials_that_verify(tmp_path, name, which, locked):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     from vouch.crypto import data_integrity_hybrid, multikey

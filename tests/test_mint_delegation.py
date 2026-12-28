@@ -20,8 +20,6 @@ spec = importlib.util.spec_from_file_location(
 mint = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mint)
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
-
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):

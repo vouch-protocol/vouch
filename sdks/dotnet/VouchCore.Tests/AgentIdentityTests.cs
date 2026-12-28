@@ -13,6 +13,14 @@ public class AgentIdentityTests
     // Signs with the Ed25519 key alone.
     private static readonly SignOptions Classical = new() { PostQuantum = false };
 
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static bool VerifiesClassical(string credential, string publicB64)
+    {
+        using var answer = System.Text.Json.JsonDocument.Parse(Vouch.VerifyWithKeys(credential,
+            new VerifyOptions { PublicKeyB64 = publicB64, RequirePostQuantum = false }));
+        return answer.RootElement.GetProperty("valid").GetBoolean();
+    }
+
     [Fact]
     public void FactoriesGiveTheIdentityAskedFor()
     {
@@ -46,8 +54,9 @@ public class AgentIdentityTests
         Assert.Contains("PostQuantum = false", e.Message);
         string signedOne = first.Sign("read", "reports-api", "reports/q3", Classical);
         string signedTwo = made.Sign("read", "reports-api", "reports/q3", Classical);
-        Assert.True(AgentIdentity.VerifyWith(signedOne, made.PublicKeyB64));
-        Assert.True(AgentIdentity.VerifyWith(signedTwo, first.PublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(signedOne, made.PublicKeyB64));
+        Assert.True(VerifiesClassical(signedOne, made.PublicKeyB64));
+        Assert.True(VerifiesClassical(signedTwo, first.PublicKeyB64));
         Assert.False(made.Verify(signedOne));
         Assert.True(made.Verify(signedOne, StatusCheck.NoLists, requirePostQuantum: false).Valid);
         Assert.True(first.Verify(signedTwo, StatusCheck.NoLists, requirePostQuantum: false).Valid);

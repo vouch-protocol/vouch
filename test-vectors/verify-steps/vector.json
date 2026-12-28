@@ -5584,7 +5584,7 @@
    }
   },
   {
-   "name": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+   "name": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name (refused)",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":[{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"},{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"mldsa44-jcs-2026\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-2\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"ukgzHTRiTHmeQcXLm6hrorHtCCptu4ImaJo4fs_pV72dvFEFFKoEb-vREYyCUG6UlOze3JoZdLTyt0dBe3OBHA0pVSXoCc06dSTvBNiY5GvvNXnj9ot5ykqGSU1Mc77gP5xQwU2Tk0t_N873_sHqGvzHs6_MIL11uZuA9XeHPCowsFvjK09yvH-8CMRC5cXCrv77awSqN10yCaEUCdV1ReqQUmZjJtbtmlu7ZK-CZpg3uvaE84Gwdwt5FGGxO0w7fVFcZDesEhmzKMNgOAdccPjITQ4hk6ClylZtwBXY4-gXdbcd-8RBsNYpjxZvfM4l85LKO5zh9LY_s8f6jXcSA2h6N0V_xqhpqjZHOO7R_HYNG2lDEyHQDBnGPN7PTDktNja40V6hue3gqVzWxAwRQZxUC6v35Ve03bWq2eyWT9VtbE0sONwLZQMuy2X1SWFBwF4q0yu7QA_Yk5XSqLgGnxIpanwG91cucrf9IgzRgfxsqlpOeBBuEmTDUdj_MzXESSia0kofwNSUF4t8rGFxsU6hFMVsLgFKoK7evknAHcAj3Okx6JasekQ43_rnc6MD17zz68Rc-_475He6xwbAUF5K2qkt8qXq5itPZiwEHtRv2vcHTOoMg02onlNCBR-wN7VRbW0DvMDJ1WpJI9yNrRvacY6dfguCHA1m_Z1bKRaiPQshe5vWcIpgjq3fR2aPOKBR_4lOczadbZWQP0Shv63l8oD4voMo19PouLuzE2uKE3WK3G5Rc0j1K0GGw8te_7VthP1PqOmLyhO3OAv96t03KgwgmiS831IjugOlUHhNWaYd89p95vzxLpje3H_Dv7Ix7X3c6bHJuK5MK5nENsAAsVwLMYLpAqAtDSpHAzMI5TWWvo0z-tcXFe_VvfLtPpSaoeAhBo_WRTMT17I0y_79MPyOYcxbWZu5Y9DBRhITDM6wDgcmoC5RaIPvDqtitG08atxVKQauxZGfWSxb_BJL36u_xtu7rneGylCHQfS9KfPcvBw6ii-8vnihtbpTbyyKWSAF2MvFQAI2nySH3Pe8TPnVXHHlVSGT1i0wIYxRGKMeuii5crBrLf6-QRFWkEkMozr-x9oDzLnc-V4C7mxxULLz-kV3wWPh-cLikyXDCBRfvOANPrh0S82fRUI1N6ZLGO_ceAf-Cza-BtSYUmXHUZH53FGlDSZ4bfXiRsJcwSxNnUO_cGs9tHMmYORKbkiPylzJVnjN-lKBwT-g3QxbXp18BWOgPHKmsXK76QvZmaShN-QU8vfbfUGXdyFqNhqZgDrVHO6wGAIOlvlkdr9Yt2CyLEsVPu_fSf1t07-gstePI4EFm0cMbcX9wZS812Wo99pF9kfk_JseeTAa5i-HH39nrck2LKcneL4WlAa4XhRXiXunxkOwhRCbP1cIIxdiHMN-4ECA5y8KxUTtQ2ad7_jR8OdLBJRcz3JtikKcWgxm9UGCjK2xROv_ih7C1-qAmhsq0umGq5nqSxopoEH1wq-_KHjug389G-dmrbkvwzcZ8Y_pszpdsG1aolouz3yUbVPhDtDjvOPIIXE8nzwwWbUpPWGVEPDAEYHIrryhqSvanzYpr-N7i_U6p_UlYaRTazoP6qYxSFPfZYlm1wxIrxKxr8yd4qHGYACC_yLEQCpAvCMiNIeZgmJSjtUeyI5XY45tjcprdnoo6ukjt2A_TQm2ZCNa5V3Sd3iMtdWTIyVzihGp030Ch-NpNBxrylrQBV8VORrXLG8A7LWVPAod83fzmzc-6G_VUrAj_HUiGCtMKNMzD4lJVuB76avzrjLh63m7sLe8HuFragZDJIfMLnfCwVySlHIrEZd5nBJKW-OZYMY7aiGX-n8bmKq8Fy7D7OuGvnEfURawZ1shS5En5qZ5md6QAdqFwDCdG_fZAh4qT5pim2XThfGMWr2x05KL1MfPIjNSXfQq8kQrOOHdJiRW8O13kCzvNDEZRVrHRoP27gB1O_nQWOSt1LohwhgaTmvSrZEQg2_2VkvBfyuS9_YzM8OLTCh8nI5gI-OweeRnd0u2mGD8Y8rJUeakWEGxdqkeDt54T-T2jwJE4L7fO7LiE43J0ZW5slzGmJQ2VR4thKzCK3UhhhaQet-TzNczsnYwcXLe4fDlaJR81X2X20ONqX97AdcbF3Atlc-1aqhahq9RfYYgUehT25Y8nfofhs6At43YwA_cV-8Z0AfZNKxXcJIPD-q2vti6jH0-OEgGwsq9MK9hU4WWJloby_QYphx3q3GHhVZ9zG7xv0efsHC-gjVk7r4XgXeh7VvBmknnWMDbRI48515921fotcay6ZorW7IPD3EHSHSVJuSjg0lnvNf5a0vosBBSrZsIGOfZ2qg4hW7Hk8y5Go6WiJxAsuEFnIUy-SQt4HEH_UxJZ7QLdZol9bTiZ7k1qNU5-nTOscs0whw3UFFj9IEth5pY_LaGyt2jAA6TE4fIlqeErSB8dmlMh0kKZiEdukAbavai0rYFADqFNz_1rbZPRJj88bHgWfWNLQprP2JYiH8At3eLAJl36UfrCdi7lqdgZlTVKNyzeOKEBDQk7hKzK2skqGV7Eg46yd6hIQ2j9Ee30Xc3iKTK71GLv269d4CcNUPPHD-7mAFGDUoq3lUa4MkYtMoxOopxs0dtI57rLZTzcP_A7KOYC63yJr13AG8-RWiV8lfbp75EWL2d7Pgt464yf_01HRFh7ksx_alxFR9AhUS4t7VNGp2zoL9uQO-NMn7zvI58TnXH2CS_KJCW5aMwpytK4MObqTMELwKG3c6_BzRgO_gEAG6QK1dmg1l2F_VpZFHKBdwbBUlUYac8A6i-Osa6oFZI4D39qRRVii7Bd1a0IQXQ0M5LNxgui4sxzv7yMIDOMGlyojosRqyw1lKCoSPEJlImBcAug5dnIkbVW6DLmEus4Bywz0XYj4O-1kpond44BPKPre1Awqh_4ygglwBiI2ya3_MLNhK8I0aC6tcRxcKs1a6ptw-rJ4c5wtISWzk1i6MeoQV09ZGzLSti2qRPx99jwMjwGhPZvnucZFPwYmCQrvRaxpwsSRNg4M0tl32BIeaHLZNwu0ho0nPZ59_KuXGfmY66ZzlCv0RfgIalCyZ7wmaDQgfqAo0ALDA8aKSxNV2FkdY-dpKu_2Pr7Bg4qLzE1TFNydHeCmJzH1hEaJiorLjFRW11mgISJlKWmvMXT6Pb6_QAUG0tceH1-f624wuLnAAAAAAAAABMjO0k\"}]}",
    "now": "2026-05-01T12:00:00Z",
    "own": {
@@ -5623,39 +5623,18 @@
    "store": "first",
    "requirePostQuantum": false,
    "expect": {
-    "valid": true,
-    "reason": null,
+    "valid": false,
+    "reason": "a proof uses an unsupported cryptosuite",
     "code": null,
-    "issuer": "did:web:agent.example",
-    "passport": {
-     "sub": "did:web:agent.example",
-     "issuer": "did:web:agent.example",
-     "validFrom": "2026-05-01T11:59:00Z",
-     "validUntil": "2026-05-01T12:04:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-     "intent": {
-      "action": "read",
-      "target": "did:web:files.example",
-      "resource": "https://files.example/q3"
-     },
-     "reputationScore": null,
-     "delegationChain": [],
-     "parentGrantDigest": null
-    },
+    "issuer": null,
+    "passport": null,
     "keep": []
    },
-   "replay": {
-    "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-    "expiresAt": 1777637160.0
-   },
-   "asked": {
-    "documents": [
-     "did:web:agent.example"
-    ]
-   }
+   "replay": null,
+   "asked": {}
   },
   {
-   "name": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+   "name": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name (refused)",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":[{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"},{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"mldsa44-jcs-2026\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-2\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"uPu4sFwGVKmmRSFk0yGCUUsdA5kOQ4tW1dGhzhag0JXHOxNXXGWTiPr6ITJV_S_zHgaa7p46BVE0dgeYfQqesWQ0iWZRu51Mfad_RtXxLBLd2W3ZkmSN6Is8kBWep992RAlQaIHUbIZs_lxyH1FJVJn1n_1ygSuJwsn9T2JgL8Hi_ONJI5eK6PXQqdkDmD-ESHIUIL6isXocf06fPNPZ30Ca2x5QWYWMLzJM7BviMKXmuHkfNpGArIw66lPagR9G9Mcw8ZkBagOQft5LFRXz-nJWBYvRwlseEY5_xBzSprTKQhQEgiumGYXAZUJH329uFM7WW8VA-HBRJk3CIYDhgegwIdC_sYr-6rA3TfRDnO_V9VIDyEWDNjErLUX_Fn_M25cLHvRWnnJwjN1G4n_KNeedz238nC1GLAGChhcVmE5pY6dzbm4PUhCFI9dyEhlEXkZrnDTbAVesNBzRf4Nl8P4snTwhGOMk9b-qzi78DkHfuXYOWfFu9mcn8EU6MHa_QHCORU9AdfBrild0ztNbQA6ZwUWpO_wxLQWAnLjHKWKxKQp59KavNMncJMCebe1_pZyQg66rJKlK5CegpweQAoT_SCDhyydDNEmNWutGx0Ku3GgEJuq7LIzAPAgLq20-w5O-_edJWJfCoXlMLP015J_58PMFZKDcCQReC7PJTBa3V3xZ1OUfX8NThgXxZPCKOk1ou8UiHR6GWvQl3X-64gaJb7roSsb9n_uY_9XU-yspo3BmzPj6-p4mkOyHvsD7Ov5QBHI5TewNbNNL_UVO_A7rbBHeTr98Or2urLQ5s6Q6BBLLwPKD8W0FGMEJhQxs9kF7ShWDp6wSM34EgJpLIoOWmZM3-3GFE26vX5Ha3giPbnyPg54OSYyYHJOB42vko-k2DhScKPxl2VERh1s8ZYYfEI4DxiKrOEerFFKJltm-stA9v9-U6bXX9WSiMrjIh0AiX8J3wYKfyXBhSAoLoaeREE_W_byGwe_swsNbdLoGaCiFloi5-4TOCIREr4_sHYw4VV6DwKMVR3rdvkQTcCvBXygtHzmSPhBIWv5E8CvshSHPjPNw-IDaxc5JhH6Wq7dyaY5fenX3e6X8OLGlZpa2ZF-r3lHwBuCuwZ0PpQ8u7V8B82hRKwVWm40UtzqgpHDFP9J22zZV85lPK5zpWLtkf-5LpxH-2HlpJRVcgr7qz3TU1oy2MlTjvCNlKAVJsfKlKX5u7EK5X4Te8SsN6RkvCBLBp37tZLIZfvx8bgKvmjwbO1_p-x0UySJt91G7dGT-MV6-jJrgeyBhUawJndJEg8K9G85m1hDQCNXDbmis0NKs4MOex8xHuktGGQU1vm-ec5tYGEA8mrIXyklnPFGLHWHpg0B9b0uHQlm0MgNHbxu23QlNbz1lfLCdVtpQL0Uq6Ozn3S5tImNARR-CrsDM_4muAFwZUwZEbtOJzapaX-vyVDkbjh0Gw866GSL1yjTvAXGaNDvDjfGL9AUa-Qr0iQeDE7JiV6gKy5jIVvF88rBw9F3JcEU3tNhQBVRaJaSnGOK1auHVRglZ1lsygTtmA3KsgsGtWdNGPL7wfh6SVBlu9xZebiPxyVHFjH8Sdb2cN3fGkMuMRh3ghbJl_Nw4YkuDEdqxsFNKLnwgZ1iMxa0ljrT50gdgxlJAa03cn-280FuIITGy_rJrjTzywm0a_w7IWfbcvpcIvGucgg0Pk8GYmxyVImSj2_LtggA2ptwdGlHQefAyBIb41tWdX-td5k5HoUyhkkNvmaEYNGQuDbqeO0TTyHS2oUTEW6Z8CbCOUAwpa3xOqmVdYiYrsRY1zoNvpqql43wlaRiuINp-gsT_D_zW8r2-NDty40AQwO2qMHIirAH2p8rUt7ukXpma-78h9Whk56FfZESeGgyMiJNU-cf4C32FpuIkJbFy2_1vJB4cKJUPKkyKyulz_OljV55KwFFsWfUqpiVXmfmSEowFLR6ENg6Wv3YC0lrIdVMN0j-CvS1TxoajwlxrsJHnSl9dMzM4e6NxZXfr-YYMF1nPU7YJaHpJTb5wDsZClJo8Zqb7nZkoecysNJutDZSojh1wefbWnItZzSZvJoMbj0prCWfYFOKKZ2gBMX9iN-Ff9xp0XQwb2FnH4FKWlq1-uHmQmfWkeDqZMr9jKnvntZ0zKKYQY2nkqN_VDDny-nKEynEYfe9qmfcKqKiE-hWJPpHMgQaQQYg84beJ_PXVffpWzlPbCo7t2BBSBbNCOSI2Aj-YVLoBT4nPI0PExBwI-2cuedxifn0sHTSBJPazrQHaM2AI3Cv9c7VfDUPSh3s6yvA9-C7PeEOPHYNY7Bd6luA4vrdsin8vwk7vAP6Kq68j7C3Vf938bc-V0_n_xeh064vSfObHWLjfpXGPf_dG5s9qJ-h93h7o69kIoBwyPXUV0GW3M2-riRoyRzDgP1QLH9tuc0sM19dnc1Quq70Uuv-TTj8pETLZfEcpXGkL8ZYajuztKlGBhS37W--ofA410gqQI2T5stxpc3n8XFpErrcirHVHuWE1d2vUIoSS6vxFDhZ_TLVrXxP31mIl62evrxIt9OqlSJoSHo-imNOBfw_7jvVS1Znje5RtumQCwLEehrnmLEZhyFWT-dirrCM6tPh2wPkbGFh2pS11WuFgBKe7OQRnDi6TmyJ8I0DgaMMNVyCt2n7p9MhrASeJZCxpag08aZ-QoNto3VYav9b2LpZ0AkZWEYgNRfPngi8Qk6cpDXu0lvebPzIiLB5gNUsr06jaZQoheYBhty3eR-3Imm02cQgolEv12siJd1rCAUsPsZjqR0QKScYo77ce4od2xTmW1-haTCWjDcpnwwjdbbGGXoVAy38XmnsRlMiptNZa9BJrKkBrhtMaX1YJBrji1PMce6sTbUNpAUpbfQEHRY7yJUhbiFkiDaHUTbj1_eNRNFQjWeJQVDO4QqiMl_TnyVcmhNo8SmF9IWWGP0LlWvAHlfyHyoo1F-VMc4PYtP0QQ2EzhaRnlXHMdaMuWhmimLHC0EnJExdJMMYc96PvsCxtSovO2n1b_uMwubHcf2WWTkUZRYBatl_hBR5umWFKlFqTIFXhf5zocZjEu-0UdBHNc9oEVWPvoBk0sr7EkKzQ3Q2KMjY-SlZuzwcTaChEYMj1ESV9ilpm95_UqLzQ5O6G82-Dy-wgSIzU4Qk5SW2BhZmxvdomLrNwAAAAAAAAAAAAAAAAAAAAAAAAAABAeKTw\"}]}",
    "now": "2026-05-01T12:00:00Z",
    "own": {
@@ -5695,18 +5674,14 @@
    "requirePostQuantum": false,
    "expect": {
     "valid": false,
-    "reason": "the signature does not verify",
+    "reason": "a proof uses an unsupported cryptosuite",
     "code": null,
     "issuer": null,
     "passport": null,
     "keep": []
    },
    "replay": null,
-   "asked": {
-    "documents": [
-     "did:web:agent.example"
-    ]
-   }
+   "asked": {}
   },
   {
    "name": "under its own post-quantum grant, holding ML-DSA-44",

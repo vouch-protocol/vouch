@@ -54,8 +54,8 @@ verifier pass `require_post_quantum=False`. ML-DSA-65
 pip install vouch-protocol
 ```
 
-The install includes `pqcrypto`, which provides ML-DSA-44 keypair
-generation, signing, and verification. There is nothing else to add.
+ML-DSA key generation, signing and verification run on the Rust core inside
+the wheel. There is nothing else to add.
 
 ### TypeScript
 

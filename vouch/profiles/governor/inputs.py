@@ -114,15 +114,19 @@ def input_policy(
 ) -> Policy:
     """The guard policy for a governor's inputs: target the governor, trust
     the owner as root, ``request`` for the owner alone, the peer scopes for
-    the owner's delegates, and credentials of at most ``max_lifetime``. Other
-    policy sections (``checks``, ``network``, ...) pass through."""
+    the owner's delegates, and credentials of at most ``max_lifetime``, with
+    or without the post-quantum proof. Other policy sections (``checks``,
+    ``network``, ...) pass through."""
     pattern = INPUT_RESOURCE + "/**"
     return Policy.from_dict(
         {
             "version": 1,
             "target": governor_did,
             "trust": {"roots": [owner_did]},
-            "credential": {"maxLifetime": max_lifetime},
+            # Owner requests and peer envelopes come from ordinary signers,
+            # many still Ed25519 alone, like the governor's own records. A
+            # known ML-DSA key still asks for its proof.
+            "credential": {"maxLifetime": max_lifetime, "requirePostQuantum": False},
             "rules": [
                 {"did": owner_did, "allow": [{"action": OWNER_ACTION, "resource": pattern}]},
                 {"did": "*", "allow": [{"action": s, "resource": pattern} for s in PEER_SCOPES]},

@@ -317,7 +317,7 @@ func decisionValue(t *testing.T, d signer.GuardDecision, line string) map[string
 // vectorGuard is the guard of a case over its host. extra options are added.
 func vectorGuard(t *testing.T, given *guardCase, host *vectorHost, line *string, extra ...signer.GuardOption) *signer.Guard {
 	t.Helper()
-	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+	p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, re
 // asks its host for a key, and it has that one.
 func notPinned(t *testing.T, given *guardCase, asked map[string][]string) map[string][]string {
 	t.Helper()
-	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+	p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,6 +640,9 @@ func TestGuardStartVector(t *testing.T) {
 	for _, given := range readGuardVector(t).Start {
 		t.Run(given.Name, func(t *testing.T) {
 			forGo(t, given.Languages, given.Why)
+			// The messages name the policy "<vector>", a name in the working
+			// folder, where its guard records: a temporary folder here.
+			t.Chdir(t.TempDir())
 			p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
 			if err == nil {
 				_, err = p.Guard(signer.WithGuardLog(nil))
@@ -843,7 +846,7 @@ func TestEffectivePolicyVector(t *testing.T) {
 				}
 				return ""
 			}
-			p, err := Parse([]byte(given.Policy), "<vector>", getenv)
+			p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), getenv)
 			if err != nil {
 				t.Fatal(err)
 			}

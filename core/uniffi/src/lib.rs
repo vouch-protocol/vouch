@@ -231,9 +231,13 @@ pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool
     )?)
 }
 
-/// Verify a credential's proof, validity window and delegation chain. A
-/// credential that carries a delegation chain is refused here because no
-/// trusted starting point is named: use [`verify_with_roots`] for those.
+/// Verify a credential's proof, validity window and delegation chain. The
+/// post-quantum proof is required, and this call takes no ML-DSA key, so a
+/// proof set's ML-DSA member has no key and is refused: use
+/// [`verify_with_keys`] (the ML-DSA key, or `require_post_quantum` false to
+/// accept an Ed25519-only credential). A credential that carries a delegation
+/// chain is refused here because no trusted starting point is named: use
+/// [`verify_with_roots`] for those.
 /// `credentialStatus` is not checked here (call [`check_credential_status`]),
 /// and the core keeps no replay store: the caller keeps one.
 pub fn verify(
@@ -251,7 +255,7 @@ pub fn verify(
         clock_skew_seconds,
         None,
         None,
-        false,
+        true,
     )
 }
 
@@ -275,7 +279,7 @@ pub fn verify_with_roots(
         clock_skew_seconds,
         Some(&trusted_roots),
         None,
-        false,
+        true,
     )
 }
 
@@ -306,7 +310,7 @@ pub fn verify_with_root_keys(
         clock_skew_seconds,
         Some(&roots),
         Some(&grant_keys),
-        false,
+        true,
     )
 }
 
@@ -869,7 +873,10 @@ pub fn generate_mldsa(level: Option<String>) -> Result<MlDsaKeyPair, VouchError>
     })
 }
 
-/// Sign raw bytes with an ML-DSA key; the key's length says its level.
+/// Sign raw bytes with an ML-DSA key; the key's length says its level. The
+/// signature carries the fixed FIPS 204 context "vouch-raw-v1", so it never
+/// checks as a credential proof (which signs with an empty context). Check it
+/// with [`mldsa_verify`].
 pub fn mldsa_sign(
     secret: Vec<u8>,
     public_key: Vec<u8>,
@@ -877,11 +884,12 @@ pub fn mldsa_sign(
 ) -> Result<Vec<u8>, VouchError> {
     let secret = zeroize::Zeroizing::new(secret);
     let kp = pq::MlDsaKeyPair::from_bytes(&secret, &public_key)?;
-    Ok(kp.sign(&message)?)
+    Ok(kp.sign_raw(&message)?)
 }
 
-/// Verify an ML-DSA signature; the key's length says its level. A key of no
-/// ML-DSA level is an error.
+/// Verify a raw ML-DSA signature made by [`mldsa_sign`] (the context
+/// "vouch-raw-v1"); the key's length says its level. A key of no ML-DSA level
+/// is an error.
 pub fn mldsa_verify(
     public_key: Vec<u8>,
     message: Vec<u8>,
@@ -893,7 +901,7 @@ pub fn mldsa_verify(
             got: public_key.len(),
         })
     })?;
-    Ok(pq::verify(level, &public_key, &message, &signature)?)
+    Ok(pq::verify_raw(level, &public_key, &message, &signature)?)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2320,6 +2328,7 @@ pub fn robotics_verify_robot_credential(
     mldsa_public: Option<Vec<u8>>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    require_post_quantum: Option<bool>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_robot_credential(
         &credential_json,
@@ -2327,6 +2336,7 @@ pub fn robotics_verify_robot_credential(
         mldsa_public.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        require_post_quantum.unwrap_or(true),
     )?)
 }
 pub fn robotics_migrate_to_pq(

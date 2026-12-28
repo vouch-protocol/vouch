@@ -87,7 +87,10 @@ public class RoboticsVerifyExampleTests
         using var doc = JsonDocument.Parse(subject);
         Assert.Equal("Acme Robotics", doc.RootElement.GetProperty("make").GetString());
 
-        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid));
+        // The vector's identity is classical: refused by default since 5.0,
+        // verified with the opt-out.
+        Assert.False(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid));
+        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid, requirePostQuantum: false));
     }
 
     [Fact]

@@ -64,7 +64,9 @@ class Keys:
         if suite == EDDSA:
             return self.ed.sign(data)
         if suite == MLDSA:
-            return H._import_pqcrypto().sign(self.ml, data)
+            from vouch import _core
+
+            return bytes(_core.mldsa_sign_proof(self.ml, data))
         return H.slhdsa128_sign(self.slh, data)
 
 

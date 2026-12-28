@@ -13,7 +13,6 @@ import types
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 from vouch import cli  # noqa: E402
 from vouch.keys import (  # noqa: E402

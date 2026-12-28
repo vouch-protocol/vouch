@@ -110,6 +110,15 @@ public sealed partial class AgentIdentity
     // another key's, and a public key that is not the seed's. Some DIDs the core
     // does not take as a trusted name (a did:web on an IP address, say): for
     // those the one-key check shows the public key is the seed's.
+    // The one-key check: the Ed25519 proof under this public key, with no
+    // post-quantum proof asked for (this check signs with Ed25519 alone).
+    private static bool SignedBy(string credentialJson, string publicB64)
+    {
+        using JsonDocument doc = JsonDocument.Parse(Vouch.VerifyWithKeys(credentialJson,
+            new VerifyOptions { PublicKeyB64 = publicB64, RequirePostQuantum = false }));
+        return doc.RootElement.TryGetProperty("valid", out JsonElement valid) && valid.ValueKind == JsonValueKind.True;
+    }
+
     private bool ChecksWhatItSigns()
     {
         if (_did is null || _seedB64 is null || !IsKeyText(_publicB64)) return false;
@@ -117,7 +126,7 @@ public sealed partial class AgentIdentity
         {
             string signed = SignPlain("check", "self", "self", DefaultExpirySeconds);
             return Verify(signed, StatusCheck.ByCaller, requirePostQuantum: false).Valid
-                || (!_did.StartsWith("did:key:", StringComparison.Ordinal) && VerifyWith(signed, _publicB64));
+                || (!_did.StartsWith("did:key:", StringComparison.Ordinal) && SignedBy(signed, _publicB64));
         }
         catch (VouchException)
         {
@@ -828,6 +837,9 @@ public sealed partial class AgentIdentity
     /// keys (base64), with no issuer check, no replay memory and no look at a
     /// status list. A credential with a post-quantum proof needs
     /// <paramref name="mldsaPublicB64"/>; with it, that proof is required.
+    /// A post-quantum proof is required, so a credential signed with Ed25519
+    /// alone is not valid here: check one with <see cref="Vouch.VerifyWithKeys(string, VerifyOptions)"/>
+    /// and <c>RequirePostQuantum = false</c>.
     /// Prefer <see cref="Verify(string)"/>, which pins the issuer.
     /// </summary>
     public static bool VerifyWith(string credentialJson, string publicB64, string? mldsaPublicB64 = null)

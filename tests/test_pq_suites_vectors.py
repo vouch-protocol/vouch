@@ -22,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44")
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 

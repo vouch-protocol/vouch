@@ -149,7 +149,10 @@ int main(int argc, char** argv) {
   const std::string robot_did = "did:web:robot.example.com";
   const std::string subject = vouch::robotics::verify_robot_identity(identity, robot_pub, robot_did);
   const bool identity_ok = subject != "null" && contains(subject, "Acme Robotics");
-  const bool proof_ok = vouch::robotics::verify_robot_credential(identity, robot_pub, "", robot_did);
+  // The identity here is classical, so this verifier opts out of the
+  // post-quantum default (since 5.0) for it.
+  const bool proof_ok =
+      vouch::robotics::verify_robot_credential(identity, robot_pub, "", robot_did, "", false);
   std::printf("robot identity verifies: %s (%s)\n", identity_ok ? "true" : "false",
               proof_ok ? "proof ok" : "proof FAILED");
 

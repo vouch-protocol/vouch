@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 from vouch import Signer, generate_identity  # noqa: E402
 from vouch.crypto import data_integrity, multikey  # noqa: E402

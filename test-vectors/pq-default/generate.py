@@ -30,7 +30,7 @@ from typing import Any, Dict, Optional
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from vouch import AgentIdentity  # noqa: E402
-from vouch.crypto import multikey  # noqa: E402
+from vouch.crypto import data_integrity, data_integrity_hybrid, multikey  # noqa: E402
 from vouch.verifier import MissingMLDSAKeyError, verify  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +92,49 @@ def _z(agent: AgentIdentity) -> str:
 
 def _flip(text: str, at: int = 40) -> str:
     return text[:at] + ("A" if text[at] != "A" else "B") + text[at + 1 :]
+
+
+def _tamper_ed25519(proof_value: str) -> str:
+    """The Ed25519 proofValue with the lowest bit of S flipped. S stays below
+    the group order and R is untouched, so the signature is well formed and
+    fails only because it does not verify: the same reason on every run."""
+    sig = bytearray(multikey._b58decode(proof_value[1:]))
+    sig[32] ^= 1
+    return "z" + multikey._b58encode(bytes(sig))
+
+
+class _SignedAt(datetime):
+    """A clock that reads SIGNED_AT, so every proof's `created` is the
+    vector's own signing time and never later than its `now`."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> "datetime":  # type: ignore[override]
+        return SIGNED_AT if tz is None else SIGNED_AT.astimezone(tz)
+
+
+def _legacy_ml_member(
+    agent: AgentIdentity, credential: Dict[str, Any], suite: str, legacy_input: bool
+) -> Dict[str, Any]:
+    """An ML-DSA-44 proof of ``agent`` over ``credential`` labelled ``suite``,
+    signed over the W3C signing input or the pre-alignment one."""
+    from vouch import _core
+
+    base = {k: v for k, v in credential.items() if k != "proof"}
+    member = {
+        "type": "DataIntegrityProof",
+        "cryptosuite": suite,
+        "created": "2026-12-28T12:00:00Z",
+        "verificationMethod": credential["proof"][1]["verificationMethod"],
+        "proofPurpose": "assertionMethod",
+    }
+    if legacy_input:
+        message = data_integrity.legacy_proof_digest(base, member)
+    else:
+        message = data_integrity.hash_data(base, member)
+    secret = agent._keypair.mldsa_keypair()[1]
+    sig = bytes(_core.mldsa_sign_proof(bytes(secret), message))
+    member["proofValue"] = "u" + data_integrity_hybrid._b64u_encode(sig)
+    return member
 
 
 def _case(
@@ -161,11 +204,23 @@ def cases() -> list:
     tampered["credentialSubject"]["intent"]["resource"] = "customers/9"
     add("tampered-document", "one field of the signed document changed", tampered, _ml(a))
     tampered = copy.deepcopy(good)
-    tampered["proof"][0]["proofValue"] = _flip(ed_proof["proofValue"])
+    tampered["proof"][0]["proofValue"] = _tamper_ed25519(ed_proof["proofValue"])
     add(
         "tampered-ed25519-proof",
-        "one character of the Ed25519 proofValue changed",
+        "one bit of the Ed25519 signature's S changed (still well formed)",
         tampered,
+        _ml(a),
+    )
+    add(
+        "legacy-suite-id",
+        "the ML-DSA proof is labelled with the pre-alignment mldsa44-jcs-2026",
+        dict(good, proof=[ed_proof, _legacy_ml_member(a, good, "mldsa44-jcs-2026", False)]),
+        _ml(a),
+    )
+    add(
+        "legacy-signing-input",
+        "the ML-DSA proof is signed over the pre-alignment signing input",
+        dict(good, proof=[ed_proof, _legacy_ml_member(a, good, "mldsa44-jcs-2024", True)]),
         _ml(a),
     )
     tampered = copy.deepcopy(good)
@@ -244,6 +299,28 @@ def _relabel(credential: Dict[str, Any], suite: str) -> Dict[str, Any]:
     return out
 
 
+def _cases_signed_at() -> list:
+    """cases(), with every proof created at SIGNED_AT."""
+    from vouch import timefmt
+
+    real_now = timefmt.resolve_now
+
+    def signed_at_now(now: Any = None, name: str = "now") -> datetime:
+        return SIGNED_AT if now is None else real_now(now, name)
+
+    clocks = (data_integrity, data_integrity_hybrid)
+    saved = [m.datetime for m in clocks]
+    for m in clocks:
+        m.datetime = _SignedAt  # type: ignore[misc]
+    timefmt.resolve_now = signed_at_now  # type: ignore[assignment]
+    try:
+        return cases()
+    finally:
+        timefmt.resolve_now = real_now  # type: ignore[assignment]
+        for m, real in zip(clocks, saved):
+            m.datetime = real  # type: ignore[misc]
+
+
 def main() -> None:
     vector = {
         "description": (
@@ -256,7 +333,7 @@ def main() -> None:
             "reference; ML-DSA signatures are randomized, so each run writes new values."
         ),
         "version": "1.0",
-        "cases": cases(),
+        "cases": _cases_signed_at(),
     }
     path = os.path.join(HERE, "vector.json")
     with open(path, "w", encoding="utf-8") as f:

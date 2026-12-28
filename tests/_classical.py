@@ -92,6 +92,9 @@ DEFAULTS: List[Tuple[str, str, str]] = [
 #: Defaults left as they are in every test.
 KEPT: List[Tuple[str, str, str]] = [
     ("vouch.tools.onboard", "run_wizard", "post_quantum"),
+    # The robot credential tests are about post-quantum checking, so each
+    # one says what it wants.
+    ("vouch.profiles.robotics.pq", "verify_robot_credential", "require_post_quantum"),
 ]
 
 

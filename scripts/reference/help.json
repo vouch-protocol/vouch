@@ -564,8 +564,13 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key": {
-      "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+    "the ML-DSA public key given is not a usable ML-DSA key": {
+      "help": "The post-quantum key passed to the verifier is not an ML-DSA public key this verifier reads. Pass the issuer's own post-quantum public key, as a Multikey that starts with u.",
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
+    },
+    "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft": {
+      "help": "The post-quantum key is in the old spelling that starts with z; since 5.0 these keys start with u. Ask the issuer for the key in the new spelling, or make the identity again with a current Vouch Protocol SDK.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },

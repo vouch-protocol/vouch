@@ -429,7 +429,7 @@ func guardTrusting(t *testing.T, trust map[string]any, options ...signer.GuardOp
 		"rules":   []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "*", "target": "*", "resource": "**"}}}},
 	}
 	raw, _ := json.Marshal(doc)
-	p, err := policy.Parse(raw, "test", func(string) string { return "" })
+	p, err := policy.Parse(raw, filepath.Join(t.TempDir(), "test"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}

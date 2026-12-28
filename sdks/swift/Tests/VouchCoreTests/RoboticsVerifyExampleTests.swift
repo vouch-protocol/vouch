@@ -58,8 +58,12 @@ final class RoboticsVerifyExampleTests: XCTestCase {
         XCTAssertNotEqual(subject, "null", "the Python-minted identity must verify")
         XCTAssertTrue(subject.contains("\"make\":\"Acme Robotics\""))
 
+        // The vector's identity is classical: refused by default since 5.0,
+        // verified with the opt-out.
+        XCTAssertFalse(try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey, issuerDid: robotDid))
         XCTAssertTrue(
-            try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey, issuerDid: robotDid),
+            try VouchRobotics.verifyRobotCredential(
+                credential, ed25519Public: robotKey, issuerDid: robotDid, requirePostQuantum: false),
             "the identity credential proof must verify under the robot key"
         )
     }

@@ -2,6 +2,8 @@ package robotics
 
 import (
 	"testing"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 // TestVerifyPqInteropVector is the cross-language PQ interop proof: Go verifies
@@ -139,10 +141,14 @@ func TestClassicalPassesDualVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A classical credential verifies through the dual-mode verify without any
-	// ML-DSA-44 key.
-	if !VerifyRobotCredential(classical, kd(classical, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{}) {
-		t.Fatal("expected a classical credential to pass the dual-mode verify")
+	// Since 5.0 a classical credential is refused by default, and verifies
+	// without any ML-DSA key only with the opt-out.
+	if VerifyRobotCredential(classical, kd(classical, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{}) {
+		t.Fatal("a classical credential passed under the post-quantum default")
+	}
+	optOut := VerifyRobotCredentialOptions{RequirePostQuantum: signer.Bool(false)}
+	if !VerifyRobotCredential(classical, kd(classical, s.PublicKeyEd25519()), optOut) {
+		t.Fatal("expected a classical credential to pass with the opt-out")
 	}
 }
 

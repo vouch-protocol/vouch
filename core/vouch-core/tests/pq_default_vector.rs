@@ -46,7 +46,7 @@ fn verdict(case: &Value, opt_out: bool) -> Value {
 fn every_case_gets_the_verdict_python_gives() {
     let vector = vector();
     let cases = vector["cases"].as_array().unwrap();
-    assert!(cases.len() >= 21, "the vector holds the design's cases");
+    assert!(cases.len() >= 23, "the vector holds the design's cases");
     let mut wrong = Vec::new();
     for case in cases {
         // The mldsa87-draft feature (tests only) turns ML-DSA-87 on, so the

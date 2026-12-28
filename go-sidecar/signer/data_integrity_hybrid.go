@@ -10,8 +10,8 @@
 // cryptosuites can still check those proofs. The Ed25519 proof is always
 // required.
 //
-// One pre-alignment identifier is accepted on verification and never emitted:
-// `mldsa44-jcs-2026`. The v1.6.x composite proof
+// The pre-alignment identifier `mldsa44-jcs-2026` and the pre-alignment
+// signing input are refused since 5.0. The v1.6.x composite proof
 // (`hybrid-eddsa-mldsa44-jcs-2026`, one proofValue holding both signatures)
 // is refused by every verifier as of 4.0, and nothing here builds or reads
 // it. Issue such credentials again as a proof set.
@@ -59,10 +59,6 @@ const (
 	// identifier for ML-DSA-44 over JCS. This is the identifier emitted for
 	// the post-quantum half of a dual proof.
 	CryptosuiteMLDSA44Jcs2024 = "mldsa44-jcs-2024"
-
-	// CryptosuiteMLDSA44JcsLegacy is the pre-alignment ML-DSA-44 identifier.
-	// Accepted on verification only; never emitted.
-	CryptosuiteMLDSA44JcsLegacy = "mldsa44-jcs-2026"
 
 	// CryptosuiteSLHDSA128Jcs2024 is the Quantum-Resistant Cryptosuites
 	// identifier for SLH-DSA-SHA2-128s (FIPS 205) over JCS.

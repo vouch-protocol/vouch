@@ -237,27 +237,28 @@ public class VouchNamesTests
     }
 
     [Fact]
-    public void AMapOfKeysCannotBeMixedWithAPostQuantumOption()
+    public void AMapOfKeysTakesThePostQuantumOptions()
     {
+        // A map of keys gives the answer the list of its DIDs gives, under
+        // every post-quantum option: the chain here is Ed25519 alone, so it is
+        // refused unless RequirePostQuantum is false.
         ChainCase c = AcceptedChain();
         var keys = c.Roots.ToDictionary(r => r, r => AgentIdentity.PublicKeyForIssuer(r)!);
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential,
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys }), "valid"));
-
-        var mixes = new[]
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = false, TrustedRoot = keys }), "valid"));
+        Assert.False(Flag(Vouch.VerifyWithKeys(c.Credential,
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys }), "valid"));
+        foreach (bool requirePq in new[] { true, false })
         {
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, RequirePostQuantum = true },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys, MldsaPublicKeyB64 = "AAAA" },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys, Slhdsa128PublicKeyB64 = "AAAA" },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = new Dictionary<string, string>(), RequirePostQuantum = true },
-        };
-        foreach (VerifyOptions mix in mixes)
-        {
-            var refused = Assert.Throws<ArgumentException>(() => Vouch.VerifyWithKeys(c.Credential, mix));
-            Assert.Contains("RequirePostQuantum = false", refused.Message);
-            Assert.Contains("VerifyCredentialRequest", refused.Message);
-            Assert.Contains("grantKeys", refused.Message);
+            foreach (string? mldsa in new string?[] { null, "AAAA" })
+            {
+                VerifyOptions With(TrustedRoot root) => new VerifyOptions
+                {
+                    PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = requirePq, MldsaPublicKeyB64 = mldsa, TrustedRoot = root,
+                };
+                Assert.Equal(Answer(() => Vouch.VerifyWithKeys(c.Credential, With(c.Roots))),
+                    Answer(() => Vouch.VerifyWithKeys(c.Credential, With(keys))));
+            }
         }
     }
 

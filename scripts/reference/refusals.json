@@ -379,7 +379,7 @@
     "meaning": "The issuer is a did:key, and the key passed is a different key from the one the DID holds.",
     "fix": "Leave the key out for a did:key issuer, or pass its own key."
   },
-  "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key": {
+  "the ML-DSA public key given is not a usable ML-DSA key": {
     "meaning": "The ML-DSA key passed is not the size of any ML-DSA level (1,312, 1,952 or 2,592 bytes).",
     "fix": "Pass the issuer's ML-DSA public key as its Multikey (a u followed by base64url) or as its raw bytes."
   },

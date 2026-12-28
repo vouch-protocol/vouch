@@ -329,15 +329,14 @@ public final class Vouch {
      * required. {@code trustedRoot} says who may start a chain of grants: one
      * DID, a list of DIDs, or a map from DID to key. With none, a credential
      * that carries a chain is refused. A post-quantum signature is required
-     * unless {@code requirePostQuantum} is false. A map of keys cannot be used
-     * together with a post-quantum key or {@code requirePostQuantum}: set it to
-     * false, or use {@link #verifyCredentialRequest} with {@code grantKeys}. Status is not
+     * unless {@code requirePostQuantum} is false. A map of keys also resolves
+     * the grants its roots signed, and {@code mldsaKeys} gives the grant
+     * issuers' ML-DSA keys. Status is not
      * checked here (see {@link #checkCredentialStatus}) and used credentials
      * are not remembered (see {@link #replayKey}). Returns JSON {proofValid,
      * timeValid, chainValid, valid, chainReason}.
      *
-     * @throws IllegalArgumentException when the public key is missing, or a map
-     *     of keys is given together with a post-quantum option
+     * @throws IllegalArgumentException when the public key is missing
      */
     public static String verifyWithKeys(String credentialJson, VerifyOptions options) {
         if (options == null) {
@@ -347,21 +346,34 @@ public final class Vouch {
             throw new IllegalArgumentException("publicKeyB64 is required: give the issuer's Ed25519 public key");
         }
         String now = options.now != null ? options.now : AgentIdentity.iso(java.time.Instant.now());
-        if (options.trustedRootKeys != null) {
-            if (options.mldsaPublicKeyB64 != null || options.slhdsa128PublicKeyB64 != null || options.requirePostQuantum) {
-                throw new IllegalArgumentException(
-                        "a trusted root given as a map of keys cannot be used with mldsaPublicKeyB64, slhdsa128PublicKeyB64 or requirePostQuantum: set requirePostQuantum(false), or use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys");
+        if (options.trustedRootKeys != null || !options.mldsaKeys.isEmpty()) {
+            // One request carries every key: the roots and their keys, the grant
+            // issuers' ML-DSA keys and the post-quantum setting.
+            boolean keyed = options.trustedRootKeys != null;
+            StringBuilder request = new StringBuilder("{\"credential\":").append(credentialJson)
+                    .append(",\"publicKey\":").append(VouchCredentials.str(options.publicKeyB64))
+                    .append(",\"now\":").append(VouchCredentials.str(now))
+                    .append(",\"clockSkewSeconds\":").append(options.clockSkewSeconds)
+                    .append(",\"trustedRoots\":").append(textList(keyed ? options.trustedRootKeys.keySet() : options.trustedRootDids))
+                    .append(",\"grantMldsaKeys\":").append(textMap(options.mldsaKeys))
+                    .append(",\"requirePostQuantum\":").append(options.requirePostQuantum);
+            if (keyed) {
+                request.append(",\"grantKeys\":").append(textMap(options.trustedRootKeys));
             }
-            StringBuilder object = new StringBuilder("{");
-            for (java.util.Map.Entry<String, String> e : options.trustedRootKeys.entrySet()) {
-                if (object.length() > 1) {
-                    object.append(',');
-                }
-                object.append(VouchCredentials.str(e.getKey())).append(':').append(VouchCredentials.str(e.getValue()));
+            if (options.mldsaPublicKeyB64 != null) {
+                request.append(",\"mldsaPublicKey\":").append(VouchCredentials.str(options.mldsaPublicKeyB64));
             }
-            object.append('}');
-            PointerByReference err = new PointerByReference();
-            return take(LIB.vouch_verify_with_root_keys(credentialJson, options.publicKeyB64, now, options.clockSkewSeconds, object.toString(), err), err);
+            if (options.slhdsa128PublicKeyB64 != null) {
+                request.append(",\"slhdsa128PublicKey\":").append(VouchCredentials.str(options.slhdsa128PublicKeyB64));
+            }
+            // The same five members the list form returns.
+            java.util.Map<String, Object> full = JsonReader.object(verifyCredentialRequest(request.append('}').toString()));
+            Object reason = full.get("chainReason");
+            return "{\"proofValid\":" + full.get("proofValid")
+                    + ",\"timeValid\":" + full.get("timeValid")
+                    + ",\"chainValid\":" + full.get("chainValid")
+                    + ",\"valid\":" + full.get("valid")
+                    + ",\"chainReason\":" + (reason == null ? "null" : VouchCredentials.str((String) reason)) + "}";
         }
         StringBuilder roots = new StringBuilder("[");
         for (String did : options.trustedRootDids) {
@@ -376,6 +388,28 @@ public final class Vouch {
         return take(LIB.vouch_verify_with_keys(credentialJson, options.publicKeyB64, options.mldsaPublicKeyB64,
                 options.slhdsa128PublicKeyB64, now, options.clockSkewSeconds, roots.toString(),
                 options.requirePostQuantum ? 1 : 0, err), err);
+    }
+
+    private static String textList(java.util.Collection<String> items) {
+        StringBuilder out = new StringBuilder("[");
+        for (String item : items) {
+            if (out.length() > 1) {
+                out.append(',');
+            }
+            out.append(item == null ? "null" : VouchCredentials.str(item));
+        }
+        return out.append(']').toString();
+    }
+
+    private static String textMap(java.util.Map<String, String> items) {
+        StringBuilder out = new StringBuilder("{");
+        for (java.util.Map.Entry<String, String> e : items.entrySet()) {
+            if (out.length() > 1) {
+                out.append(',');
+            }
+            out.append(VouchCredentials.str(e.getKey())).append(':').append(VouchCredentials.str(e.getValue()));
+        }
+        return out.append('}').toString();
     }
 
     /** Verify a dual proof (Ed25519 + ML-DSA, at the level of the ML-DSA key). */

@@ -40,6 +40,12 @@ class AgentIdentityVerifyTest {
     // Signs with the Ed25519 key alone.
     private static final AgentIdentity.SignOptions CLASSICAL = new AgentIdentity.SignOptions().postQuantum(false);
 
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static boolean verifiesClassical(String credential, String publicB64) {
+        return Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(publicB64).requirePostQuantum(false))
+                .contains("\"valid\":true");
+    }
+
     @Test
     void whichKeysMakeAnIdentity() {
         for (Map<String, Object> c : cases("load")) {
@@ -59,7 +65,7 @@ class AgentIdentityVerifyTest {
                     assertTrue(e.getMessage().contains("the identity's DID is not one a verifier takes"),
                             name + ": " + e.getMessage());
                 }
-                if (made != null) assertTrue(AgentIdentity.verifyWith(made, agent.publicKeyB64()), name);
+                if (made != null) assertTrue(verifiesClassical(made, agent.publicKeyB64()), name);
             } else {
                 assertEquals(NOT_TOGETHER, assertThrows(AgentIdentity.AgentIdentityException.class,
                         () -> AgentIdentity.load(did, seed, pub), name).getMessage(), name);

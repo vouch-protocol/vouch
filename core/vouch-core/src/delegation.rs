@@ -633,7 +633,11 @@ pub fn root_matches(root: &str, issuer: &str) -> bool {
 }
 
 /// How a verifier checks an embedded delegation chain.
-#[derive(Debug, Clone, Copy, Default)]
+///
+/// The default requires the post-quantum profile (`require_pq` true), as
+/// every verifier does since 5.0: a caller that accepts Ed25519-only
+/// credentials and grants says so with `require_pq: false`.
+#[derive(Debug, Clone, Copy)]
 pub struct ChainOptions<'a> {
     /// The trusted starting points: the chain's first grant must be issued by
     /// one of them. A chain is refused when this is `None`
@@ -677,9 +681,10 @@ pub struct ChainOptions<'a> {
     /// issuer with no key in `grant_keys` takes its keys from its document
     /// here, before `grant_logs`, with the same rules.
     pub grant_documents: Option<&'a BTreeMap<String, Value>>,
-    /// Require the post-quantum profile on every grant: each must carry a
-    /// valid proof set (Ed25519 and at least one post-quantum proof), with
-    /// the key of every post-quantum member known.
+    /// Require the post-quantum profile on the credential and every grant:
+    /// each must carry a valid proof set (Ed25519 and at least one
+    /// post-quantum proof), with the key of every post-quantum member known.
+    /// True by default.
     pub require_pq: bool,
     /// The cryptosuites every grant's proofs must include (the verifier's
     /// `requireSuites` setting, which covers the credential and every grant
@@ -696,6 +701,25 @@ pub struct ChainOptions<'a> {
     /// looks up the next grant issuer's key, so a DID that no verified
     /// grant named is never looked up.
     pub through_link: Option<usize>,
+}
+
+impl Default for ChainOptions<'_> {
+    fn default() -> Self {
+        Self {
+            trusted_roots: None,
+            grant_keys: None,
+            mldsa_keys: None,
+            slhdsa_keys: None,
+            slhdsa128_key: None,
+            credential_role: Default::default(),
+            grant_logs: None,
+            grant_documents: None,
+            require_pq: true,
+            require_suites: &[],
+            max_depth: None,
+            through_link: None,
+        }
+    }
 }
 
 /// The specific verifier budget limit behind a `verifier_budget_exceeded`
@@ -1092,6 +1116,16 @@ fn unkeyed_mldsa(carried: &[hybrid::Suite], key: &Option<Vec<u8>>) -> bool {
 mod tests {
     use super::*;
 
+    /// The options of a check about the classical proof's own rules: the
+    /// post-quantum default (require_pq true) is opted out of. The default
+    /// itself is checked in its own tests.
+    fn classical<'a>() -> crate::delegation::ChainOptions<'a> {
+        crate::delegation::ChainOptions {
+            require_pq: false,
+            ..Default::default()
+        }
+    }
+
     fn link(vf: &str, vu: &str) -> Value {
         build_delegation_link(&DelegationLinkInput {
             issuer: "did:web:a".into(),
@@ -1226,7 +1260,7 @@ mod tests {
     fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
         ChainOptions {
             trusted_roots: Some(roots),
-            ..Default::default()
+            ..classical()
         }
     }
 
@@ -1247,7 +1281,7 @@ mod tests {
             None
         );
         assert_eq!(
-            verify_delegation_chain_with(&cred, NOW, 30, &ChainOptions::default()),
+            verify_delegation_chain_with(&cred, NOW, 30, &classical()),
             Some(REASON_TRUSTED_ROOTS_REQUIRED.into())
         );
         // An empty list trusts nobody.
@@ -1466,7 +1500,7 @@ mod tests {
         let known = ChainOptions {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&keys),
-            ..Default::default()
+            ..classical()
         };
         let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         assert_eq!(
@@ -1527,7 +1561,7 @@ mod tests {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&ml_keys),
             slhdsa_keys: Some(&slh_keys),
-            ..Default::default()
+            ..classical()
         };
         let slh_only = ChainOptions {
             mldsa_keys: None,
@@ -1604,7 +1638,7 @@ mod tests {
         let pinned = ChainOptions {
             trusted_roots: Some(&roots),
             grant_keys: Some(&keys),
-            ..Default::default()
+            ..classical()
         };
         assert_eq!(
             verify_delegation_chain_with(&cred, NOW, 30, &pinned),
@@ -1673,7 +1707,7 @@ mod tests {
         let big =
             cred(json!([{"issuer": "x", "subject": "y", "pad": "a".repeat(MAX_CHAIN_BYTES)}]));
         assert_eq!(
-            verify_delegation_chain_with(&big, NOW, 30, &ChainOptions::default()),
+            verify_delegation_chain_with(&big, NOW, 30, &classical()),
             Some(REASON_BUDGET_EXCEEDED.into())
         );
     }

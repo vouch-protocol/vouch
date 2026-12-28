@@ -118,11 +118,14 @@ func VerifyRobotPostQuantum(credential map[string]any, ed25519PublicKey ed25519.
 // MldsaPublicKey is required to verify a post-quantum credential (raw bytes, a
 // Multikey string, or a {did: key} map whose issuer entry is used) and must be absent for a classical credential.
 // ExpectedType, when not "", must be listed in type. A zero Now uses the host
-// clock.
+// clock. RequirePostQuantum: nil, the default since 5.0, refuses a classical
+// (Ed25519-only) credential; a fleet still migrating passes signer.Bool(false).
+// A MldsaPublicKey given requires the post-quantum proof either way.
 type VerifyRobotCredentialOptions struct {
-	MldsaPublicKey any
-	ExpectedType   string
-	Now            time.Time
+	MldsaPublicKey     any
+	ExpectedType       string
+	Now                time.Time
+	RequirePostQuantum *bool
 }
 
 // VerifyRobotCredential verifies a robot credential whether it carries a
@@ -151,6 +154,7 @@ func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRo
 		}
 		req["mldsaPublic"] = ml
 	}
+	req["requirePostQuantum"] = opts.RequirePostQuantum == nil || *opts.RequirePostQuantum
 	res, err := rcallBool("verify_robot_credential", with(req, "credential", credential, "now", nowArg(opts.Now)))
 	return err == nil && res
 }

@@ -30,6 +30,14 @@ public class AgentIdentityVerifyTests
     // Signs with the Ed25519 key alone.
     private static readonly SignOptions Classical = new() { PostQuantum = false };
 
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static bool VerifiesClassical(string credential, string publicB64)
+    {
+        using var answer = System.Text.Json.JsonDocument.Parse(Vouch.VerifyWithKeys(credential,
+            new VerifyOptions { PublicKeyB64 = publicB64, RequirePostQuantum = false }));
+        return answer.RootElement.GetProperty("valid").GetBoolean();
+    }
+
     [Fact]
     public void WhichKeysMakeAnIdentity()
     {
@@ -52,7 +60,7 @@ public class AgentIdentityVerifyTests
                 {
                     Assert.True(e.Message.Contains("the identity's DID is not one a verifier takes"), name + ": " + e.Message);
                 }
-                if (made is not null) Assert.True(AgentIdentity.VerifyWith(made, agent.PublicKeyB64), name);
+                if (made is not null) Assert.True(VerifiesClassical(made, agent.PublicKeyB64), name);
             }
             else
             {

@@ -23,6 +23,7 @@ func TestMain(m *testing.M) {
 	// them off.
 	pqdefault.Classical = true
 	if given := os.Getenv("VOUCH_TEST_OWN_HOME"); given != "" && insideTemp(given) {
+		workingFolder = awayFromTheSource(given)
 		os.Exit(m.Run())
 	}
 	home, err := os.MkdirTemp("", "vouch-test-home-")
@@ -41,9 +42,35 @@ func TestMain(m *testing.M) {
 	for _, name := range []string{"VOUCH_DIR", "VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY", "VOUCH_GRANT"} {
 		os.Unsetenv(name)
 	}
+	// A guard with no policy file records in the working folder: while that
+	// is the package's source folder, the temporary home is used instead.
+	workingFolder = awayFromTheSource(home)
+	_, before := os.Stat(auditTrailHere)
 	code := m.Run()
 	os.RemoveAll(home)
+	if _, after := os.Stat(auditTrailHere); os.IsNotExist(before) && after == nil {
+		os.Remove(auditTrailHere)
+		os.Remove(auditTrailHere + ".lock")
+		println("a test wrote " + auditTrailHere + " into the source folder")
+		code = 1
+	}
 	os.Exit(code)
+}
+
+// auditTrailHere is the trail a guard would leave in the package's folder.
+const auditTrailHere = "vouch-audit.jsonl"
+
+// awayFromTheSource is the working folder, or instead when that is the
+// folder the tests started in (the package's source folder).
+func awayFromTheSource(instead string) func() (string, error) {
+	start, _ := os.Getwd()
+	return func() (string, error) {
+		here, err := os.Getwd()
+		if err == nil && here == start {
+			return instead, nil
+		}
+		return here, err
+	}
 }
 
 // insideTemp says whether path is a folder in the system's temporary folder.

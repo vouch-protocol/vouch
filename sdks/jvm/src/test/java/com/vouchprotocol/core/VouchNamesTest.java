@@ -289,27 +289,28 @@ class VouchNamesTest {
     }
 
     @Test
-    void aMapOfKeysCannotBeMixedWithAPostQuantumOption() throws Exception {
+    void aMapOfKeysTakesThePostQuantumOptions() throws Exception {
+        // A map of keys gives the answer the list of its DIDs gives, under
+        // every post-quantum option: the chain here is Ed25519 alone, so it is
+        // refused unless requirePostQuantum is false.
         ChainCase c = acceptedChain();
         Map<String, String> keys = new HashMap<>();
         keys.put(c.roots.get(0), AgentIdentity.publicKeyForIssuer(c.roots.get(0)));
-        assertTrue(flag(Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(keys)), "valid"));
-
-        List<VerifyOptions> mixes = Arrays.asList(
-                c.options().trustedRoot(keys).requirePostQuantum(true),
-                c.options().trustedRoot(keys).mldsaPublicKeyB64("AAAA"),
-                c.options().trustedRoot(keys).slhdsa128PublicKeyB64("AAAA"),
-                c.options().requirePostQuantum(true).trustedRoot(new HashMap<>()));
-        for (VerifyOptions mix : mixes) {
-            IllegalArgumentException refused =
-                    assertThrows(IllegalArgumentException.class, () -> Vouch.verifyWithKeys(c.credential, mix));
-            assertTrue(refused.getMessage().contains("verifyCredentialRequest"));
-            assertTrue(refused.getMessage().contains("grantKeys"));
+        VerifyOptions base = new VerifyOptions().publicKeyB64(c.key).now(c.now);
+        assertTrue(flag(Vouch.verifyWithKeys(c.credential, base.trustedRoot(keys).requirePostQuantum(false)), "valid"));
+        assertFalse(flag(Vouch.verifyWithKeys(c.credential,
+                new VerifyOptions().publicKeyB64(c.key).now(c.now).trustedRoot(keys)), "valid"));
+        for (boolean requirePq : new boolean[] {true, false}) {
+            for (String mldsa : new String[] {null, "AAAA"}) {
+                java.util.function.Supplier<VerifyOptions> with = () -> {
+                    VerifyOptions o = new VerifyOptions().publicKeyB64(c.key).now(c.now).requirePostQuantum(requirePq);
+                    return mldsa == null ? o : o.mldsaPublicKeyB64(mldsa);
+                };
+                assertEquals(answer(() -> Vouch.verifyWithKeys(c.credential, with.get().trustedRoot(c.roots))),
+                        answer(() -> Vouch.verifyWithKeys(c.credential, with.get().trustedRoot(keys))),
+                        "requirePostQuantum " + requirePq + ", ML-DSA key " + mldsa);
+            }
         }
-        // A post-quantum proof is required by default, so a map of keys needs the opt-out.
-        IllegalArgumentException byDefault = assertThrows(IllegalArgumentException.class, () -> Vouch.verifyWithKeys(
-                c.credential, new VerifyOptions().publicKeyB64(c.key).now(c.now).trustedRoot(keys)));
-        assertTrue(byDefault.getMessage().contains("requirePostQuantum(false)"), byDefault.getMessage());
     }
 
     @Test

@@ -171,6 +171,7 @@ def verify_robot_credential(
     expected_type: Optional[str] = None,
     now: Optional[Union[datetime, str]] = None,
     issuer_did: Optional[str] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     Verify a robot credential whether it carries a classical or a post-quantum
@@ -185,9 +186,11 @@ def verify_robot_credential(
     protocol times with ``now`` inside them. When ``expected_type`` is given,
     the credential must carry it.
 
-    A post-quantum credential requires `mldsa_public_key`; a classical
-    credential ignores it. This is the backward-compatible verify a fleet uses
-    while migrating to PQ. Malformed input returns False.
+    A post-quantum credential requires `mldsa_public_key`. Since 5.0 a
+    classical (Ed25519-only) credential is refused by default; a fleet still
+    migrating passes ``require_post_quantum=False`` to accept it. Even then an
+    ML-DSA key given means the post-quantum proof is required. Malformed
+    input returns False.
     """
     if not isinstance(credential, dict):
         return False
@@ -224,8 +227,9 @@ def verify_robot_credential(
     # proof. A credential that is not a post-quantum proof set is rejected here
     # rather than verified under Ed25519 alone, so a post-quantum credential
     # whose ML-DSA proof was stripped cannot be accepted as a classical one. A
-    # caller that intends to accept classical credentials passes no ML-DSA key.
-    if mldsa_public_key is not None:
+    # caller that intends to accept classical credentials passes no ML-DSA key
+    # and opts out of the post-quantum default.
+    if mldsa_public_key is not None or require_post_quantum:
         return False
     res = verify_robotics_credential(
         credential,

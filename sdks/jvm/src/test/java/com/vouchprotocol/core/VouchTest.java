@@ -45,8 +45,11 @@ class VouchTest {
         String pub = field(kp, "public_b64");
         String signed = Vouch.attachProof(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         assertTrue(Vouch.verifyProof(signed, pub));
-        assertTrue(Vouch.verify(signed, pub, "2026-04-26T10:02:00Z", 30).contains("\"valid\":true"));
-        assertFalse(Vouch.verify(signed, pub, "2026-04-26T11:00:00Z", 30).contains("\"valid\":true"));
+        // Signed with Ed25519 alone: refused by default, taken with the opt-out.
+        assertFalse(Vouch.verify(signed, pub, "2026-04-26T10:02:00Z", 30).contains("\"valid\":true"));
+        VerifyOptions classical = new VerifyOptions().publicKeyB64(pub).requirePostQuantum(false);
+        assertTrue(Vouch.verifyWithKeys(signed, classical.now("2026-04-26T10:02:00Z")).contains("\"valid\":true"));
+        assertFalse(Vouch.verifyWithKeys(signed, classical.now("2026-04-26T11:00:00Z")).contains("\"valid\":true"));
     }
 
     @Test

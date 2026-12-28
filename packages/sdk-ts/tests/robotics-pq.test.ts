@@ -203,17 +203,27 @@ describe('post-quantum downgrade by extraction is rejected', () => {
       })
     ).toBe(false);
 
-    // A caller that passes no ML-DSA key accepts classical credentials.
-    expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(true);
+    // Even with the opt-out, a known ML-DSA key requires the proof.
+    expect(
+      verifyRobotCredential(stripped, kd(stripped, edJwk), {
+        mldsaPublicKey: mldsaMultikey,
+        requirePostQuantum: false,
+      })
+    ).toBe(false);
+    // Since 5.0 it is refused by default with no key too; only a caller that
+    // opts out and passes no ML-DSA key accepts the classical credential.
+    expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(false);
+    expect(verifyRobotCredential(stripped, kd(stripped, edJwk), { requirePostQuantum: false })).toBe(true);
   });
 });
 
-describe('backward-compatible dual verify', () => {
-  it('verifies a classical credential without an ML-DSA-44 key', async () => {
+describe('classical robot credentials', () => {
+  it('are refused by default and verify with the opt-out', async () => {
     const { signer, edPub } = await newRobotSigner();
     const classical = await signer.attachProof(robotCredentialBody());
     expect(isPostQuantum(classical)).toBe(false);
-    expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(true);
+    expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(false);
+    expect(verifyRobotCredential(classical, kd(classical, edPub), { requirePostQuantum: false })).toBe(true);
   });
 });
 

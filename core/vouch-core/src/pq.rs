@@ -138,7 +138,7 @@ macro_rules! parse_keys {
 }
 
 macro_rules! sign_with {
-    ($m:ident, $secret:expr, $message:expr) => {{
+    ($m:ident, $secret:expr, $message:expr, $ctx:expr) => {{
         let sk: [u8; $m::SK_LEN] = $secret
             .as_slice()
             .try_into()
@@ -146,7 +146,7 @@ macro_rules! sign_with {
         let sk = Zeroizing::new(sk);
         let key = $m::PrivateKey::try_from_bytes(*sk)
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa secret key: {e}")))?;
-        key.try_sign_with_rng(&mut crate::random::rng()?, $message, &[])
+        key.try_sign_with_rng(&mut crate::random::rng()?, $message, $ctx)
             .map_err(|e| CoreError::Crypto(format!("ml-dsa sign: {e}")))?
             .to_vec()
     }};
@@ -211,18 +211,37 @@ impl MlDsaKeyPair {
     }
 
     /// Sign a message (pure ML-DSA, empty context), returning a signature of
-    /// [`MlDsaLevel::signature_len`] bytes.
+    /// [`MlDsaLevel::signature_len`] bytes. This is the form a credential
+    /// proof signs, as the W3C draft says: use it only for a proof's signing
+    /// input. Bytes from anyone else go through [`MlDsaKeyPair::sign_raw`].
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+        self.sign_in(message, &[])
+    }
+
+    /// Sign caller bytes with the fixed context [`RAW_CONTEXT`]. A signature
+    /// made here never checks as a credential proof, which signs with an
+    /// empty context, so a key that signs bytes for others cannot be made to
+    /// sign a credential. [`verify_raw`] checks it.
+    pub fn sign_raw(&self, message: &[u8]) -> Result<Vec<u8>> {
+        self.sign_in(message, RAW_CONTEXT)
+    }
+
+    fn sign_in(&self, message: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
         Ok(match self.level {
-            MlDsaLevel::L44 => sign_with!(ml_dsa_44, self.secret_bytes, message),
-            MlDsaLevel::L65 => sign_with!(ml_dsa_65, self.secret_bytes, message),
-            MlDsaLevel::L87 => sign_with!(ml_dsa_87, self.secret_bytes, message),
+            MlDsaLevel::L44 => sign_with!(ml_dsa_44, self.secret_bytes, message, ctx),
+            MlDsaLevel::L65 => sign_with!(ml_dsa_65, self.secret_bytes, message, ctx),
+            MlDsaLevel::L87 => sign_with!(ml_dsa_87, self.secret_bytes, message, ctx),
         })
     }
 }
 
+/// The FIPS 204 context of a raw ML-DSA signature ([`MlDsaKeyPair::sign_raw`]
+/// and [`verify_raw`]). Credential proofs sign with an empty context, so the
+/// two uses of one key never share a signature.
+pub const RAW_CONTEXT: &[u8] = b"vouch-raw-v1";
+
 macro_rules! verify_with {
-    ($m:ident, $public:expr, $message:expr, $signature:expr) => {{
+    ($m:ident, $public:expr, $message:expr, $signature:expr, $ctx:expr) => {{
         let pk: [u8; $m::PK_LEN] = $public.try_into().map_err(|_| CoreError::InvalidKeyLength {
             expected: $m::PK_LEN,
             got: $public.len(),
@@ -236,7 +255,7 @@ macro_rules! verify_with {
                 })?;
         let pk = $m::PublicKey::try_from_bytes(pk)
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa public key: {e}")))?;
-        pk.verify($message, &sig, &[])
+        pk.verify($message, &sig, $ctx)
     }};
 }
 
@@ -249,16 +268,54 @@ pub fn verify(
     message: &[u8],
     signature: &[u8],
 ) -> Result<bool> {
+    verify_in(level, public_key, message, signature, &[])
+}
+
+/// Verify a raw ML-DSA signature made by [`MlDsaKeyPair::sign_raw`] (the
+/// context [`RAW_CONTEXT`]). A credential proof's signature never checks here.
+pub fn verify_raw(
+    level: MlDsaLevel,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<bool> {
+    verify_in(level, public_key, message, signature, RAW_CONTEXT)
+}
+
+fn verify_in(
+    level: MlDsaLevel,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+    ctx: &[u8],
+) -> Result<bool> {
     Ok(match level {
-        MlDsaLevel::L44 => verify_with!(ml_dsa_44, public_key, message, signature),
-        MlDsaLevel::L65 => verify_with!(ml_dsa_65, public_key, message, signature),
-        MlDsaLevel::L87 => verify_with!(ml_dsa_87, public_key, message, signature),
+        MlDsaLevel::L44 => verify_with!(ml_dsa_44, public_key, message, signature, ctx),
+        MlDsaLevel::L65 => verify_with!(ml_dsa_65, public_key, message, signature, ctx),
+        MlDsaLevel::L87 => verify_with!(ml_dsa_87, public_key, message, signature, ctx),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_raw_signature_never_checks_as_a_proof_signature() {
+        // A key that signs bytes for others must never hand out a signature
+        // that also checks as a credential proof (empty context), and the
+        // other way round.
+        for level in [MlDsaLevel::L44, MlDsaLevel::L65] {
+            let kp = MlDsaKeyPair::generate(level).unwrap();
+            let msg = [7u8; 64];
+            let raw = kp.sign_raw(&msg).unwrap();
+            assert!(verify_raw(level, &kp.public_key(), &msg, &raw).unwrap());
+            assert!(!verify(level, &kp.public_key(), &msg, &raw).unwrap());
+            let proof = kp.sign(&msg).unwrap();
+            assert!(verify(level, &kp.public_key(), &msg, &proof).unwrap());
+            assert!(!verify_raw(level, &kp.public_key(), &msg, &proof).unwrap());
+        }
+    }
 
     #[test]
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]

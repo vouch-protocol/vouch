@@ -1110,10 +1110,10 @@
           ]
         },
         {
-          "reason": "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
+          "reason": "the ML-DSA public key given is not a usable ML-DSA key",
           "meaning": "The ML-DSA key passed is not the size of any ML-DSA level (1,312, 1,952 or 2,592 bytes).",
           "fix": "Pass the issuer's ML-DSA public key as its Multikey (a u followed by base64url) or as its raw bytes.",
-          "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+          "help": "The post-quantum key passed to the verifier is not an ML-DSA public key this verifier reads. Pass the issuer's own post-quantum public key, as a Multikey that starts with u.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"

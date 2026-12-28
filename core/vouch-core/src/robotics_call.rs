@@ -1088,18 +1088,34 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_robot_credential" => {
             only_keys(
                 req,
-                &["credential", "ed25519Public", "mldsaPublic", "issuerDid"],
+                &[
+                    "credential",
+                    "ed25519Public",
+                    "mldsaPublic",
+                    "issuerDid",
+                    "requirePostQuantum",
+                ],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_public = bytes_arg(req, "ed25519Public")?;
             let mldsa_public = opt_bytes_arg(req, "mldsaPublic")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let require_post_quantum = match req.get("requirePostQuantum") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => {
+                    return Err(CoreError::Json(
+                        "requirePostQuantum must be true or false".into(),
+                    ))
+                }
+            };
             Ok(Value::Bool(rj::verify_robot_credential(
                 &credential_json,
                 &ed25519_public,
                 mldsa_public.as_deref().map(|b| &b[..]),
                 issuer_did.as_deref(),
                 &now,
+                require_post_quantum,
             )?)
             .to_string())
         }

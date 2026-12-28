@@ -276,7 +276,7 @@ fn verify_verdict(
         now_iso,
         clock_skew_seconds,
         roots,
-        false,
+        true,
     )
 }
 
@@ -625,6 +625,9 @@ pub fn generate_mldsa(level: Option<String>) -> Result<String, JsError> {
     )
 }
 
+/// Sign raw bytes with an ML-DSA key. The signature carries the fixed
+/// context "vouch-raw-v1", so it never checks as a credential proof;
+/// mldsaVerify checks it.
 #[wasm_bindgen(js_name = mldsaSign)]
 pub fn mldsa_sign(
     secret_b64: &str,
@@ -633,7 +636,7 @@ pub fn mldsa_sign(
 ) -> Result<String, JsError> {
     let kp =
         pq::MlDsaKeyPair::from_bytes(&b64d(secret_b64)?, &b64d(public_b64)?).map_err(jerr)?;
-    Ok(b64e(&kp.sign(&b64d(message_b64)?).map_err(jerr)?))
+    Ok(b64e(&kp.sign_raw(&b64d(message_b64)?).map_err(jerr)?))
 }
 
 #[wasm_bindgen(js_name = mldsaVerify)]
@@ -645,7 +648,7 @@ pub fn mldsa_verify(
     let public = b64d(public_b64)?;
     let level = vouch_core::pq::MlDsaLevel::of_public_len(public.len())
         .ok_or_else(|| JsError::new("not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key"))?;
-    pq::verify(
+    pq::verify_raw(
         level,
         &public,
         &b64d(message_b64)?,
@@ -1801,8 +1804,9 @@ pub fn robotics_verify_pq(
 }
 
 /// Dual verify auto-detected from the proof. `mldsa_public_b64`, when present,
-/// is base64 of raw 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8);
-/// a hybrid credential requires it, a classical credential ignores it.
+/// is base64 of raw key bytes or of an ML-DSA Multikey string (UTF-8); a
+/// hybrid credential requires it. A classical credential is refused unless
+/// `requirePostQuantum` is false and no ML-DSA key is given.
 #[wasm_bindgen(js_name = roboticsVerifyRobotCredential)]
 pub fn robotics_verify_robot_credential(
     credential_json: &str,
@@ -1810,6 +1814,7 @@ pub fn robotics_verify_robot_credential(
     mldsa_public_b64: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    require_post_quantum: Option<bool>,
 ) -> Result<bool, JsError> {
     let ml = match mldsa_public_b64 {
         Some(b) => Some(b64d(&b)?),
@@ -1821,6 +1826,7 @@ pub fn robotics_verify_robot_credential(
         ml.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        require_post_quantum.unwrap_or(true),
     )
     .map_err(jerr)
 }

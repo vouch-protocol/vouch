@@ -63,7 +63,7 @@ final class LimitReputationTests: XCTestCase {
             } else {
                 do {
                     got = try JsonReader.read(limitsRules(requestJson: request.text))
-                } catch CoreError.Core(let message) {
+                } catch VouchError.Core(let message) {
                     got = .object([Json.Member("error", .string(message))])
                 }
             }

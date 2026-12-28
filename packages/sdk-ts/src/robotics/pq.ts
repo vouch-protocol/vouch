@@ -168,14 +168,20 @@ export interface VerifyRobotCredentialOptions {
   /** When given, it must be listed in the credential's type. */
   expectedType?: string;
   now?: Date | string;
+  /**
+   * Refuse a classical (Ed25519-only) credential. True by default since 5.0;
+   * a fleet still migrating passes false. An ML-DSA key given requires the
+   * post-quantum proof either way.
+   */
+  requirePostQuantum?: boolean;
 }
 
 /**
- * The backward-compatible robot credential check a fleet uses while migrating
- * to post-quantum: a classical credential verifies under its issuer's Ed25519
- * key (and is refused when an ML-DSA key is supplied), a post-quantum one
- * needs both keys. Every proof is bound to the issuer and present bounds hold
- * at `now`. The rules run in the core.
+ * The robot credential check: a post-quantum one needs both keys. Since 5.0
+ * a classical credential is refused unless `requirePostQuantum` is false;
+ * then it verifies under its issuer's Ed25519 key (and is still refused when
+ * an ML-DSA key is supplied). Every proof is bound to the issuer and present
+ * bounds hold at `now`. The rules run in the core.
  */
 export function verifyRobotCredential(
   credential: Record<string, unknown>,
@@ -213,6 +219,7 @@ export function verifyRobotCredential(
     mldsaPublic: ml !== undefined ? b64(ml) : undefined,
     issuerDid: k.issuerDid,
     now: nowArg(opts.now),
+    requirePostQuantum: opts.requirePostQuantum !== false,
   });
 }
 

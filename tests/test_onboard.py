@@ -420,7 +420,6 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
 
 @pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
 def test_post_quantum_verifier_carries_the_ml_dsa_key(workspace, lang, ext):
-    pytest.importorskip("pqcrypto")
     assert run(workspace, lang=lang, post_quantum=True) == 0
     doc = json.loads((workspace.out / "did.json").read_text())
     pq_key = doc["verificationMethod"][1]["publicKeyMultibase"]

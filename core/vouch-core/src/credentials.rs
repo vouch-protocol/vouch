@@ -1233,6 +1233,37 @@ crate::nesting::nested_fields!(BuildCredentialOptions; intent, delegation_chain,
 mod tests {
     use super::*;
 
+    /// The options of a check about the classical proof's own rules: the
+    /// post-quantum default (require_pq true) is opted out of. The default
+    /// itself is checked in its own tests.
+    fn classical<'a>() -> crate::delegation::ChainOptions<'a> {
+        crate::delegation::ChainOptions {
+            require_pq: false,
+            ..Default::default()
+        }
+    }
+
+    /// [`super::verify`] with the opt-out, for the classical checks below.
+    fn verify(c: &Value, k: &[u8], now: &str, skew: i64) -> Result<VerifyResult> {
+        super::verify_explained(c, k, now, skew, &classical()).map(|r| r.0)
+    }
+
+    /// [`super::verify_with_roots`] with the opt-out, for the classical checks
+    /// below.
+    fn verify_with_roots(
+        c: &Value,
+        k: &[u8],
+        now: &str,
+        skew: i64,
+        roots: &[String],
+    ) -> Result<VerifyResult> {
+        let opts = crate::delegation::ChainOptions {
+            trusted_roots: Some(roots),
+            ..classical()
+        };
+        super::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+    }
+
     fn opts() -> BuildCredentialOptions {
         BuildCredentialOptions {
             issuer_did: "did:web:agent.example.com".into(),
@@ -1348,9 +1379,9 @@ mod tests {
         let roots = ["did:web:root.example".to_string()];
         let with_roots = crate::delegation::ChainOptions {
             trusted_roots: Some(&roots),
-            ..Default::default()
+            ..classical()
         };
-        let none = crate::delegation::ChainOptions::default();
+        let none = classical();
         // (chain_valid, reason) from each verify path.
         let every_path = |c: &Value| {
             let mut out = Vec::new();
@@ -1614,6 +1645,45 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn the_plain_entry_points_refuse_a_removed_ml_dsa_proof() {
+        // A dual-proof credential with its ML-DSA member removed is an
+        // Ed25519-only credential: every plain entry point refuses it by
+        // default, and an ML-DSA key given refuses it even with the opt-out.
+        let seed = [5u8; 32];
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let unsigned = build_vouch_credential(&opts()).unwrap();
+        let dual = crate::hybrid::sign_dual(
+            &unsigned,
+            &seed,
+            &ml,
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+            "2026-04-26T10:00:00Z",
+        )
+        .unwrap();
+        let mut stripped = dual.clone();
+        stripped["proof"] = dual["proof"][0].clone();
+        let roots: Vec<String> = Vec::new();
+        let defaults = crate::delegation::ChainOptions::default();
+        assert!(defaults.require_pq, "post-quantum is the default");
+        for c in [&stripped, &dual] {
+            assert!(!super::verify(c, &pk(), NOW, 30).unwrap().is_valid());
+            assert!(!super::verify_with_roots(c, &pk(), NOW, 30, &roots).unwrap().is_valid());
+            assert!(!super::verify_explained(c, &pk(), NOW, 30, &defaults).unwrap().0.is_valid());
+            assert!(!super::verify_with_keys(c, &pk(), None, NOW, 30, &defaults).unwrap().0.is_valid());
+        }
+        let mlk = ml.public_key();
+        // The untouched credential verifies once its ML-DSA key is known.
+        assert!(super::verify_with_keys(&dual, &pk(), Some(&mlk), NOW, 30, &defaults).unwrap().0.is_valid());
+        // The stripped one never does while the ML-DSA key is known.
+        assert!(!super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &defaults).unwrap().0.is_valid());
+        assert!(!super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &classical()).unwrap().0.is_valid());
+        // With the opt-out and no ML-DSA key it is the classical credential it is.
+        assert!(super::verify_with_keys(&stripped, &pk(), None, NOW, 30, &classical()).unwrap().0.is_valid());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_proof_shape_through_one_verifier() {
         use crate::delegation::ChainOptions;
         let seed = [5u8; 32];
@@ -1628,7 +1698,7 @@ mod tests {
             "2026-04-26T10:00:00Z",
         )
         .unwrap();
-        let none = ChainOptions::default();
+        let none = classical();
         let pq = ChainOptions {
             require_pq: true,
             ..Default::default()
@@ -1654,7 +1724,7 @@ mod tests {
         let bad_roots = vec!["127.0.0.1".to_string()];
         let with_bad = ChainOptions {
             trusted_roots: Some(&bad_roots),
-            ..Default::default()
+            ..classical()
         };
         assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());
         // The ML-DSA member alone, or the set with an extra member.

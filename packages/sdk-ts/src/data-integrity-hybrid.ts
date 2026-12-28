@@ -13,8 +13,8 @@
  * the cryptosuites can still check those proofs. The Ed25519 proof is always
  * required. See PAD-040 §3.3a for the proof-set carrier embodiment.
  *
- * One pre-alignment identifier is accepted on verification: `mldsa44-jcs-2026`
- * (its proofValue is base64url, "u", like the current one). The v1.6.x
+ * The pre-alignment identifier `mldsa44-jcs-2026` and the pre-alignment
+ * signing input are refused since 5.0. The v1.6.x
  * composite proof (`hybrid-eddsa-mldsa44-jcs-2026`, one proofValue holding
  * both signatures) is refused by every verifier as of 4.0, and nothing here
  * builds or reads it. Issue such credentials again as a proof set.
@@ -104,8 +104,6 @@ export function postQuantumAvailable(): boolean {
 
 /** The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-44 over JCS. */
 export const MLDSA44_CRYPTOSUITE_ID = 'mldsa44-jcs-2024';
-/** Pre-alignment ML-DSA identifier, accepted on verification only. */
-export const MLDSA44_LEGACY_CRYPTOSUITE_ID = 'mldsa44-jcs-2026';
 /** ML-DSA-65 over JCS, with SHA-384, as the W3C draft defines it. */
 export const MLDSA65_CRYPTOSUITE_ID = 'mldsa65-jcs-2024';
 /**
@@ -164,7 +162,7 @@ export const REASON_SUITE_NOT_DEFINED =
   'a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet';
 /** Why an ML-DSA public key of no level's length is refused. */
 export const REASON_NOT_MLDSA_PUBLIC_KEY =
-  'the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key';
+  'the ML-DSA public key given is not a usable ML-DSA key';
 
 let mldsa87Switch: boolean | undefined;
 
@@ -590,16 +588,15 @@ export function signDual(
 
 /**
  * True if `cryptosuite` names an ML-DSA proof of any level
- * (`mldsa44-jcs-2024`, `mldsa65-jcs-2024`, `mldsa87-jcs-2024`) or the
- * pre-alignment `mldsa44-jcs-2026`. Whether a verifier accepts the level is
+ * (`mldsa44-jcs-2024`, `mldsa65-jcs-2024`, `mldsa87-jcs-2024`). Whether a
+ * verifier accepts the level is
  * the core's decision.
  */
 export function isMlDsaCryptosuite(cryptosuite: unknown): boolean {
   return (
     cryptosuite === MLDSA44_CRYPTOSUITE_ID ||
     cryptosuite === MLDSA65_CRYPTOSUITE_ID ||
-    cryptosuite === MLDSA87_CRYPTOSUITE_ID ||
-    cryptosuite === MLDSA44_LEGACY_CRYPTOSUITE_ID
+    cryptosuite === MLDSA87_CRYPTOSUITE_ID
   );
 }
 
@@ -686,8 +683,7 @@ export function verifyProofSet(
 /**
  * Verify a dual proof: both the Ed25519 and the ML-DSA proof in the array
  * MUST validate, and both name a key of the credential's issuer. Returns true
- * only if the array is a proof set of those two proofs and both validate. Accepts the pre-alignment
- * `mldsa44-jcs-2026` identifier and the pre-alignment signing input; the
+ * only if the array is a proof set of those two proofs and both validate. The
  * ML-DSA proofValue must be base64url ("u"). A set that also carries an
  * SLH-DSA proof fails here, because this call has no key to check it with;
  * use {@link verifyProofSet} for one. The rules are those of

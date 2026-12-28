@@ -350,7 +350,7 @@ func (s *Signer) postQuantumSuites(named []string) (ml, slh bool, err error) {
 	mlNamed := ""
 	for _, suite := range named {
 		switch {
-		case isMLDSASuite(suite) && suite != CryptosuiteMLDSA44JcsLegacy && mlNamed == "":
+		case isMLDSASuite(suite) && mlNamed == "":
 			mlNamed = suite
 		case suite == CryptosuiteSLHDSA128Jcs2024 && !slh:
 			slh = true

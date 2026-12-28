@@ -98,8 +98,8 @@ input. Highlights:
 - `sign(...)`, `verifyProof(credentialJson, public_b64) -> bool`
 - `verify(credentialJson, public_b64, nowIso, clockSkewSeconds) -> {proofValid, timeValid, valid}`
 - `verifyChainTimeBound(chainJson, nowIso, clockSkewSeconds) -> bool`
-- `generateMldsa44() -> {secret_b64, public_b64}`, `mldsa44Sign(...)`, `mldsa44Verify(...)`
-- `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa44_b64?, slhdsa128_b64?) -> bool`
+- `generateMldsa(level?) -> {secret_b64, public_b64}` (level "ML-DSA-44", the default, or "ML-DSA-65"), `mldsaSign(...)`, `mldsaVerify(...)`
+- `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa_b64?, slhdsa128_b64?) -> bool`
 - `slhdsa128Generate()`, `slhdsa128PublicKey(requestJson)`, `slhdsa128Sign(requestJson)`, `slhdsa128Verify(requestJson)` (JSON in, JSON out)
 - `verifyStatus(credentialStatusJson, statusListCredentialJson) -> bool`
 - `statusListRules(requestJson)`: the status list rules (`keysNeeded`, `validate`, `bit`, `decode`)

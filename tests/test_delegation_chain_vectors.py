@@ -68,7 +68,6 @@ PQ_CASES = json.loads(PQ_VECTOR.read_text(encoding="utf-8"))["cases"]
 
 @pytest.mark.parametrize("case", PQ_CASES, ids=[c["name"] for c in PQ_CASES])
 def test_post_quantum_grant_verdict(case):
-    pytest.importorskip("pqcrypto")
     got = verify_delegation_chain(
         case["credential"],
         now=_at(case["now"]),

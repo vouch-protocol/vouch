@@ -893,7 +893,7 @@ fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
 s := must(signer.LoadAgentIdentity(signer.Config{UseSaved: true})).Signer()
 cred := must(s.SignPostQuantum(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
 fmt.Println(signer.ProofSuites(cred))
-fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())))
+fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())))
 
 // The same on any JSON document, with keys you hold
 edPub, edKey, _ := ed25519.GenerateKey(nil)

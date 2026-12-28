@@ -250,7 +250,7 @@ enum Limits {
         return format.date(from: text)
     }
 
-    static let noStep = CoreError.Core(message: "the core gave no usable answer")
+    static let noStep = VouchError.Core(message: "the core gave no usable answer")
 
     static func need(_ value: Json?) throws -> Json {
         guard let value = value else { throw noStep }
@@ -325,7 +325,7 @@ enum Limits {
     static func time(_ date: Date?) throws -> Json {
         let micros = ((date ?? Date()).timeIntervalSince1970 * 1_000_000).rounded(.down)
         guard micros >= 0, micros < 253_402_300_800_000_000 else {
-            throw CoreError.Core(message: "not a usable time")
+            throw VouchError.Core(message: "not a usable time")
         }
         let (seconds, rest) = Int64(micros).quotientAndRemainder(dividingBy: 1_000_000)
         let whole = Guard.protocolTime(Date(timeIntervalSince1970: TimeInterval(seconds)))
@@ -366,7 +366,7 @@ enum Limits {
             ("signature", .string(try signature(signer, step["signingInput"]))),
         ]))
         let answer = try JsonReader.read(identityRules(requestJson: request.text))
-        if let refusal = answer["refusal"]?.string { throw CoreError.Core(message: refusal) }
+        if let refusal = answer["refusal"]?.string { throw VouchError.Core(message: refusal) }
         return try need(answer["credential"])
     }
 }

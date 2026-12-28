@@ -284,7 +284,7 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
 
     source = verifier._KeySource(
         trusted_keys=keys,
-        mldsa_key_resolver=held((ML, ML_OLD), "mldsaPublicKey"),
+        mldsa_key_resolver=held((ML,), "mldsaPublicKey"),
         slhdsa128_key_resolver=held((SLH,), "slhdsa128PublicKey"),
         allow_did_resolution=True,
         document_loader=host.document,
@@ -1018,13 +1018,13 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         answers={"documents": {web.did: published + ', "x": 1, "x": 2}'}},
     )
 
-    # The older name of the ML-DSA-44 suite: the identity's key checks it too.
+    # The older name of the ML-DSA-44 suite is refused since 5.0.
     if "own carries ML-DSA-44 under its older name" not in stored:
         stored["own carries ML-DSA-44 under its older name"] = text(
             older_name(json.loads(carrying(True, False)), web)
         )
     add(
-        "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+        "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name (refused)",
         stored["own carries ML-DSA-44 under its older name"],
         own=own_of(web, True, False),
         answers={"documents": {web.did: web_doc}},
@@ -1032,7 +1032,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
     relabelled = json.loads(carrying(True, False))
     relabelled["proof"][1]["cryptosuite"] = ML_OLD
     add(
-        "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+        "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name (refused)",
         relabelled,
         own=own_of(web, True, False),
         answers={"documents": {web.did: web_doc}},
@@ -1079,7 +1079,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
 
 def older_name(cred: Dict[str, Any], party: Any) -> Dict[str, Any]:
     """``cred`` with its ML-DSA-44 proof made again under the suite's older
-    name, ``mldsa44-jcs-2026``, which verifiers still take."""
+    name, ``mldsa44-jcs-2026``, which verifiers refuse since 5.0."""
     import hashlib
 
     from vouch.crypto import data_integrity
@@ -1094,7 +1094,9 @@ def older_name(cred: Dict[str, Any], party: Any) -> Dict[str, Any]:
     signing_input = (
         hashlib.sha256(canonicalize(config)).digest() + hashlib.sha256(canonicalize(base)).digest()
     )
-    signature = hybrid._import_pqcrypto().sign(party.ml[1], signing_input)
+    from vouch import _core
+
+    signature = bytes(_core.mldsa_sign_proof(bytes(party.ml[1]), signing_input))
     made = dict(unsigned, proofValue="u" + hybrid._b64u_encode(signature))
     return dict(base, proof=[ed_proof, made])
 

@@ -133,7 +133,6 @@ def test_verify_without_key_resolves_a_did_web_issuer_through_its_document(serve
 
 
 def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
     signer = _did_key_signer()
@@ -173,7 +172,6 @@ def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
 
 
 def test_the_auto_path_turns_a_missing_mldsa_key_into_a_refusal():
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     signer = _did_key_pq_signer()
     dual = signer.sign_post_quantum(INTENT)
     # A did:key has no ML-DSA-44 key: refused, not raised.
@@ -488,7 +486,6 @@ def test_a_document_with_repeated_members_or_deep_nesting_is_refused():
 
 @pytest.fixture
 def pq_victim(serve):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
     pub, sec = generate_mldsa_keypair()
@@ -558,7 +555,6 @@ def test_the_mldsa_key_is_the_one_the_proof_names(pq_victim, layout):
 def test_the_composite_profile_is_refused_even_with_the_mldsa_key():
     # The post-quantum profile is the proof set of two separate proofs only:
     # the earlier composite proof is an unsupported cryptosuite.
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     v = json.loads((ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text())
     cred = v["signed_credential"]
     ed = Ed25519PublicKey.from_public_bytes(base64.b64decode(v["ed25519"]["public_key_b64"]))
@@ -574,7 +570,6 @@ def test_the_composite_profile_is_refused_even_with_the_mldsa_key():
 # than the mldsa44-jcs-2024 proof is refused too.
 @pytest.mark.parametrize("size", [0, 1311, 1313, 1952, 2560, 2592])
 def test_an_mldsa_key_of_the_wrong_size_is_refused(size):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     signer = _did_key_pq_signer()
     dual = signer.sign_post_quantum(INTENT)
     assert (
@@ -953,7 +948,6 @@ def test_did_web_grants_are_checked_with_the_key_their_proof_names(serve):
 
 
 def test_post_quantum_required_reaches_every_grant():
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     root, agent = _did_key_signer(), _did_key_pq_signer()
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     leaf = agent.sign_post_quantum(INTENT, parent_credential=grant)

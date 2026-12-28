@@ -416,7 +416,7 @@ fn verify_json(
         clock_skew_seconds,
         roots,
         None,
-        false,
+        true,
     )
 }
 
@@ -454,9 +454,12 @@ fn verify_keys_json(
 }
 
 /// Verify a credential's proof, validity window and delegation chain. Returns
-/// JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
-/// that carries a delegation chain is refused here because no trusted starting
-/// point is named: use vouch_verify_with_roots for those. credentialStatus is
+/// JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
+/// post-quantum proof is required, and this call takes no ML-DSA key: use
+/// vouch_verify_with_keys (with the ML-DSA key, or require_post_quantum 0 to
+/// accept an Ed25519-only credential) or vouch_verify_credential_request. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use vouch_verify_with_roots for those. credentialStatus is
 /// not checked here (call vouch_check_credential_status), and the core keeps no
 /// replay store: the caller keeps one, keyed by vouch_replay_key.
 #[no_mangle]
@@ -722,6 +725,9 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
 /// the DID itself, and a key given for one must be that key). Every key here
 /// also makes its DID a trusted root: to give keys for grant issuers that are
 /// not trusted roots, use vouch_verify_credential_request ("grantKeys").
+/// The post-quantum proof is required on the credential and every grant;
+/// vouch_verify_credential_request also takes their ML-DSA keys
+/// ("mldsaPublicKey", "grantMldsaKeys") and "requirePostQuantum".
 /// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
 /// Status and replay are the caller's, as for vouch_verify.
 #[no_mangle]
@@ -756,7 +762,7 @@ pub extern "C" fn vouch_verify_with_root_keys(
             clock_skew_seconds,
             Some(&roots),
             Some(&keys),
-            false,
+            true,
         )
     })
 }
@@ -1528,9 +1534,11 @@ pub extern "C" fn vouch_robotics_sign_pq(
 
 /// Dual verify a robot credential (auto-detected hybrid proof set). Pass the
 /// Ed25519 public key (base64), the issuer DID it is trusted for (`issuer_did`,
-/// NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA-44
+/// NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA
 /// public key (base64, or NULL). `now_iso` is the moment to check at (an
-/// RFC 3339 UTC time), or NULL for the host clock. Returns "true" or "false".
+/// RFC 3339 UTC time), or NULL for the host clock. A classical (Ed25519-only)
+/// credential is refused unless `require_post_quantum` is 0 and no ML-DSA key
+/// is given. Returns "true" or "false".
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_robot_credential(
     credential_json: *const c_char,
@@ -1538,6 +1546,7 @@ pub extern "C" fn vouch_robotics_verify_robot_credential(
     mldsa_public_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -1555,6 +1564,7 @@ pub extern "C" fn vouch_robotics_verify_robot_credential(
             ml_pub.as_deref(),
             did.as_deref(),
             &now,
+            require_post_quantum != 0,
         )
         .map(bool_str)
         .map_err(|e| e.to_string())
@@ -5993,7 +6003,9 @@ pub extern "C" fn vouch_generate_mldsa(
 }
 
 /// Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
-/// level). Every argument is base64; returns the signature, base64.
+/// level). Every argument is base64; returns the signature, base64. The
+/// signature carries the fixed context "vouch-raw-v1", so it never checks as
+/// a credential proof; vouch_mldsa_verify checks it.
 #[no_mangle]
 pub extern "C" fn vouch_mldsa_sign(
     secret_b64: *const c_char,

@@ -43,10 +43,6 @@ try:
     import termios
 except ImportError:  # Windows: no user list, and nobody is asked
     pwd = termios = None  # type: ignore[assignment]
-try:  # what the post-quantum key of a new identity is made with
-    from pqcrypto.sign import ml_dsa_44 as _ML_DSA_44  # noqa: F401
-except Exception:  # noqa: BLE001 - optional: the identity is made without that key
-    _ML_DSA_44 = None
 
 
 def _load_fstatfs() -> Any:

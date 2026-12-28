@@ -97,7 +97,8 @@ public struct AgentIdentity {
         let own = signed.map { credential in
             (try? agent.verify(credential, status: .byCaller, requirePostQuantum: false))?.valid == true
                 || (!did.hasPrefix("did:key:")
-                    && (try? AgentIdentity.verifyWith(credential, publicKey: publicKey)) == true)
+                    // The one-key check signs with Ed25519 alone.
+                    && (try? Vouch.verifyWithKeys(credential, publicKey: publicKey, requirePostQuantum: false))?.valid == true)
         }
         if own != true {
             agent.refusal = .Core(message: "the DID, the seed and the public key do not belong together")
@@ -315,7 +316,9 @@ public struct AgentIdentity {
     /// issuer check, no replay memory and no look at a status list. Prefer
     /// ``verify(_:)``, which pins the issuer. A credential with a post-quantum
     /// proof needs the issuer's `mldsaPublicKey`, and with it that proof is
-    /// required.
+    /// required. A post-quantum proof is required, so a credential signed with
+    /// Ed25519 alone is not valid here: check one with `Vouch.verifyWithKeys`
+    /// and `requirePostQuantum: false`.
     public static func verifyWith(
         _ credentialJson: String, publicKey: Data, mldsaPublicKey: Data? = nil
     ) throws -> Bool {

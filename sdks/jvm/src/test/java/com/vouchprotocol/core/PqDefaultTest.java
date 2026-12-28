@@ -60,7 +60,7 @@ class PqDefaultTest {
     @Test
     void everyCaseOfTheSharedVectorGetsItsVerdict() throws Exception {
         List<Map<String, Object>> cases = cases();
-        assertTrue(cases.size() >= 21);
+        assertTrue(cases.size() >= 23);
         List<String> wrong = new ArrayList<>();
         for (Map<String, Object> c : cases) {
             for (String which : new String[] {"default", "optOut"}) {

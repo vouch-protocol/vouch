@@ -50,7 +50,7 @@ const (
 var mldsaSchemes = []sign.Scheme{mldsa44.Scheme(), mldsa65.Scheme(), mldsa87.Scheme()}
 
 // errNotMLDSAPublic is the core's words for a public key of no ML-DSA level.
-var errNotMLDSAPublic = errors.New("the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key")
+var errNotMLDSAPublic = errors.New("the ML-DSA public key given is not a usable ML-DSA key")
 
 // errNotMLDSASecret is the same for a secret key.
 var errNotMLDSASecret = errors.New("the ML-DSA secret key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key")
@@ -111,11 +111,10 @@ func isMLDSALevel(name string) bool {
 	return name == AlgorithmMLDSA44 || name == AlgorithmMLDSA65 || name == AlgorithmMLDSA87
 }
 
-// isMLDSASuite reports whether suite is an ML-DSA cryptosuite of any level
-// (the pre-alignment mldsa44-jcs-2026 too).
+// isMLDSASuite reports whether suite is an ML-DSA cryptosuite of any level.
 func isMLDSASuite(suite string) bool {
 	switch suite {
-	case CryptosuiteMLDSA44Jcs2024, CryptosuiteMLDSA44JcsLegacy, CryptosuiteMLDSA65Jcs2024, CryptosuiteMLDSA87Jcs2024:
+	case CryptosuiteMLDSA44Jcs2024, CryptosuiteMLDSA65Jcs2024, CryptosuiteMLDSA87Jcs2024:
 		return true
 	}
 	return false

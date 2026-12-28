@@ -270,37 +270,53 @@ func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	}
 }
 
-// The pre-alignment mldsa44-jcs-2026 identifier stays verifiable.
-func TestVerifyDualAcceptsLegacyMLDSACryptosuiteID(t *testing.T) {
+// Since 5.0 the pre-alignment mldsa44-jcs-2026 identifier is refused, and so
+// is the pre-alignment signing input under the W3C identifier: one ML-DSA-44
+// key never validates two message formats.
+func TestVerifyDualRefusesThePreAlignmentSuiteAndSigningInput(t *testing.T) {
 	s := newTestSigner(t, "")
 	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ed, _ := hybridProofs(t, cred)
 	base := unsecuredDocument(cred)
 
-	legacy := map[string]any{
-		"type":               ProofTypeDataIntegrity,
-		"cryptosuite":        CryptosuiteMLDSA44JcsLegacy,
-		"created":            "2026-04-26T10:00:00Z",
-		"verificationMethod": s.MLDSAVerificationMethodID(),
-		"proofPurpose":       "assertionMethod",
+	member := func(suite string, legacyInput bool) map[string]any {
+		proof := map[string]any{
+			"type":               ProofTypeDataIntegrity,
+			"cryptosuite":        suite,
+			"created":            "2026-04-26T10:00:00Z",
+			"verificationMethod": s.MLDSAVerificationMethodID(),
+			"proofPurpose":       "assertionMethod",
+		}
+		var input []byte
+		var err error
+		if legacyInput {
+			input, err = LegacyProofDigest(base, proof)
+		} else {
+			input, err = HashData(base, proof)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := s.mldsaPrivate.Sign(rand.Reader, input, crypto.Hash(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(sig)
+		return proof
 	}
-	signingInput, err := HashData(base, legacy)
-	if err != nil {
-		t.Fatal(err)
+	cases := map[string]map[string]any{
+		"legacy-suite-id":      member("mldsa44-jcs-2026", false),
+		"legacy-signing-input": member(CryptosuiteMLDSA44Jcs2024, true),
 	}
-	sig, err := s.mldsaPrivate.Sign(rand.Reader, signingInput, crypto.Hash(0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(sig)
-	cred["proof"] = []any{ed, legacy}
-
-	ok, err := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatal("expected the mldsa44-jcs-2026 identifier to still verify")
+	for name, ml := range cases {
+		withSet := make(map[string]any, len(cred))
+		for k, v := range cred {
+			withSet[k] = v
+		}
+		withSet["proof"] = []any{ed, ml}
+		if ok, _ := VerifyDualProof(withSet, s.PublicKeyEd25519(), s.PublicKeyMLDSA()); ok {
+			t.Fatalf("%s: a pre-alignment ML-DSA proof verified", name)
+		}
 	}
 }
 

@@ -357,6 +357,8 @@ func TestRulesNeverChange(t *testing.T) {
 
 // Rules take a file's place in a guard, and a grant from the trusted root counts.
 func TestAGuardRunsOnRules(t *testing.T) {
+	// Rules in code record in the working folder: a temporary one here.
+	t.Chdir(t.TempDir())
 	boss, err := signer.GenerateIdentity("")
 	if err != nil {
 		t.Fatal(err)

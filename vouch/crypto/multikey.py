@@ -151,9 +151,7 @@ def encode_mldsa_public(raw_key: bytes) -> str:
         mldsa_algorithm_of_length(len(raw_key)) if isinstance(raw_key, (bytes, bytearray)) else None
     )
     if algorithm is None:
-        raise ValueError(
-            "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key"
-        )
+        raise ValueError("the ML-DSA public key given is not a usable ML-DSA key")
     return _encode(algorithm, bytes(raw_key))
 
 

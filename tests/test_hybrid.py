@@ -4,8 +4,6 @@ Tests for the hybrid Ed25519 + ML-DSA-44 cryptosuite (Specification §13.2).
 Mirrors:
 - go-sidecar/signer/data_integrity_hybrid_test.go
 - typescript/tests/hybrid.test.ts
-
-Skipped automatically if the optional `pqcrypto` package is not installed.
 """
 
 from __future__ import annotations
@@ -15,10 +13,6 @@ import json
 
 import pytest
 
-# Skip the entire module if pqcrypto isn't available so the suite stays
-# green in environments without the post-quantum dependency.
-pqcrypto = pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -26,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from jwcrypto import jwk
 from jwcrypto.common import base64url_decode
 
+from vouch import _core
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch import credential as vc
 from vouch.signer import Signer
@@ -129,7 +124,7 @@ def test_a_valid_composite_credential_is_refused_by_every_verifier():
     combined = multikey._b58decode(proof["proofValue"][1:])
     digest = data_integrity.legacy_proof_digest(cred, unsigned)
     ed_pub.verify(combined[:64], digest)
-    assert data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, digest, combined[64:])
+    assert _core.mldsa_verify_proof(ml_pub, digest, combined[64:])
 
     now = datetime.now(timezone.utc)
     for keys in ({"mldsa_public_key": ml_pub}, {}):
@@ -561,8 +556,7 @@ def test_verify_dual_requires_both_proofs():
     )
 
 
-def _pre_alignment_set(encode):
-    ml_dsa_44 = pqcrypto
+def _pre_alignment_set(encode, suite="mldsa44-jcs-2026"):
     ed_priv, ed_pub, ml_pub, ml_sec = _dual_keys()
     base = _dual_credential()
 
@@ -571,36 +565,39 @@ def _pre_alignment_set(encode):
     )
     ml_proof = {
         "type": data_integrity.PROOF_TYPE,
-        "cryptosuite": data_integrity_hybrid.CRYPTOSUITE_MLDSA44_LEGACY,
+        "cryptosuite": suite,
         "created": ed_proof["created"],
         "verificationMethod": "did:web:test.example.com#key-2",
         "proofPurpose": "assertionMethod",
     }
     legacy_digest = data_integrity.legacy_proof_digest(base, ml_proof)
-    ml_proof["proofValue"] = encode(ml_dsa_44.sign(ml_sec, legacy_digest))
+    ml_proof["proofValue"] = encode(bytes(_core.mldsa_sign_proof(ml_sec, legacy_digest)))
 
     signed = dict(base)
     signed["proof"] = [ed_proof, ml_proof]
     return signed, ed_pub, ml_pub
 
 
-def test_verify_dual_accepts_the_pre_alignment_suite_id_and_signing_input():
-    """The old cryptosuite id and the old signing input are still accepted, so
-    credentials already issued keep verifying."""
-    signed, ed_pub, ml_pub = _pre_alignment_set(
-        lambda sig: "u" + data_integrity_hybrid._b64u_encode(sig)
-    )
-    assert (
-        data_integrity_hybrid.verify_dual(
-            signed, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub
+def test_verify_dual_refuses_the_pre_alignment_suite_id_and_signing_input():
+    """Since 5.0 the old cryptosuite id (mldsa44-jcs-2026) and the old signing
+    input are refused, under either name."""
+    for suite in ("mldsa44-jcs-2026", "mldsa44-jcs-2024"):
+        signed, ed_pub, ml_pub = _pre_alignment_set(
+            lambda sig: "u" + data_integrity_hybrid._b64u_encode(sig), suite
         )
-        is True
-    )
+        assert (
+            data_integrity_hybrid.verify_dual(
+                signed, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub
+            )
+            is False
+        )
 
 
 def test_verify_dual_refuses_a_base58_mldsa_proof_value():
     """An ML-DSA-44 member's proofValue is base64url ('u') only."""
-    signed, ed_pub, ml_pub = _pre_alignment_set(lambda sig: "z" + multikey._b58encode(sig))
+    signed, ed_pub, ml_pub = _pre_alignment_set(
+        lambda sig: "z" + multikey._b58encode(sig), "mldsa44-jcs-2024"
+    )
     with pytest.raises(ValueError):
         data_integrity_hybrid.verify_dual(
             signed, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub
@@ -704,89 +701,21 @@ def test_verify_dual_rejects_a_set_missing_the_classical_proof():
 
 
 # ---------------------------------------------------------------------------
-# pqcrypto API contracts: 0.4.x and 1.0.0 differ in how they report a verdict
+# The ML-DSA proof signature of the Rust core
 # ---------------------------------------------------------------------------
 
 
-class _BoolVerify:
-    """The pqcrypto 0.4.x contract: verify() returns a bool."""
-
-    def __init__(self, verdict):
-        self.verdict = verdict
-
-    def verify(self, public_key, message, signature):
-        return self.verdict
-
-
-class _RaisingVerify:
-    """The pqcrypto 1.0.0 contract: verify() returns None on success and
-    raises on failure."""
-
-    def __init__(self, error=None):
-        self.error = error
-
-    def verify(self, public_key, message, signature):
-        if self.error is not None:
-            raise self.error
-        return None
-
-
-def test_verify_reads_the_bool_returning_contract():
-    assert data_integrity_hybrid._mldsa_verify(_BoolVerify(True), b"pub", b"msg", b"sig") is True
-    assert data_integrity_hybrid._mldsa_verify(_BoolVerify(False), b"pub", b"msg", b"sig") is False
-
-
-def test_verify_reads_the_raising_contract():
-    """A None return means success under pqcrypto 1.0.0. Reading it as a bool
-    would reject every valid post-quantum proof."""
-    assert data_integrity_hybrid._mldsa_verify(_RaisingVerify(), b"pub", b"msg", b"sig") is True
-
-
-def test_verify_rejects_when_the_library_raises():
-    for error in (
-        ValueError("signature verification failed"),
-        RuntimeError("truncated input"),
-        TypeError("wrong key type"),
-    ):
-        assert (
-            data_integrity_hybrid._mldsa_verify(_RaisingVerify(error), b"pub", b"msg", b"sig")
-            is False
-        )
-
-
-def test_keygen_accepts_either_entry_point_name():
-    """pqcrypto 1.0.0 renamed generate_keypair() to keygen()."""
-
-    class _Keygen:
-        def keygen(self):
-            return b"pub-new", b"sec-new"
-
-    class _GenerateKeypair:
-        def generate_keypair(self):
-            return b"pub-old", b"sec-old"
-
-    class _Neither:
-        pass
-
-    assert data_integrity_hybrid._mldsa_keygen(_Keygen()) == (b"pub-new", b"sec-new")
-    assert data_integrity_hybrid._mldsa_keygen(_GenerateKeypair()) == (b"pub-old", b"sec-old")
-    with pytest.raises(RuntimeError):
-        data_integrity_hybrid._mldsa_keygen(_Neither())
-
-
-def test_a_tampered_signature_is_rejected_under_the_installed_library():
-    """End-to-end against whichever pqcrypto is actually installed: a real
-    signature verifies and a flipped byte does not."""
+def test_a_tampered_signature_is_rejected():
+    """A real signature verifies; a flipped byte, another message, or a short
+    signature does not."""
     ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa_keypair()
     message = b"vouch protocol ml-dsa-44 contract check"
-    signature = pqcrypto.sign(ml_sec, message)
+    signature = bytes(_core.mldsa_sign_proof(ml_sec, message))
 
-    assert data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, message, signature) is True
+    assert _core.mldsa_verify_proof(ml_pub, message, signature) is True
 
     tampered = bytearray(signature)
     tampered[0] ^= 0x01
-    assert data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, message, bytes(tampered)) is False
-    assert (
-        data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, b"other message", signature) is False
-    )
-    assert data_integrity_hybrid._mldsa_verify(pqcrypto, ml_pub, message, b"short") is False
+    assert _core.mldsa_verify_proof(ml_pub, message, bytes(tampered)) is False
+    assert _core.mldsa_verify_proof(ml_pub, b"other message", signature) is False
+    assert _core.mldsa_verify_proof(ml_pub, message, b"short") is False

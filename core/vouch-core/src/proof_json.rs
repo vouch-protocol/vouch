@@ -31,7 +31,6 @@ use sha2::{Digest, Sha256};
 
 use crate::data_integrity::{self, CRYPTOSUITE_ID as EDDSA, PROOF_TYPE};
 use crate::error::{CoreError, Result};
-use crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID as MLDSA44_LEGACY;
 use crate::hybrid::{
     MLDSA44_CRYPTOSUITE_ID as MLDSA44, MLDSA65_CRYPTOSUITE_ID as MLDSA65,
     MLDSA87_CRYPTOSUITE_ID as MLDSA87, SLHDSA128_CRYPTOSUITE_ID as SLHDSA128,
@@ -47,9 +46,8 @@ pub const SLHDSA128_PUBLIC_KEY_SIZE: usize = 32;
 pub const MAX_BASE58_ENCODE_BYTES: usize = 8192;
 pub const PROOF_SET_SUITES: [&str; 5] = [EDDSA, MLDSA44, MLDSA65, MLDSA87, SLHDSA128];
 
-/// The ML-DSA level of a cryptosuite this build accepts (the pre-alignment
-/// `mldsa44-jcs-2026` is ML-DSA-44; `mldsa87-jcs-2024` only with the
-/// `mldsa87-draft` feature).
+/// The ML-DSA level of a cryptosuite this build accepts (`mldsa87-jcs-2024`
+/// only with the `mldsa87-draft` feature).
 fn mldsa_level_of_suite(suite: &str) -> Option<MlDsaLevel> {
     crate::hybrid::Suite::of(suite).and_then(crate::hybrid::Suite::mldsa_level)
 }
@@ -414,10 +412,6 @@ pub fn proof_suites(document: &Value) -> Vec<&'static str> {
             let mut found: Vec<&'static str> = Vec::new();
             for member in items {
                 let suite = member.get("cryptosuite").and_then(Value::as_str);
-                let suite = match suite {
-                    Some(MLDSA44_LEGACY) => Some(MLDSA44),
-                    other => other,
-                };
                 let Some(known) = suite
                     .filter(|s| crate::hybrid::Suite::of(s).is_some())
                     .and_then(|s| PROOF_SET_SUITES.iter().find(|k| **k == s))
@@ -495,14 +489,7 @@ fn verify_pq(
     let Some(level) = level else {
         return Ok(crate::slh::verify(public_key, &signing_input, &signature).unwrap_or(false));
     };
-    if crate::pq::verify(level, public_key, &signing_input, &signature).unwrap_or(false) {
-        return Ok(true);
-    }
-    if suite != crate::hybrid::Suite::Mldsa44 {
-        return Ok(false);
-    }
-    let legacy = data_integrity::legacy_proof_digest(base, &unsigned)?;
-    Ok(crate::pq::verify(level, public_key, &legacy, &signature).unwrap_or(false))
+    Ok(crate::pq::verify(level, public_key, &signing_input, &signature).unwrap_or(false))
 }
 
 fn verify_members(

@@ -560,10 +560,6 @@ the grants it carries.
 
 ## Common errors
 
-- **`pip install vouch-protocol` has to build `pqcrypto` from source**: the
-  package ships prebuilt wheels for mainstream platforms, so this only happens
-  on an unusual one. Install a C compiler and the Python headers (on Ubuntu,
-  `apt install build-essential python3-dev`), then try again.
 - **Verifier reads only the first proof**: `proof` is an array under this
   profile. Go through every item and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase

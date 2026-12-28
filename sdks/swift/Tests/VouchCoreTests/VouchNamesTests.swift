@@ -24,7 +24,7 @@ final class VouchNamesTests: XCTestCase {
     /// only builds when every one of them exists.
     private let known: [String: () -> Bool] = [
         "call|Vouch|verifyWithKeys": {
-            _ = Vouch.verifyWithKeys(_:publicKey:mldsaPublicKey:slhdsa128PublicKey:now:clockSkewSeconds:trustedRoot:requirePostQuantum:)
+            _ = Vouch.verifyWithKeys(_:publicKey:mldsaPublicKey:slhdsa128PublicKey:now:clockSkewSeconds:trustedRoot:requirePostQuantum:mldsaKeys:)
             return true
         },
         "option|Vouch.verifyWithKeys|publicKey": {
@@ -153,16 +153,17 @@ final class VouchNamesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(cases.count, 30)
         var good = 0, bad = 0, single = 0
         for c in cases {
-            // A list of DIDs, in verify and in verifyWithKeys.
-            let listed = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots))
-            XCTAssertEqual(
-                try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots), requirePostQuantum: c.requirePq),
-                listed, c.name)
+            // A list of DIDs, in verifyWithKeys and in verify. verify asks for
+            // the post-quantum proof, so it agrees only where the case does.
+            let listed = try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots), requirePostQuantum: c.requirePq)
+            let plain = { (root: TrustedRoot) throws -> Void in
+                let got = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: root)
+                if c.requirePq { XCTAssertEqual(got, listed, c.name) } else { XCTAssertFalse(got.valid, c.name) }
+            }
+            try plain(TrustedRoot(c.roots))
             // One DID is a list of one.
             if c.roots.count == 1 {
-                XCTAssertEqual(
-                    try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots[0])),
-                    listed, c.name)
+                try plain(TrustedRoot(c.roots[0]))
                 XCTAssertEqual(
                     try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: "\(c.roots[0])", requirePostQuantum: c.requirePq),
                     listed, c.name)
@@ -172,9 +173,7 @@ final class VouchNamesTests: XCTestCase {
             // A map from DID to key gives the same answer as the list of its DIDs.
             var keys: [String: Data] = [:]
             for root in c.roots { keys[root] = try XCTUnwrap(AgentIdentity.publicKeyForIssuer(root)) }
-            XCTAssertEqual(
-                try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys)),
-                listed, c.name)
+            try plain(TrustedRoot(keys))
             XCTAssertEqual(
                 try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: c.requirePq),
                 listed, c.name)
@@ -202,14 +201,14 @@ final class VouchNamesTests: XCTestCase {
     func testAnEmptyListTrustsNobody() throws {
         let c = try acceptedChain()
         XCTAssertTrue(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots[0]), requirePostQuantum: c.requirePq).valid)
-        let refused = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: [])
+        let refused = try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: [], requirePostQuantum: c.requirePq)
         XCTAssertFalse(refused.valid)
         XCTAssertEqual(refused.chainReason, "untrusted_principal")
 
         XCTAssertEqual(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, requirePostQuantum: c.requirePq), refused)
         XCTAssertEqual(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: nil, requirePostQuantum: c.requirePq), refused)
         XCTAssertEqual(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: [], requirePostQuantum: c.requirePq), refused)
-        XCTAssertEqual(try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: []), refused)
+        XCTAssertFalse(try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: []).valid)
         XCTAssertEqual(
             try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: "did:web:someone-else.example", requirePostQuantum: c.requirePq),
             refused)
@@ -217,41 +216,31 @@ final class VouchNamesTests: XCTestCase {
         XCTAssertFalse(try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: [:]).valid)
         // Text that is not the chain's root is never accepted.
         for odd in ["", " ", "not a did", "did:web:", "example.com"] {
-            let checked = answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd)) }
-            XCTAssertEqual(
-                answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd), requirePostQuantum: c.requirePq) },
-                checked, odd)
+            let checked = answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd), requirePostQuantum: c.requirePq) }
             XCTAssertFalse(checked.contains("valid: true"), odd)
+            XCTAssertFalse(answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd)) }.contains("valid: true"), odd)
             XCTAssertNotEqual(
                 checked,
-                answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots)) })
+                answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots), requirePostQuantum: c.requirePq) })
         }
     }
 
-    func testAMapOfKeysCannotBeMixedWithAPostQuantumOption() throws {
+    func testAMapOfKeysTakesThePostQuantumOptions() throws {
+        // A map of keys gives the answer the list of its DIDs gives, under
+        // every post-quantum option: the chain here is Ed25519 alone, so it is
+        // refused unless requirePostQuantum is false.
         let c = try acceptedChain()
         let keys = [c.roots[0]: try XCTUnwrap(AgentIdentity.publicKeyForIssuer(c.roots[0]))]
-        XCTAssertTrue(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: c.requirePq).valid)
-
-        let mixes: [() throws -> VerifyResult] = [
-            { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: true) },
-            { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, mldsaPublicKey: Data([0, 0, 0]), now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: c.requirePq) },
-            { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, slhdsa128PublicKey: Data([0, 0, 0]), now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: c.requirePq) },
-            { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: [:], requirePostQuantum: true) },
-        ]
-        for mix in mixes {
-            XCTAssertThrowsError(try mix()) { error in
-                guard let refused = error as? VouchError, case .Core(let message) = refused else {
-                    return XCTFail("expected a VouchError, got \(error)")
-                }
-                XCTAssertTrue(message.contains("verifyCredentialRequest"), message)
-                XCTAssertTrue(message.contains("grantKeys"), message)
+        XCTAssertTrue(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: false).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys)).valid)
+        for requirePq in [true, false] {
+            for mldsa in [nil, Data([0, 0, 0])] as [Data?] {
+                XCTAssertEqual(
+                    answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, mldsaPublicKey: mldsa, now: c.now, trustedRoot: TrustedRoot(c.roots), requirePostQuantum: requirePq) },
+                    answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, mldsaPublicKey: mldsa, now: c.now, trustedRoot: TrustedRoot(keys), requirePostQuantum: requirePq) },
+                    "requirePostQuantum \(requirePq), ML-DSA key \(String(describing: mldsa))")
             }
         }
-        // A post-quantum proof is required by default, so a map of keys needs the opt-out.
-        XCTAssertThrowsError(
-            try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys))
-        ) { XCTAssertTrue("\($0)".contains("set requirePostQuantum to false"), "\($0)") }
     }
 
     func testTheIssuerKeyAndTheClockAreChecked() throws {

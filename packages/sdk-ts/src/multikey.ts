@@ -137,7 +137,7 @@ export function encodeEd25519Public(rawKey: Uint8Array): string {
 export function encodeMLDSAPublic(rawKey: Uint8Array): string {
   const algorithm = rawKey instanceof Uint8Array ? mldsaAlgorithmOfLength(rawKey.length) : undefined;
   if (algorithm === undefined) {
-    throw new Error('the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key');
+    throw new Error('the ML-DSA public key given is not a usable ML-DSA key');
   }
   return encodeWith(algorithm, rawKey);
 }

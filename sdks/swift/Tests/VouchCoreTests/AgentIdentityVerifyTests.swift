@@ -40,7 +40,7 @@ final class AgentIdentityVerifyTests: XCTestCase {
                 do {
                     let signed = try agent.sign(
                         action: "read", target: "t", resource: "r", options: SignOptions(postQuantum: false))
-                    XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey), name)
+                    XCTAssertTrue(try Vouch.verifyWithKeys(signed, publicKey: agent.publicKey, requirePostQuantum: false).valid, name)
                 } catch {
                     XCTAssertTrue("\(error)".contains("is not one a verifier takes"), "\(name): \(error)")
                 }

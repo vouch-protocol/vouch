@@ -81,7 +81,10 @@ public final class AgentIdentity {
         try {
             String signed = signPlain("check", "self", "self", DEFAULT_EXPIRY_SECONDS);
             return verify(signed, StatusCheck.byCaller(), false).valid()
-                    || (!did.startsWith("did:key:") && verifyWith(signed, publicB64));
+                    || (!did.startsWith("did:key:") && Vouch.verifyWithKeys(signed,
+                            // The one-key check signs with Ed25519 alone.
+                            new VerifyOptions().publicKeyB64(publicB64).requirePostQuantum(false))
+                            .contains("\"valid\":true"));
         } catch (RuntimeException e) {
             return false;
         }
@@ -1090,7 +1093,10 @@ public final class AgentIdentity {
     /**
      * Check a credential's signature and validity window under one key (base64),
      * with no issuer check, no replay memory and no look at a status list. Prefer
-     * {@link #verify}, which pins the issuer.
+     * {@link #verify}, which pins the issuer. A post-quantum proof is required,
+     * so a credential signed with Ed25519 alone is not valid here: check one with
+     * {@link Vouch#verifyWithKeys(String, VerifyOptions)} and
+     * {@code requirePostQuantum(false)}.
      */
     @SuppressWarnings("unchecked")
     public static boolean verifyWith(String credentialJson, String publicB64) {

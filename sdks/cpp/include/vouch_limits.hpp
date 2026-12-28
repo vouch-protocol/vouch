@@ -386,11 +386,11 @@ class FileLimitStore : public LimitStore {
 
 // -- signing -----------------------------------------------------------------------
 
-// Who signs a record a limit makes. An Agent is one, so you can pass it where
+// Who signs a record a limit makes. An AgentIdentity is one, so you can pass it where
 // this is asked for.
 class RecordSigner {
  public:
-  RecordSigner(const Agent& agent)  // NOLINT: an Agent is a signer
+  RecordSigner(const AgentIdentity& agent)  // NOLINT: an AgentIdentity is a signer
       : did_(agent.did_), public_b64_(agent.public_b64_), sign_(agent.backend_) {
     if (!sign_) {
       sign_ = [seed = agent.seed_b64_](const std::string& input_b64) {
@@ -401,12 +401,12 @@ class RecordSigner {
   }
   // For a key held elsewhere: `sign` gets the bytes to sign and gives back the
   // 64-byte Ed25519 signature, both base64. `public_key_b64` is the raw key.
-  RecordSigner(std::string did, std::string public_key_b64, Agent::SignFunction sign)
+  RecordSigner(std::string did, std::string public_key_b64, AgentIdentity::SignFunction sign)
       : did_(std::move(did)), public_b64_(std::move(public_key_b64)), sign_(std::move(sign)) {}
 
   const std::string& did() const { return did_; }
   const std::string& public_key_b64() const { return public_b64_; }
-  static std::string new_credential_id() { return "urn:uuid:" + Agent::new_uuid(); }
+  static std::string new_credential_id() { return "urn:uuid:" + AgentIdentity::new_uuid(); }
 
   std::string sign(const std::string& input_b64) const {
     try {
@@ -419,7 +419,7 @@ class RecordSigner {
  private:
   std::string did_;
   std::string public_b64_;
-  Agent::SignFunction sign_;
+  AgentIdentity::SignFunction sign_;
 };
 
 namespace limits_detail {

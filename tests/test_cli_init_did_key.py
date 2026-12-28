@@ -648,12 +648,14 @@ def test_delegate_and_sign_under_a_did_key_grant(temp_keystore, capsys, tmp_path
     assert not valid
 
 
+@pytest.mark.post_quantum_default
 def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     assert _init() == 0
     did = _only_identity(temp_keystore)[0]["id"]
     home = _go_sidecar.home_with_keystore(str(tmp_path / "home"), str(temp_keystore))
     with _go_sidecar.running([], home) as url:
         health = _go_sidecar.get(url, "/health")
+        mldsa = _go_sidecar.get(url, "/pubkey")["mldsa"]["publicKeyMultibase"]
         status, credential = _go_sidecar.post(
             url,
             "/sign",
@@ -662,8 +664,15 @@ def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     assert health["did"] == did and health["key"] == "keystore"
     assert health["postQuantumKey"] == "saved"  # the post-quantum key vouch init saved
     assert status == 200
+    # The key the sidecar published is the one vouch init saved.
+    assert mldsa == KeyManager().load_identity(did).key_for(MLDSA44).public_key
+    # A did:key names only the Ed25519 key, so the ML-DSA key is handed over.
     valid, passport = resolve_and_verify(
-        credential, trusted_root=[did], allow_did_resolution=False, replay_store=False
+        credential,
+        trusted_root=[did],
+        mldsa_public_key=mldsa,
+        allow_did_resolution=False,
+        replay_store=False,
     )
     assert valid and passport.issuer == did
 

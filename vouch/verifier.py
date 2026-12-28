@@ -2433,12 +2433,18 @@ def _verify_core(
         request["publicKey"] = _key_text(explicit_key)
     if explicit_ml_key is not None:
         ml = _coerce_mldsa_public_key(explicit_ml_key)
-        request["mldsaPublicKey"] = False if ml is None else multikey.encode_mldsa_public(ml)
+        if ml is not None:
+            request["mldsaPublicKey"] = multikey.encode_mldsa_public(ml)
+        else:
+            # A key in the retired "z" spelling goes to the core as written,
+            # so the refusal names the spelling, as in every language.
+            request["mldsaPublicKey"] = _retired_or_false(explicit_ml_key)
     if explicit_slh_key is not None:
         slh = _coerce_slhdsa128_public_key(explicit_slh_key)
-        request["slhdsa128PublicKey"] = (
-            False if slh is None else multikey.encode_slhdsa128_public(slh)
-        )
+        if slh is not None:
+            request["slhdsa128PublicKey"] = multikey.encode_slhdsa128_public(slh)
+        else:
+            request["slhdsa128PublicKey"] = _retired_or_false(explicit_slh_key)
     suites = _required_suites(require_suites)
     if suites:
         request["requireSuites"] = suites
@@ -3840,6 +3846,20 @@ def _coerce_mldsa_public_key(key: Union[bytes, str]) -> Optional[bytes]:
             return None
         return raw if alg in multikey.MLDSA_ALGORITHMS else None
     return None
+
+
+def _retired_or_false(key: Any) -> Any:
+    """``key`` itself when it is a post-quantum Multikey in the retired
+    base58btc ("z") spelling, which the core refuses with
+    multikey.REASON_PQ_KEY_NOT_BASE64URL; otherwise False (a key that is not
+    usable)."""
+    if isinstance(key, str) and key.startswith("z"):
+        try:
+            multikey.decode(key)
+        except ValueError as e:
+            if str(e) == multikey.REASON_PQ_KEY_NOT_BASE64URL:
+                return key
+    return False
 
 
 def _coerce_any_public_key(key: Any) -> Optional[Ed25519PublicKey]:

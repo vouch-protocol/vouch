@@ -118,22 +118,24 @@ public enum VouchRobotics {
         )
     }
 
-    /// Verify a robot credential whether it carries a classical or a hybrid proof,
-    /// auto-detected from the proof. Pass the ML-DSA-44 public key for a hybrid
-    /// credential, or `nil` for a classical one.
+    /// Verify a robot credential carrying a hybrid proof set, with the issuer's
+    /// ML-DSA public key. A classical (Ed25519-only) credential is refused unless
+    /// `requirePostQuantum` is false and `mldsaPublic` is `nil`.
     public static func verifyRobotCredential(
         _ credentialJson: String,
         ed25519Public: Data,
         mldsaPublic: Data? = nil,
         issuerDid: String?,
-        now: String? = nil
+        now: String? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> Bool {
         try VouchCore.roboticsVerifyRobotCredential(
             credentialJson: credentialJson,
             ed25519Public: ed25519Public,
             mldsaPublic: mldsaPublic,
             issuerDid: issuerDid,
-            nowIso: now
+            nowIso: now,
+            requirePostQuantum: requirePostQuantum
         )
     }
 

@@ -1044,7 +1044,6 @@ def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_qu
     SLH-DSA too. The governor takes its signer every time, and each governed
     call carries the Ed25519 proof alone. A signer handed the keys itself is
     still refused."""
-    pytest.importorskip("pqcrypto")
     from vouch import AgentIdentity
     from vouch.keys import new_post_quantum_key, new_slhdsa128_key
     from vouch.profiles.governor._common import ed25519_key
@@ -2814,3 +2813,22 @@ def test_fuzz_record_verification_never_raises(w, signed):
         record = _mutate(rng, signed) if rng.random() < 0.7 else _junk(rng)
         ok, reason = gv.verify_decision_record(record, governor_did=w.gov.did)
         assert ok is False and isinstance(reason, str)
+
+
+@pytest.mark.post_quantum_default
+def test_the_governor_policies_take_ed25519_only_records():
+    """The governor signs its own records with Ed25519 alone for now, so the
+    guard policies it writes take credentials without the post-quantum proof,
+    under the real defaults too. A policy section given by the caller wins."""
+    owner = generate_identity("owner.example")
+    inputs = gv.input_policy(governor_did="did:web:gov.example", owner_did=owner.did)
+    tools = gv.tool_policy(owner_did=owner.did, target="mail", tools={"send_email": "routine"})
+    assert inputs.credential.require_post_quantum is False
+    assert tools.credential.require_post_quantum is False
+    strict = gv.tool_policy(
+        owner_did=owner.did,
+        target="mail",
+        tools={"send_email": "routine"},
+        credential={"requirePostQuantum": True},
+    )
+    assert strict.credential.require_post_quantum is True

@@ -31,8 +31,7 @@ def build_composite_proof(
     created: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """A composite proof for `credential` with two valid signatures."""
-    from pqcrypto.sign import ml_dsa_44
-
+    from vouch import _core
     from vouch.crypto import data_integrity
     from vouch.crypto.multikey import _b58encode
 
@@ -45,6 +44,8 @@ def build_composite_proof(
         "proofPurpose": proof_purpose,
     }
     digest = data_integrity.legacy_proof_digest(credential, proof)
-    combined = ed25519_private_key.sign(digest) + bytes(ml_dsa_44.sign(mldsa_secret_key, digest))
+    combined = ed25519_private_key.sign(digest) + bytes(
+        _core.mldsa_sign_proof(bytes(mldsa_secret_key), digest)
+    )
     proof["proofValue"] = "z" + _b58encode(combined)
     return proof

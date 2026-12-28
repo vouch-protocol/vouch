@@ -52,8 +52,8 @@ func TestPQDefaultVector(t *testing.T) {
 	if err := json.Unmarshal(raw, &vector); err != nil {
 		t.Fatal(err)
 	}
-	if len(vector.Cases) != 21 {
-		t.Fatalf("the vector has %d cases, want 21", len(vector.Cases))
+	if len(vector.Cases) != 23 {
+		t.Fatalf("the vector has %d cases, want 23", len(vector.Cases))
 	}
 	for _, c := range vector.Cases {
 		edText, _ := c.Keys["ed25519"].(string)
@@ -74,6 +74,12 @@ func TestPQDefaultVector(t *testing.T) {
 				}
 				if !strings.Contains(err.Error(), ReasonPQKeyNotBase64URL) {
 					t.Fatalf("%s: the key was refused for another reason: %v", c.Name, err)
+				}
+				// Every language gives the same words for this key.
+				for mode, want := range c.Expect {
+					if want.Reason != ReasonPQKeyNotBase64URL {
+						t.Fatalf("%s/%s: the vector says %q, Go says %q", c.Name, mode, want.Reason, ReasonPQKeyNotBase64URL)
+					}
 				}
 				continue
 			}

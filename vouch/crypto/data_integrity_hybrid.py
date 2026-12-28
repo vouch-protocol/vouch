@@ -30,12 +30,11 @@ Encodings:
   - the ML-DSA and `slhdsa128-jcs-2024` proofValues are
     "u" + base64url-nopad(signature), the Multibase encoding the
     Quantum-Resistant Cryptosuites specification uses, and nothing else.
-    Verification also accepts the pre-alignment `mldsa44-jcs-2026`
-    identifier.
+    The pre-alignment `mldsa44-jcs-2026` identifier is refused since 5.0.
 
 The proof shapes, the encodings and every verification run in the Rust core
 (``proof_rules``). Signing stays with the key: SLH-DSA on the Rust core
-(`vouch._core`), ML-DSA with `pqcrypto` at the key's level, Ed25519 in
+(`vouch._core`), ML-DSA on the Rust core too at the key's level, Ed25519 in
 process or through a callable.
 
 DID Document layout:
@@ -65,8 +64,6 @@ from vouch.crypto._proofcore import b64, proof_rules, unb64
 CRYPTOSUITE_EDDSA = data_integrity.CRYPTOSUITE_ID
 # The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-44 over JCS.
 CRYPTOSUITE_MLDSA44 = "mldsa44-jcs-2024"
-# Pre-alignment identifier, accepted on verification only.
-CRYPTOSUITE_MLDSA44_LEGACY = "mldsa44-jcs-2026"
 # ML-DSA-65 over JCS, with SHA-384, as the W3C draft defines it.
 CRYPTOSUITE_MLDSA65 = "mldsa65-jcs-2024"
 # ML-DSA-87 over JCS, with SHA-512. Built, but switched off until the W3C
@@ -76,7 +73,6 @@ CRYPTOSUITE_MLDSA87 = "mldsa87-jcs-2024"
 MLDSA_SUITE_OF_LEVEL = {44: CRYPTOSUITE_MLDSA44, 65: CRYPTOSUITE_MLDSA65, 87: CRYPTOSUITE_MLDSA87}
 MLDSA_LEVEL_OF_SUITE = {
     CRYPTOSUITE_MLDSA44: 44,
-    CRYPTOSUITE_MLDSA44_LEGACY: 44,
     CRYPTOSUITE_MLDSA65: 65,
     CRYPTOSUITE_MLDSA87: 87,
 }
@@ -114,21 +110,6 @@ SLHDSA128_PUBLIC_KEY_SIZE = 32
 SLHDSA128_SECRET_KEY_SIZE = 64
 
 
-def _import_pqcrypto(level: int = 44):
-    """Import pqcrypto's ML-DSA module of ``level`` lazily so the rest of the
-    package keeps working when the optional dependency is missing."""
-    try:
-        from pqcrypto import sign  # type: ignore[import-untyped]
-        import importlib
-
-        return importlib.import_module(f"{sign.__name__}.ml_dsa_{level}")
-    except ImportError as e:
-        raise ImportError(
-            "Hybrid post-quantum cryptosuite requires the 'pqcrypto' package. "
-            "Install it with: pip install pqcrypto"
-        ) from e
-
-
 _MLDSA87_ON: List[bool] = []
 
 
@@ -155,7 +136,7 @@ def mldsa_level_of_suite(suite: str) -> int:
         while switched off (REASON_SUITE_NOT_DEFINED).
     """
     level = MLDSA_LEVEL_OF_SUITE.get(suite) if isinstance(suite, str) else None
-    if level is None or suite == CRYPTOSUITE_MLDSA44_LEGACY:
+    if level is None:
         raise ValueError(
             f"the ML-DSA suite is {CRYPTOSUITE_MLDSA44} (the default) or {CRYPTOSUITE_MLDSA65}"
         )
@@ -185,7 +166,7 @@ def mldsa_suite_of_public(public_key: bytes) -> str:
     for level, (public, _, _) in MLDSA_SIZES.items():
         if isinstance(public_key, (bytes, bytearray)) and len(public_key) == public:
             return MLDSA_SUITE_OF_LEVEL[level]
-    raise ValueError("the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key")
+    raise ValueError("the ML-DSA public key given is not a usable ML-DSA key")
 
 
 def generate_mldsa_keypair(level: int = 44) -> Tuple[bytes, bytes]:
@@ -199,7 +180,10 @@ def generate_mldsa_keypair(level: int = 44) -> Tuple[bytes, bytes]:
     if level not in MLDSA_SUITE_OF_LEVEL:
         raise ValueError("the ML-DSA level is 44 (the default) or 65")
     mldsa_level_of_suite(MLDSA_SUITE_OF_LEVEL[level])
-    return _mldsa_keygen(_import_pqcrypto(level), level)
+    from vouch import _core
+
+    public_key, secret_key = _core.mldsa_generate(level)
+    return bytes(public_key), bytes(secret_key)
 
 
 def generate_slhdsa128_keypair() -> Tuple[bytes, bytes]:
@@ -313,14 +297,15 @@ def build_proof_set(
     # is specified separately and keeps base58btc ("z").
     if mldsa_secret_key is not None:
         level = mldsa_level_of_secret(mldsa_secret_key)
-        ml_dsa = _import_pqcrypto(level)
         if mldsa_verification_method is None:
             _, mldsa_verification_method = hybrid_verification_method_pair(
                 ed25519_verification_method
             )
         # The core makes the signing input with the suite's own hash.
         ml_proof, ml_input = prepare(MLDSA_SUITE_OF_LEVEL[level], mldsa_verification_method)
-        ml_sig = ml_dsa.sign(bytes(mldsa_secret_key), ml_input)
+        from vouch import _core
+
+        ml_sig = bytes(_core.mldsa_sign_proof(bytes(mldsa_secret_key), ml_input))
         want = MLDSA_SIZES[level][2]
         if len(ml_sig) != want:
             raise RuntimeError(f"unexpected ML-DSA-{level} sig size {len(ml_sig)}, want {want}")
@@ -576,43 +561,6 @@ def _b64u_decode(body: str) -> bytes:
         return base64.urlsafe_b64decode(body + padding)
     except Exception as exc:
         raise ValueError(f"bad base64url proofValue: {exc}") from exc
-
-
-def _mldsa_keygen(ml_dsa: Any, level: int = 44) -> Tuple[bytes, bytes]:
-    """Generate an ML-DSA keypair across pqcrypto's two entry point names.
-
-    pqcrypto 1.0.0 renamed `generate_keypair()` to `keygen()`. Both return
-    (public_key, secret_key) of the same FIPS 204 sizes, so either name gives
-    keys that the other release can use.
-    """
-    keygen = getattr(ml_dsa, "keygen", None)
-    if keygen is None:
-        keygen = getattr(ml_dsa, "generate_keypair", None)
-    if keygen is None:
-        raise RuntimeError(
-            f"The installed pqcrypto exposes no ML-DSA-{level} key generation entry point "
-            "(expected keygen or generate_keypair)"
-        )
-    public_key, secret_key = keygen()
-    return bytes(public_key), bytes(secret_key)
-
-
-def _mldsa_verify(ml_dsa: Any, public_key: bytes, message: bytes, signature: bytes) -> bool:
-    """Verify an ML-DSA signature across pqcrypto's two verify contracts.
-
-    pqcrypto 0.4.x returns a bool. pqcrypto 1.0.0 returns None on success and
-    signals failure by raising. Reading the 1.0.0 return value as a bool would
-    call every valid signature invalid, so a None return is read as the success
-    that release defines it to be, and only an exception or a falsy bool is a
-    rejection.
-    """
-    try:
-        result = ml_dsa.verify(public_key, message, signature)
-    except Exception:
-        return False
-    if result is None:
-        return True
-    return bool(result)
 
 
 def _format_iso8601(dt: datetime) -> str:

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func lateGuard(t *testing.T, issuer string, options ...signer.GuardOption) *sign
 		"rules":   []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "*", "target": "*", "resource": "**"}}}},
 	}
 	raw, _ := json.Marshal(doc)
-	p, err := policy.Parse(raw, "test", func(string) string { return "" })
+	p, err := policy.Parse(raw, filepath.Join(t.TempDir(), "test"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}

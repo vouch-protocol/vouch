@@ -310,28 +310,30 @@ int main() {
             std::string("a root that is not the chain's is never accepted: [") + odd + "]");
     }
 
-    // A map of keys cannot be mixed with a post-quantum option, the default
-    // included.
-    vouch::VerifyOptions by_default = o;
-    by_default.trusted_root = std::map<std::string, std::string>{{good_root, vouch::detail::public_b64_for_did_key(good_root)}};
-    by_default.require_post_quantum = true;
-    check(threw([&] { vouch::verify_with_keys(good_credential, by_default); }, "require_post_quantum = false"),
-          "a map of keys says to set require_post_quantum = false");
-    vouch::VerifyOptions mixed = o;
-    mixed.trusted_root = std::map<std::string, std::string>{{good_root, vouch::detail::public_b64_for_did_key(good_root)}};
-    check(member(vouch::verify_with_keys(good_credential, mixed), "valid") == "true", "a map of keys is accepted on its own");
-    vouch::VerifyOptions with_pq = mixed;
-    with_pq.require_post_quantum = true;
-    check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "grantKeys"),
-          "a map of keys with require_post_quantum is refused");
-    with_pq = mixed;
-    with_pq.mldsa_public_key_b64 = "AAAA";
-    check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "verify_credential_request"),
-          "a map of keys with an ML-DSA key is refused");
-    with_pq = mixed;
-    with_pq.slhdsa128_public_key_b64 = "AAAA";
-    check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "grantKeys"),
-          "a map of keys with an SLH-DSA key is refused");
+    // A map of keys gives the answer the list of its DIDs gives, under every
+    // post-quantum option: the chain here is Ed25519 alone, so it is refused
+    // unless require_post_quantum is false.
+    const std::map<std::string, std::string> root_keys{{good_root, vouch::detail::public_b64_for_did_key(good_root)}};
+    vouch::VerifyOptions keyed = o;
+    keyed.trusted_root = root_keys;
+    check(member(vouch::verify_with_keys(good_credential, keyed), "valid") == "true", "a map of keys is accepted on its own");
+    keyed.require_post_quantum = true;
+    check(member(vouch::verify_with_keys(good_credential, keyed), "valid") == "false",
+          "a map of keys requires the post-quantum proof by default");
+    for (bool require_pq : {true, false}) {
+      for (const char* mldsa : {"", "AAAA"}) {
+        vouch::VerifyOptions listed = o;
+        listed.require_post_quantum = require_pq;
+        listed.mldsa_public_key_b64 = mldsa;
+        listed.trusted_root = std::vector<std::string>{good_root};
+        vouch::VerifyOptions mapped = listed;
+        mapped.trusted_root = root_keys;
+        check(answer([&] { return vouch::verify_with_keys(good_credential, listed); }) ==
+                  answer([&] { return vouch::verify_with_keys(good_credential, mapped); }),
+              std::string("a map of keys answers as its list does: require_post_quantum ") +
+                  (require_pq ? "true" : "false") + ", ML-DSA key [" + mldsa + "]");
+      }
+    }
 
     // The issuer's key is required, and a wrong one or a changed credential is refused.
     vouch::VerifyOptions keyless;

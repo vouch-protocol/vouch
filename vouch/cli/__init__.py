@@ -211,13 +211,6 @@ def _print_commands_for(did: str, file=None) -> None:
     )
 
 
-_PQ_PACKAGE_MISSING = (
-    "The post-quantum package (pqcrypto) is not installed, so no post-quantum key was "
-    "made. Install it with `pip install pqcrypto`, then run "
-    "`vouch init --did {did} --add-post-quantum-key`."
-)
-
-
 def _write_key_file(km: KeyManager, keys: KeyPair) -> Optional[str]:
     """Write the identity as a key file (see ``vouch.keys.write_key_file``).
     Returns the path, or None when it could not be written (the reason is
@@ -376,9 +369,6 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
             had_key = km.load_identity(did, passphrase).key_for(MLDSA) is not None
         if not had_key:
             km.ensure_post_quantum_key(did, passphrase, suite=_init_suite(args))
-    except ImportError:
-        print(_PQ_PACKAGE_MISSING.format(did=did), file=sys.stderr)
-        return 1 if add_only else 0
     except Exception as e:
         print(f"❌ Error reading identity: {e}", file=sys.stderr)
         return 1
@@ -672,7 +662,6 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
 
     # Nothing saved yet: create the identity and save it, then print it.
     keys = new_keys(did)
-    pq_missing = keys.mldsa_keypair() is None
     locked = False
     try:
         made = _save_new_identity(km, keys, args, out=sys.stderr, key_file=False)
@@ -688,8 +677,6 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
     note = f"# New identity {keys.did}, saved to {km._get_filename(keys.did)}"
     if not locked:
         note += " without a passphrase"
-    if pq_missing:
-        note += "\n# " + _PQ_PACKAGE_MISSING.format(did=keys.did)
     _print_env_exports(keys, note)
     return 0
 
@@ -1055,7 +1042,6 @@ def cmd_init(args: argparse.Namespace) -> int:
 
         # Generate keys: the Ed25519 key and, saved beside it, the ML-DSA key.
         keys = new_keys(did, post_quantum_suite=_init_suite(args))
-        pq_missing = keys.mldsa_keypair() is None
         did = keys.did
         path = km._get_filename(did)
         try:
@@ -1072,8 +1058,6 @@ def cmd_init(args: argparse.Namespace) -> int:
         if not locked:
             print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
         _print_key_file_note(key_file, locked)
-        if pq_missing:
-            print(_PQ_PACKAGE_MISSING.format(did=did))
 
         several = len(_saved_dids(km)) > 1
         if did.startswith("did:web:"):
@@ -2303,7 +2287,7 @@ _NO_MLDSA_KEY = "no ML-DSA key to check the post-quantum proof with"
 
 #: The proofs that need a post-quantum key of a saved identity.
 _POST_QUANTUM_PROOFS = {
-    "post_quantum_public_key": {"mldsa44-jcs-2024", "mldsa65-jcs-2024", "mldsa44-jcs-2026"},
+    "post_quantum_public_key": {"mldsa44-jcs-2024", "mldsa65-jcs-2024"},
     "slhdsa128_public_key": {"slhdsa128-jcs-2024"},
 }
 

@@ -182,7 +182,6 @@ def test_a_did_web_issuer_never_takes_the_did_webvh_path(monkeypatch):
 
 
 def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
-    pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
     vector = json.loads(
         (ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text()
     )

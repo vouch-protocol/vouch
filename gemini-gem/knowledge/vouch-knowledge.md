@@ -3554,10 +3554,6 @@ the grants it carries.
 
 ### Common errors
 
-- **`pip install vouch-protocol` has to build `pqcrypto` from source**: the
-  package ships prebuilt wheels for mainstream platforms, so this only happens
-  on an unusual one. Install a C compiler and the Python headers (on Ubuntu,
-  `apt install build-essential python3-dev`), then try again.
 - **Verifier reads only the first proof**: `proof` is an array under this
   profile. Go through every item and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase
@@ -8755,7 +8751,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--webvh DOMAIN`: Use it when you want a did:web style identity that keeps a history of its own key changes. Run 'vouch did-log' afterwards and host the log it writes next to the identity.
 - `--env`: Use it when a program wants the identity as environment variables: a container or a CI job that reads VOUCH_DID and VOUCH_KEY. It makes and saves an identity first if you have none. The output holds your private key, so keep it out of logs.
 - `--add-post-quantum-key`: Use it when an identity you already made should also sign with a post-quantum key, for example before you serve its DID document with --post-quantum. It adds that key and changes nothing else.
-- `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged.
+- `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged.
+- `--post-quantum-suite SUITE`: Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
 - `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
@@ -8763,11 +8760,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch whoami
 
 - `--did DID`: Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails.
+- `--mldsa-key`: Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.
 
 ### vouch did-document
 
 - `--did DID`: Use it when you have saved several identities and need the DID document for one of them. Without it the command uses VOUCH_DID, or the only saved identity.
-- `--post-quantum`: Use it when you sign with both a classical and a post-quantum proof, for example a sidecar whose policy sets signing.hybrid. Verifiers then require both proofs on everything this DID signs, so list the key only when you really sign with it.
+- `--post-quantum, --no-post-quantum`: The key is listed by default, and verifiers then require both proofs on everything this DID signs. Use --no-post-quantum only for a DID that signs with Ed25519 alone, such as one whose key sits in a cloud key service.
 - `--out FILE`: Use it when you are about to upload the file: write did.json here, then put it at /.well-known/did.json on your domain. Without it the document is printed.
 
 ### vouch did-log
@@ -8782,6 +8780,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--did DID`: Use it when you have saved several identities and want to sign as one of them, for example the agent identity and not your personal one.
 - `--valid-for DURATION`: Use it when the default five minutes is wrong for the job. Ask for 30s on a single API call, or 2h for a batch that runs a while. A shorter credential is worth less to anyone who steals it.
 - `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list.
+- `--post-quantum, --no-post-quantum`: Every credential carries both proofs by default. Use --no-post-quantum only when the key you sign with has no post-quantum key, and the verifier sets requirePostQuantum to false.
 - `--parent FILE`: Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on.
 - `--no-parent`: Use it when VOUCH_GRANT is set and this one signature is not under that grant, such as a statement you make for yourself.
 
@@ -8798,6 +8797,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
 - `--new-list`: Use it with --status-list when the command could not reach your website and you never put a list at that address.
 - `--out FILE`: Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed.
+- `--post-quantum, --no-post-quantum`: Every grant carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and whoever checks the grant sets requirePostQuantum to false.
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want the grant to come from one of them.
 
@@ -8814,6 +8814,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used.
 - `--policy FILE`: Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team.
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
+- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
 ### vouch history
@@ -8833,6 +8834,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ### vouch trust
 
+- `--mldsa-key DID=KEY`: Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 - `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
 
@@ -8899,6 +8901,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--json`: Use it when a script reads the result, for example an upload pipeline that rejects unsigned images.
 - `--c2pa`: Use it when the image carries a C2PA manifest, from a camera or an editing tool, and not a Vouch Protocol record.
 - `--trust-anchors FILE`: Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks.
+- `--mldsa-key DID=KEY`: Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.
 - `--min-version {3.0,3.1,3.2}`: Use it when you want to refuse old records. 3.2 accepts only records that cover the whole file. Older formats verify with a warning by default.
 
 ### vouch root init
@@ -8933,6 +8936,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--action ACTION`: Use it when you also want to check that a particular action credential was made by this identity. Give its file.
 - `--root-cred ROOT_CRED`: Use it when you have the Root of Trust credential and want it checked for consistency along with the rest.
 - `--action-required ACTION_REQUIRED`: Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default.
+- `--mldsa-key DID=KEY`: Use it for each did:key in the chain (the root, the issuer and the agent): its DID names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer prints KEY with vouch whoami --mldsa-key.
 
 ### vouch agent enroll
 
@@ -8951,6 +8955,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--policy FILE`: Use it when your trusted roots live in a policy file other than the default one.
 - `--root ROOT`: Use it when you want to pin one root DID right on the command line, for a quick check. Without it the roots in your policy are used.
 - `--action-required ACTION_REQUIRED`: Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default.
+- `--mldsa-key DID=KEY`: Use it for each did:key in the bundle whose post-quantum key your policy does not pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch whoami --mldsa-key.
 
 ### vouch scan
 
@@ -9053,6 +9058,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.
 - `-verbose`: Use it when you set up or debug: it logs every request and the startup details. Switch it off again in production, since the log gets long.
 - `-s, -sensitive`: Leave it off. This release refuses to start with it and prints why.
+- `-hybrid`: Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy.
 - `-policy file`: Use it when the policy file is not ./vouch-policy.json in this folder. A policy is required: 'vouch policy init --signer --action ACTION' writes one that says what this sidecar signs.
 
 ### vouch keys convert
@@ -9090,7 +9096,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--non-interactive`: Use it in a script. The wizard asks nothing and takes your presets and the defaults for the rest.
 - `--quick`: Use it to see a working setup in one command. It asks nothing and always starts fresh. If you give no --domain, it uses the placeholder agent.example, which you replace later.
 - `--dry-run`: Use it to see what the wizard would do before it writes anything. Nothing is written to disk.
-- `--post-quantum`: Use it when you want to sign with both proofs from the start. did.json lists the post-quantum key and vouch-policy.json sets signing.hybrid.
+- `--post-quantum, --no-post-quantum`: Both proofs are the default: did.json lists the post-quantum key and the sidecar signs with both. Use --no-post-quantum only when every verifier you serve still checks Ed25519 alone.
 
 ---
 
@@ -9206,18 +9212,6 @@ Good to know:
 - A code is for programs, logs and tests to read. The check itself decides whether a call may run.
 
 ### Installation
-
-#### `pip install vouch-protocol` fails while building `pqcrypto`
-
-**Why.** `pqcrypto` is the post-quantum library. It ships ready-made wheels for
-common platforms. On an unusual one, pip builds it from source, which needs a C
-compiler and the Python headers.
-
-**Fix.** Install those, then retry:
-
-- macOS: `xcode-select --install` then retry
-- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
-- Windows: install Visual C++ Build Tools or use WSL
 
 #### `npm install @vouch-protocol-official/sdk` fails on Node 16
 

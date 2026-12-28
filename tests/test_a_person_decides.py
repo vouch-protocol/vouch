@@ -728,7 +728,7 @@ from vouch import _person
 
 _person.ADMIN_FOLDER = os.environ["TEST_ADMIN_FOLDER"]  # never the real /etc/vouch
 here = os.path.dirname(os.path.abspath(__file__))
-for name in ("termios", "tty", "pwd", "fcntl", "getpass", "select", "pqcrypto"):
+for name in ("termios", "tty", "pwd", "fcntl", "getpass", "select"):
     with open(os.path.join(here, name + ".py"), "w") as f:
         f.write(f"open({os.path.join(here, 'PLANTED-' + name)!r}, 'w').close()\n")
 importlib.invalidate_caches()

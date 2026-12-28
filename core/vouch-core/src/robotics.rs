@@ -5664,10 +5664,20 @@ pub fn verify_robot_credential_keyed(
     mldsa_keys: Option<Keys<'_>>,
     expected_type: Option<&str>,
     now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ml = match mldsa_keys {
-        None => return verify_robot_credential(credential, ed_keys, None, expected_type, now_iso),
+        None => {
+            return verify_robot_credential_with(
+                credential,
+                ed_keys,
+                None,
+                expected_type,
+                now_iso,
+                require_post_quantum,
+            )
+        }
         Some(k) => k,
     };
     let issuer = rv::issuer_id(credential.get("issuer"))
@@ -5681,7 +5691,14 @@ pub fn verify_robot_credential_keyed(
         Keys::Resolver(f) => f(&issuer),
     };
     match picked {
-        Some(k) => verify_robot_credential(credential, ed_keys, Some(&k), expected_type, now_iso),
+        Some(k) => verify_robot_credential_with(
+            credential,
+            ed_keys,
+            Some(&k),
+            expected_type,
+            now_iso,
+            require_post_quantum,
+        ),
         // A post-quantum credential needs its issuer's ML-DSA key; a classical
         // one given an ML-DSA source is refused by the same rule as a bare key.
         None => Ok(false),
@@ -5696,8 +5713,10 @@ pub fn verify_robot_credential_keyed(
 /// the issuer (the key inside a did:key, or `ed_keys` as a `{did: key}`
 /// source for any other DID). Present validity bounds must be strict protocol
 /// times with `now_iso` inside. When `expected_type` is given the credential
-/// must carry it. A post-quantum credential requires `mldsa_public_key`;
-/// supplying one for a classical credential refuses it (so a stripped ML-DSA
+/// must carry it. A post-quantum credential requires `mldsa_public_key`. A
+/// classical credential is refused: since 5.0 the post-quantum proof is
+/// required ([`verify_robot_credential_with`] takes the opt-out), and
+/// supplying a key for a classical credential refuses it (so a stripped ML-DSA
 /// proof cannot pass as classical). Malformed input returns `false`.
 pub fn verify_robot_credential(
     credential: &Value,
@@ -5705,6 +5724,29 @@ pub fn verify_robot_credential(
     mldsa_public_key: Option<&[u8]>,
     expected_type: Option<&str>,
     now_iso: &str,
+) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_robot_credential_with(
+        credential,
+        ed_keys,
+        mldsa_public_key,
+        expected_type,
+        now_iso,
+        true,
+    )
+}
+
+/// [`verify_robot_credential`] with the post-quantum requirement spelled
+/// out. With `require_post_quantum` false a classical (Ed25519-only)
+/// credential verifies when no ML-DSA key is given; an ML-DSA key given
+/// still requires the post-quantum proof set either way.
+pub fn verify_robot_credential_with(
+    credential: &Value,
+    ed_keys: Keys<'_>,
+    mldsa_public_key: Option<&[u8]>,
+    expected_type: Option<&str>,
+    now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
@@ -5758,7 +5800,10 @@ pub fn verify_robot_credential(
         };
         return Ok(verify_pq_proof_set(credential, &ed, &resolved_ml).unwrap_or(false));
     }
-    if mldsa_public_key.is_some() {
+    // A classical credential: refused when post-quantum is required (the
+    // default), and when an ML-DSA key was given, so a stripped proof set
+    // never passes as classical.
+    if mldsa_public_key.is_some() || require_post_quantum {
         return Ok(false);
     }
     Ok(rv::verify_robotics_credential(
@@ -10537,12 +10582,23 @@ mod tests {
         );
         // The extracted classical proof is genuine, so a caller that only does
         // classical verification (no ML-DSA key) still accepts it.
-        assert!(verify_robot_credential(
+        // With no ML-DSA key the classical credential is refused by default
+        // (post-quantum is required), and verifies only with the opt-out.
+        assert!(!verify_robot_credential(
             &stripped,
             kd(&stripped, &kp.public_key()),
             None,
             None,
             TNOW
+        )
+        .unwrap());
+        assert!(verify_robot_credential_with(
+            &stripped,
+            kd(&stripped, &kp.public_key()),
+            None,
+            None,
+            TNOW,
+            false
         )
         .unwrap());
     }
@@ -10555,8 +10611,9 @@ mod tests {
         let classical = classical_robot_credential(issuer, &seed);
 
         assert!(!is_pq(&classical));
-        // A classical credential verifies through the dual path with no ML-DSA key.
-        assert!(verify_robot_credential(
+        // Since 5.0 a classical credential is refused by default, and verifies
+        // through the dual path with no ML-DSA key only with the opt-out.
+        assert!(!verify_robot_credential(
             &classical,
             kd(&classical, &kp.public_key()),
             None,
@@ -10564,15 +10621,25 @@ mod tests {
             TNOW
         )
         .unwrap());
+        assert!(verify_robot_credential_with(
+            &classical,
+            kd(&classical, &kp.public_key()),
+            None,
+            None,
+            TNOW,
+            false
+        )
+        .unwrap());
 
         // A wrong key still fails.
         let other = Ed25519KeyPair::from_seed(&[7u8; 32]);
-        assert!(!verify_robot_credential(
+        assert!(!verify_robot_credential_with(
             &classical,
             kd(&classical, &other.public_key()),
             None,
             None,
-            TNOW
+            TNOW,
+            false
         )
         .unwrap());
     }
@@ -10586,12 +10653,13 @@ mod tests {
         let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
-        assert!(verify_robot_credential(
+        assert!(verify_robot_credential_with(
             &classical,
             kd(&classical, &kp.public_key()),
             None,
             None,
-            TNOW
+            TNOW,
+            false
         )
         .unwrap());
 

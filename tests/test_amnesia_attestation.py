@@ -32,7 +32,6 @@ def test_classical_attestation_verifies():
 
 
 def test_hybrid_attestation_carries_two_proofs():
-    pytest.importorskip("pqcrypto")
     result = attest_decision(DECISION, _signer(post_quantum=True), cryptosuite="mldsa44-jcs-2024")
     suites = {p["cryptosuite"] for p in result.credential["proof"]}
     assert suites == {"eddsa-jcs-2022", "mldsa44-jcs-2024"}
@@ -78,7 +77,6 @@ def test_bad_valid_seconds_is_refused(bad):
 
 
 def test_mldsa44_suite_attaches_the_proof_set():
-    pytest.importorskip("pqcrypto")
     result = attest_decision(DECISION, _signer(post_quantum=True), cryptosuite="mldsa44-jcs-2024")
     suites = sorted(p["cryptosuite"] for p in result.credential["proof"])
     assert suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]

@@ -685,7 +685,7 @@ fn main() {
     let mut relabelled_proof = proofs[0].clone();
     relabelled_proof["cryptosuite"] = json!("hybrid-eddsa-mldsa44-jcs-2026");
     let mut legacy_ml = proofs[1].clone();
-    legacy_ml["cryptosuite"] = json!(hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID);
+    legacy_ml["cryptosuite"] = json!("mldsa44-jcs-2026");
     let extra_proofs = json!({
         "unknown": unknown,
         // The proof of test-vectors/hybrid-eddsa-mldsa44, a real composite
@@ -919,7 +919,7 @@ fn main() {
         r
     };
     let mut legacy = ed_ml.clone();
-    legacy["proof"][1]["cryptosuite"] = json!(hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID);
+    legacy["proof"][1]["cryptosuite"] = json!("mldsa44-jcs-2026");
     let mut tampered = classical.clone();
     tampered["credentialSubject"]["intent"]["action"] = json!("write");
 
@@ -978,12 +978,12 @@ fn main() {
         }
     }
     add(
-        "the pre-alignment ML-DSA-44 identifier counts as mldsa44-jcs-2024".into(),
-        "the suite is required and present under its earlier name, so the rule is met; the proof then fails because its identifier was changed after signing",
+        "the pre-alignment ML-DSA-44 identifier is refused".into(),
+        "since 5.0 mldsa44-jcs-2026 is no longer read as mldsa44-jcs-2024: a proof under it is an unsupported cryptosuite",
         "Ed25519 and ML-DSA-44, pre-alignment identifier",
         &legacy,
         json!([m]),
-        Expect::Refused(NOT_VERIFIED),
+        Expect::Refused(UNSUPPORTED),
     );
     add(
         "the setting is checked before any signature".into(),

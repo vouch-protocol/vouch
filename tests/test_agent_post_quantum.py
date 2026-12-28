@@ -17,7 +17,6 @@ from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 from vouch.keys import KeyPair, new_post_quantum_key, new_slhdsa128_key
 from vouch.keys.store import EncryptedFileKeyStore, MemoryKeyStore
 
-pytest.importorskip("pqcrypto")
 
 INTENT = {"action": "read", "target": "files", "resource": "r/1"}
 ML = "mldsa44-jcs-2024"
@@ -508,29 +507,6 @@ def test_a_memory_store_keeps_the_key_too():
     agent = AgentIdentity("agent.example", store=store)
     signed = agent.signer.sign_post_quantum(INTENT)
     assert AgentIdentity.from_store(agent.did, store).verify(signed)[0]
-
-
-@pytest.mark.post_quantum_default
-def test_without_the_post_quantum_library_a_new_identity_is_ed25519_alone(monkeypatch):
-    import vouch.agent as agent_module
-
-    real = agent_module.generate_identity
-
-    def without(domain=None, post_quantum=True, post_quantum_suite=ML):
-        if post_quantum:
-            raise ImportError("no pqcrypto")
-        return real(domain, post_quantum=False)
-
-    monkeypatch.setattr(agent_module, "generate_identity", without)
-    agent = AgentIdentity("agent.example", persist=False)
-    # It signs with Ed25519 alone only when asked, and its credentials pass
-    # only a verifier that opts out.
-    for ask in (lambda: agent.sign(INTENT), lambda: agent.signer.sign_post_quantum(INTENT)):
-        with pytest.raises(vouch.keys.IdentityError, match=NONE):
-            ask()
-    plain = agent.sign(INTENT, post_quantum=False)
-    assert not agent.verify(plain)[0]
-    assert agent.verify(plain, require_post_quantum=False)[0]
 
 
 @pytest.mark.post_quantum_default

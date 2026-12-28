@@ -881,8 +881,8 @@
       "credential": "all three"
     },
     {
-      "name": "the pre-alignment ML-DSA-44 identifier counts as mldsa44-jcs-2024",
-      "note": "the suite is required and present under its earlier name, so the rule is met; the proof then fails because its identifier was changed after signing",
+      "name": "the pre-alignment ML-DSA-44 identifier is refused",
+      "note": "since 5.0 mldsa44-jcs-2026 is no longer read as mldsa44-jcs-2024: a proof under it is an unsupported cryptosuite",
       "request": {
         "requirePostQuantum": false,
         "now": "2026-12-01T10:01:00Z",
@@ -894,7 +894,7 @@
       },
       "expect": {
         "valid": false,
-        "reason": "the signature does not verify"
+        "reason": "a proof uses an unsupported cryptosuite"
       },
       "credential": "Ed25519 and ML-DSA-44, pre-alignment identifier"
     },

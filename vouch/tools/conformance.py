@@ -485,19 +485,16 @@ def check_audit_trail() -> CheckResult:
 
 def check_hybrid_pq() -> CheckResult:
     """Post-quantum proof set: a credential carrying an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof verifies under both, and a proof object that names the earlier composite cryptosuite is refused."""
-    try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        from vouch.crypto.data_integrity_hybrid import (
-            CRYPTOSUITE_EDDSA,
-            CRYPTOSUITE_MLDSA44,
-            REASON_UNSUPPORTED_CRYPTOSUITE,
-            generate_mldsa_keypair,
-            sign_dual,
-            verify_dual,
-        )
-    except ImportError as exc:  # post-quantum support is optional at runtime
-        return CheckResult("hybrid_pq", Status.SKIP, f"post-quantum support unavailable: {exc}")
+    from vouch.crypto.data_integrity_hybrid import (
+        CRYPTOSUITE_EDDSA,
+        CRYPTOSUITE_MLDSA44,
+        REASON_UNSUPPORTED_CRYPTOSUITE,
+        generate_mldsa_keypair,
+        sign_dual,
+        verify_dual,
+    )
 
     ed_priv = Ed25519PrivateKey.generate()
     ed_pub = ed_priv.public_key()

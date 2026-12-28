@@ -38,7 +38,7 @@ authority. It mirrors the verified-contributor badge exactly:
    ML-DSA-44 issuer keypair, keeping the secret AND public from the SAME run
    (they are a matched pair):
    ```
-   python -c "import base64; from vouch import data_integrity_hybrid, multikey; pub, sec = data_integrity_hybrid.generate_mldsa44_keypair(); print('SECRET_B64:', base64.b64encode(sec).decode()); print('PUBLIC_MULTIKEY:', multikey.encode_mldsa44_public(pub))"
+   python -c "import base64; from vouch.crypto import data_integrity_hybrid, multikey; pub, sec = data_integrity_hybrid.generate_mldsa_keypair(); print('SECRET_B64:', base64.b64encode(sec).decode()); print('PUBLIC_MULTIKEY:', multikey.encode_mldsa_public(pub))"
    ```
    Then:
    - add `VOUCH_CONFORMANCE_MLDSA_SECRET` = the `SECRET_B64` value (GitHub secret),

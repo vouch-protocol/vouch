@@ -246,9 +246,9 @@ public static class Vouch
     /// chain of grants: one DID, a list of DIDs, or a map from DID to key. With
     /// none, a credential that carries a chain is refused. A post-quantum
     /// signature is required unless <see cref="VerifyOptions.RequirePostQuantum"/>
-    /// is false. A map of keys cannot be used together with a post-quantum key
-    /// or <see cref="VerifyOptions.RequirePostQuantum"/>: set it to false, or
-    /// use <see cref="VerifyCredentialRequest"/> with <c>grantKeys</c>. Status is
+    /// is false. A map of keys also resolves the grants its roots signed, and
+    /// <see cref="VerifyOptions.MldsaKeys"/> gives the grant issuers' ML-DSA
+    /// keys. Status is
     /// not checked here (see <see cref="CheckCredentialStatus"/>) and used
     /// credentials are not remembered (see <see cref="ReplayKey"/>). Returns
     /// JSON {proofValid, timeValid, chainValid, valid, chainReason}.
@@ -262,15 +262,31 @@ public static class Vouch
         }
         string now = options.Now ?? AgentIdentity.Iso(DateTimeOffset.UtcNow);
         TrustedRoot root = options.TrustedRoot ?? default;
-        if (root.HasKeys)
+        if (root.HasKeys || options.MldsaKeys is { Count: > 0 })
         {
-            if (options.MldsaPublicKeyB64 is not null || options.Slhdsa128PublicKeyB64 is not null || options.RequirePostQuantum)
+            // One request carries every key: the roots and their keys, the
+            // grant issuers' ML-DSA keys and the post-quantum setting.
+            var request = new System.Text.Json.Nodes.JsonObject
             {
-                throw new ArgumentException(
-                    "a trusted root given as a map of keys cannot be used with MldsaPublicKeyB64, Slhdsa128PublicKeyB64 or RequirePostQuantum: set RequirePostQuantum = false, or use VerifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys",
-                    nameof(options));
+                ["credential"] = System.Text.Json.Nodes.JsonNode.Parse(credentialJson),
+                ["publicKey"] = options.PublicKeyB64,
+                ["now"] = now,
+                ["clockSkewSeconds"] = options.ClockSkewSeconds,
+                ["trustedRoots"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(root.HasKeys ? new List<string>(root.Keys.Keys) : new List<string>(root.Dids))),
+                ["grantMldsaKeys"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(options.MldsaKeys ?? new Dictionary<string, string>())),
+                ["requirePostQuantum"] = options.RequirePostQuantum,
+            };
+            if (root.HasKeys) request["grantKeys"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(root.Keys));
+            if (options.MldsaPublicKeyB64 is not null) request["mldsaPublicKey"] = options.MldsaPublicKeyB64;
+            if (options.Slhdsa128PublicKeyB64 is not null) request["slhdsa128PublicKey"] = options.Slhdsa128PublicKeyB64;
+            // The same five members the list form returns.
+            using JsonDocument full = JsonDocument.Parse(VerifyCredentialRequest(request.ToJsonString()));
+            var answer = new System.Text.Json.Nodes.JsonObject();
+            foreach (string member in new[] { "proofValid", "timeValid", "chainValid", "valid", "chainReason" })
+            {
+                answer[member] = System.Text.Json.Nodes.JsonNode.Parse(full.RootElement.GetProperty(member).GetRawText());
             }
-            return Take(vouch_verify_with_root_keys(credentialJson, options.PublicKeyB64, now, options.ClockSkewSeconds, JsonSerializer.Serialize(root.Keys), out var keysErr), keysErr);
+            return answer.ToJsonString();
         }
         return Take(vouch_verify_with_keys(credentialJson, options.PublicKeyB64, options.MldsaPublicKeyB64,
             options.Slhdsa128PublicKeyB64, now, options.ClockSkewSeconds, JsonSerializer.Serialize(root.Dids),

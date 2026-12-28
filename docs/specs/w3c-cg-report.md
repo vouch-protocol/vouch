@@ -237,7 +237,7 @@ An agent identity consists of:
 
 | Component | Description | Format |
 |-----------|-------------|--------|
-| **Private Key** | Signing key (Ed25519 by default; see Section 13 for the dual-proof post-quantum profile) | Raw bytes; encoded only at rest |
+| **Private Key** | Signing keys (Ed25519 plus ML-DSA-44 by default, as two separate proofs; see Section 13 for the dual-proof post-quantum profile) | Raw bytes; encoded only at rest |
 | **Public Key** | Verification key | Multibase-encoded, with multicodec prefix indicating the algorithm |
 | **DID** | Decentralized Identifier | `did:web:<domain>` or `did:key:<multibase>` |
 
@@ -385,7 +385,7 @@ The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022
 | `type` | REQUIRED | MUST be `"DataIntegrityProof"` |
 | `cryptosuite` | REQUIRED | MUST be `"eddsa-jcs-2022"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `"mldsa44-jcs-2024"`. The earlier composite identifier `"hybrid-eddsa-mldsa44-jcs-2026"` is refused by the reference implementation as of release 4.0. |
 | `created` | REQUIRED | Protocol time (Section 8.2) |
-| `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method, `did:key` included. |
+| `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA) and `#key-3` (SLH-DSA) for every DID method, `did:key` included. A `did:key` encodes only its Ed25519 key, so its DID document has no `#key-2` or `#key-3` entry and those fragments cannot be resolved from the DID alone: a verifier checks a `did:key` issuer's post-quantum proofs with keys it was given out of band (pinned), and a verifier that only resolves DIDs cannot check them. A `did:web` or `did:webvh` issuer publishes those keys in its DID document. |
 | `proofPurpose` | REQUIRED | MUST be `"assertionMethod"` |
 | `proofValue` | REQUIRED | Multibase-encoded signature. For `eddsa-jcs-2022`: `z` followed by base58btc that decodes to exactly 64 bytes. For `mldsa44-jcs-2024`: `u` followed by base64url without padding, in its one canonical form, that decodes to exactly 2,420 bytes. |
 

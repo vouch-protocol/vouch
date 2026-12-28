@@ -31,7 +31,6 @@ from vouch.keys import (
 )
 from vouch.keys.store import EncryptedFileKeyStore, MemoryKeyStore
 
-pytest.importorskip("pqcrypto")
 
 INTENT = {"action": "read", "target": "files", "resource": "reports/q3"}
 ED = "eddsa-jcs-2022"

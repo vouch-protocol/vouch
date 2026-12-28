@@ -1369,6 +1369,30 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -3486,14 +3510,15 @@ public func roboticsVerifyRangeObservation(paramsJson: String)throws  -> String 
     )
 })
 }
-public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public: Data, mldsaPublic: Data?, issuerDid: String?, nowIso: String?)throws  -> Bool {
+public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public: Data, mldsaPublic: Data?, issuerDid: String?, nowIso: String?, requirePostQuantum: Bool?)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
         FfiConverterOptionData.lower(mldsaPublic),
         FfiConverterOptionString.lower(issuerDid),
-        FfiConverterOptionString.lower(nowIso),$0
+        FfiConverterOptionString.lower(nowIso),
+        FfiConverterOptionBool.lower(requirePostQuantum),$0
     )
 })
 }
@@ -4678,7 +4703,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 35090) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 48884) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 47150) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 54366) {

@@ -418,7 +418,6 @@ def test_an_a2a_card_edited_after_signing_is_refused():
 
 
 def test_a_missing_mldsa_key_is_a_refusal_in_every_helper(tmp_path):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.identity import fleet
     from vouch.guard.a2a import check_agent_card
     from vouch.integrations import mlflow as model_signing
@@ -544,7 +543,6 @@ def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
 
 
 def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.crypto import data_integrity_hybrid as H
 
     root, agent = _did_key_signer(), _did_key_signer()

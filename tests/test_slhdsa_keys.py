@@ -9,7 +9,6 @@ import json
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44")
 
 import vouch
 from vouch import Signer, generate_identity

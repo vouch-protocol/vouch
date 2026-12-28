@@ -101,7 +101,8 @@ final class AgentIdentityTests: XCTestCase {
         }
         let signed = try second.sign(
             action: "read", target: "reports-api", resource: "reports/q3", options: SignOptions(postQuantum: false))
-        XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: first.publicKey))
+        XCTAssertFalse(try AgentIdentity.verifyWith(signed, publicKey: first.publicKey), "Ed25519 alone is refused by default")
+        XCTAssertTrue(try Vouch.verifyWithKeys(signed, publicKey: first.publicKey, requirePostQuantum: false).valid)
         XCTAssertTrue(try first.verify(signed, status: .lists([:]), requirePostQuantum: false).valid)
         XCTAssertFalse(try second.verify(
             second.sign(action: "read", target: "reports-api", resource: "reports/q4", options: SignOptions(postQuantum: false))))

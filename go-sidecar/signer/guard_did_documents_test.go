@@ -59,7 +59,7 @@ func (c documentCase) firstKey(t *testing.T) ed25519.PublicKey {
 
 func (c documentCase) guard(t *testing.T, policyText string, opts ...signer.GuardOption) *signer.Guard {
 	t.Helper()
-	p, err := policy.Parse([]byte(policyText), "test", func(string) string { return "" })
+	p, err := policy.Parse([]byte(policyText), filepath.Join(t.TempDir(), "test"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}

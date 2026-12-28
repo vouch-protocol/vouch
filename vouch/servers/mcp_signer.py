@@ -3684,8 +3684,9 @@ def robot_verify_credential(
     It does not apply the rules of a particular credential type (a kill
     switch's authority list, a chain's links, a quorum's threshold). Use the
     type's own verify function for those. A post-quantum credential requires
-    the ML-DSA-44 public key; a classical credential must be checked without
-    one.
+    the ML-DSA public key. A classical (Ed25519-only) credential is refused
+    unless the policy sets credential.requirePostQuantum to false, and is
+    then checked without an ML-DSA key.
 
     Trust model: VALID means the holder of the key you supplied signed the
     credential, and the reply names that verified issuer. It does not mean the
@@ -3721,9 +3722,15 @@ def robot_verify_credential(
         return f"INVALID: {refusal}."
     keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
     try:
-        # A set that was checked above is not checked again.
-        given = mldsa_public_key if signed is credential else None
-        ok = verify_robot_credential(signed, keys, mldsa_public_key=given)
+        # A set that was checked above is not checked again. Otherwise the
+        # policy decides whether an Ed25519-only credential is refused
+        # (credential.requirePostQuantum, true by default since 5.0).
+        checked = signed is not credential
+        given = None if checked else mldsa_public_key
+        required = not checked and _policy().credential.require_post_quantum
+        ok = verify_robot_credential(
+            signed, keys, mldsa_public_key=given, require_post_quantum=required
+        )
     except Exception as e:
         return f"Error verifying credential: {e}"
 

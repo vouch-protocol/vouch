@@ -391,7 +391,7 @@ namespace vouch_core {
     [Throws=VouchError]
     boolean robotics_verify_pq(string credential_json, bytes ed25519_public, bytes mldsa_public);
     [Throws=VouchError]
-    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa_public, string? issuer_did, string? now_iso);
+    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa_public, string? issuer_did, string? now_iso, boolean? require_post_quantum);
     [Throws=VouchError]
     string robotics_migrate_to_pq(string credential_json, bytes ed25519_seed, bytes mldsa_secret, bytes mldsa_public, string created);
 

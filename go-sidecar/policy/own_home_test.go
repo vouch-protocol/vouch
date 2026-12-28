@@ -41,10 +41,25 @@ func TestMain(m *testing.M) {
 	for _, name := range []string{"VOUCH_DIR", "VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY", "VOUCH_GRANT"} {
 		os.Unsetenv(name)
 	}
-	code := m.Run()
+	code := strayTrail(m.Run())
 	os.RemoveAll(home)
 	os.Exit(code)
 }
+
+// strayTrail fails the run when a test left the guard's audit trail in the
+// package's source folder: a guard records next to its policy file, or in
+// the working folder when it has none, so tests give it a temporary one.
+func strayTrail(code int) int {
+	const trail = "vouch-audit.jsonl"
+	if _, err := os.Stat(trail); err == nil {
+		os.Remove(trail)
+		os.Remove(trail + ".lock")
+		println("a test wrote " + trail + " into the source folder")
+		return 1
+	}
+	return code
+}
+
 
 // insideTemp says whether path is a folder in the system's temporary folder.
 func insideTemp(path string) bool {

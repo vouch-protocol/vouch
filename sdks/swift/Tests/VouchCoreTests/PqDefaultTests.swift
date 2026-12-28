@@ -40,7 +40,7 @@ final class PqDefaultTests: XCTestCase {
 
     func testEveryCaseOfTheSharedVectorGetsItsVerdict() throws {
         let all = try cases()
-        XCTAssertGreaterThanOrEqual(all.count, 21)
+        XCTAssertGreaterThanOrEqual(all.count, 23)
         var wrong: [String] = []
         for c in all {
             for which in ["default", "optOut"] {

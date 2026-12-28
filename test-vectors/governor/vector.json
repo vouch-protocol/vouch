@@ -2574,7 +2574,7 @@
        "resource": "tool-governor:input/sha256:2cd7894dd186abfab551d4ca668aef632b9523eaa749c3cfccba72a7724f511f",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
+      "issuer": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
      },
      "reason": null
     },
@@ -2603,7 +2603,7 @@
        "resource": "tool-governor:input/sha256:6da50ab305864bc770c25fb62f90b9d0017facdc8e8fd7f848e59ccfdce157f4",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
+      "issuer": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
      },
      "reason": null
     },
@@ -2632,7 +2632,7 @@
        "resource": "tool-governor:input/sha256:8fbcfe57722fbd7e53f6ba306a758c949b12078c0d1dcba3a172cac407dd3653",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
+      "issuer": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
      },
      "reason": "not a trusted input"
     }
@@ -3157,7 +3157,7 @@
        "resource": "tool-governor:input/sha256:2cd7894dd186abfab551d4ca668aef632b9523eaa749c3cfccba72a7724f511f",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
+      "issuer": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
      },
      "reason": null
     },
@@ -3186,7 +3186,7 @@
        "resource": "tool-governor:input/sha256:f5e0e5d3a19a95089734100943f87279dd4c9c326e80985da445f45ba890e1a8",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6MkiSam7XnWYTRUcgfa1BrCC6w8ujjHY3VtQUnmVAxa7G4o"
+      "issuer": "did:key:z6MkiSam7XnWYTRUcgfa1BrCC6w8ujjHY3VtQUnmVAxa7G4o"
      },
      "reason": "not a trusted input"
     },
@@ -3397,7 +3397,7 @@
        "resource": "tool-governor:input/sha256:2cd7894dd186abfab551d4ca668aef632b9523eaa749c3cfccba72a7724f511f",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
+      "issuer": "did:key:z6Mkif72MeWqiwi3Qn3KrzYNXfX9fA2hQEKf4Zc9W5592WNn"
      },
      "reason": null
     },
@@ -3426,7 +3426,7 @@
        "resource": "tool-governor:input/sha256:2f2f10e9793d26509889c4d39494e839c0038e1b7117bafd8563749e0b04949c",
        "target": "did:key:z6Mku7a292QgHyG9iLLcDy1naDgdHZ3FBgyN51DVWUFdTQ2k"
       },
-      "iss": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
+      "issuer": "did:key:z6MkfYvkDqdFbR9eQaj6wbDDMCfp657QJhCcy6ajXZMZnwbn"
      },
      "reason": null
     }

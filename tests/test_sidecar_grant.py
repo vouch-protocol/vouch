@@ -76,10 +76,12 @@ def sidecar(tmp_path):
 
 
 def _verifies_under(root_pair, url, credential):
-    agent_key = _go_sidecar.get(url, "/pubkey")["publicKeyMultibase"]
+    keys = _go_sidecar.get(url, "/pubkey")
     return vouch.verify(
         credential,
-        public_key=agent_key,
+        public_key=keys["publicKeyMultibase"],
+        # The sidecar signs with both keys by default.
+        mldsa_public_key=keys["mldsa"]["publicKeyMultibase"],
         trusted_root=[root_pair.did],
         key_resolver=lambda did: root_pair.public_key_jwk if did == root_pair.did else None,
         replay_store=False,

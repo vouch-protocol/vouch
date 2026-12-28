@@ -98,7 +98,10 @@ class RoboticsVerifyExampleTest {
         assertNotEquals("null", subject, "the Python-minted identity must verify");
         assertTrue(subject.contains("\"make\":\"Acme Robotics\""), subject);
 
-        assertTrue(VouchRobotics.verifyRobotCredential(credential, robotPublicB64(), ROBOT_DID),
+        // The vector's identity is classical: refused by default since 5.0,
+        // verified with the opt-out.
+        assertFalse(VouchRobotics.verifyRobotCredential(credential, robotPublicB64(), ROBOT_DID));
+        assertTrue(VouchRobotics.verifyRobotCredential(credential, robotPublicB64(), null, ROBOT_DID, null, false),
                 "the identity credential proof must verify under the robot key");
     }
 

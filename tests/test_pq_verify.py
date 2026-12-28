@@ -14,7 +14,6 @@ import copy
 
 import pytest
 
-pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
 
 import vouch  # noqa: E402
 from vouch import Signer, generate_identity

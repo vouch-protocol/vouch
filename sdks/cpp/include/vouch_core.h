@@ -91,9 +91,12 @@ char *vouch_verify_proof(const char *credential_json, const char *public_b64, ch
 
 /**
  * Verify a credential's proof, validity window and delegation chain. Returns
- * JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
- * that carries a delegation chain is refused here because no trusted starting
- * point is named: use vouch_verify_with_roots for those. credentialStatus is
+ * JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
+ * post-quantum proof is required, and this call takes no ML-DSA key: use
+ * vouch_verify_with_keys (with the ML-DSA key, or require_post_quantum 0 to
+ * accept an Ed25519-only credential) or vouch_verify_credential_request. A
+ * credential that carries a delegation chain is refused here because no
+ * trusted starting point is named: use vouch_verify_with_roots for those. credentialStatus is
  * not checked here (call vouch_check_credential_status), and the core keeps no
  * replay store: the caller keeps one, keyed by vouch_replay_key.
  */
@@ -193,6 +196,9 @@ char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err
  * the DID itself, and a key given for one must be that key). Every key here
  * also makes its DID a trusted root: to give keys for grant issuers that are
  * not trusted roots, use vouch_verify_credential_request ("grantKeys").
+ * The post-quantum proof is required on the credential and every grant;
+ * vouch_verify_credential_request also takes their ML-DSA keys
+ * ("mldsaPublicKey", "grantMldsaKeys") and "requirePostQuantum".
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
  * Status and replay are the caller's, as for vouch_verify.
  */
@@ -602,15 +608,18 @@ char *vouch_robotics_sign_pq(const char *credential_json,
 /**
  * Dual verify a robot credential (auto-detected hybrid proof set). Pass the
  * Ed25519 public key (base64), the issuer DID it is trusted for (`issuer_did`,
- * NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA-44
+ * NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA
  * public key (base64, or NULL). `now_iso` is the moment to check at (an
- * RFC 3339 UTC time), or NULL for the host clock. Returns "true" or "false".
+ * RFC 3339 UTC time), or NULL for the host clock. A classical (Ed25519-only)
+ * credential is refused unless `require_post_quantum` is 0 and no ML-DSA key
+ * is given. Returns "true" or "false".
  */
 char *vouch_robotics_verify_robot_credential(const char *credential_json,
                                              const char *ed25519_public_b64,
                                              const char *mldsa_public_b64,
                                              const char *issuer_did,
                                              const char *now_iso,
+                                             int32_t require_post_quantum,
                                              char **err_out);
 
 /**
@@ -2171,7 +2180,9 @@ char *vouch_generate_mldsa(const char *level, char **err_out);
 
 /**
  * Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
- * level). Every argument is base64; returns the signature, base64.
+ * level). Every argument is base64; returns the signature, base64. The
+ * signature carries the fixed context "vouch-raw-v1", so it never checks as
+ * a credential proof; vouch_mldsa_verify checks it.
  */
 char *vouch_mldsa_sign(const char *secret_b64,
                        const char *public_b64,

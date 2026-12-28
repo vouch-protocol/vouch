@@ -1377,7 +1377,7 @@ A robot credential signed in one language checks in every other. Status lists, w
     title: 'Signatures that outlast quantum computers',
     items: [
       {
-        q: 'Why does every credential now carry two signatures?',
+        q: 'Why do credentials now carry two signatures?',
         a: `So it stays hard to forge even after quantum computers arrive. From 5.0, every new identity has two keys, and \`sign\` and \`delegate\` use both: Ed25519 (today's signature) and ML-DSA-44 (the post-quantum one). Verifiers expect both.
 
 Think of a door with two locks. If one is ever picked, the other still holds. And a thief can't just remove the second lock, because a credential without it is refused.
@@ -1431,7 +1431,7 @@ ML-DSA-87 is built, but every verifier refuses it for now. The W3C draft does no
         q: 'Why do ML-DSA keys now start with u?',
         a: `Because that is how the W3C draft writes them: base64url, which starts with \`u\`. Ed25519 keys still start with \`z\`.
 
-A ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again, for example with \`vouch init\`.`,
+An ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again, for example with \`vouch init\`.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {

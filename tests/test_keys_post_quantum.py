@@ -16,7 +16,6 @@ import types
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 import vouch  # noqa: E402
 from vouch import cli  # noqa: E402
@@ -437,6 +436,7 @@ def go_home(temp_keystore):
     )
 
 
+@pytest.mark.post_quantum_default
 def test_two_sidecar_runs_publish_the_same_post_quantum_key(temp_keystore):
     init()
     home = go_home(temp_keystore)
@@ -465,7 +465,10 @@ def test_hybrid_sidecar_tells_an_older_identity_how_to_add_its_key(temp_keystore
 def test_sidecar_without_a_saved_key_refuses_post_quantum_signing(temp_keystore):
     old = generate_identity("agent.example.com")
     KeyManager().save_identity(old)
-    with _go_sidecar.running([], go_home(temp_keystore)) as url:  # no signing.hybrid
+    # Signing with Ed25519 alone is the opt-out now: without it, the sidecar
+    # would refuse to start for the missing key (the test above).
+    classical = {"signing": {"hybrid": False}}
+    with _go_sidecar.running([], go_home(temp_keystore), policy=classical) as url:
         status, text = _go_sidecar.post(url, "/sign/hybrid", {"intent": INTENT})
         assert status == 409 and "post-quantum key" in text
         assert _go_sidecar.post(url, "/sign", {"intent": INTENT})[0] == 200
@@ -482,7 +485,6 @@ def test_a_converted_key_file_carries_both_keys_to_the_sidecar(temp_keystore, tm
     """An identity file copied out of the keystore is converted once into a
     Multikey key file, which the sidecar reads with --key, post-quantum key
     included. The identity file itself is refused by --key."""
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     keys = generate_identity("agent.example.com", post_quantum=True)
     KeyManager().save_identity(keys)
     outside = tmp_path / "outside" / "agent-identity.json"
@@ -936,27 +938,15 @@ def test_autosign_uses_the_saved_key_for_an_environment_identity(temp_keystore, 
         autosign.reset_default_signer()
 
 
-def test_vouch_init_works_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch.crypto import data_integrity_hybrid
-
-    def missing():
-        raise ImportError("Hybrid post-quantum cryptosuite requires the 'pqcrypto' package")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
+@pytest.mark.post_quantum_default
+def test_vouch_init_always_makes_the_post_quantum_key(temp_keystore):
+    # ML-DSA runs on the Rust core inside the wheel, so no install can lack it.
     assert init() == 0
-    assert "pqcrypto" in capsys.readouterr().out
-    assert pq(KeyManager().load_identity(DID)) is None
+    assert pq(KeyManager().load_identity(DID)) is not None
 
 
-def test_a_two_key_identity_loads_without_the_post_quantum_package(km, monkeypatch):
-    from vouch.crypto import data_integrity_hybrid
-
+def test_a_two_key_identity_loads(km):
     keys = saved(km)
-
-    def missing():
-        raise ImportError("no pqcrypto")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
     loaded = km.load_identity(DID)
     assert loaded.private_key_jwk == keys.private_key_jwk
     assert pq(loaded).public_key == pq(keys).public_key
@@ -1092,15 +1082,8 @@ def test_keep_path_refuses_a_file_of_another_did(temp_keystore, capsys):
 
 
 @pytest.mark.post_quantum_default
-def test_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch.crypto import data_integrity_hybrid
-
+def test_a_rerun_next_to_a_classical_identity(temp_keystore):
     init()
-
-    def missing(*args, **kwargs):
-        raise ImportError("no pqcrypto")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
     old = generate_identity("old.example.com", post_quantum=False)
     KeyManager().save_identity(old)
     assert init("old.example.com") == 0  # a plain rerun still succeeds

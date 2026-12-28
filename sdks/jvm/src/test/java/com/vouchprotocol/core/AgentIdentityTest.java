@@ -17,6 +17,12 @@ class AgentIdentityTest {
     // Signs with the Ed25519 key alone.
     private static final AgentIdentity.SignOptions CLASSICAL = new AgentIdentity.SignOptions().postQuantum(false);
 
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static boolean verifiesClassical(String credential, String publicB64) {
+        return Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(publicB64).requirePostQuantum(false))
+                .contains("\"valid\":true");
+    }
+
     @Test
     void factoriesGiveTheIdentityAskedFor() {
         AgentIdentity web = AgentIdentity.create("agent.example");
@@ -46,7 +52,8 @@ class AgentIdentityTest {
         String signedOne = first.sign("read", "reports-api", "reports/q3");
         String signedTwo = made.sign("read", "reports-api", "reports/q3", CLASSICAL);
         assertTrue(AgentIdentity.verifyWith(signedOne, made.publicKeyB64(), first.mldsaPublicKeyB64()));
-        assertTrue(AgentIdentity.verifyWith(signedTwo, first.publicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(signedTwo, first.publicKeyB64()), "Ed25519 alone is refused by default");
+        assertTrue(verifiesClassical(signedTwo, first.publicKeyB64()));
         assertTrue(first.verify(signedOne), "the same identity accepts its own credential");
         assertTrue(made.verify(signedTwo, StatusCheck.NO_LISTS, false).valid(), "the opt-out, no ML-DSA key known");
         assertFalse(first.verify(signedTwo, StatusCheck.NO_LISTS, false).valid(), "its own ML-DSA key is known");

@@ -293,8 +293,6 @@ def _serve(monkeypatch, document):
 def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
     keystore, tmp_path, monkeypatch, capsys, post_quantum
 ):
-    if post_quantum:
-        pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     flags, document, policy = _onboard(tmp_path, monkeypatch, capsys, post_quantum)
     ids = [vm["id"] for vm in document["verificationMethod"]]
     hybrid = policy.get("signing", {}).get("hybrid", False)
@@ -311,7 +309,6 @@ def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
 def test_a_did_json_with_key_2_refuses_a_classical_sidecar(keystore, tmp_path, monkeypatch, capsys):
     """Why the two must agree: a published #key-2 makes verifiers require the
     post-quantum proof, which a sidecar without signing.hybrid does not make."""
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     flags, document, _policy = _onboard(tmp_path, monkeypatch, capsys, post_quantum=True)
     classical = _sign_with_sidecar(flags, keystore, tmp_path, hybrid=False)
     _serve(monkeypatch, document)

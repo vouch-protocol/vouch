@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"path/filepath"
 	"testing"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -69,7 +70,7 @@ func TestAgentCardVector(t *testing.T) {
 	}
 	for _, given := range vector.Unreadable {
 		t.Run("unreadable "+given.Name, func(t *testing.T) {
-			p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+			p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 			if err != nil {
 				t.Fatal(err)
 			}

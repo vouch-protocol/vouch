@@ -129,12 +129,12 @@ public enum Vouch {
     /// signature required. A post-quantum signature is required unless
     /// `requirePostQuantum` is false. `now` is the current time when left out.
     /// `trustedRoot` says who may start a chain of grants: one DID, a list of
-    /// DIDs, or a map from DID to key. With none, a credential that carries a
-    /// chain is refused. A map of keys cannot be used together with a
-    /// post-quantum key or `requirePostQuantum`: set it to false, or use
-    /// `verifyCredentialRequest` with `grantKeys`. Status is not checked here
-    /// (see `checkCredentialStatus`) and used credentials are not remembered
-    /// (see `replayKey`).
+    /// DIDs, or a map from DID to key (its keys also resolve the grants those
+    /// roots signed). With none, a credential that carries a chain is refused.
+    /// `mldsaKeys` gives the grant issuers' ML-DSA keys, by DID: a did:key
+    /// names only its Ed25519 key. Status is not checked here (see
+    /// `checkCredentialStatus`) and used credentials are not remembered (see
+    /// `replayKey`).
     public static func verifyWithKeys(
         _ credentialJson: String,
         publicKey: Data,
@@ -143,21 +143,42 @@ public enum Vouch {
         now: String? = nil,
         clockSkewSeconds: Int64 = 30,
         trustedRoot: TrustedRoot? = nil,
-        requirePostQuantum: Bool = true
+        requirePostQuantum: Bool = true,
+        mldsaKeys: [String: Data] = [:]
     ) throws -> VerifyResult {
         let at = now ?? AgentIdentity.iso(Date())
-        if let rootKeys = trustedRoot?.keys {
-            if mldsaPublicKey != nil || slhdsa128PublicKey != nil || requirePostQuantum {
-                throw VouchError.Core(
-                    message: "a trusted root given as a map of keys cannot be used with mldsaPublicKey, slhdsa128PublicKey or requirePostQuantum: set requirePostQuantum to false, or use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys"
-                )
+        if trustedRoot?.keys != nil || !mldsaKeys.isEmpty {
+            // One request carries every key: the roots and their keys, the
+            // grant issuers' ML-DSA keys and the post-quantum setting.
+            guard let credential = try JSONSerialization.jsonObject(
+                with: Data(credentialJson.utf8), options: [.fragmentsAllowed]) as? [String: Any]
+            else { throw VouchError.Core(message: "credential must be a JSON object") }
+            let rootKeys = trustedRoot?.keys
+            var request: [String: Any] = [
+                "credential": credential,
+                "publicKey": publicKey.base64EncodedString(),
+                "now": at,
+                "clockSkewSeconds": clockSkewSeconds,
+                "trustedRoots": rootKeys.map { Array($0.keys) } ?? (trustedRoot?.dids ?? []),
+                "grantMldsaKeys": mldsaKeys.mapValues { $0.base64EncodedString() },
+                "requirePostQuantum": requirePostQuantum,
+            ]
+            if let rootKeys = rootKeys {
+                request["grantKeys"] = rootKeys.mapValues { $0.base64EncodedString() }
             }
-            return try VouchCore.verifyWithRootKeys(
-                credentialJson: credentialJson,
-                publicKey: publicKey,
-                nowIso: at,
-                clockSkewSeconds: clockSkewSeconds,
-                rootKeys: rootKeys
+            if let key = mldsaPublicKey { request["mldsaPublicKey"] = key.base64EncodedString() }
+            if let key = slhdsa128PublicKey { request["slhdsa128PublicKey"] = key.base64EncodedString() }
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+            let answer = try verifyCredentialRequest(text)
+            guard let verdict = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else {
+                throw VouchError.Core(message: "the core's answer is not a JSON object")
+            }
+            return VerifyResult(
+                proofValid: verdict["proofValid"] as? Bool ?? false,
+                timeValid: verdict["timeValid"] as? Bool ?? false,
+                chainValid: verdict["chainValid"] as? Bool ?? false,
+                chainReason: verdict["chainReason"] as? String,
+                valid: verdict["valid"] as? Bool ?? false
             )
         }
         return try VouchCore.verifyWithKeys(

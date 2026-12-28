@@ -89,14 +89,13 @@ def test_import_vouch_loads_only_the_core_entry_point():
 
 
 @_NEEDS_STDLIB_NAMES
-def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
-    # The four required dependencies first (with whatever they load), then
+def test_the_core_needs_only_cryptography_httpx_and_jwcrypto():
+    # The three required dependencies first (with whatever they load), then
     # every top-level name: nothing else from outside the standard library.
+    # ML-DSA runs on the Rust core inside the wheel (vouch._core).
     out = _run(
-        "import sys, contextlib\n"
+        "import sys\n"
         "import cryptography.hazmat.primitives.asymmetric.ed25519, httpx, jwcrypto.jwk\n"
-        "with contextlib.suppress(ImportError):\n"
-        "    import pqcrypto.sign.ml_dsa_44\n"
         "before = set(sys.modules)\n"
         "import vouch\n"
         "[getattr(vouch, n) for n in vouch.__all__]\n"
@@ -108,7 +107,7 @@ def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
         for m in loaded
         if not m.startswith("vouch") and m.split(".")[0] not in sys.stdlib_module_names
     }
-    assert third_party <= {"cryptography", "httpx", "jwcrypto", "pqcrypto"}
+    assert third_party <= {"cryptography", "httpx", "jwcrypto"}
     assert not any(m.startswith(LAYERS) for m in loaded)
 
 

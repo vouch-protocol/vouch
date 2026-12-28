@@ -146,10 +146,7 @@ class AgentIdentity:
         # its post-quantum key from the start, so it is saved with it.
         # post_quantum_suite picks its level: mldsa44-jcs-2024 (the default)
         # or mldsa65-jcs-2024 (mldsa87-jcs-2024 is refused while it is off).
-        try:
-            keypair = generate_identity(domain=domain, post_quantum_suite=post_quantum_suite)
-        except ImportError:  # no post-quantum library: Ed25519 alone
-            keypair = generate_identity(domain=domain, post_quantum=False)
+        keypair = generate_identity(domain=domain, post_quantum_suite=post_quantum_suite)
         is_did_key = keypair.did.startswith("did:key:")
         self._keypair = keypair
         self._minted_here = True

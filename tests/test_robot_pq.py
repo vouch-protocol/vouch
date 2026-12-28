@@ -161,7 +161,10 @@ class TestDualVerify(unittest.TestCase):
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
         self.assertFalse(is_post_quantum(classical))
-        self.assertTrue(verify_robot_credential(classical, {self.kp.did: self.kp.public_key_jwk}))
+        keys = {self.kp.did: self.kp.public_key_jwk}
+        # Since 5.0 a classical credential is refused unless the caller opts out.
+        self.assertFalse(verify_robot_credential(classical, keys))
+        self.assertTrue(verify_robot_credential(classical, keys, require_post_quantum=False))
 
     def test_dual_verify_handles_hybrid(self):
         classical = mint_robot_identity(
@@ -187,8 +190,9 @@ class TestDualVerify(unittest.TestCase):
         be accepted when the caller supplied an ML-DSA-44 key. Supplying the key
         means the caller requires the post-quantum proof, so a downgraded
         credential is rejected even though the extracted Ed25519 proof is
-        genuine. The same credential still verifies when no ML-DSA-44 key is
-        supplied, because then the caller is accepting classical proofs."""
+        genuine, with or without the opt-out. It is refused by default with no
+        key either, and verifies only when the caller opts out and gives no
+        ML-DSA key."""
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
@@ -208,15 +212,18 @@ class TestDualVerify(unittest.TestCase):
 
         # A caller that requires post-quantum (passes the ML-DSA-44 key) must
         # reject the downgraded credential.
-        self.assertFalse(
-            verify_robot_credential(
-                stripped, {self.kp.did: self.kp.public_key_jwk}, mldsa_public_key=ml_pub
+        keys = {self.kp.did: self.kp.public_key_jwk}
+        for opt in (True, False):
+            self.assertFalse(
+                verify_robot_credential(
+                    stripped, keys, mldsa_public_key=ml_pub, require_post_quantum=opt
+                )
             )
-        )
+        self.assertFalse(verify_robot_credential(stripped, keys))
 
-        # A caller that accepts classical credentials (no ML-DSA-44 key) still
-        # verifies the genuine extracted Ed25519 proof.
-        self.assertTrue(verify_robot_credential(stripped, {self.kp.did: self.kp.public_key_jwk}))
+        # A caller that accepts classical credentials (opts out, no ML-DSA
+        # key) still verifies the genuine extracted Ed25519 proof.
+        self.assertTrue(verify_robot_credential(stripped, keys, require_post_quantum=False))
 
 
 class TestMigration(unittest.TestCase):

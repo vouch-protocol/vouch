@@ -29,7 +29,7 @@ public final class VouchRobotics {
         Pointer vouch_robotics_build_conformance_attestation(String signerSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_conformance_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_sign_pq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String createdIso, PointerByReference err);
-        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso, int requirePostQuantum, PointerByReference err);
         Pointer vouch_robotics_authorize_access(String paramsJson, String operatorPublicB64, String robotPublicB64, PointerByReference err);
         Pointer vouch_robotics_verify_fused_attestation(String credentialJson, String publicB64, String fusedOutputMb, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_verify_wear_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
@@ -313,17 +313,18 @@ public final class VouchRobotics {
     }
 
     /**
-     * Verify a robot credential carrying a classical Ed25519 proof. Convenience
-     * overload for credentials without a post-quantum proof.
+     * Verify a robot credential with its Ed25519 key only. Since 5.0 the
+     * post-quantum proof is required, so this refuses every credential: pass the
+     * ML-DSA key, or {@code requirePostQuantum} false, with the longer overloads.
      */
     public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String issuerDid) {
         return verifyRobotCredential(credentialJson, ed25519PublicB64, null, issuerDid);
     }
 
     /**
-     * Verify a robot credential whether it carries a classical or a hybrid proof,
-     * auto-detected from the proof. Pass the ML-DSA-44 public key (base64) for a
-     * hybrid credential, or {@code null} for a classical one.
+     * Verify a robot credential carrying a hybrid proof set, with the issuer's
+     * ML-DSA public key (base64). A classical credential is refused unless
+     * {@code requirePostQuantum} is false (the longest overload).
      */
     public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid) {
@@ -333,8 +334,18 @@ public final class VouchRobotics {
     /** As {@link #verifyRobotCredential(String, String, String, String)}, checked at {@code nowIso} (RFC 3339 UTC), or the host clock when null. */
     public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid, String nowIso) {
+        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, true);
+    }
+
+    /**
+     * As {@link #verifyRobotCredential(String, String, String, String, String)}. A classical
+     * (Ed25519-only) credential is refused unless {@code requirePostQuantum} is false and no
+     * ML-DSA key is given.
+     */
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
+            String issuerDid, String nowIso, boolean requirePostQuantum) {
         PointerByReference err = new PointerByReference();
-        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, err), err));
+        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, requirePostQuantum ? 1 : 0, err), err));
     }
 
     /**

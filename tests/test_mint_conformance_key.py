@@ -12,7 +12,6 @@ from vouch import generate_identity
 from vouch.crypto import multikey
 from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
-pytest.importorskip("pqcrypto")
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location(

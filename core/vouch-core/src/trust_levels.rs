@@ -328,7 +328,7 @@ fn level_of(
     credential: &Value,
     clean: &Clean,
 ) -> Verdict {
-    let Some(issuer) = passport.get("iss").and_then(Value::as_str) else {
+    let Some(issuer) = passport.get("issuer").and_then(Value::as_str) else {
         return refusal(MALFORMED, None);
     };
     let chain = passport
@@ -711,6 +711,10 @@ fn tool_policy(m: &Map<String, Value>) -> Result<Value> {
         "version": 1,
         "target": text_member(m, "target")?,
         "trust": {"roots": [text_member(m, "owner")?]},
+        // The governor signs its task grants with Ed25519 alone for now, so
+        // its tool guard takes credentials without the post-quantum proof.
+        // A credential whose issuer's ML-DSA key is known still needs it.
+        "credential": {"requirePostQuantum": false},
         "checks": {"chain": "required"},
         "freshness": {"tiers": tiers},
         "rules": [{"did": "*", "allow": allow}],
@@ -733,8 +737,12 @@ fn input_policy(m: &Map<String, Value>) -> Result<Value> {
         "version": 1,
         "target": text_member(m, "governor")?,
         "trust": {"roots": [owner]},
+        // Owner requests and peer envelopes come from ordinary signers, many
+        // still Ed25519 alone, like the governor's own records (see
+        // tool_policy). A known ML-DSA key still asks for its proof.
         "credential": {
             "maxLifetime": crate::rule_request::optional_text(m, "maxLifetime")?.unwrap_or("10m"),
+            "requirePostQuantum": false,
         },
         "rules": [
             {"did": owner, "allow": [{"action": OWNER_ACTION, "resource": pattern}]},

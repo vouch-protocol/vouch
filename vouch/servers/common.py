@@ -277,11 +277,6 @@ def _identity_from_keystore(
             raise SetupError(
                 f"cannot save the post-quantum key for {did}: {e.strerror or e}"
             ) from None
-        except ImportError:
-            raise SetupError(
-                "signing.hybrid in the policy file needs the post-quantum package, which "
-                "installs with vouch-protocol: pip install --upgrade vouch-protocol"
-            ) from None
         added = True
     return ResolvedIdentity(
         did=did,

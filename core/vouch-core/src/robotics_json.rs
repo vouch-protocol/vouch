@@ -2021,14 +2021,16 @@ pub fn verify_pq(
 }
 
 /// Dual verify auto-detected from the proof. `mldsa_public`, when present, is
-/// raw 1312-byte bytes or an ML-DSA-44 Multikey string carried as UTF-8 bytes; a
-/// hybrid credential requires it, a classical credential ignores it.
+/// raw key bytes or an ML-DSA Multikey string carried as UTF-8 bytes; a
+/// hybrid credential requires it. A classical credential is refused unless
+/// `require_post_quantum` is false and no ML-DSA key is given.
 pub fn verify_robot_credential(
     credential_json: &str,
     ed25519_public: &[u8],
     mldsa_public: Option<&[u8]>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     let cred = parse(credential_json)?;
     // An ML-DSA-44 source given as a JSON object is a {did: multikey} map.
@@ -2056,14 +2058,16 @@ pub fn verify_robot_credential(
             Some(Keys::Map(&map)),
             None,
             now_iso,
+            require_post_quantum,
         );
     }
-    r::verify_robot_credential(
+    r::verify_robot_credential_with(
         &cred,
         keys_self(ed25519_public, issuer_did),
         mldsa_public,
         None,
         now_iso,
+        require_post_quantum,
     )
 }
 pub fn migrate_to_pq(

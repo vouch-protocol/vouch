@@ -12,6 +12,63 @@ use std::fs;
 
 use vouch_core::did_webvh::{self, LogClock, LogSet, Query, VerifyOptions};
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_roots: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
+
 fn vector() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -363,7 +420,7 @@ mod credentials_with_a_log {
             &logs(cred, log, seen),
             NOW,
             0,
-            &ChainOptions::default(),
+            &classic_opts(),
         )
         .unwrap()
     }
@@ -522,7 +579,7 @@ mod credentials_with_a_log {
                 .unwrap()
                 .with_log(issuer, log.as_bytes().to_vec());
             assert!(
-                verify_with_did_webvh_log(&cred, &set, NOW, 0, &ChainOptions::default()).is_err()
+                verify_with_did_webvh_log(&cred, &set, NOW, 0, &classic_opts()).is_err()
             );
         }
         // A did:webvh issuer whose log is not in the set is the caller's
@@ -534,7 +591,7 @@ mod credentials_with_a_log {
             &empty,
             NOW,
             0,
-            &ChainOptions::default()
+            &classic_opts()
         )
         .is_err());
     }
@@ -640,7 +697,7 @@ mod credentials_with_a_log {
         .unwrap();
         let system = logs(&cred, log, None);
         let out =
-            verify_with_did_webvh_log(&cred, &system, early, 0, &ChainOptions::default()).unwrap();
+            verify_with_did_webvh_log(&cred, &system, early, 0, &classic_opts()).unwrap();
         assert!(out.result.is_valid(), "{out:?}");
         // A fixed log clock (tests, replays) is used when given.
         let at = |when: &str| {
@@ -650,7 +707,7 @@ mod credentials_with_a_log {
             .unwrap()
             .with_log(did, log.as_bytes().to_vec())
         };
-        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &ChainOptions::default())
+        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &classic_opts())
             .unwrap();
         assert!(!out.result.proof_valid);
         assert_eq!(

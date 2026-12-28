@@ -389,7 +389,6 @@ export {
   hybridVerificationMethodPair,
   slhdsa128VerificationMethodFor,
   MLDSA44_CRYPTOSUITE_ID,
-  MLDSA44_LEGACY_CRYPTOSUITE_ID,
   MLDSA65_CRYPTOSUITE_ID,
   MLDSA87_CRYPTOSUITE_ID,
   mldsaSuiteOfPublic,

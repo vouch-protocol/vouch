@@ -55,6 +55,7 @@ fn a_raw_key_starting_with_a_brace_verifies() {
         Some(&ml.public_key()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(ok);
@@ -71,6 +72,7 @@ fn a_raw_key_starting_with_a_brace_still_refuses_a_tampered_credential() {
         Some(&ml.public_key()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(!ok);
@@ -88,6 +90,7 @@ fn a_key_map_still_picks_the_issuers_entry() {
         Some(map.as_bytes()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     // A map naming another issuer never verifies.
@@ -98,6 +101,7 @@ fn a_key_map_still_picks_the_issuers_entry() {
         Some(wrong.as_bytes()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(!wrong_ok);

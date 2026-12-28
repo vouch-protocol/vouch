@@ -210,6 +210,10 @@ pub struct DecisionInput {
     /// The server's own revoked list, or the refusal of one it cannot use:
     /// then every credential is refused.
     pub revoked: Option<core::result::Result<RevokedList, String>>,
+    /// True when an ML-DSA or SLH-DSA key in the request is written in the
+    /// retired base58btc ("z") spelling: the credential is refused with
+    /// [`multikey::REASON_PQ_KEY_NOT_BASE64URL`], whichever member held it.
+    pub retired_pq_key: bool,
 }
 
 impl DecisionInput {
@@ -242,6 +246,7 @@ impl DecisionInput {
             grant_chain_checked_apart: false,
             credential_role: crate::credentials::SubjectRole::Leaf,
             revoked: None,
+            retired_pq_key: false,
         }
     }
 }
@@ -890,6 +895,16 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
     }
 }
 
+/// True when `v` is a post-quantum (ML-DSA or SLH-DSA) public key written in
+/// the retired base58btc ("z") spelling.
+pub fn is_retired_pq_key(v: &Value) -> bool {
+    crate::nesting::deep_guard!(false; v);
+    matches!(
+        v.as_str().map(multikey::decode),
+        Some(Err(CoreError::InvalidMultikey(t))) if t == multikey::REASON_PQ_KEY_NOT_BASE64URL
+    )
+}
+
 /// An ML-DSA key as the reference reads one in text: a Multikey string of an
 /// ML-DSA codec, of any level, written as the W3C draft writes it ("u",
 /// base64url). None for anything else.
@@ -958,6 +973,16 @@ fn without_proof(cred: &Value) -> Value {
 
 /// One eddsa-jcs-2022 proof, as `vouch.data_integrity.verify_proof` checks it.
 fn verify_ed25519_proof(cred: &Value, key: &[u8]) -> Checked {
+    verify_ed25519_proof_with(cred, key, true)
+}
+
+/// [`verify_ed25519_proof`] for a proof set's Ed25519 member: only the Data
+/// Integrity signing input, never the pre-alignment one.
+fn verify_ed25519_member(cred: &Value, key: &[u8]) -> Checked {
+    verify_ed25519_proof_with(cred, key, false)
+}
+
+fn verify_ed25519_proof_with(cred: &Value, key: &[u8], allow_legacy: bool) -> Checked {
     let pv = cred
         .get("proof")
         .and_then(|p| p.get("proofValue"))
@@ -976,7 +1001,11 @@ fn verify_ed25519_proof(cred: &Value, key: &[u8]) -> Checked {
     if !context_matches(&without_proof(cred), &cred["proof"]) {
         return Err(VALUE_ERROR);
     }
-    data_integrity::verify_proof(cred, key).map_err(|_| VALUE_ERROR)
+    if allow_legacy {
+        data_integrity::verify_proof(cred, key).map_err(|_| VALUE_ERROR)
+    } else {
+        data_integrity::verify_proof_current(cred, key).map_err(|_| VALUE_ERROR)
+    }
 }
 
 /// One post-quantum member of a set, as the reference checks it: a member
@@ -1015,13 +1044,7 @@ fn verify_pq_member(base: &Value, obj: &Map<String, Value>, key: &[u8]) -> Check
     let Some(level) = level.filter(|_| !slh) else {
         return crate::slh::verify(key, &input, &sig).map_err(|_| VALUE_ERROR);
     };
-    let mut ok = pq::verify(level, key, &input, &sig).map_err(|_| VALUE_ERROR)?;
-    if !ok && suite == hybrid::Suite::Mldsa44 {
-        let legacy =
-            data_integrity::legacy_proof_digest(base, &unsigned).map_err(|_| VALUE_ERROR)?;
-        ok = pq::verify(level, key, &legacy, &sig).map_err(|_| VALUE_ERROR)?;
-    }
-    Ok(ok)
+    pq::verify(level, key, &input, &sig).map_err(|_| VALUE_ERROR)
 }
 
 /// A proof set, as `vouch.data_integrity_hybrid.verify_dual` checks it: the
@@ -1040,7 +1063,7 @@ fn verify_proof_set(cred: &Value, ed: &[u8], ml: Option<&[u8]>, slh: Option<&[u8
             Some(hybrid::Suite::Eddsa) => {
                 let mut candidate = base.clone();
                 candidate["proof"] = p.clone();
-                if !verify_ed25519_proof(&candidate, ed)? {
+                if !verify_ed25519_member(&candidate, ed)? {
                     return Ok(false);
                 }
                 ed_ok = true;
@@ -1753,6 +1776,9 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             });
         }
     };
+    if input.retired_pq_key {
+        return Ok(Decision::refuse(multikey::REASON_PQ_KEY_NOT_BASE64URL));
+    }
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
 
@@ -1898,7 +1924,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             }
             _ => {
                 return Ok(Decision::refuse(
-                    "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
+                    "the ML-DSA public key given is not a usable ML-DSA key",
                 ))
             }
         }
@@ -2591,6 +2617,18 @@ fn read_request(
     input.resolved_keys = key_map(obj, "resolvedKeys")?;
     input.mldsa_keys = pq_key_map(obj, "mldsaKeys", mldsa_key_from_json)?;
     input.slhdsa128_keys = pq_key_map(obj, "slhdsa128Keys", slhdsa128_key_from_json)?;
+    // A post-quantum key in the retired "z" spelling is refused in plain
+    // words, wherever the request holds it.
+    input.retired_pq_key = ["mldsaPublicKey", "slhdsa128PublicKey"]
+        .iter()
+        .filter_map(|name| present(obj, name))
+        .chain(
+            ["mldsaKeys", "slhdsa128Keys"]
+                .iter()
+                .filter_map(|name| obj.get(*name).and_then(Value::as_object))
+                .flat_map(|m| m.values()),
+        )
+        .any(is_retired_pq_key);
     input.documents = document_map(obj)?;
     // did:webvh logs: each is verified in full, and its latest state is the
     // DID's document.

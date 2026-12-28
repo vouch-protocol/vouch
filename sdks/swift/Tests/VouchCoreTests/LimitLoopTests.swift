@@ -13,7 +13,7 @@ private final class ScriptedCore {
 
     func answer(_ request: String) throws -> String {
         asked.append(try JsonReader.read(request))
-        guard !answers.isEmpty else { throw CoreError.Core(message: "the script has ended") }
+        guard !answers.isEmpty else { throw VouchError.Core(message: "the script has ended") }
         return answers.removeFirst()
     }
 }

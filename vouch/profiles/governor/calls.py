@@ -131,8 +131,10 @@ def tool_policy(
     a live authority co-sign. A tier no tool uses checks nothing. The epoch
     check needs an authority source on the guard
     (:class:`~vouch.profiles.governor.AuthorityEpochs`); the guard refuses to
-    start without one. Other policy sections (``credential``, ``network``,
-    ...) pass through.
+    start without one. Credentials signed with Ed25519 alone are taken, as
+    the governor's own task grants are (a known ML-DSA key still asks for
+    its proof). Other policy sections (``credential``, ``network``, ...)
+    pass through.
 
     Raises:
       ValueError: no tool, a tier that is not one of the three, or a
@@ -158,6 +160,10 @@ def tool_policy(
         "version": 1,
         "target": target,
         "trust": {"roots": [owner_did]},
+        # The governor signs its task grants with Ed25519 alone for now, so
+        # its tool guard takes credentials without the post-quantum proof. A
+        # credential whose issuer's ML-DSA key is known still needs it.
+        "credential": {"requirePostQuantum": False},
         "checks": {"chain": "required"},
         "freshness": {"tiers": tiers},
         "rules": [

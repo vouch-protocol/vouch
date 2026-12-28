@@ -35,10 +35,15 @@ public class VouchTests
         var signed = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         Assert.True(Vouch.VerifyProof(signed, pub));
 
-        using var ok = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T10:02:00Z"));
+        // Signed with Ed25519 alone: refused by default, taken with the opt-out.
+        using var refused = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T10:02:00Z"));
+        Assert.False(refused.RootElement.GetProperty("valid").GetBoolean());
+        using var ok = JsonDocument.Parse(Vouch.VerifyWithKeys(signed,
+            new VerifyOptions { PublicKeyB64 = pub, Now = "2026-04-26T10:02:00Z", RequirePostQuantum = false }));
         Assert.True(ok.RootElement.GetProperty("valid").GetBoolean());
 
-        using var expired = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T11:00:00Z"));
+        using var expired = JsonDocument.Parse(Vouch.VerifyWithKeys(signed,
+            new VerifyOptions { PublicKeyB64 = pub, Now = "2026-04-26T11:00:00Z", RequirePostQuantum = false }));
         Assert.False(expired.RootElement.GetProperty("valid").GetBoolean());
     }
 

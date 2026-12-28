@@ -252,6 +252,19 @@ pub(crate) fn sign_with(
 /// another key you happen to trust.
 pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_proof_with(credential, raw_public_key, true)
+}
+
+/// [`verify_proof`] over the Data Integrity signing input only: the
+/// pre-alignment input is never tried. A proof set's Ed25519 member is
+/// checked this way, so one key never validates two message formats there.
+pub fn verify_proof_current(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_proof_with(credential, raw_public_key, false)
+}
+
+fn verify_proof_with(credential: &Value, raw_public_key: &[u8], allow_legacy: bool) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let obj = credential
         .as_object()
         .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;
@@ -287,6 +300,9 @@ pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
     let signing_input = hash_data(credential, &unsigned)?;
     if keys::verify(raw_public_key, &signing_input, &signature)? {
         return Ok(true);
+    }
+    if !allow_legacy {
+        return Ok(false);
     }
     // Fall back to the pre-alignment signing input so credentials issued before
     // the Data Integrity alignment still verify.

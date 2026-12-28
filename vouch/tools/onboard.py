@@ -535,11 +535,7 @@ def step_identity(state: OnboardState, io: WizardIO) -> None:
         state.public_key_jwk = existing_key
         io.out("  Using the identity already in your keystore for this domain")
     else:
-        try:
-            kp = generate_identity(state.domain, post_quantum=True)
-        except ImportError:
-            kp = generate_identity(state.domain)
-            io.out("  No post-quantum key made: the pqcrypto package is not installed")
+        kp = generate_identity(state.domain, post_quantum=True)
         pq_row = kp.key_for(MLDSA)
         new_post_quantum_key = pq_row.public_key if pq_row else None
         state.public_key_jwk = kp.public_key_jwk

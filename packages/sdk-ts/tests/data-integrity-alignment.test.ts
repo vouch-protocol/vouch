@@ -33,7 +33,6 @@ import {
   verifyDualProof,
   generateMLDSAKeyPair,
   MLDSA44_CRYPTOSUITE_ID,
-  MLDSA44_LEGACY_CRYPTOSUITE_ID,
 } from '../src/data-integrity-hybrid';
 import { canonicalize } from '../src/jcs';
 import { b58decode, b58encode } from '../src/multikey';
@@ -390,39 +389,41 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
     );
   });
 
-  it('accepts a pre-alignment ML-DSA proof (2026 identifier, legacy digest), base64url only', () => {
+  it('refuses a pre-alignment ML-DSA proof (2026 identifier or legacy digest) since 5.0', () => {
     const k = makeKeys();
     const ml = generateMLDSAKeyPair();
     const cred = sampleCredential();
-
-    // Ed25519 half: a pre-alignment proof over the legacy digest.
-    const edUnsigned = {
-      type: 'DataIntegrityProof',
-      cryptosuite: 'eddsa-jcs-2022',
-      created: '2026-04-26T10:00:00Z',
-      verificationMethod: VM,
-      proofPurpose: 'assertionMethod',
+    const verdict = (signed: Record<string, unknown>): boolean => {
+      try {
+        return verifyDualProof(signed, k.publicKey, ml.publicKey);
+      } catch {
+        return false;
+      }
     };
-    const edSig = new Uint8Array(
-      crypto.sign(null, legacyProofDigest(cred, edUnsigned), k.privateKey)
-    );
-    const edProof = { ...edUnsigned, proofValue: 'z' + b58encode(edSig) };
 
-    // ML-DSA half: the pre-alignment identifier, encoding and signing input.
-    const mlUnsigned = {
-      type: 'DataIntegrityProof',
-      cryptosuite: MLDSA44_LEGACY_CRYPTOSUITE_ID,
-      created: '2026-04-26T10:00:00Z',
-      verificationMethod: ML_VM,
-      proofPurpose: 'assertionMethod',
+    // A current Ed25519 proof, so only the ML-DSA member is old.
+    const edProof = signDual(cred, {
+      ed25519PrivateKey: k.privateKey,
+      mldsaSecretKey: ml.secretKey,
+      ed25519VerificationMethod: VM,
+      mldsaVerificationMethod: ML_VM,
+    }).proof as Record<string, unknown>[];
+
+    const member = (cryptosuite: string) => {
+      const unsigned = {
+        type: 'DataIntegrityProof',
+        cryptosuite,
+        created: '2026-04-26T10:00:00Z',
+        verificationMethod: ML_VM,
+        proofPurpose: 'assertionMethod',
+      };
+      const sig = ml_dsa44.sign(ml.secretKey, legacyProofDigest(cred, unsigned));
+      return { ...unsigned, proofValue: 'u' + Buffer.from(sig).toString('base64url') };
     };
-    const mlSig = ml_dsa44.sign(ml.secretKey, legacyProofDigest(cred, mlUnsigned));
-    const mlProof = { ...mlUnsigned, proofValue: 'u' + Buffer.from(mlSig).toString('base64url') };
-
-    const signed = { ...cred, proof: [edProof, mlProof] };
-    expect(verifyDualProof(signed, k.publicKey, ml.publicKey)).toBe(true);
-    // Base58btc is read only inside the earlier composite profile.
-    const base58 = { ...cred, proof: [edProof, { ...mlUnsigned, proofValue: 'z' + b58encode(mlSig) }] };
-    expect(() => verifyDualProof(base58, k.publicKey, ml.publicKey)).toThrow(/base64url/);
+    // The old identifier, and the old signing input under the W3C identifier.
+    expect(verdict({ ...cred, proof: [edProof[0], member('mldsa44-jcs-2026')] })).toBe(false);
+    expect(verdict({ ...cred, proof: [edProof[0], member(MLDSA44_CRYPTOSUITE_ID)] })).toBe(false);
+    // The untouched set verifies.
+    expect(verdict({ ...cred, proof: edProof })).toBe(true);
   });
 });

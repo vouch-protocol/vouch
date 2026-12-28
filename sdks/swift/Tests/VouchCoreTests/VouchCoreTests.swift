@@ -32,15 +32,17 @@ final class VouchCoreTests: XCTestCase {
             created: "2026-04-26T10:00:00Z"
         )
         XCTAssertTrue(try Vouch.verifyProof(signed, publicKey: kp.publicKey))
-        let result = try Vouch.verify(
-            signed, publicKey: kp.publicKey, now: "2026-04-26T10:02:00Z"
+        // Signed with Ed25519 alone: refused by default, taken with the opt-out.
+        XCTAssertFalse(try Vouch.verify(signed, publicKey: kp.publicKey, now: "2026-04-26T10:02:00Z").valid)
+        let result = try Vouch.verifyWithKeys(
+            signed, publicKey: kp.publicKey, now: "2026-04-26T10:02:00Z", requirePostQuantum: false
         )
         XCTAssertTrue(result.valid)
         XCTAssertTrue(result.chainValid)
         XCTAssertNil(result.chainReason)
         // Expired window.
-        let expired = try Vouch.verify(
-            signed, publicKey: kp.publicKey, now: "2026-04-26T11:00:00Z"
+        let expired = try Vouch.verifyWithKeys(
+            signed, publicKey: kp.publicKey, now: "2026-04-26T11:00:00Z", requirePostQuantum: false
         )
         XCTAssertTrue(expired.proofValid)
         XCTAssertFalse(expired.timeValid)
@@ -278,7 +280,8 @@ final class VouchCoreTests: XCTestCase {
             created: "2026-04-26T10:00:00Z")
         let now = "2026-04-26T10:02:00Z"
         let none = try Vouch.verify(signed, publicKey: kp.publicKey, now: now)
-        XCTAssertTrue(none.proofValid)
+        // Signed with Ed25519 alone, and a post-quantum proof is required.
+        XCTAssertFalse(none.proofValid)
         XCTAssertFalse(none.chainValid)
         XCTAssertTrue(none.chainReason?.contains("pass trusted roots") ?? false)
         let other = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoot: ["did:web:other"])
@@ -293,8 +296,9 @@ final class VouchCoreTests: XCTestCase {
             sampleCredential, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",
             created: "2026-04-26T10:00:00Z")
         let ok = try Vouch.verify(plain, publicKey: kp.publicKey, now: now, trustedRoot: [])
-        XCTAssertTrue(ok.valid && ok.chainValid)
+        XCTAssertTrue(ok.chainValid && !ok.valid)
         XCTAssertNil(ok.chainReason)
+        XCTAssertTrue(try Vouch.verifyWithKeys(plain, publicKey: kp.publicKey, now: now, trustedRoot: [], requirePostQuantum: false).valid)
         XCTAssertThrowsError(try Vouch.verify(plain, publicKey: kp.publicKey, now: now, clockSkewSeconds: 121))
     }
 

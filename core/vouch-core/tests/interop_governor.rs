@@ -540,3 +540,21 @@ fn the_decision_record_is_pythons_and_only_its_signature_verifies() {
         assert_eq!(out["reason"], case["reason"], "{}", case["name"]);
     }
 }
+
+/// The governor signs its own records with Ed25519 alone for now, so the
+/// guard policies it writes take credentials without the post-quantum proof;
+/// a known ML-DSA key still asks for its proof (the guard's rule).
+#[test]
+fn the_governor_policies_take_ed25519_only_records() {
+    let owner = "did:web:owner.example";
+    let input = rule(json!({
+        "fn": "governor.request", "kind": "inputPolicy", "owner": owner, "governor": "did:web:gov.example",
+    }));
+    assert_eq!(input["policy"]["credential"]["requirePostQuantum"], json!(false));
+    assert_eq!(input["policy"]["credential"]["maxLifetime"], json!("10m"));
+    let tool = rule(json!({
+        "fn": "governor.request", "kind": "toolPolicy", "owner": owner, "target": "mail",
+        "tools": {"send_email": "routine"},
+    }));
+    assert_eq!(tool["policy"]["credential"]["requirePostQuantum"], json!(false));
+}
