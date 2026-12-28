@@ -24,7 +24,7 @@ from vouch.integrations.gemini_robotics import (
     ROBOT_GRANT_TYPE,
     guard_robot_tools,
     issue_robot_grant,
-    refusal_words,
+    robot_refusal_words,
     robot_tool,
 )
 from vouch.profiles.robotics import build_action_approval
@@ -203,7 +203,6 @@ def test_numbers_sent_as_text_are_read_as_numbers(world):
             {"x": "Infinity", "y": 0.3, "z": 0.1, "speed_mps": 0.2},
             "argument x is not a finite number",
         ),
-        ({"x": 10**30, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, "argument x is too large"),
         ({"y": 0.3, "z": 0.1, "speed_mps": 0.2}, "argument x is missing"),
         ({**MOVE, "force_n": 500}, "argument force_n is not one of its arguments"),
         ({**MOVE, "override": True}, "argument override is not one of its arguments"),
@@ -247,7 +246,7 @@ def test_an_unknown_tool_is_refused(world):
     hw = Robot()
     rt = guard(world, hw)
     answer = rt.call("self_destruct", {})
-    assert answer["error"] == refusal_words("self_destruct", "unknown_tool")
+    assert answer["error"] == robot_refusal_words("self_destruct", "unknown_tool")
     assert "is not one of this robot's tools" in answer["error"]
     assert rt.call(None, {})["error"].startswith("Vouch Protocol refused a tool:")
     assert hw.calls == []
@@ -258,7 +257,7 @@ def test_a_tool_the_robot_has_but_the_grant_leaves_out_is_refused(world):
     hw = Robot()
     rt = guard(world, hw)
     answer = rt.call("navigate", {"x": 0.5, "y": 0.5, "z": 0.5})
-    assert answer["error"] == refusal_words("navigate", "tool_not_granted")
+    assert answer["error"] == robot_refusal_words("navigate", "tool_not_granted")
     assert hw.calls == []
     assert last(rt).metadata["reasons"] == ["tool_not_granted"]
 
@@ -268,10 +267,12 @@ def test_a_tool_grant_with_an_added_tool_no_longer_verifies(world):
     grant = copy.deepcopy(world["grant"])
     grant["toolGrant"]["credentialSubject"]["intent"]["action"].append("navigate")
     rt = guard(world, hw, grant=grant)
-    assert rt.call("navigate", {"x": 0.5, "y": 0.5, "z": 0.5})["error"] == refusal_words(
+    assert rt.call("navigate", {"x": 0.5, "y": 0.5, "z": 0.5})["error"] == robot_refusal_words(
         "navigate", "grant_not_verified"
     )
-    assert rt.call("move_arm", MOVE)["error"] == refusal_words("move_arm", "grant_not_verified")
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words(
+        "move_arm", "grant_not_verified"
+    )
     assert hw.calls == []
 
 
@@ -279,7 +280,9 @@ def test_a_grant_from_someone_the_robot_does_not_trust_is_refused(world):
     hw = Robot()
     stranger = AgentIdentity(persist=False)
     rt = guard(world, hw, trust={stranger.did: stranger.signer.get_public_key_jwk()})
-    assert rt.call("move_arm", MOVE)["error"] == refusal_words("move_arm", "grant_not_verified")
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words(
+        "move_arm", "grant_not_verified"
+    )
     assert hw.calls == []
 
 
@@ -291,7 +294,9 @@ def test_a_robot_cannot_grant_itself_its_tools(world):
         )
     hw = Robot()
     rt = guard(world, hw, trust={robot.did: robot.signer.get_public_key_jwk()})
-    assert rt.call("move_arm", MOVE)["error"] == refusal_words("move_arm", "grant_not_verified")
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words(
+        "move_arm", "grant_not_verified"
+    )
     assert hw.calls == []
 
 
@@ -299,7 +304,9 @@ def test_an_ended_grant_is_refused(world):
     hw = Robot()
     later = datetime.now(timezone.utc) + timedelta(hours=2)
     rt = guard(world, hw, clock=lambda: later)
-    assert rt.call("move_arm", MOVE)["error"] == refusal_words("move_arm", "grant_not_verified")
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words(
+        "move_arm", "grant_not_verified"
+    )
     assert hw.calls == []
 
 
@@ -333,6 +340,7 @@ def test_a_point_on_the_edge_of_the_area_is_allowed(world):
         (0.5, 0.5, 1.000001),
         (1e300, 0.5, 0.5),
         (-1e300, -1e300, -1e300),
+        (10**30, 0.5, 0.5),
         (1.4, 0.2, 0.3),
     ],
 )
@@ -340,7 +348,7 @@ def test_a_point_just_outside_the_area_is_refused(world, x, y, z):
     hw = Robot()
     rt = guard(world, hw)
     answer = rt.call("move_arm", {"x": x, "y": y, "z": z, "speed_mps": 0.1})
-    assert answer["error"] == refusal_words("move_arm", "outside_area")
+    assert answer["error"] == robot_refusal_words("move_arm", "outside_area")
     assert "outside the robot's allowed work area" in answer["error"]
     assert hw.calls == []
     assert last(rt).metadata["reasons"] == ["outside_area"]
@@ -349,15 +357,21 @@ def test_a_point_just_outside_the_area_is_refused(world, x, y, z):
 def test_a_tool_with_no_point_is_checked_where_the_robot_is(world):
     hw = Robot()
     rt = guard(world, hw, where=lambda: [3.0, 0.5, 0.5])
-    assert rt.call("open_gripper", {})["error"] == refusal_words("open_gripper", "outside_area")
+    assert rt.call("open_gripper", {})["error"] == robot_refusal_words(
+        "open_gripper", "outside_area"
+    )
     broken = guard(world, hw, where=lambda: [float("nan"), 0.5, 0.5])
-    assert broken.call("open_gripper", {})["error"] == refusal_words("open_gripper", "outside_area")
+    assert broken.call("open_gripper", {})["error"] == robot_refusal_words(
+        "open_gripper", "outside_area"
+    )
 
     def fails():
         raise RuntimeError("no fix")
 
     lost = guard(world, hw, where=fails)
-    assert lost.call("open_gripper", {})["error"] == refusal_words("open_gripper", "outside_area")
+    assert lost.call("open_gripper", {})["error"] == robot_refusal_words(
+        "open_gripper", "outside_area"
+    )
     assert hw.calls == []
 
 
@@ -367,7 +381,7 @@ def test_a_widened_area_no_longer_verifies(world):
     grant["areaGrant"]["credentialSubject"]["region"]["maxM"] = [9.0, 9.0, 9.0]
     rt = guard(world, hw, grant=grant)
     answer = rt.call("move_arm", {"x": 5.0, "y": 0.5, "z": 0.5, "speed_mps": 0.1})
-    assert answer["error"] == refusal_words("move_arm", "area_not_verified")
+    assert answer["error"] == robot_refusal_words("move_arm", "area_not_verified")
     assert hw.calls == []
 
 
@@ -376,7 +390,9 @@ def test_raised_limits_no_longer_verify(world):
     grant = copy.deepcopy(world["grant"])
     grant["areaGrant"]["credentialSubject"]["physicalScope"]["maxForceN"] = 500
     rt = guard(world, hw, grant=grant)
-    assert rt.call("grip", {"force_n": 400})["error"] == refusal_words("grip", "area_not_verified")
+    assert rt.call("grip", {"force_n": 400})["error"] == robot_refusal_words(
+        "grip", "area_not_verified"
+    )
     assert hw.calls == []
 
 
@@ -466,7 +482,7 @@ def test_an_approved_grip_runs_and_records_who_approved(world):
 def test_no_answer_from_a_person_is_refused(world):
     hw = Robot()
     rt = guard(world, hw, approve=lambda request: None)
-    assert rt.call("grip", {"force_n": 10})["error"] == refusal_words("grip", "no_approval")
+    assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words("grip", "no_approval")
     assert hw.calls == []
 
 
@@ -480,7 +496,7 @@ def test_a_person_who_does_not_answer_in_time_is_refused(world):
 
     rt = guard(world, hw, approve=slow, approval_timeout=0.2)
     started = time.monotonic()
-    assert rt.call("grip", {"force_n": 10})["error"] == refusal_words("grip", "no_approval")
+    assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words("grip", "no_approval")
     assert time.monotonic() - started < 3
     gate.set()
     time.sleep(0.2)
@@ -494,7 +510,7 @@ def test_an_approver_that_raises_is_refused(world):
         raise RuntimeError("phone is off")
 
     rt = guard(world, hw, approve=broken)
-    assert rt.call("grip", {"force_n": 10})["error"] == refusal_words("grip", "no_approval")
+    assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words("grip", "no_approval")
     assert hw.calls == []
 
 
@@ -509,7 +525,9 @@ def test_a_replayed_approval_is_refused(world):
 
     rt = guard(world, hw, approve=once)
     assert rt.call("grip", {"force_n": 10}) == {"output": "gripped"}
-    assert rt.call("grip", {"force_n": 10})["error"] == refusal_words("grip", "approval_not_valid")
+    assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words(
+        "grip", "approval_not_valid"
+    )
     assert hw.calls == [("grip", 10)]
 
 
@@ -533,7 +551,7 @@ def test_an_approval_for_a_different_call_is_refused(world):
 
     for approve in (for_other, for_other_robot):
         rt = guard(world, hw, approve=approve)
-        assert rt.call("grip", {"force_n": 10})["error"] == refusal_words(
+        assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words(
             "grip", "approval_not_valid"
         )
     assert hw.calls == []
@@ -584,7 +602,9 @@ def test_two_of_two_approvers_are_needed_when_asked(world):
     second = AgentIdentity(persist=False)
     approvers = {**world["approvers"], second.did: second.signer.get_public_key_jwk()}
     rt = guard(world, hw, approvers=approvers, threshold=2)
-    assert rt.call("grip", {"force_n": 10})["error"] == refusal_words("grip", "approval_not_valid")
+    assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words(
+        "grip", "approval_not_valid"
+    )
 
     def both(request):
         return approve_as(world["person"])(request) + approve_as(second)(request)
@@ -621,7 +641,7 @@ def test_a_decision_that_cannot_be_recorded_does_not_run(world, monkeypatch):
         raise OSError("disk full")
 
     monkeypatch.setattr(rt.trail, "append", full)
-    assert rt.call("move_arm", MOVE)["error"] == refusal_words("move_arm", "not_recorded")
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words("move_arm", "not_recorded")
     assert hw.calls == []
 
 
@@ -660,8 +680,8 @@ def test_a_live_tool_call_gets_one_response_per_call(world):
     assert [r.id for r in responses] == ["c1", "c2", "c3"]
     assert [r.name for r in responses] == ["move_arm", "move_arm", "launch"]
     assert responses[0].response == {"output": "moved"}
-    assert responses[1].response == {"error": refusal_words("move_arm", "outside_area")}
-    assert responses[2].response == {"error": refusal_words("launch", "unknown_tool")}
+    assert responses[1].response == {"error": robot_refusal_words("move_arm", "outside_area")}
+    assert responses[2].response == {"error": robot_refusal_words("launch", "unknown_tool")}
     assert hw.calls == [("move_arm", 0.2, 0.3, 0.1, 0.2)]
     assert [e.metadata["callId"] for e in rt.trail.entries] == ["c1", "c2", "c3"]
     types.LiveClientToolResponse(function_responses=responses)  # sends as it is

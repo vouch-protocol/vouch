@@ -61,8 +61,9 @@ from vouch.crypto.jcs import canonicalize
 
 __all__ = [
     "ROBOT_GRANT_TYPE",
-    "ApprovalRequest",
-    "Decision",
+    "RobotApprovalRequest",
+    "RobotDecision",
+    "robot_refusal_words",
     "RobotTool",
     "RobotTools",
     "guard_robot_tools",
@@ -275,7 +276,7 @@ def _uuid4() -> str:
 
 
 @dataclass
-class Decision:
+class RobotDecision:
     """What the guard decided for one call.
 
     ``decision`` is ``allowed``, ``approved`` or ``refused``. ``words`` is the
@@ -296,7 +297,7 @@ class Decision:
 
 
 @dataclass(frozen=True)
-class ApprovalRequest:
+class RobotApprovalRequest:
     """One call waiting for a person's approval.
 
     The approver signs a physical-action approval for ``action_id`` and
@@ -333,7 +334,7 @@ _WHY = {
 }
 
 
-def refusal_words(tool: str, code: str, detail: str = "") -> str:
+def robot_refusal_words(tool: str, code: str, detail: str = "") -> str:
     """The plain sentence for a refusal code, the same in every SDK."""
     if code == "bad_arguments":
         return _refusal(tool, detail)
@@ -350,6 +351,14 @@ _NUMBER_TEXT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _INT_TEXT = re.compile(r"^[+-]?\d+$")
 #: The largest whole number every language reads exactly.
 _MAX_EXACT = 2**53 - 1
+
+
+def _arguments_digest(args: Dict[str, Any]) -> str:
+    """The SHA-256 (hex) of the call's arguments as sorted JSON. The signed
+    call names its arguments by this digest, so any number the model sends
+    can be signed."""
+    text = json.dumps(args, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _finite(value: Any) -> bool:
@@ -377,7 +386,8 @@ def coerce_argument(name: str, kind: Optional[str], value: Any) -> Any:
         if not _finite(value):
             raise ValueError(f"argument {name} is not a finite number")
         if type(value) is int and abs(value) > _MAX_EXACT:
-            raise ValueError(f"argument {name} is too large")
+            # Read as every language reads it: a float.
+            value = float(value)
         return value
     if kind == "integer":
         if isinstance(value, str) and _INT_TEXT.match(value.strip()):
@@ -431,7 +441,7 @@ class RobotTools:
         where: Optional[Callable[[], Sequence[float]]] = None,
         near_humans: Optional[Callable[[], Optional[bool]]] = None,
         zone: Optional[Callable[[], Optional[str]]] = None,
-        approve: Optional[Callable[[ApprovalRequest], Any]] = None,
+        approve: Optional[Callable[[RobotApprovalRequest], Any]] = None,
         approvers: Optional[Mapping[str, Any]] = None,
         threshold: int = 1,
         approval_timeout: float = 60.0,
@@ -546,7 +556,7 @@ class RobotTools:
 
     def _decide_and_run(
         self, name: Any, arguments: Any, call_id: Optional[str]
-    ) -> Tuple[Decision, Any, bool]:
+    ) -> Tuple[RobotDecision, Any, bool]:
         tool = self._tools.get(name) if isinstance(name, str) else None
         cid = call_id if isinstance(call_id, str) and call_id else secrets.token_hex(8)
         decision, args = self._decide(tool, name, arguments, cid)
@@ -554,11 +564,11 @@ class RobotTools:
             self._record(decision, arguments if args is None else args)
         except Exception:  # noqa: BLE001 - a decision that is not recorded does not run
             if decision.allowed:
-                decision = Decision(
+                decision = RobotDecision(
                     decision.tool,
                     REFUSED,
                     ["not_recorded"],
-                    refusal_words(decision.tool, "not_recorded"),
+                    robot_refusal_words(decision.tool, "not_recorded"),
                     call_id=cid,
                 )
             return decision, None, False
@@ -583,14 +593,14 @@ class RobotTools:
 
     def _refuse(
         self, tool: str, cid: str, code: str, detail: str = "", reasons: Optional[List[str]] = None
-    ) -> Decision:
-        return Decision(
-            tool, REFUSED, reasons or [code], refusal_words(tool, code, detail), call_id=cid
+    ) -> RobotDecision:
+        return RobotDecision(
+            tool, REFUSED, reasons or [code], robot_refusal_words(tool, code, detail), call_id=cid
         )
 
     def _decide(
         self, tool: Optional[_Tool], name: Any, arguments: Any, cid: str
-    ) -> Tuple[Decision, Optional[Dict[str, Any]]]:
+    ) -> Tuple[RobotDecision, Optional[Dict[str, Any]]]:
         shown = name if isinstance(name, str) and name else "a tool"
         if tool is None:
             return self._refuse(shown, cid, "unknown_tool"), None
@@ -612,7 +622,7 @@ class RobotTools:
         # 3. A person's approval, for tools that need one.
         if tool.spec.needs_approval:
             return self._ask_approval(tool, args, cid), args
-        return Decision(tool.name, ALLOWED, call_id=cid), args
+        return RobotDecision(tool.name, ALLOWED, call_id=cid), args
 
     def _read_arguments(self, tool: _Tool, arguments: Any) -> Dict[str, Any]:
         if arguments is None:
@@ -659,7 +669,7 @@ class RobotTools:
                 signer=self._signer,
                 parent_credential=grant,
                 publish=False,
-                extra={"arguments": args},
+                extra={"argumentsSha256": _arguments_digest(args)},
             )
         except ValueError as exc:
             text = str(exc)
@@ -695,7 +705,7 @@ class RobotTools:
             return args.get(value)
         return value
 
-    def _check_area(self, tool: _Tool, args: Dict[str, Any], cid: str) -> Optional[Decision]:
+    def _check_area(self, tool: _Tool, args: Dict[str, Any], cid: str) -> Optional[RobotDecision]:
         from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
         from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
@@ -744,10 +754,10 @@ class RobotTools:
         digest = hashlib.sha256(canonicalize(body)).hexdigest()
         return f"urn:vouch:robot-call:{digest}"
 
-    def _ask_approval(self, tool: _Tool, args: Dict[str, Any], cid: str) -> Decision:
+    def _ask_approval(self, tool: _Tool, args: Dict[str, Any], cid: str) -> RobotDecision:
         from vouch.profiles.robotics.physical_quorum import verify_action_authorization
 
-        request = ApprovalRequest(
+        request = RobotApprovalRequest(
             tool.name, dict(args), self._action_id(tool.name, args, cid), self.robot_did
         )
         answer: List[Any] = []
@@ -787,7 +797,7 @@ class RobotTools:
             if not ok:
                 return self._refuse(tool.name, cid, "approval_not_valid")
             self._used_actions.add(request.action_id)
-        return Decision(tool.name, APPROVED, approvers=list(who), call_id=cid)
+        return RobotDecision(tool.name, APPROVED, approvers=list(who), call_id=cid)
 
     # -- the record ----------------------------------------------------------
 
@@ -796,7 +806,7 @@ class RobotTools:
         res = intent.get("resource") if isinstance(intent, dict) else None
         return res if isinstance(res, str) else None
 
-    def _record(self, decision: Decision, arguments: Any) -> None:
+    def _record(self, decision: RobotDecision, arguments: Any) -> None:
         try:
             shown_args = json.loads(json.dumps(arguments, default=str, allow_nan=False))
         except (TypeError, ValueError):

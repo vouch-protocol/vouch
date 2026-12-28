@@ -61,6 +61,7 @@ TOOLS = [
     {
         "name": "open_gripper",
         "parameters": {"wide": "boolean", "tries": "integer"},
+        "defaults": {"wide": True, "tries": 1},
         "robotTool": {"force": 0, "speed": 0},
     },
     {
@@ -248,6 +249,7 @@ CASES: List[Dict[str, Any]] = [
         "name": "huge coordinates are refused",
         "steps": [
             step("move_arm", {"x": 1e300, "y": 0.5, "z": 0.5, "speed_mps": 0.1}),
+            step("move_arm", {"x": 10**30, "y": 0.5, "z": 0.5, "speed_mps": 0.1}),
             step("move_arm", {"x": -1e300, "y": -1e300, "z": -1e300, "speed_mps": 0.1}),
         ],
     },
@@ -340,7 +342,7 @@ CASES: List[Dict[str, Any]] = [
 def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
     """A Python function with the tool's name and arguments; it answers '<name> ran'."""
     name = spec["name"]
-    defaults = {"wide": True, "tries": 1} if name == "open_gripper" else {}
+    defaults = spec.get("defaults", {})
     params = [
         inspect.Parameter(
             p,
@@ -433,7 +435,7 @@ def build() -> Dict[str, Any]:
             "What the Gemini Robotics guard answers for each function call. Parties are "
             "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
             "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
-            "'nearHumans' is what the sensor says (default false). A step's approval says what the "
+            "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the "
             "approve function returns: approve (the person approves this call), none (no answer), "
             "reject (the person says no), stranger (someone not listed approves), otherCall (an "
             "approval for another action id), otherRobot (for another robot), repeat (the approval "
