@@ -11753,8 +11753,8 @@ grant cases). They exit 0 when each comes out as expected.
 
 ### Gemini Robotics-ER 2: check every tool call before the robot moves
 
-New in the next release, in Python and TypeScript. Gemini Robotics-ER 2 plans a
-task and asks for the robot's tools through Gemini API function calling.
+New in the next release, in Python, TypeScript, Rust, Go, C++, .NET, Java and
+Swift. Gemini Robotics-ER 2 plans a task and asks for the robot's tools through Gemini API function calling.
 Vouch Protocol sits between that call and the hardware, and checks the call
 against the robot's signed grant:
 
@@ -11839,6 +11839,10 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
   names are in camelCase. A grant with a call rate needs the
   `@vouch-protocol-official/core-wasm` from the same release.
+- **Entry points by language.** Python `guard_robot_tools`, TypeScript
+  `guardRobotTools`, Rust `vouch_core::sdk::RobotTools::new`, Go
+  `robotics.GuardRobotTools`, C++ `vouch::robotics::RobotTools`, .NET
+  `RobotTools`, Java `RobotTools`, Swift `RobotTools`.
 - **Record.** `vouch audit export robot-audit.jsonl --format bigquery --out robot-actions`
   writes rows and a schema ready for `bq load`.
 

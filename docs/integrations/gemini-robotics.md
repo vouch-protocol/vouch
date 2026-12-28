@@ -4,6 +4,8 @@ New in the next release.
 
 Gemini Robotics-ER 2 is Google's model for robot planning. It looks at a scene, plans a task, and asks for your robot's tools through Gemini API function calling: plain calls, or the Live API's streaming tool calls.
 
+The guard is in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift.
+
 Vouch Protocol sits between that function call and the robot's hardware. Before a tool runs, it checks the call against the robot's signed grant:
 
 1. **Stop and heartbeat.** No emergency stop from a trusted authority is out for this robot or its fleet. When you give the robot's heartbeat, it must be fresh.
@@ -290,7 +292,397 @@ robotTools.supersede(); // whenever the app sends new text or speech, and after 
 
 Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` (and its `robotKey`) for hand-off tools. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
 
-The refusal words and reason codes are the same in both languages. The shared vectors in `test-vectors/gemini-robotics/` hold them, and both SDKs play them.
+The refusal words and reason codes are the same in every language. The shared vectors in `test-vectors/gemini-robotics/` hold them, and the SDKs play them.
+
+## Rust
+
+```toml
+vouch-core = { version = "4", features = ["sdk"] }
+serde_json = "1"
+```
+
+The names are `RobotTools::new`, `RobotTool::new` and `issue_robot_grant` in `vouch_core::sdk`.
+
+```rust
+use std::sync::Arc;
+
+use serde_json::json;
+use vouch_core::sdk::{
+    issue_robot_grant, AgentIdentity, BoxError, RobotGrantOptions, RobotTool, RobotTools,
+    RobotToolsOptions,
+};
+
+fn main() -> Result<(), BoxError> {
+    let operator = AgentIdentity::create()?;
+    let robot = AgentIdentity::create()?;
+
+    // The operator signs what this robot may do, once.
+    let grant = issue_robot_grant(
+        &operator,
+        &RobotGrantOptions {
+            robot: robot.did().into(),
+            tools: vec!["move_arm".into()],
+            area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+            limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5})),
+            valid_seconds: 3600,
+            ..Default::default()
+        },
+    )?;
+
+    let move_arm = RobotTool::new(
+        json!({"name": "move_arm",
+               "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+               "robotTool": {"force": 0}}),
+        |_call| Ok(json!("moved")),
+    );
+
+    let mut options = RobotToolsOptions::default();
+    options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+    // The record sink: each decision line, before the tool runs.
+    options.on_record = Some(Arc::new(|line: &str| {
+        println!("{line}");
+        Ok(())
+    }));
+
+    // A did:key holds its public key after "did:key:".
+    let key = operator.did().trim_start_matches("did:key:");
+    let tools = RobotTools::new(vec![move_arm], &robot, grant, json!({operator.did(): key}), options)?;
+
+    let response = tools.call("move_arm", &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}), None);
+    println!("{response}"); // {"output":"moved"}
+    Ok(())
+}
+```
+
+- The record sink is `on_record`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- The guard's copy of the robot's seed is wiped when the guard is dropped.
+- A work area with shift windows needs `utc_offset_minutes`, your local time's offset from UTC in minutes.
+- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand { robot_key, .. }`.
+
+## Go
+
+You need Go, Rust and a C compiler. Run these from an empty folder:
+
+```bash
+git clone https://github.com/vouch-protocol/vouch
+bash vouch/go-sidecar/build-native.sh
+mkdir myagent && cd myagent
+go mod init myagent
+go mod edit -require=github.com/vouch-protocol/vouch/go-sidecar@v0.0.0 -replace=github.com/vouch-protocol/vouch/go-sidecar=../vouch/go-sidecar
+```
+
+Save the program as `main.go`, then run `go mod tidy && go run .`.
+
+The names are `GuardRobotTools`, `RobotTool` and `IssueRobotGrant` in the `robotics` package.
+
+```go
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+)
+
+func main() {
+	// Fresh keys, for trying it out.
+	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
+	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
+
+	// The operator signs what this robot may do, once.
+	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
+		Robot:  robotDID,
+		Tools:  []string{"move_arm"},
+		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:  time.Hour,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	moveArm := robotics.RobotTool{
+		Spec: map[string]any{
+			"name":       "move_arm",
+			"parameters": map[string]any{"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+			"robotTool":  map[string]any{"force": 0},
+		},
+		Run: func(call robotics.RobotCall) (any, error) { return "moved", nil },
+	}
+
+	nobodyNear := false
+	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
+		map[string]any{operatorDID: base64.RawURLEncoding.EncodeToString(operatorPub)},
+		robotics.RobotToolsOptions{
+			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
+			// The record sink: each decision line, before the tool runs.
+			OnRecord: func(line string) error { fmt.Println(line); return nil },
+		})
+	if err != nil {
+		panic(err)
+	}
+	defer tools.Close()
+
+	fmt.Println(tools.Call("move_arm", map[string]any{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""))
+	// map[output:moved]
+}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model.
+- `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
+- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+
+## C++
+
+Build the library once. You need Rust for this step.
+
+```bash
+cd sdks/cpp
+mkdir -p lib
+./build-native.sh
+```
+
+Save the program as `start.cpp` in `sdks/cpp`, then:
+
+```bash
+g++ -std=c++17 -Iinclude start.cpp -o start -Llib -lvouch_core_uniffi -pthread
+LD_LIBRARY_PATH=lib ./start
+```
+
+The names are `RobotTools`, `RobotTool` and `issue_robot_grant` in `vouch::robotics`, from `vouch_robot_tools.hpp`.
+
+```cpp
+#include <iostream>
+#include "vouch_robot_tools.hpp"
+
+using vouch::Json;
+namespace rb = vouch::robotics;
+
+// A fresh key pair, for trying it out: seed_b64 and public_b64.
+static Json new_keys() {
+  char* err = nullptr;
+  char* made = vouch_generate_ed25519(&err);
+  Json keys = Json::parse(made);
+  vouch_string_free(made);
+  return keys;
+}
+
+int main() {
+  const Json operator_keys = new_keys();
+  const Json robot_keys = new_keys();
+  const std::string operator_did = "did:web:operator.example";
+  const std::string robot_did = "did:web:robot.example";
+
+  // The operator signs what this robot may do, once.
+  rb::RobotGrantOptions grant_options;
+  grant_options.robot = robot_did;
+  grant_options.tools = {"move_arm"};
+  grant_options.area = Json::parse(R"({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]})");
+  grant_options.limits = Json::parse(R"({"maxForceN": 20, "maxSpeedMps": 0.5})");
+  grant_options.valid = std::chrono::hours(1);
+  const Json grant = rb::issue_robot_grant(operator_did, operator_keys.at("seed_b64").as_text(), grant_options);
+
+  const rb::RobotTool move_arm{
+      Json::parse(R"({"name": "move_arm",
+                      "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+                      "robotTool": {"force": 0}})"),
+      [](const rb::RobotCall&) { return Json::text("moved"); }};
+
+  Json trust = Json::object();
+  trust.set(operator_did, operator_keys.at("public_b64"));
+
+  rb::RobotToolsOptions options;
+  options.near_humans = [] { return std::optional<bool>(false); };
+  // The record sink: each decision line, before the tool runs.
+  options.on_record = [](const std::string& line) { std::cout << line << "\n"; };
+
+  rb::RobotTools tools({move_arm}, robot_did, robot_keys.at("seed_b64").as_text(), grant, trust, options);
+
+  const Json arguments = Json::parse(R"({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2})");
+  std::cout << tools.call("move_arm", arguments).dump() << "\n";  // {"output":"moved"}
+}
+```
+
+- The record sink is `on_record`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- The guard's copy of the robot's seed is wiped when the guard is destroyed.
+- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand::robot_key`.
+
+## .NET
+
+The guard is new in the next release, so build from source:
+
+```bash
+cd sdks/dotnet
+./build-native.sh
+dotnet test
+```
+
+The names are `RobotTools`, `RobotTool` and `RobotTools.IssueRobotGrant` in `VouchProtocol.Core`.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+// A fresh key pair, for trying it out.
+static (byte[] Seed, string Public) NewKey()
+{
+    var k = JsonNode.Parse(Vouch.GenerateEd25519())!;
+    return (Convert.FromBase64String((string)k["seed_b64"]!), (string)k["public_b64"]!);
+}
+
+var operatorKey = NewKey();
+var robotKey = NewKey();
+const string operatorDid = "did:web:operator.example", robotDid = "did:web:robot.example";
+
+// The operator signs what this robot may do, once.
+var grant = RobotTools.IssueRobotGrant(operatorDid, operatorKey.Seed, new RobotGrantOptions
+{
+    Robot = robotDid,
+    Tools = new[] { "move_arm" },
+    Area = new JsonObject { ["type"] = "box", ["minM"] = new JsonArray(0, 0, 0), ["maxM"] = new JsonArray(1, 1, 1) },
+    Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
+    Valid = TimeSpan.FromHours(1),
+});
+
+var moveArm = new RobotTool(
+    new JsonObject
+    {
+        ["name"] = "move_arm",
+        ["parameters"] = new JsonObject { ["x"] = "number", ["y"] = "number", ["z"] = "number", ["speed_mps"] = "number" },
+        ["robotTool"] = new JsonObject { ["force"] = 0 },
+    },
+    _ => "moved");
+
+using var tools = new RobotTools(new[] { moveArm }, robotDid, robotKey.Seed, grant,
+    new JsonObject { [operatorDid] = operatorKey.Public },
+    new RobotToolsOptions
+    {
+        NearHumans = () => false,
+        OnRecord = line => Console.WriteLine(line),   // the record sink
+    });
+
+var arguments = new JsonObject { ["x"] = 0.2, ["y"] = 0.3, ["z"] = 0.1, ["speed_mps"] = 0.2 };
+Console.WriteLine(tools.Call("move_arm", arguments).ToJsonString());   // {"output":"moved"}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model.
+- `Dispose()` (here through `using`) clears the robot's seed. Calls after that throw.
+- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+
+## Java
+
+The guard is new in the next release, so build from source:
+
+```bash
+cd sdks/jvm
+./build-native.sh
+gradle test
+```
+
+The names are `RobotTools`, `RobotTool` and `RobotTools.issueRobotGrant` in `com.vouchprotocol.core`.
+
+```java
+import com.vouchprotocol.core.*;
+import java.time.Duration;
+import java.util.*;
+
+public class GuardARobot {
+    // The keys come from your own key store: 32-byte seeds, and the operator's public key in base64.
+    static void moveTheArm(String operatorDid, byte[] operatorSeed, String operatorPublicKey,
+                           String robotDid, byte[] robotSeed) {
+        // The operator signs what this robot may do, once.
+        Map<String, Object> grant = RobotTools.issueRobotGrant(operatorDid, operatorSeed, new RobotGrantOptions()
+            .robot(robotDid)
+            .tools(List.of("move_arm"))
+            .area(Map.of("type", "box", "minM", List.of(0, 0, 0), "maxM", List.of(1, 1, 1)))
+            .limits(Map.of("maxForceN", 20, "maxSpeedMps", 0.5))
+            .valid(Duration.ofHours(1)));
+
+        RobotTool moveArm = new RobotTool(Map.of(
+            "name", "move_arm",
+            "parameters", Map.of("x", "number", "y", "number", "z", "number", "speed_mps", "number"),
+            "robotTool", Map.of("force", 0)),
+            call -> "moved");
+
+        RobotToolsOptions options = new RobotToolsOptions()
+            .nearHumans(() -> false)
+            .onRecord(line -> System.out.println(line));   // the record sink
+
+        try (RobotTools tools = new RobotTools(List.of(moveArm), robotDid, robotSeed, grant,
+                Map.of(operatorDid, operatorPublicKey), options)) {
+            Map<String, Object> response =
+                tools.call("move_arm", Map.of("x", 0.2, "y", 0.3, "z", 0.1, "speed_mps", 0.2));
+            System.out.println(response);   // {output=moved}
+        }
+    }
+}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed. Calls after that throw.
+- For a did:web robot, give `checkMotorCommand` the robot's public key with `MotorCommand.robotKey(...)`.
+
+## Swift
+
+Build the native core once on macOS (needs Xcode and Rust):
+
+```bash
+cd sdks/swift
+./build-xcframework.sh
+```
+
+Then add the package: `.package(path: "../vouch-protocol/sdks/swift")`.
+
+The names are `RobotTools`, `RobotTool` and `VouchRobotics.issueRobotGrant` in `VouchCore`. Values go in and out as JSON text.
+
+```swift
+import Foundation
+import VouchCore
+
+// Fresh keys, for trying it out.
+let operatorKeys = try Vouch.generateEd25519()
+let robotKeys = try Vouch.generateEd25519()
+let operatorDid = "did:web:operator.example"
+let robotDid = "did:web:robot.example"
+
+// The operator signs what this robot may do, once.
+var grantOptions = RobotGrantOptions(
+    robot: robotDid, tools: ["move_arm"],
+    area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+let grant = try VouchRobotics.issueRobotGrant(
+    operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
+
+let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "z": "number", "#
+    + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
+let moveArm = RobotTool(spec: spec) { _ in "moved" }
+
+var options = RobotToolsOptions()
+options.nearHumans = { false }
+options.onRecord = { line in print(line) }   // the record sink
+
+let tools = try RobotTools(
+    tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
+    trust: [operatorDid: operatorKeys.publicKey.base64EncodedString()], options: options)
+
+print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
+// {"output":"moved"}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
+- The guard's copy of the robot's seed is cleared when the guard is released.
+- For a did:web robot, give `checkMotorCommand` the robot's public key in `MotorCommand.robotKey`.
 
 ## Reason codes
 
