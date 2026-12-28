@@ -78,7 +78,7 @@ mod place {
         )))
     }
 
-    pub(super) fn missing(_place: &Place) -> Result<()> {
+    pub(super) fn missing(_path: &Path) -> Result<()> {
         Ok(())
     }
 
