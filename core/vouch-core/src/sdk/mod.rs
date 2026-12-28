@@ -15,6 +15,7 @@
 //! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 //! let agent = AgentIdentity::create()?;
 //! let gate = Guard::new(
 //!     Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")?,
