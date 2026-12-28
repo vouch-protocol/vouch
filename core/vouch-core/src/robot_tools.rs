@@ -773,6 +773,9 @@ fn robot_public(seed: &[u8]) -> Result<Vec<u8>> {
 /// threshold, approvalTimeoutSeconds, stops, stopAuthorities, fleet,
 /// repeatWindowSeconds}` to `{"tools", "declarations", "resource",
 /// "grantDigest", "statusUrls"}`, or an error that says what to fix.
+/// `approvalTimeoutSeconds` is at most [`ORDER_SECONDS`]: the robot signs
+/// the call before it waits, and that signed call must still hold when the
+/// person answers.
 /// `declarations` are the tools' Gemini function declarations; a tool may
 /// carry a `description` for its declaration. Run once, when the
 /// guard is made. `where`, `approve` and `stops` say whether the host was
@@ -821,9 +824,15 @@ fn start(request: &Value) -> Result<Value> {
             .filter(|t| *t >= 1)
             .ok_or_else(|| bad("threshold must be a whole number of at least 1"))?,
     };
-    match given(o, "approvalTimeoutSeconds") {
+    match given(o, "approvalTimeoutSeconds").map(number_of) {
         None => {}
-        Some(v) if number_of(v).is_some_and(|s| s > 0.0) => {}
+        Some(Some(s)) if s > 0.0 && s <= ORDER_SECONDS as f64 => {}
+        Some(Some(s)) if s > ORDER_SECONDS as f64 => {
+            return Err(bad(format!(
+                "approval_timeout_seconds must be at most {ORDER_SECONDS} seconds, \
+                 how long the robot's signed call holds"
+            )))
+        }
         Some(_) => {
             return Err(bad(
                 "approval_timeout_seconds must be a positive number of seconds",

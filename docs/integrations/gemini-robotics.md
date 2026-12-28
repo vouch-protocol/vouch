@@ -248,7 +248,7 @@ def ask_the_shift_lead(request):
     return None
 ```
 
-The approval must come from a listed approver (`approvers=`, with `threshold=` for more than one), be for this action id and this robot, and arrive within `approval_timeout_seconds` (60 by default). An approval for another call or other arguments, an earlier approval used again, or a "no" is refused. So is an approval that arrives after new speech replaced the call.
+The approval must come from a listed approver (`approvers=`, with `threshold=` for more than one), be for this action id and this robot, and arrive within `approval_timeout_seconds` (60 by default, and at most 300, because the robot signs the call before it waits and that signed call holds for 300 seconds). An approval for another call or other arguments, an earlier approval used again, or a "no" is refused. So is an approval that arrives after new speech replaced the call.
 
 ### The signed record
 

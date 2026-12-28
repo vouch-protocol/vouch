@@ -116,7 +116,8 @@ struct RobotToolsOptions {
   Json approvers;
   // How many of them must approve (0 is the default, 1).
   int threshold = 0;
-  // How long to wait for a person (0 is the default, 60 seconds).
+  // How long to wait for a person (0 is the default, 60 seconds; at most
+  // 300 seconds, how long the robot's signed call holds).
   std::chrono::milliseconds approval_timeout{0};
   // The emergency stops seen so far (a list).
   std::function<Json()> stops;

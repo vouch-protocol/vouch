@@ -107,7 +107,8 @@ public struct RobotToolsOptions {
     public var approvers: [String: String]?
     /// How many of them must approve (1 when not given).
     public var threshold: Int?
-    /// How long to wait for a person, in seconds (60 when not given).
+    /// How long to wait for a person, in seconds (60 when not given, at most
+    /// 300: how long the robot's signed call holds).
     public var approvalTimeout: TimeInterval?
     /// The emergency stops seen so far, a JSON list.
     public var stops: (() throws -> String)?

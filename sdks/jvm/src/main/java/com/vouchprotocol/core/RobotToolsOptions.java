@@ -161,7 +161,8 @@ public final class RobotToolsOptions {
     }
 
     /**
-     * How long to wait for a person. Left out, 60 seconds.
+     * How long to wait for a person. Left out, 60 seconds. At most 300
+     * seconds: how long the robot's signed call holds.
      *
      * @param value how long
      * @return these options

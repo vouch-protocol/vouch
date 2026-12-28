@@ -333,6 +333,11 @@ describe('Gemini Robotics guard', () => {
     expect(() => guardRobotTools(tools([]), base)).toThrow(/approve/);
     expect(() => guardRobotTools(tools([]), { ...base, grant: w.grant.toolGrant as any })).toThrow(/RobotToolGrant/);
     expect(() => guardRobotTools(tools([]), { ...base, trust: {} })).toThrow(/trust/);
+    // The robot signs the call before it waits, so the wait must end while
+    // that signed call still holds.
+    const asks = { ...base, approve: async () => null, approvers: { [w.person.did]: w.person.publicJwk } };
+    expect(() => guardRobotTools(tools([]), { ...asks, approvalTimeoutSeconds: 301 })).toThrow(/at most 300 seconds/);
+    expect(() => guardRobotTools(tools([]), { ...asks, approvalTimeoutSeconds: 300 })).not.toThrow();
   });
 });
 

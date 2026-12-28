@@ -91,7 +91,8 @@ type RobotToolsOptions struct {
 	Approvers map[string]any
 	// Threshold is how many of them must approve (default 1).
 	Threshold int
-	// ApprovalTimeout is how long to wait for a person (default 60s).
+	// ApprovalTimeout is how long to wait for a person (default 60s, at
+	// most 300s: how long the robot's signed call holds).
 	ApprovalTimeout time.Duration
 	// Stops gives the emergency stops seen so far (a list).
 	Stops func() (any, error)

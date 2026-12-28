@@ -147,7 +147,8 @@ pub struct RobotToolsOptions {
     pub approvers: Option<Value>,
     /// How many of them must approve (default 1).
     pub threshold: Option<i64>,
-    /// How long to wait for a person, in seconds (default 60).
+    /// How long to wait for a person, in seconds (default 60, at most 300:
+    /// how long the robot's signed call holds).
     pub approval_timeout_seconds: Option<f64>,
     /// The emergency stops seen so far.
     pub stops: Option<Read<Value>>,

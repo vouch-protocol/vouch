@@ -2,8 +2,9 @@
 //! checked again must be the call that was signed, an approval that comes
 //! after its wait is refused, a trusted key may be a JWK given as text, the
 //! function declarations are the ones Python gives, a motor command for a
-//! did:key robot whose DID does not decode is a bad order, and limits with
-//! shift windows need the local time's offset from UTC.
+//! did:key robot whose DID does not decode is a bad order, limits with
+//! shift windows need the local time's offset from UTC, and a person's wait
+//! ends while the robot's signed call still holds.
 #![cfg(feature = "std")]
 
 use serde_json::{json, Value};
@@ -308,4 +309,27 @@ fn shift_windows_need_the_offset_from_utc() {
     assert!(err.contains("give utcOffsetMinutes"), "{err}");
     motor["utcOffsetMinutes"] = json!(-300);
     assert!(rules_json(&motor).is_ok());
+}
+
+#[test]
+fn the_wait_for_a_person_ends_while_the_signed_call_holds() {
+    let v = vector();
+    let person = &v["parties"]["person"]["did"];
+    let start = |seconds: f64| {
+        rules_json(&json!({
+            "fn": "start",
+            "robot": {"did": v["parties"]["robot"]["did"]},
+            "grant": v["grants"]["main"],
+            "trust": trust(&v),
+            "tools": v["tools"],
+            "where": true,
+            "approve": true,
+            "approvers": {person.as_str().unwrap(): operator_jwk(&v)},
+            "approvalTimeoutSeconds": seconds,
+        }))
+    };
+    assert!(start(300.0).is_ok());
+    let err = start(301.0).unwrap_err().to_string();
+    assert!(err.contains("at most 300 seconds"), "{err}");
+    assert!(start(0.0).unwrap_err().to_string().contains("positive"));
 }

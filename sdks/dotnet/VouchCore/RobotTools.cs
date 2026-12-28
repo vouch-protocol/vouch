@@ -132,7 +132,7 @@ public sealed class RobotToolsOptions
     /// <summary>How many of them must approve (0 means 1).</summary>
     public int Threshold { get; init; }
 
-    /// <summary>How long to wait for a person (zero means 60 seconds).</summary>
+    /// <summary>How long to wait for a person (zero means 60 seconds; at most 300 seconds, how long the robot's signed call holds).</summary>
     public TimeSpan ApprovalTimeout { get; init; }
 
     /// <summary>The emergency stops seen so far (a JSON list).</summary>

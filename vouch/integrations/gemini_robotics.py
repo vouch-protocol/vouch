@@ -954,6 +954,11 @@ class RobotTools:
         self._threshold = threshold
         if not _finite(approval_timeout_seconds) or approval_timeout_seconds <= 0:
             raise ValueError("approval_timeout_seconds must be a positive number of seconds")
+        if approval_timeout_seconds > ORDER_SECONDS:
+            raise ValueError(
+                f"approval_timeout_seconds must be at most {ORDER_SECONDS} seconds, "
+                "how long the robot's signed call holds"
+            )
         self._timeout = float(approval_timeout_seconds)
         _check_stop_options(stops, stop_authorities, fleet)
         self._stops = stops
@@ -1780,7 +1785,8 @@ def guard_robot_tools(
               (``resolve(tool_name, args)`` returns ``{"point": [x, y, z]}``,
               plus ``forceN`` or ``speedMps`` when it knows them);
             - ``approve``, ``approvers``, ``threshold``, ``approval_timeout_seconds``
-              (seconds, default 60): a person's approval;
+              (seconds, default 60, at most 300: how long the robot's signed
+              call holds): a person's approval;
             - ``stops`` with ``stop_authorities`` and ``fleet``: emergency stops;
             - ``status_lists``: fetches a status list by its URL, for grants
               that can be revoked;
