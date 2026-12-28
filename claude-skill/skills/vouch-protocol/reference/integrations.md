@@ -942,7 +942,11 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 - reputation and authorship attribution (`reputation`, `attribute`),
 - offline and disconnected-edge decisions (`evaluate_freshness`, `verify_disconnected_edge`).
 
-The server exposes 24 tools in all, including `check_action_aat` and four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`).
+The server exposes 27 tools in all, including `check_action_aat`, four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`) and three `pacing_*` checks:
+
+- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo.
+- `pacing_verify_threshold`: an opened safety threshold is one the operator committed to in a signed record.
+- `pacing_verify_oversight`: enough hours of human review stand behind a step's machine work.
 
 Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks the policy's `rules` first, using the rule for the server's own DID. So that DID needs an entry in your policy (or `signing.allowAnyAction`).
 

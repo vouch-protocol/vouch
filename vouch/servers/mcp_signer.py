@@ -3743,6 +3743,206 @@ def robot_verify_credential(
     return f"VALID: the {label} was signed by its issuer {issuer} and is in date."
 
 
+# Pacing tools: the verify-side surface of the vouch.profiles.pacing rules.
+
+
+@mcp.tool()
+def pacing_check_advancement(
+    credential_json: JsonText,
+    operator_public_key: JsonText,
+    log_root: str,
+    registration_digest: str,
+    expected_increment: Optional[float] = None,
+) -> str:
+    """Check that a step up in capability waited as long as it had to.
+
+    A step up in capability must wait a set time, proven by a chain of hashes
+    anyone can redo. This checks the operator's signed advancement record and
+    the wait proof: the signature, that the increment matches the recorded
+    measurements, that the wait is long enough for it, that the chain started
+    from this log root and registration, and that the chain redoes correctly.
+    Redoing the chain takes time that grows with the length of the wait.
+
+    Args:
+        credential_json: The signed advancement record as JSON.
+        operator_public_key: The operator's Ed25519 public key as a JWK JSON
+            string or a Multikey.
+        log_root: The shared log root the wait had to start from.
+        registration_digest: The digest of this step's own registration.
+        expected_increment: The capability increment you measured or trust.
+            When given, the record must declare the same one.
+
+    Returns:
+        'ALLOW' when the record passes, or 'DENY' with the reasons.
+
+    Trust model: this tool trusts the key the caller supplies. ALLOW means the
+    holder of that key signed the record and the wait proof holds. The
+    measurements are the operator's own, so pass `expected_increment` from an
+    evaluation you trust, and take the key, `log_root` and
+    `registration_digest` from your own sources, never from the record. The
+    record's dates are not checked.
+    """
+    from vouch.profiles.pacing.fuse import check_advancement
+
+    try:
+        credential = _load_json(credential_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: credential_json is not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "DENY: the advancement record must be a JSON object."
+
+    try:
+        signed, refusal = _held_to_the_pin(credential, operator_public_key)
+        if refusal is not None:
+            return f"DENY: {refusal}"
+        reasons = check_advancement(
+            signed,
+            operator_public_key,
+            log_root=log_root,
+            registration_digest=registration_digest,
+            expected_increment=expected_increment,
+        )
+    except Exception as e:
+        return f"Error checking advancement: {e}"
+    if reasons:
+        return "DENY: " + "; ".join(reasons)
+    stopped = _stopped_here(credential)
+    if stopped is not None:
+        return f"DENY: {stopped[1]}"
+    return (
+        "ALLOW: the advancement record is signed with the key you supplied and its wait "
+        "proof holds."
+    )
+
+
+@mcp.tool()
+def pacing_verify_threshold(
+    reveal_json: JsonText, policy_json: JsonText, operator_public_key: JsonText
+) -> str:
+    """Check an opened safety threshold against the operator's signed commitment.
+
+    An operator commits to its safety thresholds before any testing and can
+    later open one while the rest stay hidden. This checks that the opened
+    threshold really is one of the committed set.
+
+    Args:
+        reveal_json: The opened threshold, with its blinding value and
+            inclusion proof, as JSON.
+        policy_json: The operator's signed policy commitment as JSON.
+        operator_public_key: The operator's Ed25519 public key as a JWK JSON
+            string or a Multikey.
+
+    Returns:
+        'VALID' with the threshold's name, comparison, value and consequence,
+        or 'INVALID' with the reasons.
+
+    Trust model: this tool trusts the key the caller supplies. VALID means the
+    holder of that key committed to a set that holds this threshold. It does
+    not show when the commitment was made, or that it is the one in force now.
+    Take the key from your own configuration, never from the policy. The
+    record's dates are not checked.
+    """
+    from vouch.profiles.pacing.redline import verify_open
+
+    try:
+        reveal = _load_json(reveal_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: reveal_json is not valid JSON ({e})"
+    try:
+        policy = _load_json(policy_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: policy_json is not valid JSON ({e})"
+    if not isinstance(reveal, dict) or not isinstance(policy, dict):
+        return "INVALID: the opened threshold and the policy must each be a JSON object."
+
+    try:
+        signed, refusal = _held_to_the_pin(policy, operator_public_key)
+        if refusal is not None:
+            return f"INVALID: {refusal}."
+        reasons = verify_open(reveal, signed, operator_public_key)
+    except Exception as e:
+        return f"Error checking threshold: {e}"
+    if reasons:
+        return "INVALID: " + "; ".join(reasons)
+    stopped = _stopped_here(policy)
+    if stopped is not None:
+        return f"INVALID: {stopped[1]}."
+    threshold = reveal["threshold"]
+    shown = ", ".join(
+        f"{field} {json.dumps(threshold.get(field))}"
+        for field in ("name", "comparison", "value", "consequence")
+    )
+    return f"VALID: the opened threshold is in the signed commitment: {shown}."
+
+
+@mcp.tool()
+def pacing_verify_oversight(
+    authorization_json: JsonText,
+    operator_public_key: JsonText,
+    expected_ratio: Optional[float] = None,
+) -> str:
+    """Re-check a signed oversight authorization for one step.
+
+    A step is allowed only when enough hours of human review stand behind its
+    machine work. This checks the operator's signature and that the recorded
+    review measure meets the required ratio of the compute measure.
+
+    Args:
+        authorization_json: The signed oversight authorization as JSON.
+        operator_public_key: The operator's Ed25519 public key as a JWK JSON
+            string or a Multikey.
+        expected_ratio: The ratio you require. When given, the authorization
+            must state the same one.
+
+    Returns:
+        'VALID' with the oversight measure, compute measure and required ratio,
+        or 'INVALID' with the reasons.
+
+    Trust model: this tool trusts the key the caller supplies. VALID means the
+    holder of that key stated these figures and they add up. It does not
+    re-check the review receipts behind them. The operator writes the ratio, so
+    pass `expected_ratio` from your own configuration, and take the key from
+    there too. The record's dates are not checked.
+    """
+    from vouch.profiles.pacing._common import finite_non_negative, subject_of
+    from vouch.profiles.pacing.oversight import verify_authorization
+
+    try:
+        authorization = _load_json(authorization_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: authorization_json is not valid JSON ({e})"
+    if not isinstance(authorization, dict):
+        return "INVALID: the authorization must be a JSON object."
+    if expected_ratio is not None and finite_non_negative(expected_ratio) is None:
+        return "INVALID: expected_ratio must be a finite number, zero or more."
+
+    try:
+        signed, refusal = _held_to_the_pin(authorization, operator_public_key)
+        if refusal is not None:
+            return f"INVALID: {refusal}."
+        reasons = verify_authorization(signed, operator_public_key, expected_ratio=expected_ratio)
+        if reasons:
+            return "INVALID: " + "; ".join(reasons)
+        subject = subject_of(authorization)
+        figures = [
+            subject.get(name) for name in ("oversightMeasure", "computeMeasure", "requiredRatio")
+        ]
+    except Exception as e:
+        return f"Error checking oversight: {e}"
+    # NaN compares false with everything, so a figure that is not a plain
+    # number would pass the ratio check above.
+    if any(finite_non_negative(figure) is None for figure in figures):
+        return "INVALID: the measures and the ratio must be finite numbers, zero or more."
+    stopped = _stopped_here(authorization)
+    if stopped is not None:
+        return f"INVALID: {stopped[1]}."
+    oversight, compute, ratio = figures
+    return (
+        f"VALID: oversight measure {oversight} meets the required ratio {ratio} for "
+        f"compute measure {compute}."
+    )
+
+
 #: What the server logs when its HTTP transport listens beyond this machine.
 HTTP_EXPOSED_WARNING = (
     "vouch-mcp-signer is serving HTTP on {host}:{port}, which is not a loopback address. "
