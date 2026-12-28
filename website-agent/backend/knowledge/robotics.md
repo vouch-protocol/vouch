@@ -1902,7 +1902,9 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   function turns the points into meters first. The pixels are never checked.
 - **Hand-off tools.** A tool that passes a plain instruction to the robot's own
   controller gets a signed order. The controller checks each motor command with
-  `check_motor_command`, so a stop or a revocation halts that order too.
+  `check_motor_command`, so a stop or a revocation halts that order too. For a
+  robot with a did:web identity, give the controller the robot's public key
+  with `robot_key=` (`robotKey` in TypeScript).
 - **Robot to robot.** `robot_peer_message` signs a message, and the receiver
   reads it with `read_peer_message`. An old or repeated message is dropped.
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
