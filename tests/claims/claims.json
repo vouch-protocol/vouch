@@ -2871,6 +2871,19 @@
       ]
     },
     {
+      "id": "cl-named-vault-never-passed-over",
+      "source": "CHANGELOG.md",
+      "text": "A vault you name that says no stops the save; it is never passed over.",
+      "tests": [
+        "core/vouch-core/tests/os_vault.rs::a_vault_that_is_asked_for_by_name_and_refuses_is_not_passed_over",
+        "tests/test_os_vault.py::test_a_vault_named_that_refuses_is_not_passed_over"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-verifier-also-refuses-two-different-names-in-one",
       "source": "CHANGELOG.md",
       "text": "A verifier also refuses two different names in one chain that have the same Ed25519 key.",

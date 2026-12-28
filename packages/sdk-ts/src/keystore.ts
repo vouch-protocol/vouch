@@ -301,12 +301,12 @@ export class VaultError extends IdentityError {}
  * ```ts
  * import { EncryptedFileKeyStore, NoVaultError } from '@vouch-protocol-official/sdk';
  *
- * const store = new EncryptedFileKeyStore();
+ * const store = new EncryptedFileKeyStore({ vault: null }); // a computer with no vault
  * try {
- *   await store.save(identity);
+ *   await store.save({ did: 'did:web:agent.example', privateKeyJwk: '{}', publicKeyJwk: '{}' });
  * } catch (e) {
- *   // No vault here: lock it with a password instead.
- *   if (e instanceof NoVaultError) await new EncryptedFileKeyStore({ password }).save(identity);
+ *   // Pass a password to lock it with, or plain: true for no lock at all.
+ *   console.log(e instanceof NoVaultError); // true
  * }
  * ```
  */
@@ -331,10 +331,17 @@ const VAULT_TIMEOUT_MS = 150_000;
  *
  * @example
  * ```ts
- * import { EncryptedFileKeyStore, sidecarVault } from '@vouch-protocol-official/sdk';
+ * import { sidecarVault } from '@vouch-protocol-official/sdk';
  *
- * const store = new EncryptedFileKeyStore({ vault: sidecarVault('/usr/local/bin/vouch-sidecar') });
- * console.log(await store.save(identity)); // ~/.vouch/keys (locked by the macOS Keychain)
+ * const vault = sidecarVault('/usr/local/bin/vouch-sidecar');
+ * try {
+ *   const lock = vault.put('did:web:agent.example');
+ *   console.log(lock.words); // the macOS Keychain
+ *   vault.forget(lock.params); // no file uses this lock
+ * } catch (e) {
+ *   // No sidecar there, or no vault on this computer: the message says which.
+ *   console.log((e as Error).message);
+ * }
  * ```
  */
 export function sidecarVault(binary: string): Vault {
