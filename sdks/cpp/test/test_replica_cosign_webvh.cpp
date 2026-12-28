@@ -42,12 +42,6 @@ static Json load(const std::string& name) {
 
 static std::string same(const Json& value) { return vouch::canonicalize(value.dump()); }
 
-// The words after the kind of error the core puts first ("json error: ...").
-static std::string words(const std::string& message) {
-  const size_t at = message.find(": ");
-  return at == std::string::npos ? message : message.substr(at + 2);
-}
-
 // A raw call into the core, so the vector's requests go in as they are.
 static Json raw(char* (*fn)(const char*, char**), const Json& request) {
   char* err = nullptr;
@@ -63,8 +57,8 @@ static void replica_vector() {
       const Json& expect = c.at("expect");
       if (const Json* error = expect.find("error")) {
         const std::string got = refusal([&] { raw(vouch_identity_rules, c.at("request")); });
-        CHECK(words(got) == error->as_text());
-        if (words(got) != error->as_text()) std::printf("  %s: %s\n", c.at("name").as_text().c_str(), got.c_str());
+        CHECK(got == error->as_text());
+        if (got != error->as_text()) std::printf("  %s: %s\n", c.at("name").as_text().c_str(), got.c_str());
       } else {
         Json credential = raw(vouch_identity_rules, c.at("request")).at("credential");
         CHECK(credential.at("id").as_text().rfind("urn:uuid:", 0) == 0);
@@ -153,7 +147,7 @@ static void cosign_vector() {
     for (const Json& c : v.at(group).as_list()) {
       const Json& expect = c.at("expect");
       if (const Json* error = expect.find("error")) {
-        CHECK(words(refusal([&] { raw(vouch_authority_state_rules, c.at("request")); })) == error->as_text());
+        CHECK(refusal([&] { raw(vouch_authority_state_rules, c.at("request")); }) == error->as_text());
       } else {
         CHECK(same(raw(vouch_authority_state_rules, c.at("request"))) == same(expect));
       }

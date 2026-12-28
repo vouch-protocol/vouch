@@ -332,7 +332,9 @@ digests, the receipt whose whole canonical JSON has that digest). The
 ledger remembers the digest, so a matching receipt that arrives after
 the resolution is excluded too, whatever order the two came in. It
 returns False when the ledger holds no matching receipt yet. One that
-names only an id excludes by id.</p>
+names only an id excludes by id. One that names the receipt's claim
+also excludes a copy signed again under a new id or date, even when the
+ledger never sees the disputed receipt itself.</p>
 </div>
 
 

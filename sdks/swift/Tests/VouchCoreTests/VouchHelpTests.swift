@@ -94,6 +94,7 @@ final class VouchHelpTests: XCTestCase {
     }
 
     func testErrorWithoutHelpHasNilHelp() {
-        XCTAssertNil(CoreError.Core(message: "something nobody planned for").help)
+        XCTAssertEqual(CoreError.Core(message: "something nobody planned for").help,
+                       Vouch.help(forReason: "the call was refused"))
     }
 }

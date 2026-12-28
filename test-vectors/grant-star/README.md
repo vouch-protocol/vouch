@@ -13,8 +13,7 @@ PYTHONPATH=. python test-vectors/grant-star/generate.py --check  # is it up to d
 
 Each case is one `delegate` call with `resource`, in every language's own
 `delegate`. `{"error": text}`: it fails with these words and makes no grant.
-The .NET, Java, Swift and C++ SDKs pass on the core's error, which puts
-`json error: ` before them. `{"granted": true}`: it makes the grant.
+`{"granted": true}`: it makes the grant.
 
 A resource that is a tool's arguments (a JSON object) keeps a `*` in a value
 as it is.

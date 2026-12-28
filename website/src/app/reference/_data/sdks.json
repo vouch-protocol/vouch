@@ -3076,7 +3076,7 @@
             },
             {
               "signature": "public string? Help",
-              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "summary": "What to do next, in one or two plain sentences. A message with no help of its own gets a general line. Fixed text from the core's table. It never repeats what the caller sent.",
               "newIn": "4.5.0"
             },
             {
@@ -12879,7 +12879,7 @@
             },
             {
               "signature": "public var help: String?",
-              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged.",
+              "summary": "What to do next, in one or two plain sentences: a general line when the message has no help of its own. Fixed text from the core's table. The error and its message are unchanged.",
               "newIn": "4.5.0"
             },
             {

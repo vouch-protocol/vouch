@@ -98,11 +98,11 @@ int main() {
   try {
     throw vouch::VouchError("something nobody planned for");
   } catch (const vouch::VouchError& e) {
-    check(!e.has_help() && e.help().empty(), "unknown error has no help");
+    check(e.has_help() && e.help() == vouch::help_for("the call was refused"), "unknown error gets the general line");
+    check(!e.has_code(), "and no code");
   }
 
-  // A real refusal from the core starts with its error kind ("json error: "),
-  // and still has the code of the words after it.
+  // A real refusal from the core is its words alone, and has its code.
   {
     char* err = nullptr;
     auto key = [&err]() { return vouch::detail::take(vouch_generate_ed25519(&err), err); };
@@ -122,7 +122,7 @@ int main() {
                               "\",\"parentCredential\":" + grant + "}");
     } catch (const vouch::VouchError& e) {
       refused = true;
-      check(std::string(e.what()).rfind("json error: Delegation refused:", 0) == 0, "the core's refusal keeps its kind");
+      check(std::string(e.what()).rfind("Delegation refused:", 0) == 0, "the core's refusal is its words alone");
       check(e.code() == "subject_issuer_mismatch", "a real core refusal has its code");
     }
     check(refused, "signing under a grant for someone else is refused");

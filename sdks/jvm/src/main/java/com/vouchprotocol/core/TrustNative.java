@@ -57,12 +57,10 @@ final class TrustNative {
     static String trust(String r) { return take(e -> LIB.vouch_evaluate_trust(r, e)); }
     static String decision(String r) { return take(e -> LIB.vouch_verify_decision(r, e)); }
 
-    /** A core refusal without its "json error: " or "crypto error: " prefix. */
+    /** A core refusal without its "crypto error: " prefix. */
     static String words(String message) {
-        for (String prefix : new String[] {"json error: ", "crypto error: "}) {
-            if (message.startsWith(prefix)) return message.substring(prefix.length());
-        }
-        return message;
+        String prefix = "crypto error: ";
+        return message.startsWith(prefix) ? message.substring(prefix.length()) : message;
     }
 
     /** Ask one rule of the core. A refusal throws what {@code refused} makes of its words. */

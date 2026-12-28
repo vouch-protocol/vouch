@@ -157,7 +157,7 @@ func ValidateSafetySummary(summary map[string]any) error {
 	}
 	if res["ok"] != true {
 		reason, _ := res["reason"].(string)
-		return &SafetyError{strings.TrimPrefix(reason, "json error: ")}
+		return &SafetyError{reason}
 	}
 	return nil
 }
