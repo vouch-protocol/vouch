@@ -91,7 +91,8 @@ Each of these returns an error in the microcontroller build, so nothing fails si
 - Fresh randomness: a new key, a random credential id, or a hedged post-quantum signature. Pass in a seed (`Ed25519KeyPair::from_seed`), a host nonce, or a `stateKey` instead.
 - The system clock (`LogClock::System`). Pass the time in.
 - Reading gzip. So bitstring status lists can't be read, and a check that needs one fails closed (refuses). Writing a status list works, with the same bytes as the default build.
-- Transcendental math: exponential trust decay, two-body orbit propagation and the narrow-beam check.
 - Threshold signing (FROST) and identity recovery (Shamir shares).
 
 One small difference: JSON text the microcontroller build hands back lists object members in sorted order. The default build keeps the order they were written in. Canonical bytes and signatures are the same.
+
+From the next release, the maths behind fading trust, a node's standing, orbit positions and the narrow-beam check works on a microcontroller too, and gives the same answer on every platform. Before that, trust decay, orbit propagation and the narrow-beam check return an error on a microcontroller.

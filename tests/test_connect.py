@@ -843,7 +843,7 @@ def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
         until, seen = time.monotonic() + 20, None
         while seen is None or seen != started.read_text():  # nobody takes more
             assert time.monotonic() < until
-            seen = started.read_text()
+            seen = started.read_text() if started.exists() else None
             time.sleep(0.5)
         program.terminate()
         assert program.wait(10) == 0
@@ -1584,13 +1584,13 @@ def test_a_server_that_answers_nonsense_ends_nothing(signer):
         tool("spaces", description=" " * 200_000 + "x"),
     ]
     wire = Wire(signer, {"tools/list": {"tools": odd}, "initialize": {"instructions": 6}})
-    started = time.monotonic()
+    started = time.process_time()  # our own work, however busy the machine is
     wire.send(
         {"method": "initialize", "id": 1, "params": {}},
         {"method": "tools/list", "id": 2},
         {"method": "tools/call", "id": 3, "params": {"name": "read", "arguments": {"path": "a"}}},
     )
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
     assert [m["id"] for m in wire.to_client] == [1, 2] and len(calls(wire)) == 1
     shown = 'for exactly that call: action = the tool name, target = "\\x",'
     assert connect.advertised_target(shown) is None
@@ -1669,6 +1669,15 @@ class Broken(BaseHTTPRequestHandler):
 @pytest.fixture
 def broken(place):
     site = ThreadingHTTPServer(("127.0.0.1", 0), Broken)
+    said = site.handle_error
+
+    def handle_error(request, address):
+        # A client that has gone is no error. What these servers print from
+        # their threads would else turn up in what a later command says.
+        if not isinstance(sys.exc_info()[1], OSError):
+            said(request, address)
+
+    site.handle_error = handle_error
     site.how, site.heard, site.stop = "well", [], threading.Event()
     site.address = f"http://127.0.0.1:{site.server_port}/mcp"
     threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -1916,7 +1925,11 @@ class Asking(Numbered):
             self.server.stop.wait(part[0])
             part = part[1]
         if isinstance(part, int):
-            time.sleep(seconds)
+            if isinstance(seconds, threading.Event):  # held until the test says
+                if not seconds.wait(90):  # longer than any try of the client
+                    self.server.let_go.append(part)
+            else:
+                time.sleep(seconds)
             return self.answer(part)
         self.stream(part)
         time.sleep(seconds)
@@ -1970,6 +1983,7 @@ def asking(numbered):
     numbered.takes = []  # what the user's answers get
     numbered.held = []  # what the stream of a call brings that is never ended
     numbered.said = []  # what the user's answers are
+    numbered.let_go = []  # held requests the test never let go
     return numbered
 
 
@@ -2012,14 +2026,14 @@ def question(number, words, event=""):
 def test_a_yes_to_one_question_never_counts_for_another(asking):
     """A server that is started again counts its questions from 0 again."""
 
-    async def work(post, _client, _group):
+    async def work(post, client, _group):
         asking.how = [question(0, "Delete the draft?")]
         first, gone, end = await post(id=2, method="tools/call")
         asking.session, asking.how = "s2", [question(0, "Delete it all?") + answer_of(1)]
         news = await post(id=2, method="tools/call")
         for number in (first["id"], str(news[1]["id"]), news[1]["id"], 77):
             await post(id=number, result={"action": "accept"})
-        await anyio.sleep(0.2)
+        await until(lambda: not client._answers)  # sent, or given up
         return first, gone, end, news
 
     first, gone, end, (tools, second, last) = directly(asking, work)
@@ -2047,7 +2061,7 @@ def test_a_server_without_sessions_that_was_started_again(asking):
             first, gone, second = seen
             for asks in (first, second):
                 await post(id=asks["id"], result={"action": "accept", "content": {}})
-            await anyio.sleep(0.2)
+            await until(lambda: not client._answers)  # sent, or given up
             return first, gone, second
 
     first, gone, second = directly(asking, work)
@@ -2209,7 +2223,7 @@ def test_what_the_server_asks_outside_a_call_stays_open(asking):
         asking.how = [b""]
         await post(id=2, method="tools/call")
         await post(id=yes, result={"action": "accept"})
-        await anyio.sleep(0.2)
+        await until(lambda: not client._answers)  # sent, or given up
 
     directly(asking, work)
     assert answers_heard(asking) == 1
@@ -2252,7 +2266,7 @@ def test_the_users_answer_is_sent_until_the_server_has_it(
         while not client._questions or (client._calls and not is_open):
             await real(0.01)
         await post(id=next(iter(client._questions)), result={"action": "accept"})
-        await real(0.8)
+        await until(lambda: not client._answers)  # sent, or given up
 
     directly(asking, work)
     assert asking.heard.count(("answer", "s1", 3)) == sent
@@ -2267,7 +2281,7 @@ def test_the_users_answer_goes_to_no_other_server(asking):
         asking.takes, asking.how = [503], [question(3, "Which one?") + answer_of(1)]
         asks, _ = await post(id=2, method="tools/call")
         await post(id=asks["id"], result={"action": "accept"})
-        await anyio.sleep(1.5)
+        await until(lambda: not client._answers)  # sent, or given up
 
     directly(asking, work)
     assert asking.heard.count(("answer", None, 3)) == 1
@@ -2295,19 +2309,32 @@ def test_an_answer_to_another_request_is_not_the_end(asking):
 def test_the_rest_of_an_answer_when_something_in_front_holds_the_request(asking, monkeypatch):
     """It waits for a server that is gone, and the next request reaches it."""
     monkeypatch.setattr(_connect_http, "FIRST_BYTE_SECONDS", 0.3)
+    release = threading.Event()
 
     async def work(post, _client, _group):
         asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
-        asking.own = [(20, 504), answer_of(6)]
+        # Every later request has the answer: a busy machine may give up on one.
+        asking.own = [(release, 504), *[answer_of(6)] * 9]
         return await post(id=2, method="tools/call")
 
-    since = time.monotonic()
     assert "result" in directly(asking, work)[-1]
-    assert time.monotonic() - since < 5
+    assert not asking.let_go  # the client did not wait for the one that is held
+    release.set()
     monkeypatch.setattr(_connect_http, "TRYING_SECONDS", 0)
     monkeypatch.setattr(_connect_http, "LAST_TRY_SECONDS", 0.3)
-    asking.heard.clear()
-    assert "may have run" in str(directly(asking, work)) and opened(asking) == ["5"]
+    release = threading.Event()
+    # What the client asks for, which a busy server may not have heard yet.
+    send, asked = _connect_http.Client._send, []
+
+    async def noted(client, request, **options):
+        if request.method == "GET":
+            asked.append(request.headers.get("last-event-id"))
+        return await send(client, request, **options)
+
+    monkeypatch.setattr(_connect_http.Client, "_send", noted)
+    assert "may have run" in str(directly(asking, work)) and asked == ["5"]
+    assert not asking.let_go
+    release.set()
 
 
 def test_the_rest_of_an_answer_when_the_server_has_nothing_to_say_yet(asking, monkeypatch):

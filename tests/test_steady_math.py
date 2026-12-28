@@ -317,3 +317,57 @@ def test_orbit_has_the_same_bits_on_every_run():
     r0, v0 = [7000e3, 0.0, 0.0], [0.0, 7546.05, 0.0]
     first = orbital.propagate_two_body(r0, v0, 1e6)
     assert orbital.propagate_two_body(r0, v0, 1e6) == first
+
+
+def test_answers_ignore_the_callers_decimal_context():
+    # A program may set decimal's precision to anything; the answers must
+    # not move with it.
+    import decimal
+
+    calls = [
+        lambda: sm.sin(1.0),
+        lambda: sm.cos(1e22),
+        lambda: sm.acos(0.3),
+        lambda: sm.acos(-0.9),
+        lambda: sm.sinh(0.5),
+        lambda: sm.cosh(3.0),
+        lambda: sm.sin_f32(1000.0),
+        lambda: sm.pow_f32(10.0, -2.25),
+        lambda: sm.exp(0.1),
+        lambda: sm.log(7.0),
+        lambda: sm.pow(7.25, -3.5),
+    ]
+    before = [bits(f()) for f in calls]
+    with decimal.localcontext() as ctx:
+        for prec in (3, 6, 28, 200):
+            ctx.prec = prec
+            assert [bits(f()) for f in calls] == before, prec
+
+
+def _even_square(m: int) -> float:
+    """m * m rounded to a double, ties to even, by hand."""
+    half, last = divmod(m * m, 2)
+    if last and half % 2:
+        half += 1
+    return float(half * 2)
+
+
+def test_powers_exactly_halfway_go_to_even():
+    # Odd 27-bit squares from 2^53 up are exactly halfway between two
+    # doubles; the system's pow and the Rust core give the even one.
+    assert sm.pow(94906267.0, 2.0) == _even_square(94906267)
+    assert sm.pow(-94906267.0, 2.0) == _even_square(94906267)
+    assert sm.pow(262143.0**2, 1.5) == float(262143**3)
+    assert sm.pow(3.0 * 2.0**-215, 5.0) == 122 * 2.0**-1074
+    assert sm.pow_f32(4097.0, 2.0) == 16785408.0
+    rng = random.Random(23)
+    for _ in range(2000):
+        m = rng.randrange(94906267, 2**27) | 1
+        assert sm.pow(float(m), 2.0) == _even_square(m), m
+        assert sm.pow(m / 1024.0, 2.0) == _even_square(m) / 2**20, m
+    assert sm.pow(0.25, -1.5) == 8.0
+    assert sm.pow(81.0, 0.25) == 3.0
+    assert sm.pow(1.0 / 81.0, 0.75) == 1.0 / 27.0
+    assert sm.pow(0.5, 1e300) == 0.0
+    with pytest.raises(OverflowError):
+        sm.pow(4.0, 1e300)

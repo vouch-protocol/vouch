@@ -10,7 +10,9 @@
 //! second holds what the first could not. The pair is rounded to one double
 //! only at the end. Checked against Python's `decimal` at 80 digits on
 //! 239,882 cases, every answer was the nearest double to the true value. A
-//! value that is a double, such as 4 to the power 1.5, comes out exactly (8).
+//! value that is a double, such as 4 to the power 1.5, comes out exactly (8),
+//! and a power exactly halfway between two doubles (94906267 squared) goes
+//! to the even one, as C's `pow` does.
 //! `sin`, `cos`, `acos`, `sinh`, `cosh` and the `f32` versions the sound mark
 //! uses were checked the same way on 1,920,000 cases, with every size of
 //! angle a double can hold, and every answer was the nearest one too.
@@ -252,9 +254,131 @@ fn ln_pair(x: f64) -> Pair {
     add(mul_f(LN2, f64::from(e)), ln_m)
 }
 
+/// `x` (above zero and finite) as an odd whole number times 2 to a power.
+fn odd_and_power(x: f64) -> (u64, i32) {
+    let bits = x.to_bits();
+    let field = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (m, e) = if field == 0 {
+        (fraction, -1074)
+    } else {
+        (fraction | (1u64 << 52), field - 1075)
+    };
+    let zeros = m.trailing_zeros();
+    (m >> zeros, e + zeros as i32)
+}
+
+/// The whole square root of `n` (below 2^53), when `n` is a perfect square.
+fn exact_sqrt(n: u64) -> Option<u64> {
+    let r = crate::float::sqrt(n as f64) as u64;
+    (r.saturating_sub(1)..=r + 1).find(|&c| c.checked_mul(c) == Some(n))
+}
+
+/// `x` to the power `y` as an odd whole number times 2 to a power, when the
+/// answer is exactly that and the whole number is below 2^64. `x` above
+/// zero and finite, `y` finite and not 0.
+///
+/// A power can land exactly halfway between two doubles (94906267 squared
+/// is one), and then only the exact value says which way to round: ties go
+/// to the even one. Every such answer is caught here. With `x = m 2^e` (`m`
+/// odd) and `y = n / 2^k` (`n` odd), `x^y` is a whole number times a power
+/// of two only when `m` is a perfect `2^k`-th power, `r^(2^k)`, and then it
+/// is `r^n 2^(e y)`. A negative `y` is exact only for `m = 1`.
+fn exact_pow(x: f64, y: f64) -> Option<(u64, i32)> {
+    let (m, e) = odd_and_power(x);
+    // y = n * 2^p, n odd.
+    let (ny, py) = odd_and_power(y.abs());
+    if y < 0.0 && m != 1 {
+        return None;
+    }
+    // Take the 2^k-th root of m, k = -p, when y is not whole.
+    let mut r = m;
+    let mut shift_e = i64::from(e);
+    if py < 0 {
+        let k = -py;
+        if k > 6 && r != 1 {
+            return None; // 3^(2^6) is far above 2^53
+        }
+        for _ in 0..k.min(64) {
+            if r != 1 {
+                r = exact_sqrt(r)?;
+            }
+            if shift_e % 2 != 0 {
+                return None; // 2 to a power that is not whole
+            }
+            shift_e /= 2;
+        }
+    } else if py > 64 {
+        // y is a whole number of 2^65 or more: far outside a double's range
+        // for any x but 1.
+        return None;
+    }
+    // The power: r^(n * 2^max(p, 0)), and 2^(shift_e * n * 2^max(p, 0)).
+    let whole = if py > 0 {
+        u128::from(ny) << py
+    } else {
+        u128::from(ny)
+    };
+    let mut odd: u128 = 1;
+    if r != 1 {
+        if whole > 64 {
+            return None; // at least 3^65, above 2^64
+        }
+        for _ in 0..whole {
+            odd *= u128::from(r);
+            if odd >> 64 != 0 {
+                return None;
+            }
+        }
+    }
+    // Far outside a double's range the guesses in `pow` already decide.
+    let power = (shift_e as i128).checked_mul(whole as i128)?;
+    let power = if y < 0.0 { -power } else { power };
+    if !(-1300..=1300).contains(&power) {
+        return None;
+    }
+    Some((odd as u64, power as i32))
+}
+
+/// `m 2^e` rounded once to a float with `precision` bits whose smallest
+/// normal power is `min_power` (53 and -1022 for a double, 24 and -126 for
+/// an `f32`), ties to even, below the normal range on its own grid. The
+/// answer is `keep 2^power`, with `keep` that float's whole number.
+fn round_exact(m: u64, e: i32, precision: i32, min_power: i32) -> (u64, i32) {
+    let bits = 64 - m.leading_zeros() as i32;
+    let top = e + bits - 1;
+    // Fewer bits below the normal range.
+    let keep_bits = precision - (min_power - top).max(0);
+    let drop = bits - keep_bits;
+    if drop <= 0 {
+        return (m, e);
+    }
+    if drop > 65 {
+        return (0, e); // below half the smallest step
+    }
+    let wide = u128::from(m);
+    let mut keep = wide >> drop;
+    let rest = wide & ((1u128 << drop) - 1);
+    let half = 1u128 << (drop - 1);
+    if rest > half || (rest == half && keep & 1 == 1) {
+        keep += 1;
+    }
+    (keep as u64, e + drop)
+}
+
+/// The nearest double to `m 2^e`.
+fn exact_to_f64(m: u64, e: i32) -> f64 {
+    let (keep, power) = round_exact(m, e, 53, -1022);
+    // keep is below 2^54 and fits the grid, so only overflow can change it.
+    times_pow2(keep as f64, power)
+}
+
 /// `x` to the power `y`, for `x` above zero, finite and not 1, and `y` finite
 /// and not 0.
 fn pow_positive(x: f64, y: f64) -> f64 {
+    if let Some((m, e)) = exact_pow(x, y) {
+        return exact_to_f64(m, e);
+    }
     let l = ln_pair(x);
     let guess = l.hi * y;
     if guess > 710.0 {
@@ -847,6 +971,11 @@ pub(crate) fn pow_f32(x: f32, y: f32) -> f32 {
         // not a number.
         return pow(xd, yd) as f32;
     }
+    if let Some((m, e)) = exact_pow(xd, yd) {
+        let (keep, power) = round_exact(m, e, 24, -126);
+        // Exact as a double; an f32 overflows to infinity, as it should.
+        return times_pow2(keep as f64, power) as f32;
+    }
     let l = ln_pair(xd);
     let guess = l.hi * yd;
     // e^89 is above the largest f32; e^-104 is below half the smallest.
@@ -1172,6 +1301,47 @@ mod tests {
         assert_eq!(pow_f32(10.0, -2.4).to_bits(), 0x3b82_73a5);
         assert_eq!(pow_f32(10.0, -2.25).to_bits(), 0x3bb8_449c);
         assert_eq!(pow_f32(10.0, -2.1).to_bits(), 0x3c02_248c);
+    }
+
+    /// Powers that land exactly halfway between two doubles (or two `f32`s)
+    /// round to the even one, as C's `pow` and Python do.
+    #[test]
+    fn exact_halfway_powers_go_to_even() {
+        // 94906267^2 = 2^53 + 71132411... is odd with 54 bits: halfway.
+        assert_eq!(pow(94_906_267.0, 2.0).to_bits(), 0x4340_0000_07c8_4bec);
+        assert_eq!(pow(-94_906_267.0, 2.0).to_bits(), 0x4340_0000_07c8_4bec);
+        // (262143^2)^1.5 = 262143^3, also halfway.
+        assert_eq!(pow(68_718_952_449.0, 1.5).to_bits(), 0x434f_ffe8_0006_0000);
+        // 3^5 2^-1075 is halfway between two of the smallest steps.
+        assert_eq!(pow(3.0 * pow2(-215), 5.0), 122.0 * pow2(-1022) * pow2(-52));
+        assert_eq!(pow_f32(4097.0, 2.0), 16_785_408.0);
+        assert_eq!(pow_f32(-4097.0, 2.0), 16_785_408.0);
+        // Every odd 27-bit square from 2^53 up is halfway: a long run of them.
+        let mut rng = Lcg(23);
+        for _ in 0..5_000 {
+            let m = (rng.next() % (134_217_728 - 94_906_266) + 94_906_266) | 1;
+            let square = u128::from(m) * u128::from(m);
+            // Ties to even, by hand: drop the last bit, round to even.
+            let (half, last) = (square >> 1, square & 1);
+            let want = if last == 1 && half & 1 == 1 {
+                half + 1
+            } else {
+                half
+            };
+            let want = want as f64 * 2.0;
+            assert_eq!(pow(m as f64, 2.0), want, "{m}^2");
+            assert_eq!(
+                pow(m as f64 / 1024.0, 2.0),
+                want / 1_048_576.0,
+                "({m}/1024)^2"
+            );
+        }
+        // Exact powers that are doubles stay exact.
+        assert_eq!(pow(0.25, -1.5), 8.0);
+        assert_eq!(pow(81.0, 0.25), 3.0);
+        assert_eq!(pow(1.0 / 81.0, 0.75), 1.0 / 27.0);
+        assert_eq!(pow(4.0, 1e300), f64::INFINITY);
+        assert_eq!(pow(0.5, 1e300), 0.0);
     }
 
     /// 2,000 rounds of sin, cos, acos, sinh, cosh and the `f32` ones, folded
