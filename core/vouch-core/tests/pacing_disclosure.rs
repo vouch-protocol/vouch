@@ -1,6 +1,8 @@
 //! Plays `test-vectors/pacing/disclosure.json`, written from the Python
 //! reference.
 
+#![cfg(feature = "std")]
+
 use serde_json::{json, Value};
 use vouch_core::limits::rules_json;
 
