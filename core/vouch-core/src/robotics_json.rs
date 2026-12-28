@@ -4753,14 +4753,6 @@ pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
         "within_beam",
         &["beamwidthRad", "peerDirection", "pointing", "now"],
     )?;
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = p;
-        Err(CoreError::Json(
-            "within_beam needs the std feature of vouch-core (transcendental math)".into(),
-        ))
-    }
-    #[cfg(feature = "std")]
     Ok(b(dtn::within_beam(
         rv3(&p, "pointing")?,
         rv3(&p, "peerDirection")?,

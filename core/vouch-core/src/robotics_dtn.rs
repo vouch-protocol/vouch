@@ -473,16 +473,6 @@ pub fn verify_freshness_token(
     Ok(Some(subject))
 }
 
-/// The refusal a `no_std` build gives for a check that needs transcendental
-/// math (`acos`, `sin`, `cosh`): `core` has none, and an approximation
-/// could decide a boundary case differently from the `std` build.
-#[cfg(not(feature = "std"))]
-fn needs_std_math(what: &str) -> CoreError {
-    CoreError::Json(format!(
-        "{what} needs the std feature of vouch-core (transcendental math)"
-    ))
-}
-
 /// Continuously-decaying trust weight in [0, 1] (PAD-119). `form`: "exponential"
 /// (half-life) or "linear" (zero at 2*half_life).
 pub fn decay_weight(elapsed_epochs: i64, half_life_epochs: f64, form: &str) -> Result<f64> {
@@ -1111,27 +1101,32 @@ pub const PROOF_OF_LOCATION_TYPE: &str = "ProofOfLocationCredential";
 pub const BEAM_PRESENCE_TYPE: &str = "BeamPresenceAttestation";
 pub const CONDITIONAL_REVOCATION_TYPE: &str = "ConditionalRevocationCredential";
 
-#[cfg(feature = "std")]
+// The Stumpff functions use sin, cos, sinh and cosh worked out exactly
+// (`steady_math`), not the system's, so a propagated position has the same
+// bits on every machine and in every build, and a reachability check at its
+// edge says the same yes or no everywhere. Python works out the same values.
+
 fn stumpff_c(z: f64) -> f64 {
+    use crate::steady_math::{cos, cosh};
     if z > 1e-12 {
-        let sz = z.sqrt();
-        (1.0 - sz.cos()) / z
+        let sz = crate::float::sqrt(z);
+        (1.0 - cos(sz)) / z
     } else if z < -1e-12 {
-        let sz = (-z).sqrt();
-        (sz.cosh() - 1.0) / (-z)
+        let sz = crate::float::sqrt(-z);
+        (cosh(sz) - 1.0) / (-z)
     } else {
         0.5
     }
 }
 
-#[cfg(feature = "std")]
 fn stumpff_s(z: f64) -> f64 {
+    use crate::steady_math::{sin, sinh};
     if z > 1e-12 {
-        let sz = z.sqrt();
-        (sz - sz.sin()) / sz.powi(3)
+        let sz = crate::float::sqrt(z);
+        (sz - sin(sz)) / (sz * sz * sz)
     } else if z < -1e-12 {
-        let sz = (-z).sqrt();
-        (sz.sinh() - sz) / sz.powi(3)
+        let sz = crate::float::sqrt(-z);
+        (sinh(sz) - sz) / (sz * sz * sz)
     } else {
         1.0 / 6.0
     }
@@ -1146,23 +1141,10 @@ fn norm(a: [f64; 3]) -> f64 {
 
 /// Propagate a state vector forward by `dt` seconds under two-body gravity `mu`,
 /// using the universal-variable formulation. Returns (position, velocity).
+/// Every step is a plus, minus, times, divide, square root or one of the
+/// exact functions above, in a fixed order, so the answer has the same bits
+/// everywhere.
 pub fn propagate_two_body(
-    r0: [f64; 3],
-    v0: [f64; 3],
-    dt: f64,
-    mu: f64,
-) -> Result<([f64; 3], [f64; 3])> {
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = (r0, v0, dt, mu);
-        Err(needs_std_math("two-body propagation"))
-    }
-    #[cfg(feature = "std")]
-    propagate_two_body_std(r0, v0, dt, mu)
-}
-
-#[cfg(feature = "std")]
-fn propagate_two_body_std(
     r0: [f64; 3],
     v0: [f64; 3],
     dt: f64,
@@ -1179,7 +1161,7 @@ fn propagate_two_body_std(
     if r0mag == 0.0 {
         return Err(CoreError::Json("degenerate state: |r0| = 0".into()));
     }
-    let sqrt_mu = mu.sqrt();
+    let sqrt_mu = crate::float::sqrt(mu);
     let vr0 = dot(r0, v0) / r0mag;
     let alpha = 2.0 / r0mag - v0mag * v0mag / mu;
     let mut chi = sqrt_mu * alpha.abs() * dt;
@@ -1190,7 +1172,7 @@ fn propagate_two_body_std(
         let c = stumpff_c(z);
         let s = stumpff_s(z);
         let f = (r0mag * vr0 / sqrt_mu) * chi * chi * c
-            + (1.0 - alpha * r0mag) * chi.powi(3) * s
+            + (1.0 - alpha * r0mag) * (chi * chi * chi) * s
             + r0mag * chi
             - sqrt_mu * dt;
         let df = (r0mag * vr0 / sqrt_mu) * chi * (1.0 - alpha * chi * chi * s)
@@ -1216,7 +1198,7 @@ fn propagate_two_body_std(
     let c = stumpff_c(z);
     let s = stumpff_s(z);
     let fl = 1.0 - (chi * chi / r0mag) * c;
-    let gl = dt - (chi.powi(3) / sqrt_mu) * s;
+    let gl = dt - ((chi * chi * chi) / sqrt_mu) * s;
     let r = [
         fl * r0[0] + gl * v0[0],
         fl * r0[1] + gl * v0[1],
@@ -1226,7 +1208,7 @@ fn propagate_two_body_std(
     if rmag == 0.0 {
         return Err(CoreError::Json("degenerate propagated state".into()));
     }
-    let fdot = (sqrt_mu / (rmag * r0mag)) * (alpha * chi.powi(3) * s - chi);
+    let fdot = (sqrt_mu / (rmag * r0mag)) * (alpha * (chi * chi * chi) * s - chi);
     let gdot = 1.0 - (chi * chi / rmag) * c;
     let v = [
         fdot * r0[0] + gdot * v0[0],
@@ -1509,8 +1491,8 @@ pub fn build_proof_of_location(
 // ===========================================================================
 
 /// True if `peer_direction` lies within half the beamwidth of the `pointing` axis.
-/// Part of the `std` build only (it needs `acos`).
-#[cfg(feature = "std")]
+/// The angle comes from an exact `acos` (`steady_math`), so a peer right on
+/// the beam's edge gets the same answer on every machine and in every build.
 pub fn within_beam(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: f64) -> bool {
     if beamwidth_rad < 0.0 {
         return false;
@@ -1521,20 +1503,7 @@ pub fn within_beam(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: 
         return false;
     }
     let cos = (dot(pointing, peer_direction) / (na * nb)).clamp(-1.0, 1.0);
-    cos.acos() <= beamwidth_rad / 2.0
-}
-
-/// [`within_beam`], or a refusal in a `no_std` build (no `acos` there).
-fn beam_ok(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: f64) -> Result<bool> {
-    #[cfg(feature = "std")]
-    {
-        Ok(within_beam(pointing, peer_direction, beamwidth_rad))
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = (pointing, peer_direction, beamwidth_rad);
-        Err(needs_std_math("the beam alignment check"))
-    }
+    crate::steady_math::acos(cos) <= beamwidth_rad / 2.0
 }
 
 pub fn build_beam_presence(
@@ -1593,7 +1562,7 @@ pub fn verify_beam_presence(
         return Ok(None);
     }
     // The signed beam never widens past the verifier's own limit.
-    if !beam_ok(pointing, peer_direction, beamwidth.min(max_beamwidth_rad))? {
+    if !within_beam(pointing, peer_direction, beamwidth.min(max_beamwidth_rad)) {
         return Ok(None);
     }
     replay.remember(&subject);
@@ -4187,7 +4156,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn two_body_circular_orbit() {
         let radius = 7.0e6;
         let v = (MU_EARTH / radius).sqrt();
@@ -4201,7 +4169,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn kinematic_two_body_dispatch() {
         let radius = 7.0e6;
         let v = (MU_EARTH / radius).sqrt();
@@ -4274,7 +4241,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn beam_presence_roundtrip() {
         let (pk, did) = identity(&[13u8; 32]);
         let bw = 10.0_f64.to_radians();

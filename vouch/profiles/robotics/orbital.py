@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 from typing import Any, List, Sequence, Tuple
 
+from vouch import _steady_math
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
@@ -29,28 +30,36 @@ Vec3 = Sequence[float]
 MU_EARTH = 3.986004418e14
 
 
+# sin, cos, sinh and cosh come from `vouch._steady_math`, not `math`: the
+# system's may differ in the last digit from machine to machine. Every other
+# step is a plus, minus, times, divide or square root in the same order as
+# the Rust core's, so a propagated position has the same bits in Python and
+# in the core. (`x ** 3` is the system's `pow`, and `sum` adds floats its own
+# way from Python 3.12 on, so neither is used here.)
+
+
 def _stumpff_c(z: float) -> float:
     if z > 1e-12:
         sz = math.sqrt(z)
-        return (1.0 - math.cos(sz)) / z
+        return (1.0 - _steady_math.cos(sz)) / z
     if z < -1e-12:
         sz = math.sqrt(-z)
-        return (math.cosh(sz) - 1.0) / (-z)
+        return (_steady_math.cosh(sz) - 1.0) / (-z)
     return 0.5
 
 
 def _stumpff_s(z: float) -> float:
     if z > 1e-12:
         sz = math.sqrt(z)
-        return (sz - math.sin(sz)) / (sz**3)
+        return (sz - _steady_math.sin(sz)) / (sz * sz * sz)
     if z < -1e-12:
         sz = math.sqrt(-z)
-        return (math.sinh(sz) - sz) / (sz**3)
+        return (_steady_math.sinh(sz) - sz) / (sz * sz * sz)
     return 1.0 / 6.0
 
 
 def _dot(a: Vec3, b: Vec3) -> float:
-    return sum(float(a[i]) * float(b[i]) for i in range(3))
+    return float(a[0]) * float(b[0]) + float(a[1]) * float(b[1]) + float(a[2]) * float(b[2])
 
 
 def _norm(a: Vec3) -> float:
@@ -79,6 +88,8 @@ def propagate_two_body(
         raise RoboticsError("mu must be positive")
     r0 = [float(x) for x in r0]
     v0 = [float(x) for x in v0]
+    dt = float(dt)
+    mu = float(mu)
     if dt == 0:
         return r0, v0
 
@@ -100,7 +111,7 @@ def propagate_two_body(
         s = _stumpff_s(z)
         f = (
             (r0mag * vr0 / sqrt_mu) * chi * chi * c
-            + (1.0 - alpha * r0mag) * chi**3 * s
+            + (1.0 - alpha * r0mag) * (chi * chi * chi) * s
             + r0mag * chi
             - sqrt_mu * dt
         )
@@ -124,12 +135,12 @@ def propagate_two_body(
 
     # Lagrange coefficients.
     fl = 1.0 - (chi * chi / r0mag) * c
-    gl = dt - (chi**3 / sqrt_mu) * s
+    gl = dt - ((chi * chi * chi) / sqrt_mu) * s
     r = [fl * r0[i] + gl * v0[i] for i in range(3)]
     rmag = _norm(r)
     if rmag == 0:
         raise RoboticsError("degenerate propagated state: |r| = 0")
-    fdot = (sqrt_mu / (rmag * r0mag)) * (alpha * chi**3 * s - chi)
+    fdot = (sqrt_mu / (rmag * r0mag)) * (alpha * (chi * chi * chi) * s - chi)
     gdot = 1.0 - (chi * chi / rmag) * c
     v = [fdot * r0[i] + gdot * v0[i] for i in range(3)]
     return r, v

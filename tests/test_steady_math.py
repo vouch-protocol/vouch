@@ -1,6 +1,7 @@
 """
-The exact exp, log and pow give the nearest double to the true value, so
-every machine and every language decides a threshold the same way.
+The exact exp, log, pow, sin, cos, acos, sinh and cosh give the nearest
+double to the true value, so every machine and every language decides a
+threshold the same way.
 """
 
 import json
@@ -15,7 +16,7 @@ import pytest
 from vouch import _steady_math as sm
 from vouch.heartbeat import trust
 from vouch.profiles.pacing import pace
-from vouch.profiles.robotics import freshness
+from vouch.profiles.robotics import freshness, localization, orbital
 
 EDGE_VECTOR = Path(__file__).resolve().parent.parent / "test-vectors/robotics/edge_vector.json"
 
@@ -112,6 +113,25 @@ def test_edge_vector_decay_cases_match_to_the_last_bit():
                 thresholds=None if override is None else {tier: override},
             )
             assert got is case["expect"], case["name"]
+        elif case["fn"] == "within_beam":
+            got = localization.within_beam(p["pointing"], p["peerDirection"], p["beamwidthRad"])
+            assert got is case["expect"], case["name"]
+        elif case["fn"] == "propagate_two_body":
+            # Worked out in Python itself, not in the core.
+            r, v = orbital.propagate_two_body(p["r0"], p["v0"], p["dt"])
+            want = case["expect"]
+            assert [bits(x) for x in r] == [bits(x) for x in want["position"]], case["name"]
+            assert [bits(x) for x in v] == [bits(x) for x in want["velocity"]], case["name"]
+        elif case["fn"] == "reachable_two_body":
+            got = orbital.reachable_two_body(
+                prior_position=p["priorPosition"],
+                prior_velocity=p["priorVelocity"],
+                claimed_position=p["claimedPosition"],
+                elapsed_seconds=p["elapsedSeconds"],
+                max_delta_v_mps=p["maxDeltaVMps"],
+                tolerance_m=p["toleranceM"],
+            )
+            assert got is case["expect"], case["name"]
         else:
             pytest.fail(f"no exact rule for {case['fn']}")
 
@@ -130,3 +150,170 @@ def test_a_weight_on_the_threshold_is_permitted():
 def test_half_lives_use_the_exact_log():
     assert trust.half_life_seconds(0.25) == sm.log(2.0) / 0.25
     assert pace.half_life_seconds(0.25) == sm.log(2.0) / 0.25
+
+
+# --- sin, cos, acos, sinh, cosh -------------------------------------------
+
+# The Rust core's own checks (steady_math.rs, TRIG_DECIMAL).
+TRIG_CASES = [
+    ("sin", 6381956970095103 * 2.0**797, 0x3FF0000000000000),
+    ("cos", 6381956970095103 * 2.0**797, 0xBC214AE72E6BA22F),
+    ("cos", math.pi / 2, 0x3C91A62633145C07),
+    ("sin", math.pi, 0x3CA1A62633145C07),
+    ("sin", 1e22, 0xBFEB453AB76BF397),
+    ("cos", 1.7976931348623157e308, 0xBFEFFFE62ECFAB75),
+    ("acos", 0.9999999999999999, 0x3E50000000000000),
+    ("acos", -0.9999999999999999, 0x400921FB52442D18),
+    ("acos", -0.5000000000000001, 0x4000C152382D7366),
+    ("sinh", 2.0, 0x400D03CF63B6E19F),
+    ("sinh", 710.475860073943, 0x7FEFFFFFFFFFDD3B),
+    ("cosh", 710.4, 0x7FEDA98A7371610B),
+    ("sinh", 0.9999999999999999, 0x3FF2CD9FC44EB982),
+]
+
+
+@pytest.mark.parametrize("fn,x,want", TRIG_CASES)
+def test_trig_matches_the_rust_core(fn, x, want):
+    assert bits(getattr(sm, fn)(x)) == want
+
+
+_MASK = (1 << 64) - 1
+
+
+class _Lcg:
+    """The Rust tests' small random source, step for step."""
+
+    def __init__(self, seed: int) -> None:
+        self.state = seed
+
+    def next(self) -> int:
+        self.state = (self.state * 6364136223846793005 + 1442695040888963407) & _MASK
+        return self.state ^ (self.state >> 29)
+
+    def between(self, lo: float, hi: float) -> float:
+        u = float(self.next() >> 11) / float(1 << 53)
+        return lo + (hi - lo) * u
+
+
+def _f32(x: float) -> float:
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+def test_trig_fold_matches_the_rust_core():
+    """The same 2,000 rounds as `trig_same_bits_as_python` in steady_math.rs,
+    folded the same way: one step off anywhere changes the number."""
+    fold = 0xCBF29CE484222325
+
+    def add(v: float) -> None:
+        nonlocal fold
+        for byte in struct.pack("<d", v):
+            fold = ((fold ^ byte) * 0x100000001B3) & _MASK
+
+    def or_infinity(f, x):  # the core gives infinity where Python raises
+        try:
+            return f(x)
+        except OverflowError:
+            return math.copysign(math.inf, x) if f is sm.sinh else math.inf
+
+    rng = _Lcg(17)
+    for _ in range(2000):
+        x = rng.between(-10.0, 10.0)
+        add(sm.sin(x))
+        add(sm.cos(x))
+        m = rng.between(0.5, 1.0)
+        k = rng.next() % 1084 - 60
+        big = math.ldexp(m, k)
+        add(sm.sin(big))
+        add(sm.cos(big))
+        add(sm.acos(rng.between(-1.0, 1.0)))
+        h = rng.between(-712.0, 712.0)
+        add(or_infinity(sm.sinh, h))
+        add(or_infinity(sm.cosh, h))
+        s = rng.between(-2.0, 2.0)
+        add(sm.sinh(s))
+        add(sm.cosh(s))
+        f = _f32(rng.between(-1000.0, 1000.0))
+        add(sm.sin_f32(f))
+        add(sm.cos_f32(f))
+        base, power = _f32(rng.between(0.0, 100.0)), _f32(rng.between(-20.0, 20.0))
+        add(sm.pow_f32(base, power))
+    assert fold == 0x6F664E9FD8607A6A
+
+
+def test_trig_has_digits_to_spare(monkeypatch):
+    """Twice the digits gives the same doubles, so 100 are enough."""
+    rng = random.Random(9)
+    xs = [rng.uniform(-20, 20) for _ in range(60)]
+    xs += [math.ldexp(rng.uniform(0.5, 1), rng.randint(-60, 1023)) for _ in range(60)]
+    cs = [rng.uniform(-1, 1) for _ in range(60)]
+    hs = [rng.uniform(-700, 700) for _ in range(60)] + [rng.uniform(-1, 1) for _ in range(60)]
+
+    def run():
+        return (
+            [sm.sin(x) for x in xs],
+            [sm.cos(x) for x in xs],
+            [sm.acos(c) for c in cs],
+            [sm.sinh(h) for h in hs],
+            [sm.cosh(h) for h in hs],
+        )
+
+    first = run()
+    monkeypatch.setattr(sm, "_SERIES", Context(prec=200, Emax=999_999, Emin=-999_999, traps=[]))
+    assert run() == first
+
+
+def test_trig_close_to_math():
+    rng = random.Random(4)
+    for _ in range(500):
+        x = rng.uniform(-100, 100)
+        assert abs(sm.sin(x) - math.sin(x)) <= 2 * math.ulp(math.sin(x))
+        assert abs(sm.cos(x) - math.cos(x)) <= 2 * math.ulp(math.cos(x))
+        c = rng.uniform(-1, 1)
+        assert abs(sm.acos(c) - math.acos(c)) <= 2 * math.ulp(math.acos(c))
+        h = rng.uniform(-700, 700)
+        assert abs(sm.sinh(h) - math.sinh(h)) <= 2 * math.ulp(math.sinh(h))
+        assert abs(sm.cosh(h) - math.cosh(h)) <= 2 * math.ulp(math.cosh(h))
+
+
+def test_trig_special_cases_follow_math():
+    assert sm.sin(0.0) == 0.0 and math.copysign(1.0, sm.sin(-0.0)) == -1.0
+    assert sm.cos(0.0) == 1.0
+    assert sm.sin(1e-300) == 1e-300
+    assert math.isnan(sm.sin(float("nan")))
+    with pytest.raises(ValueError):
+        sm.sin(float("inf"))
+    with pytest.raises(ValueError):
+        sm.cos(float("-inf"))
+    assert sm.acos(1.0) == 0.0
+    assert sm.acos(-1.0) == math.pi
+    assert sm.acos(0.0) == math.pi / 2
+    with pytest.raises(ValueError):
+        sm.acos(1.0000000000000002)
+    assert sm.sinh(0.0) == 0.0 and math.copysign(1.0, sm.sinh(-0.0)) == -1.0
+    assert sm.cosh(0.0) == 1.0
+    assert sm.sinh(float("-inf")) == float("-inf")
+    assert sm.cosh(float("-inf")) == float("inf")
+    with pytest.raises(OverflowError):
+        sm.sinh(800.0)
+    with pytest.raises(OverflowError):
+        sm.cosh(-710.5)
+    assert sm.pow_f32(2.0, 128.0) == math.inf
+    assert sm.pow_f32(2.0, -149.0) == math.ldexp(1.0, -149)
+    assert sm.pow_f32(2.0, -151.0) == 0.0
+    assert sm.pow_f32(-2.0, 3.0) == -8.0
+    assert math.isnan(sm.pow_f32(-2.0, 0.5))
+    assert sm.pow_f32(0.0, -1.0) == math.inf
+    with pytest.raises(ValueError):
+        sm.sin_f32(0.1)  # not a 32-bit float
+
+
+def test_f32_answers_round_once():
+    # 10 to the power -2.4 as a 32-bit float, the way the sound mark uses it.
+    assert struct.pack("<f", sm.pow_f32(10.0, _f32(-2.4))) == struct.pack("<I", 0x3B8273A5)
+    assert struct.pack("<f", sm.sin_f32(1000.0)) == struct.pack("<I", 0x3F53AE61)
+
+
+def test_orbit_has_the_same_bits_on_every_run():
+    r0, v0 = [7000e3, 0.0, 0.0], [0.0, 7546.05, 0.0]
+    first = orbital.propagate_two_body(r0, v0, 1e6)
+    assert orbital.propagate_two_body(r0, v0, 1e6) == first

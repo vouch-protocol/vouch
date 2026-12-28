@@ -178,6 +178,46 @@ fn decay_is_the_same_in_both_builds() {
     assert_eq!(decay_weight(10, 10.0, "linear").unwrap(), 0.5);
 }
 
+/// An orbit and a narrow beam are worked out with plain arithmetic too (an
+/// exact sin, cos, sinh, cosh and acos), so both builds give the bits
+/// Python's reference gives (test-vectors/robotics/edge_vector.json).
+#[test]
+fn orbits_and_beams_are_the_same_in_both_builds() {
+    use vouch_core::robotics_dtn::{propagate_two_body, within_beam, MU_EARTH};
+    for (v0, dt, want) in [
+        // A quarter turn: the angle is close to pi/2.
+        (
+            [0.0, 7546.053290107542, 0.0],
+            1457.1291594215038,
+            [0x3e1a_b3f0_0000_0000_u64, 0x415a_b3f0_0000_0002, 0],
+        ),
+        // A thousand turns: an angle of thousands of radians.
+        (
+            [0.0, 7923.35595461292, 0.0],
+            5828516.637686015,
+            [0xc13f_88f1_0fd7_f519, 0x415d_33da_2c2c_b709, 0],
+        ),
+        // An escape path: sinh and cosh.
+        (
+            [0.0, 12000.0, 1500.0],
+            86400.0,
+            [
+                0xc1b3_6d28_c85e_1ca8,
+                0x41b8_a787_a7b9_5c24,
+                0x4188_a787_a7b9_5c24,
+            ],
+        ),
+    ] {
+        let (r, _) = propagate_two_body([7.0e6, 0.0, 0.0], v0, dt, MU_EARTH).unwrap();
+        assert_eq!(r.map(f64::to_bits), want, "dt {dt}");
+    }
+    // A peer just past a right angle, right on the beam's edge, then one
+    // step of the last digit inside it.
+    let (pointing, peer) = ([0.0, 0.0, 1.0], [0.3, -0.4, -1e-12]);
+    assert!(within_beam(pointing, peer, 3.141592653593793));
+    assert!(!within_beam(pointing, peer, 3.1415926535937926));
+}
+
 /// JSON nested past the no_std limit is refused before serde_json or any
 /// other recursive code reads it. Reading 127 levels would need hundreds of
 /// KiB of stack in this debug build; the refusals all run on a 32 KiB one.
