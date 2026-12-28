@@ -52,6 +52,18 @@ public final class RobotToolsOptions {
         Map<String, ?> fetch(String url) throws Exception;
     }
 
+    /** Gets each line of the audit trail as it is written. */
+    @FunctionalInterface
+    public interface RecordSink {
+        /**
+         * Take one line of the trail, for example into a file.
+         *
+         * @param line one JSON line, without the newline
+         * @throws Exception when the line cannot be taken; it is then not kept
+         */
+        void record(String line) throws Exception;
+    }
+
     private Callable<double[]> where;
     private Callable<Boolean> nearHumans;
     private Callable<String> zone;
@@ -69,6 +81,7 @@ public final class RobotToolsOptions {
     private ReplayStore peerReplayStore;
     private Duration repeatWindow = Duration.ZERO;
     private Clock clock;
+    private RecordSink onRecord;
 
     /**
      * The robot's position [x, y, z] in meters, for a tool with no point.
@@ -257,6 +270,19 @@ public final class RobotToolsOptions {
         return this;
     }
 
+    /**
+     * Gets each line of the audit trail before it is kept, and before the tool
+     * runs. When it throws, the line is not kept: an allowed call is refused
+     * and the robot does not move, and a message from a peer is refused.
+     *
+     * @param value the sink
+     * @return these options
+     */
+    public RobotToolsOptions onRecord(RecordSink value) {
+        onRecord = value;
+        return this;
+    }
+
     /** A copy, so a guard keeps the options it was made with. */
     RobotToolsOptions copy() {
         RobotToolsOptions c = new RobotToolsOptions();
@@ -277,6 +303,7 @@ public final class RobotToolsOptions {
         c.peerReplayStore = peerReplayStore;
         c.repeatWindow = repeatWindow;
         c.clock = clock;
+        c.onRecord = onRecord;
         return c;
     }
 
@@ -346,5 +373,9 @@ public final class RobotToolsOptions {
 
     Clock clock() {
         return clock;
+    }
+
+    RecordSink onRecord() {
+        return onRecord;
     }
 }

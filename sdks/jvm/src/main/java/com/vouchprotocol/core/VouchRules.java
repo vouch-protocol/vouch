@@ -2,11 +2,14 @@ package com.vouchprotocol.core;
 
 import com.sun.jna.IntegerType;
 import com.sun.jna.Library;
+import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -35,7 +38,7 @@ final class VouchRules {
 
         Pointer vouch_tool_rules(String request, PointerByReference err);
 
-        Pointer vouch_robot_tools_rules(String request, PointerByReference err);
+        Pointer vouch_robot_tools_rules(Memory request, PointerByReference err);
 
         Pointer vouch_media_bytes(String request, byte[] data, Size length, PointerByReference err);
 
@@ -61,10 +64,22 @@ final class VouchRules {
         return read(Loaded.LIB.vouch_tool_rules(GuardNative.write(request), err), err);
     }
 
-    /** The robot tools rules ({@link RobotTools}). The request can hold a seed. */
+    /**
+     * The robot tools rules ({@link RobotTools}). The request can hold a seed,
+     * so the copies of it made here are wiped after the call.
+     */
     static Map<String, Object> robotTools(Map<String, ?> request) {
         PointerByReference err = new PointerByReference();
-        return read(Loaded.LIB.vouch_robot_tools_rules(GuardNative.write(request), err), err);
+        byte[] text = NativeText.check(GuardNative.write(request)).getBytes(StandardCharsets.UTF_8);
+        Memory memory = new Memory(text.length + 1L);
+        try {
+            memory.write(0, text, 0, text.length);
+            memory.setByte(text.length, (byte) 0);
+            return read(Loaded.LIB.vouch_robot_tools_rules(memory, err), err);
+        } finally {
+            memory.clear();
+            Arrays.fill(text, (byte) 0);
+        }
     }
 
     /** {@code watermarkEmbed} writes over {@code data}. */

@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
@@ -40,8 +41,19 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>Vouch Protocol is the permission and record layer. It is not collision
  * avoidance and not a safety-rated controller: keep the robot's own emergency
  * stop, limits and safety controller in place.
+ *
+ * <p>The guard holds a copy of the robot's seed. {@link #close()} wipes it.
  */
-public final class RobotTools {
+public final class RobotTools implements AutoCloseable {
+
+    /** The {@link RobotToolsOptions#onRecord} sink did not take a line. */
+    private static final class RecordNotTaken extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        RecordNotTaken() {
+            super("the record was not taken");
+        }
+    }
 
     private static final class LastRun {
         final String key;
@@ -69,11 +81,13 @@ public final class RobotTools {
 
     private final String robotDid;
     private final byte[] seed;
+    private boolean closed;
     private final Object grant;
     private final Object trust;
     private final Map<String, RobotTool> tools = new LinkedHashMap<>();
     private final Map<String, Map<String, Object>> specs = new LinkedHashMap<>();
     private final Object resource;
+    private final List<Map<String, Object>> declarations;
     private final List<String> statusUrls = new ArrayList<>();
     private final RobotToolsOptions opts;
     private final ReplayStore peerStore;
@@ -154,6 +168,13 @@ public final class RobotTools {
         this.grant = plain(grant);
         this.trust = plain(trust);
         this.resource = started.get("resource");
+        List<Map<String, Object>> declared = new ArrayList<>();
+        if (started.get("declarations") instanceof List<?> given) {
+            for (Object d : given) {
+                declared.add(cast(d));
+            }
+        }
+        this.declarations = Collections.unmodifiableList(declared);
         this.opts = o;
         this.peerStore = o.peerReplayStore() != null ? o.peerReplayStore() : new MemoryReplayStore();
         if (started.get("tools") instanceof List<?> normalized) {
@@ -181,6 +202,48 @@ public final class RobotTools {
      */
     public String robotDid() {
         return robotDid;
+    }
+
+    /**
+     * The Gemini function declarations for the tools, to give the model
+     * ({@code {"functionDeclarations": ...}} in a tool): the same JSON the
+     * Python and TypeScript guards give.
+     *
+     * @return the declarations, which cannot be changed
+     */
+    public List<Map<String, Object>> declarations() {
+        return declarations;
+    }
+
+    /**
+     * Wipes the guard's copy of the robot's seed. Calls still waiting are
+     * refused, and {@link #call}, {@link #respond} with function calls,
+     * {@link #readPeerMessage} and {@link #signedRecord} then throw
+     * {@link IllegalStateException}. The trail can still be read. The seed
+     * array you passed in is yours to wipe.
+     */
+    @Override
+    public void close() {
+        mu.lock();
+        try {
+            closed = true;
+            generation++;
+            Arrays.fill(seed, (byte) 0);
+            ran.signalAll();
+        } finally {
+            mu.unlock();
+        }
+    }
+
+    private void requireOpen() {
+        mu.lock();
+        try {
+            if (closed) {
+                throw new IllegalStateException("this guard is closed");
+            }
+        } finally {
+            mu.unlock();
+        }
     }
 
     // ---- JSON helpers -------------------------------------------------------
@@ -348,12 +411,12 @@ public final class RobotTools {
         return clock().millis();
     }
 
+    /** A request for a rule that needs no seed. */
     private Map<String, Object> base(String fn) {
         Clock c = clock();
         Instant now = c.instant();
         Map<String, Object> robot = new LinkedHashMap<>();
         robot.put("did", robotDid);
-        robot.put("seed", Base64.getEncoder().encodeToString(seed));
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("fn", fn);
         req.put("robot", robot);
@@ -361,6 +424,22 @@ public final class RobotTools {
         req.put("trust", trust);
         req.put("nowMs", now.toEpochMilli());
         req.put("utcOffsetMinutes", offsetMinutes(c, now));
+        return req;
+    }
+
+    /**
+     * A request for a rule that signs, so it carries the robot's seed
+     * ({@code check}, {@code readPeer} and {@code signedRecord}).
+     */
+    private Map<String, Object> signing(String fn) {
+        Map<String, Object> req = base(fn);
+        mu.lock();
+        try {
+            requireOpen();
+            cast(req.get("robot")).put("seed", Base64.getEncoder().encodeToString(seed));
+        } finally {
+            mu.unlock();
+        }
         return req;
     }
 
@@ -422,6 +501,7 @@ public final class RobotTools {
      *     refused or failed
      */
     public Map<String, Object> call(String name, Object arguments, String callId) {
+        requireOpen();
         long gen;
         mu.lock();
         try {
@@ -454,6 +534,7 @@ public final class RobotTools {
             }
             return List.of();
         }
+        requireOpen();
         List<?> calls = toolCall.get("functionCalls") instanceof List<?> l ? l : List.of(toolCall);
         long gen;
         mu.lock();
@@ -488,7 +569,7 @@ public final class RobotTools {
      * @throws Vouch.VouchException when the message cannot be read at all
      */
     public Optional<String> readPeerMessage(Map<String, ?> message) {
-        Map<String, Object> req = base("readPeer");
+        Map<String, Object> req = signing("readPeer");
         req.put("peers", opts.peers());
         req.put("message", message);
         Map<String, Object> answer = rules(req);
@@ -512,6 +593,9 @@ public final class RobotTools {
         mu.lock();
         try {
             recordLocked(null, null, peer);
+        } catch (RecordNotTaken e) {
+            // A message whose record is not taken is refused.
+            accepted = false;
         } catch (RuntimeException e) {
             // A message that is not written is still dropped or read as decided.
         } finally {
@@ -555,7 +639,7 @@ public final class RobotTools {
      * @throws Vouch.VouchException when it cannot be signed
      */
     public Map<String, Object> signedRecord() {
-        Map<String, Object> req = base("signedRecord");
+        Map<String, Object> req = signing("signedRecord");
         req.put("text", trailText());
         return asMap(rules(req).get("export"));
     }
@@ -563,8 +647,8 @@ public final class RobotTools {
     // ---- the flow of one call ----------------------------------------------
 
     /** The standing checks on a call (again, after a wait, with what the first check found). */
-    private Map<String, Object> check(String name, Object args, String cid, Map<String, Object> earlier) {
-        Map<String, Object> req = base("check");
+    Map<String, Object> check(String name, Object args, String cid, Map<String, Object> earlier) {
+        Map<String, Object> req = signing("check");
         req.put("name", name);
         req.put("tool", specs.get(name));
         req.put("arguments", args);
@@ -639,11 +723,29 @@ public final class RobotTools {
             }
         }
         Map<String, Object> answer = rules(req);
-        trailText.append(str(answer.get("line"))).append('\n');
+        String line = str(answer.get("line"));
+        handToSink(line);
+        trailText.append(line).append('\n');
         trailState = answer.get("state");
         Map<String, Object> entry = asMap(answer.get("entry"));
         if (entry != null) {
             entries.add(entry);
+        }
+    }
+
+    /** Hand one trail line to the sink, before it is kept. */
+    private void handToSink(String line) {
+        RobotToolsOptions.RecordSink sink = opts.onRecord();
+        if (sink == null) {
+            return;
+        }
+        try {
+            sink.record(line);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RecordNotTaken();
+        } catch (Throwable e) {
+            throw new RecordNotTaken();
         }
     }
 
@@ -770,11 +872,12 @@ public final class RobotTools {
             List<Object> who = (List<Object>) asked[0];
             approvers = who;
         }
-        if (waited || (approvers != null && !approvers.isEmpty())) {
-            // Time passed: check again, at this moment, before the robot moves.
+        if (waited || (robotTool != null && isTrue(robotTool.get("needsApproval")))) {
+            // Time passed: check again, at this moment, before the robot moves,
+            // on the arguments the first check read.
             Map<String, Object> again;
             try {
-                again = check(name, raw, cid, checked);
+                again = check(name, args, cid, checked);
             } catch (RuntimeException e) {
                 return refuse(refusal(name, "grant_not_verified", cid, args));
             }
@@ -996,6 +1099,7 @@ public final class RobotTools {
             check.put("arguments", args);
             check.put("answer", answer);
             check.put("used", usedActions.contains(request.actionId()));
+            check.put("expires", request.expires());
             check.put("approvers", opts.approvers());
             check.put("threshold", opts.threshold() != 0 ? (long) opts.threshold() : 1L);
             Map<String, Object> verdict;

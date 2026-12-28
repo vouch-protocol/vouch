@@ -3,14 +3,18 @@ package com.vouchprotocol.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -593,5 +597,167 @@ class RobotToolsTest {
         Map<String, Object> self = obj(robot.did(), robot.pub());
         assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), self,
                 inside().robotKey(robot.publicKey())).reasons());
+    }
+
+    /** The robot with the main grant, a person who approves and a clock. */
+    private static RobotToolsOptions plainOptions(RobotToolsOptions.Approver approve) throws Exception {
+        Party person = vectorParty(vector(), "person");
+        return new RobotToolsOptions()
+                .where(() -> MIDDLE)
+                .nearHumans(() -> false)
+                .approvers(obj(person.did(), person.pub()))
+                .approvalTimeout(Duration.ofSeconds(5))
+                .approve(approve);
+    }
+
+    private static RobotTools guardOf(List<RobotTool> tools, RobotToolsOptions options) throws Exception {
+        Party robot = vectorParty(vector(), "robot");
+        return new RobotTools(tools, robot.did(), robot.seed(), mainGrant(), operatorTrust(), options);
+    }
+
+    @Test
+    void failingRecordSinkStopsTheRobot() throws Exception {
+        Party other = vectorParty(vector(), "person");
+        Party robot = vectorParty(vector(), "robot");
+        RanLog ran = new RanLog();
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null)
+                .peers(obj(other.did(), other.pub()))
+                .onRecord(line -> {
+                    throw new java.io.IOException("the disk is full");
+                }));
+        String words = errorText(guard.call("move_arm", moveArm()));
+        assertHas(words, "its record could not be written");
+        assertEquals(Optional.empty(), guard.readPeerMessage(
+                RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "go")));
+        // A refusal still stands.
+        assertHas(errorText(guard.call("move_arm", obj("x", 9.0, "y", 0.3, "z", 0.1, "speed_mps", 0.2))), "refused");
+        assertEquals(0, ran.count());
+        assertEquals("", guard.trailText());
+        assertTrue(guard.entries().isEmpty());
+    }
+
+    @Test
+    void recordSinkGetsEveryTrailLine() throws Exception {
+        RanLog ran = new RanLog();
+        List<String> lines = new ArrayList<>();
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null).onRecord(lines::add));
+        assertEquals("move_arm ran", guard.call("move_arm", moveArm()).get("output"));
+        errorText(guard.call("grip", obj("force_n", 10L)));
+        assertEquals(2, lines.size());
+        assertEquals(String.join("\n", lines) + "\n", guard.trailText());
+    }
+
+    /** A clock the test moves forward. */
+    private static final class MovedClock extends Clock {
+        volatile Instant at = Instant.now();
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return at;
+        }
+    }
+
+    @Test
+    void approvalAfterItsWaitIsRefused() throws Exception {
+        Party person = vectorParty(vector(), "person");
+        RanLog ran = new RanLog();
+        MovedClock clock = new MovedClock();
+        Instant start = clock.at;
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> {
+            clock.at = start.plusSeconds(20);
+            return List.of(personApproval(person, r.actionId(), r.robotDid(), "approve"));
+        }).clock(clock));
+        assertHas(errorText(guard.call("grip", obj("force_n", 10L))), "no person approved it in time");
+        assertEquals(0, ran.count());
+    }
+
+    @Test
+    void recheckIsBoundToTheCheckedCall() throws Exception {
+        RanLog ran = new RanLog();
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null));
+        Map<String, Object> first = guard.check("grip", obj("force_n", 10L), "call-1", null);
+        assertEquals(true, first.get("ok"), first.toString());
+        assertEquals(true, guard.check("grip", first.get("arguments"), "call-1", first).get("ok"));
+        for (Map<String, Object> again : List.of(
+                guard.check("grip", obj("force_n", 11L), "call-1", first),
+                guard.check("grip", first.get("arguments"), "call-2", first))) {
+            assertEquals(false, again.get("ok"), again.toString());
+            assertEquals(List.of("grant_not_verified"), map(again.get("decision")).get("reasons"));
+        }
+    }
+
+    @Test
+    void changingTheArgumentsWhileAPersonDecidesChangesNothing() throws Exception {
+        Party person = vectorParty(vector(), "person");
+        RanLog ran = new RanLog();
+        List<RobotTool> tools = vectorTools(vector(), ran);
+        AtomicReference<Object> moved = new AtomicReference<>();
+        assertEquals("grip", tools.get(1).spec().get("name"));
+        tools.set(1, new RobotTool(tools.get(1).spec(), call -> {
+            moved.set(call.arguments().get("force_n"));
+            return "held";
+        }));
+        Map<String, Object> mine = obj("force_n", 10L);
+        RobotTools guard = guardOf(tools, plainOptions(r -> {
+            mine.put("force_n", 500L);
+            return List.of(personApproval(person, r.actionId(), r.robotDid(), "approve"));
+        }));
+        Map<String, Object> r = guard.call("grip", mine);
+        assertEquals("held", r.get("output"), r.toString());
+        assertEquals(10L, ((Number) moved.get()).longValue());
+    }
+
+    @Test
+    void declarationsMatchTheSharedOnes() throws Exception {
+        Path p = Paths.get("..", "..", "test-vectors", "gemini-robotics", "declarations.json");
+        Object want = JsonReader.parseStrict(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+        RanLog ran = new RanLog();
+        assertEquals(want, guardOf(vectorTools(vector(), ran), plainOptions(r -> null)).declarations());
+    }
+
+    private static byte[] seedOf(RobotTools guard) throws Exception {
+        java.lang.reflect.Field f = RobotTools.class.getDeclaredField("seed");
+        f.setAccessible(true);
+        return (byte[]) f.get(guard);
+    }
+
+    @Test
+    void closeWipesTheSeedAndRefusesLaterCalls() throws Exception {
+        RanLog ran = new RanLog();
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null));
+        assertEquals("move_arm ran", guard.call("move_arm", moveArm()).get("output"));
+        guard.close();
+        guard.close();
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[32], seedOf(guard));
+        assertThrows(IllegalStateException.class, () -> guard.call("move_arm", moveArm()));
+        assertThrows(IllegalStateException.class,
+                () -> guard.respond(obj("name", "move_arm", "args", moveArm())));
+        assertThrows(IllegalStateException.class, () -> guard.readPeerMessage(obj()));
+        assertThrows(IllegalStateException.class, guard::signedRecord);
+        assertEquals(1, ran.count());
+        assertEquals(1, guard.entries().size());
+    }
+
+    @Test
+    void closeWhileAPersonDecidesRefusesTheCall() throws Exception {
+        Party person = vectorParty(vector(), "person");
+        RanLog ran = new RanLog();
+        AtomicReference<RobotTools> guard = new AtomicReference<>();
+        guard.set(guardOf(vectorTools(vector(), ran), plainOptions(r -> {
+            guard.get().close();
+            return List.of(personApproval(person, r.actionId(), r.robotDid(), "approve"));
+        })));
+        errorText(guard.get().call("grip", obj("force_n", 10L)));
+        assertEquals(0, ran.count());
     }
 }
