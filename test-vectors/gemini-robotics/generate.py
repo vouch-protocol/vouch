@@ -680,7 +680,9 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         if entry.decision == "already_done":
             # The time of the first run is the only part that changes from run to run.
             note = response["output"]["repeat"]
-            response["output"]["repeat"] = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", note)
+            response["output"]["repeat"] = re.sub(
+                r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", note
+            )
         out.append(
             {
                 "decision": entry.decision,
