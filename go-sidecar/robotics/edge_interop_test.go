@@ -88,6 +88,12 @@ func (p ep) s(k string) string  { v, _ := p.m[k].(string); return v }
 func (p ep) f(k string) float64 { v, _ := p.m[k].(float64); return v }
 func (p ep) i(k string) int64   { return int64(p.f(k)) }
 func (p ep) b(k string) bool    { v, _ := p.m[k].(bool); return v }
+func (p ep) of(k string) *float64 {
+	if v, ok := p.m[k].(float64); ok {
+		return &v
+	}
+	return nil
+}
 func (p ep) obj(k string) map[string]any {
 	v, _ := p.m[k].(map[string]any)
 	return v
@@ -216,7 +222,7 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "decay_weight":
 		return DecayWeight(p.i("elapsedEpochs"), p.f("halfLifeEpochs"), p.s("form"))
 	case "decay_permits":
-		return DecayPermits(p.i("elapsedEpochs"), p.f("halfLifeEpochs"), p.s("tier"), p.s("form"), nil)
+		return DecayPermits(p.i("elapsedEpochs"), p.f("halfLifeEpochs"), p.s("tier"), p.s("form"), p.of("thresholdOverride"))
 	case "expected_range_m":
 		return ExpectedRangeM(p.v3("a"), p.v3("b")), nil
 	case "radial_velocity_mps":

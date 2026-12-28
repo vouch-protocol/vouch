@@ -191,7 +191,12 @@ def main():
             freshness.decay_weight(elapsed_epochs=elapsed, half_life_epochs=half_life),
             exact=True,
         )
-        params = {"elapsedEpochs": elapsed, "halfLifeEpochs": half_life, "tier": tier}
+        params = {
+            "elapsedEpochs": elapsed,
+            "halfLifeEpochs": half_life,
+            "tier": tier,
+            "form": "exponential",
+        }
         if override is not None:
             params["thresholdOverride"] = override
         add(

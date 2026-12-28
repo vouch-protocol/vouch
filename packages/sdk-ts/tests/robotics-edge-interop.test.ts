@@ -202,7 +202,7 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'decay_weight':
       return dtn.decayWeight(p.elapsedEpochs, p.halfLifeEpochs, p.form);
     case 'decay_permits':
-      return dtn.decayPermits(p.elapsedEpochs, p.halfLifeEpochs, p.tier, p.form);
+      return dtn.decayPermits(p.elapsedEpochs, p.halfLifeEpochs, p.tier, p.form, p.thresholdOverride);
     case 'expected_range_m':
       return dtn.expectedRangeM(p.a, p.b);
     case 'radial_velocity_mps':

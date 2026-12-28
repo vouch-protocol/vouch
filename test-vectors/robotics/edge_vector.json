@@ -385,7 +385,8 @@
    "params": {
     "elapsedEpochs": 1,
     "halfLifeEpochs": 6.578813478960575,
-    "tier": "critical"
+    "tier": "critical",
+    "form": "exponential"
    },
    "expect": false,
    "exact": true
@@ -407,7 +408,8 @@
    "params": {
     "elapsedEpochs": 1,
     "halfLifeEpochs": 6.578813478960582,
-    "tier": "critical"
+    "tier": "critical",
+    "form": "exponential"
    },
    "expect": true,
    "exact": true
@@ -429,7 +431,8 @@
    "params": {
     "elapsedEpochs": 1,
     "halfLifeEpochs": 6.57881347896059,
-    "tier": "critical"
+    "tier": "critical",
+    "form": "exponential"
    },
    "expect": true,
    "exact": true
@@ -451,7 +454,8 @@
    "params": {
     "elapsedEpochs": 3,
     "halfLifeEpochs": 2.999999999999999,
-    "tier": "sensitive"
+    "tier": "sensitive",
+    "form": "exponential"
    },
    "expect": false,
    "exact": true
@@ -473,7 +477,8 @@
    "params": {
     "elapsedEpochs": 3,
     "halfLifeEpochs": 3.0,
-    "tier": "sensitive"
+    "tier": "sensitive",
+    "form": "exponential"
    },
    "expect": true,
    "exact": true
@@ -495,7 +500,8 @@
    "params": {
     "elapsedEpochs": 5,
     "halfLifeEpochs": 1.505149978319906,
-    "tier": "routine"
+    "tier": "routine",
+    "form": "exponential"
    },
    "expect": true,
    "exact": true
@@ -518,6 +524,7 @@
     "elapsedEpochs": 62,
     "halfLifeEpochs": 333.259,
     "tier": "critical",
+    "form": "exponential",
     "thresholdOverride": 0.8790142829354392
    },
    "expect": true,
@@ -541,6 +548,7 @@
     "elapsedEpochs": 62,
     "halfLifeEpochs": 333.259,
     "tier": "critical",
+    "form": "exponential",
     "thresholdOverride": 0.8790142829354393
    },
    "expect": false,
@@ -563,7 +571,8 @@
    "params": {
     "elapsedEpochs": 1603,
     "halfLifeEpochs": 68.004,
-    "tier": "routine"
+    "tier": "routine",
+    "form": "exponential"
    },
    "expect": false,
    "exact": true
@@ -586,6 +595,7 @@
     "elapsedEpochs": 950,
     "halfLifeEpochs": 300.728,
     "tier": "routine",
+    "form": "exponential",
     "thresholdOverride": 0.11195564476586223
    },
    "expect": false,
