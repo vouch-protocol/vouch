@@ -433,9 +433,10 @@ agent = create_agent(model, tools=tools)`,
     artifact: 'delegate.py',
     previewLanguage: 'python',
     preview: `import vouch
-from vouch import Agent
+# AgentIdentity is new in 4.5.0; on 4.4.1 use Agent.
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,

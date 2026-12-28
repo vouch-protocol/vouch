@@ -285,7 +285,7 @@ async function main() {
     },
     validSeconds: 300,
   });
-  console.log('signed proof value:', signed.proof.proofValue);
+  console.log('signed proof:', signed.proof);
 
   // Pass the public key for this local check. In production the verifier
   // finds the key in the issuer's DID document instead.
@@ -498,7 +498,7 @@ VouchCore comes through Swift Package Manager, from its own repository, \`vouch-
 In Xcode, choose File, then Add Package Dependencies, and paste \`https://github.com/vouch-protocol/vouch-swift.git\`. Or add it to your \`Package.swift\`:
 
 \`\`\`swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "0.1.0"),
+.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "4.4.0"),
 // then depend on the product:
 .product(name: "VouchCore", package: "vouch-swift"),
 \`\`\`
@@ -524,7 +524,7 @@ let ok = try Vouch.verifyProof(signedCredentialJson, publicKey: publicKey)
 let result = try Vouch.verify(signedCredentialJson, publicKey: publicKey, now: "2026-04-26T10:02:00Z")
 \`\`\`
 
-\`Vouch.generateEd25519()\` returns a key pair, and \`Vouch.attachProof(...)\` adds one signature (Ed25519). Its earlier name, \`Vouch.sign(...)\`, still works. VouchCore is a thin layer over the Rust core, so a credential checked on iOS sees exactly the same bytes as every other SDK.
+\`Vouch.generateEd25519()\` returns a key pair, and \`Vouch.sign(...)\` adds one signature (Ed25519). From 4.5.0 it is also called \`Vouch.attachProof(...)\`. VouchCore is a thin layer over the Rust core, so a credential checked on iOS sees exactly the same bytes as every other SDK.
 
 ## Java and Kotlin {#quickstart-jvm}
 
@@ -558,7 +558,7 @@ import com.vouchprotocol.core.Vouch;
 
 String canon = Vouch.canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 String kp = Vouch.generateEd25519();                       // {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.attachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature (Ed25519)
+String signed = Vouch.sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; attachProof from 4.5.0
 boolean ok = Vouch.verifyProof(signed, publicB64);
 \`\`\`
 
@@ -583,7 +583,7 @@ using VouchProtocol.Core;
 
 string canon = Vouch.Canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 string kp = Vouch.GenerateEd25519();
-string signed = Vouch.AttachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature (Ed25519)
+string signed = Vouch.Sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; AttachProof from 4.5.0
 bool ok = Vouch.VerifyProof(signed, publicB64);
 \`\`\`
 
@@ -677,7 +677,7 @@ import init, * as core from '@vouch-protocol-official/core-wasm';
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';
 import { webcrypto } from 'node:crypto';
-if (!globalThis.crypto) globalThis.crypto = webcrypto;
+if (!globalThis.crypto) globalThis.crypto = webcrypto as Crypto;
 const require = createRequire(import.meta.url);
 const wasmPath = require.resolve('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm');
 await init({ module_or_path: readFileSync(wasmPath) });
@@ -1402,6 +1402,8 @@ This guide helps you add a post-quantum proof to your credentials. Use it when y
 
 Here's how it works. Each credential carries two separate proofs: the everyday Ed25519 one, and an ML-DSA-44 one that quantum computers can't break. Think of a door with two locks. Both must open for the credential to be accepted.
 
+The [post-quantum demo](/demos/post-quantum/) shows this in your browser, with throwaway keys.
+
 ## Install dependencies
 
 Python:
@@ -1443,7 +1445,7 @@ ok, passport = vouch.verify(
 )
 \`\`\`
 
-TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`):
+TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`). \`signPostQuantum\` is new in the next release; on 5.4.1 use \`signHybrid\`:
 
 \`\`\`ts
 import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
@@ -1793,7 +1795,7 @@ When custodians sit on separate devices and never share one process, each device
 
 ## Try it yourself {#try-identity}
 
-The [cross-device identity demo](/demos/identity/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/identity.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/identity.py), which runs on every change to the repo.
+The [cross-device identity demo](/demos/identity/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\` (release 4.5.0 or later), then save this as a file and run it with Python. It's [examples/demos/identity.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/identity.py), which runs on every change to the repo.
 
 {{demo-snippet:identity}}
 `,
@@ -3303,7 +3305,7 @@ Actions that can be undone run with no delay. See \`examples/deliberation_demo.p
 
 ### Try it yourself
 
-The [deliberation demo](/demos/deliberation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/deliberation.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/deliberation.py), which runs on every change to the repo.
+The [deliberation demo](/demos/deliberation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\` (release 4.5.0 or later), then save this as a file and run it with Python. It's [examples/demos/deliberation.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/deliberation.py), which runs on every change to the repo.
 
 {{demo-snippet:deliberation}}
 
@@ -3859,7 +3861,7 @@ from vouch.guard import Call, Guard
 guard = Guard()   # reads vouch-policy.json
 decision = guard.check(credential, Call("read", "reports/q3"))
 if not decision.allowed:
-    print(decision.reason, decision.help)
+    print(decision.reason, decision.help)  # decision.help is new in 4.5.0
 \`\`\`
 
 \`\`\`typescript
@@ -4492,6 +4494,7 @@ answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, med
 ### Rust
 
 \`\`\`rust
+// vouch-core with features = ["sdk"]
 use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
 use vouch_core::serde_json::json;
 
@@ -4639,6 +4642,7 @@ answer, err := tools.CheckTool(tools.Members{"tool": signed["tool"], "publishers
 ### Rust
 
 \`\`\`rust
+// vouch-core with features = ["sdk"]
 use vouch_core::sdk;
 use vouch_core::serde_json::json;
 
@@ -5854,10 +5858,10 @@ const credential = buildVouchCredential({
   issuerDid: 'did:web:issuer.example',
   intent: { action: 'submit_claim', target: 'claim:HC-001',
        resource: 'https://insurance.example/claims/HC-001' },
-  credentialStatus: buildStatusListEntry({
+  credentialStatus: { ...buildStatusListEntry({
     statusListCredential: 'https://issuer.example/status/1',
     statusListIndex: index,
-  }),
+  }) },
 });
 \`\`\`
 
@@ -6142,7 +6146,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in the Python SDK.
+This runs in the Python SDK. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1.
 
 ## Install
 
@@ -7470,7 +7474,7 @@ records = build_history(
     audit_trails=["audit.jsonl"],
     audit_heads=["audit-head.json"],
     audit_head_key="z6Mk...",
-    vitals_dirs=["/data/vitals"],
+    vitals_dirs=["/data/vitals"],  # from 4.5.0
     keys={"did:web:boss.example.com": "z6Mk..."},
 )
 print(render_table(did, records))
@@ -7613,7 +7617,7 @@ A slash or a boost takes a finite number, such as \`5\` or \`2.5\`. Infinity or 
 
 ## When the store cannot answer
 
-A read raises \`ReputationStoreError\` when the store cannot answer. For example, Redis is down, or it holds a value the store did not write. You get an error, never a neutral score in place of an unknown one. Catch it where you read a score, and treat the agent as one you do not know yet.
+A read raises \`ReputationStoreError\` when the store cannot answer. For example, Redis is down, or it holds a value the store did not write. You get an error, never a neutral score in place of an unknown one. Catch it where you read a score, and treat the agent as one you do not know yet. (\`ReputationStoreError\` is new in 4.5.0; not in 4.4.1.)
 
 \`\`\`python
 from vouch.profiles.reputation.engine import ReputationStoreError
@@ -7707,7 +7711,7 @@ from vouch.profiles.reputation.portability import verify_reputation_proof
 
 ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
 ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)
+ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)  # at= from 4.5.0
 \`\`\`
 
 ### Demo
@@ -9239,12 +9243,12 @@ A robot counts as live only when its heartbeat says its moves were checked again
 \`\`\`python
 from vouch.profiles.robotics.liveness import MotionCollector
 
-collector = MotionCollector(scope=scope["physicalScope"])
+collector = MotionCollector(scope=scope)
 collector.record(force_n=12.0, speed_mps=0.4, near_humans=True, zone="cell-3")
 \`\`\`
 
 \`\`\`typescript
-const collector = new MotionCollector(scope.physicalScope);
+const collector = new MotionCollector(scope);
 collector.record({ forceN: 12, speedMps: 0.4, nearHumans: true, zone: 'cell-3' });
 \`\`\`
 
@@ -9672,7 +9676,7 @@ This guide helps robots work safely with others: other companies' robots, buildi
 
 Robots rarely work alone. They meet robots from other fleets, open doors in buildings they don't own, and pass work to people and back. This guide covers the credentials for those moments.
 
-The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide.
+The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide. The door example needs release 4.5.0 or later.
 
 ## Meeting a robot from another fleet {#robotics-handshake}
 
@@ -9744,7 +9748,7 @@ The signed grant and request together are a record of who opened what. \`attenua
 
 ### Try it yourself
 
-The [robotics demo](/demos/robotics/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/robotics.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/robotics.py), which runs on every change to the repo.
+The [robotics demo](/demos/robotics/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\` (release 4.5.0 or later), then save this as a file and run it with Python. It's [examples/demos/robotics.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/robotics.py), which runs on every change to the repo.
 
 {{demo-snippet:robotics}}
 ## Handoffs between people and robots {#robotics-custody}
@@ -9792,7 +9796,7 @@ The kill switch stops one robot on the spot. A leaked key, or a grant that shoul
 \`\`\`python
 from vouch.profiles.robotics import revocation
 
-cred = revocation.attach_credential_status(scope_cred, robot,
+cred = revocation.attach_credential_status(scope_cred, authority,   # its issuer signs it again
     status_list_credential="https://fleet.example/status/1", status_list_index=42)
 revoked = revocation.check_credential_status(cred, status_list_cred)   # reads the bit
 
