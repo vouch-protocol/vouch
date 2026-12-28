@@ -3090,6 +3090,9 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, \`read\` and \`swap\`.
+- **Not on Windows.** The file store does not open there, because on Windows it
+  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
+  or keep the file on Linux or macOS.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
