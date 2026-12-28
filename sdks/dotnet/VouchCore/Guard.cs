@@ -555,8 +555,12 @@ public sealed partial class Guard
     /// before the credential is marked used. It gives the refusal, or null to go on.
     /// </summary>
     internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last)
-        => Answer("function", call.Action, call.Tier,
-            () => Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last), Plain(call));
+        => Answer("function", call.Action, call.Tier, () =>
+        {
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last);
+        }, Plain(call));
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
     internal Decision RefuseCall(Call call, Decision refusal)
