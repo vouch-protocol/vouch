@@ -157,7 +157,11 @@ export type RuleEntry =
  * dropped). A request with no JSON form is refused before the core is called.
  */
 export function ruleCall<T = Record<string, unknown>>(entry: RuleEntry, request: unknown): T {
-  const text = toJsonText(request);
+  return ruleCallText<T>(entry, toJsonText(request));
+}
+
+/** {@link ruleCall} on a request already written as JSON text. */
+export function ruleCallText<T = Record<string, unknown>>(entry: RuleEntry, text: string): T {
   let answer: string;
   try {
     const rule = (core() as unknown as Record<string, unknown>)[entry];
