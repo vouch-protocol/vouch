@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -79,6 +80,56 @@ final class VouchRules {
         } finally {
             memory.clear();
             Arrays.fill(text, (byte) 0);
+        }
+    }
+
+    /**
+     * A robot tools rule that signs ({@link RobotTools}). The request gets the
+     * member {@code who}, {@code {"did": did, "seed": <seed in standard
+     * base64>}}. The seed is written as base64 bytes straight into the
+     * request's UTF-8 bytes, so no text of it is ever made, and every copy
+     * made here is wiped after the call. The caller wipes {@code seed}.
+     */
+    static Map<String, Object> robotToolsSigned(Map<String, ?> request, String who, String did, byte[] seed) {
+        if (request.containsKey(who)) {
+            throw new IllegalArgumentException("the request already has " + who);
+        }
+        byte[] rest = NativeText.check(GuardNative.write(request)).getBytes(StandardCharsets.UTF_8);
+        byte[] head = ("{" + NativeText.check(GuardNative.write(who)) + ":{\"did\":"
+                + NativeText.check(GuardNative.write(did)) + ",\"seed\":\"").getBytes(StandardCharsets.UTF_8);
+        byte[] b64 = Base64.getEncoder().encode(seed);
+        Memory memory = null;
+        try {
+            if (rest.length < 2 || rest[0] != '{' || rest[rest.length - 1] != '}') {
+                throw new IllegalArgumentException("the request must be a JSON object");
+            }
+            boolean more = rest.length > 2;
+            // head, the base64 seed, "}, the rest after its "{" (or "}" when empty), NUL.
+            long size = head.length + b64.length + 2L + (more ? rest.length : 1) + 1;
+            memory = new Memory(size);
+            long at = 0;
+            memory.write(at, head, 0, head.length);
+            at += head.length;
+            memory.write(at, b64, 0, b64.length);
+            at += b64.length;
+            memory.setByte(at++, (byte) '"');
+            memory.setByte(at++, (byte) '}');
+            if (more) {
+                memory.setByte(at++, (byte) ',');
+                memory.write(at, rest, 1, rest.length - 1);
+                at += rest.length - 1;
+            } else {
+                memory.setByte(at++, (byte) '}');
+            }
+            memory.setByte(at, (byte) 0);
+            PointerByReference err = new PointerByReference();
+            return read(Loaded.LIB.vouch_robot_tools_rules(memory, err), err);
+        } finally {
+            if (memory != null) {
+                memory.clear();
+            }
+            Arrays.fill(b64, (byte) 0);
+            Arrays.fill(rest, (byte) 0);
         }
     }
 

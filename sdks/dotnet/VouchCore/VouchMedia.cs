@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +34,56 @@ internal static class VouchRules
 
     // The robot tools rules (RobotTools). The request can hold a seed.
     internal static JsonObject RobotToolRules(JsonObject request) => Read(vouch_robot_tools_rules(request.ToJsonString(), out IntPtr err), err);
+
+    // A robot tools rule that signs (RobotTools). The request gets the member
+    // who, {"did": did, "seed": <seed in standard base64>}. The seed is
+    // written as base64 straight into the request's UTF-8 bytes, so no string
+    // of it is ever made, and the bytes are wiped after the call. The caller
+    // wipes seed.
+    internal static JsonObject RobotToolRulesSigned(JsonObject request, string who, string did, byte[] seed)
+    {
+        if (request.ContainsKey(who)) throw new ArgumentException("the request already has " + who);
+        byte[] rest = GuardNative.Utf8.GetBytes(request.ToJsonString());
+        if (rest.Length < 2 || rest[0] != (byte)'{' || rest[^1] != (byte)'}')
+            throw new ArgumentException("the request must be a JSON object");
+        byte[] head = GuardNative.Utf8.GetBytes("{" + JsonValue.Create(who)!.ToJsonString() + ":{\"did\":"
+            + JsonValue.Create(did)!.ToJsonString() + ",\"seed\":\"");
+        int seedLength = (seed.Length + 2) / 3 * 4;
+        bool more = rest.Length > 2;
+        // head, the base64 seed, "}, the rest after its "{" (or "}" when empty), NUL.
+        byte[] text = new byte[head.Length + seedLength + 2 + (more ? rest.Length : 1) + 1];
+        try
+        {
+            // The library reads up to the first zero byte, so there is only the last one.
+            if (rest.AsSpan().IndexOf((byte)0) >= 0 || head.AsSpan().IndexOf((byte)0) >= 0)
+                throw new ArgumentException("the request holds a zero byte");
+            int at = 0;
+            head.CopyTo(text, at);
+            at += head.Length;
+            if (System.Buffers.Text.Base64.EncodeToUtf8(seed, text.AsSpan(at, seedLength), out _, out int written)
+                != System.Buffers.OperationStatus.Done)
+                throw new ArgumentException("the seed could not be written");
+            at += written;
+            text[at++] = (byte)'"';
+            text[at++] = (byte)'}';
+            if (more)
+            {
+                text[at++] = (byte)',';
+                rest.AsSpan(1).CopyTo(text.AsSpan(at));
+                at += rest.Length - 1;
+            }
+            else
+            {
+                text[at++] = (byte)'}';
+            }
+            text[at] = 0;
+            return JsonNode.Parse(GuardNative.RobotToolRules(text))!.AsObject();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(text);
+        }
+    }
 
     // "watermarkEmbed" writes over data.
     internal static JsonObject Bytes(JsonObject request, byte[] data) =>

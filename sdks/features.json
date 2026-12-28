@@ -23,7 +23,8 @@
     "encode_ed25519_multikey": "In C, vouch_proof_rules does this with multikeyEncode.",
     "encode_slhdsa128_multikey": "In C, vouch_proof_rules does this with multikeyEncode.",
     "evaluate_authority_freshness_json": "C has it as vouch_evaluate_authority_freshness.",
-    "generate_slhdsa128": "C has it as vouch_slhdsa128_generate."
+    "generate_slhdsa128": "C has it as vouch_slhdsa128_generate.",
+    "robot_tools_rules_bytes": "In C, vouch_robot_tools_rules already takes the request as bytes."
   },
   "features": [
     {

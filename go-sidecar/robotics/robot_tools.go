@@ -303,9 +303,13 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 		return nil, err
 	}
 	declared, _ := started["declarations"].([]any)
+	// Seed() returns a fresh copy: keep one copy and wipe the other.
+	s := robotKey.Seed()
+	seed := append([]byte(nil), s...)
+	clear(s)
 	rt := &RobotTools{
 		robotDID:    robotDID,
-		seed:        append([]byte(nil), robotKey.Seed()...),
+		seed:        seed,
 		grant:       grant,
 		trust:       trust,
 		tools:       map[string]RobotTool{},

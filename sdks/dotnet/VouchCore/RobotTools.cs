@@ -571,18 +571,28 @@ public sealed class RobotTools : IDisposable
         };
     }
 
-    // A request for a rule that signs, so it carries the robot's seed (check,
-    // readPeer and signedRecord). The lock keeps Dispose from clearing the
-    // seed while it is read.
-    private JsonObject Signing(string fn)
+    // Run a rule that signs (check, readPeer and signedRecord) on req, a
+    // request from Base. The robot's seed goes into the request's bytes only
+    // for the call (VouchRules.RobotToolRulesSigned), so req never holds it,
+    // and the copy taken here is wiped after the call. The lock keeps Dispose
+    // from clearing the seed while it is copied.
+    private JsonObject SignedRules(JsonObject req)
     {
-        var req = Base(fn);
+        byte[] copy;
         lock (_mu)
         {
             ThrowIfDisposed();
-            req["robot"]!["seed"] = Convert.ToBase64String(_seed);
+            copy = (byte[])_seed.Clone();
         }
-        return req;
+        try
+        {
+            req.Remove("robot");
+            return VouchRules.RobotToolRulesSigned(req, "robot", _robotDid, copy);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
     }
 
     // ---- public calls -------------------------------------------------------
@@ -676,10 +686,10 @@ public sealed class RobotTools : IDisposable
     /// </summary>
     public string? ReadPeerMessage(JsonObject message)
     {
-        var req = Signing("readPeer");
+        var req = Base("readPeer");
         req["peers"] = Plain(_opts.Peers);
         req["message"] = Plain(message);
-        JsonObject answer = Rules(req);
+        JsonObject answer = SignedRules(req);
         bool accepted = IsTrue(answer["ok"]);
         if (accepted)
         {
@@ -734,9 +744,9 @@ public sealed class RobotTools : IDisposable
     /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport).</summary>
     public JsonObject? SignedRecord()
     {
-        var req = Signing("signedRecord");
+        var req = Base("signedRecord");
         req["text"] = TrailText();
-        JsonObject answer = Rules(req);
+        JsonObject answer = SignedRules(req);
         return answer["export"] is JsonObject export ? (JsonObject)export.DeepClone() : null;
     }
 
@@ -746,7 +756,7 @@ public sealed class RobotTools : IDisposable
     // check found).
     private JsonObject Check(string name, JsonNode? args, string cid, JsonObject? earlier)
     {
-        var req = Signing("check");
+        var req = Base("check");
         req["name"] = name;
         req["tool"] = _specs.TryGetValue(name, out var spec) ? Plain(spec) : null;
         req["arguments"] = Plain(args);
@@ -790,7 +800,7 @@ public sealed class RobotTools : IDisposable
             req["signed"] = Plain(earlier["signed"]);
             if (earlier["world"] != null) req["world"] = Plain(earlier["world"]);
         }
-        JsonObject answer = Rules(req);
+        JsonObject answer = SignedRules(req);
         if (Str(answer["next"]) == "resolve")
         {
             var resolve = o.Resolve;
@@ -800,7 +810,7 @@ public sealed class RobotTools : IDisposable
             req["world"] = world;
             req["signed"] = Plain(answer["signed"]);
             req["callId"] = Plain(answer["callId"]);
-            return Rules(req);
+            return SignedRules(req);
         }
         return answer;
     }
@@ -1182,10 +1192,10 @@ public sealed class RobotTools : IDisposable
 
     // ---- functions beside the guard ------------------------------------------
 
-    private static string SeedText(byte[] seed, string what)
+    private static byte[] RequireSeed(byte[] seed, string what)
     {
         if (seed is null || seed.Length != 32) throw new ArgumentException(what + " must be a 32-byte Ed25519 seed");
-        return Convert.ToBase64String(seed);
+        return seed;
     }
 
     /// <summary>
@@ -1195,14 +1205,13 @@ public sealed class RobotTools : IDisposable
     /// </summary>
     public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, string to, string text)
     {
-        return Rules(new JsonObject
+        return VouchRules.RobotToolRulesSigned(new JsonObject
         {
             ["fn"] = "peerMessage",
-            ["sender"] = new JsonObject { ["did"] = senderDid, ["seed"] = SeedText(senderSeed, "senderSeed") },
             ["to"] = to,
             ["text"] = text,
             ["nowMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-        });
+        }, "sender", senderDid, RequireSeed(senderSeed, "senderSeed"));
     }
 
     /// <summary>
@@ -1219,7 +1228,6 @@ public sealed class RobotTools : IDisposable
         var req = new JsonObject
         {
             ["fn"] = "issueGrant",
-            ["operator"] = new JsonObject { ["did"] = operatorDid, ["seed"] = SeedText(operatorSeed, "operatorSeed") },
             ["robot"] = options.Robot,
             ["tools"] = Texts(options.Tools ?? Array.Empty<string>()),
             ["area"] = Plain(options.Area),
@@ -1230,7 +1238,7 @@ public sealed class RobotTools : IDisposable
         if (options.Rate != null) req["rate"] = Plain(options.Rate);
         if (!string.IsNullOrEmpty(options.Resource)) req["resource"] = options.Resource;
         if (!string.IsNullOrEmpty(options.GrantId)) req["grantId"] = options.GrantId;
-        return Rules(req);
+        return VouchRules.RobotToolRulesSigned(req, "operator", operatorDid, RequireSeed(operatorSeed, "operatorSeed"));
     }
 
     /// <summary>

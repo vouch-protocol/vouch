@@ -42,7 +42,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * avoidance and not a safety-rated controller: keep the robot's own emergency
  * stop, limits and safety controller in place.
  *
- * <p>The guard holds a copy of the robot's seed. {@link #close()} wipes it.
+ * <p>The guard holds a copy of the robot's seed. {@link #close()} wipes it. A
+ * call that signs takes a second copy for that call only and wipes it after.
  */
 public final class RobotTools implements AutoCloseable {
 
@@ -428,19 +429,28 @@ public final class RobotTools implements AutoCloseable {
     }
 
     /**
-     * A request for a rule that signs, so it carries the robot's seed
-     * ({@code check}, {@code readPeer} and {@code signedRecord}).
+     * Run a rule that signs ({@code check}, {@code readPeer} and
+     * {@code signedRecord}) on {@code req}, a request from {@link #base}. The
+     * robot's seed goes into the request's bytes only for the call (see
+     * {@link VouchRules#robotToolsSigned}), and the copy taken here is wiped
+     * after it, so {@code req} itself never holds the seed.
      */
-    private Map<String, Object> signing(String fn) {
-        Map<String, Object> req = base(fn);
+    private Map<String, Object> signedRules(Map<String, Object> req) {
+        byte[] copy;
         mu.lock();
         try {
             requireOpen();
-            cast(req.get("robot")).put("seed", Base64.getEncoder().encodeToString(seed));
+            copy = seed.clone();
         } finally {
             mu.unlock();
         }
-        return req;
+        try {
+            Map<String, Object> request = new LinkedHashMap<>(cast(plain(req)));
+            request.remove("robot");
+            return VouchRules.robotToolsSigned(request, "robot", robotDid, copy);
+        } finally {
+            Arrays.fill(copy, (byte) 0);
+        }
     }
 
     // ---- public calls -------------------------------------------------------
@@ -569,10 +579,10 @@ public final class RobotTools implements AutoCloseable {
      * @throws Vouch.VouchException when the message cannot be read at all
      */
     public Optional<String> readPeerMessage(Map<String, ?> message) {
-        Map<String, Object> req = signing("readPeer");
+        Map<String, Object> req = base("readPeer");
         req.put("peers", opts.peers());
         req.put("message", message);
-        Map<String, Object> answer = rules(req);
+        Map<String, Object> answer = signedRules(req);
         boolean accepted = isTrue(answer.get("ok"));
         if (accepted) {
             String key = str(answer.get("replayKey"));
@@ -637,16 +647,16 @@ public final class RobotTools implements AutoCloseable {
      * @throws Vouch.VouchException when it cannot be signed
      */
     public Map<String, Object> signedRecord() {
-        Map<String, Object> req = signing("signedRecord");
+        Map<String, Object> req = base("signedRecord");
         req.put("text", trailText());
-        return asMap(rules(req).get("export"));
+        return asMap(signedRules(req).get("export"));
     }
 
     // ---- the flow of one call ----------------------------------------------
 
     /** The standing checks on a call (again, after a wait, with what the first check found). */
     Map<String, Object> check(String name, Object args, String cid, Map<String, Object> earlier) {
-        Map<String, Object> req = signing("check");
+        Map<String, Object> req = base("check");
         req.put("name", name);
         req.put("tool", specs.get(name));
         req.put("arguments", args);
@@ -685,7 +695,7 @@ public final class RobotTools implements AutoCloseable {
                 req.put("world", earlier.get("world"));
             }
         }
-        Map<String, Object> answer = rules(req);
+        Map<String, Object> answer = signedRules(req);
         if ("resolve".equals(answer.get("next"))) {
             Map<String, Object> given = asMap(answer.get("arguments"));
             RobotToolsOptions.Resolver resolve = o.resolve();
@@ -694,7 +704,7 @@ public final class RobotTools implements AutoCloseable {
             req.put("world", world);
             req.put("signed", answer.get("signed"));
             req.put("callId", answer.get("callId"));
-            return rules(req);
+            return signedRules(req);
         }
         return answer;
     }
@@ -1120,11 +1130,10 @@ public final class RobotTools implements AutoCloseable {
 
     // ---- functions beside the guard ------------------------------------------
 
-    private static String seedText(byte[] seed, String what) {
+    private static void requireSeed(byte[] seed, String what) {
         if (seed == null || seed.length != 32) {
             throw new IllegalArgumentException(what + " must be a 32-byte Ed25519 seed");
         }
-        return Base64.getEncoder().encodeToString(seed);
     }
 
     /**
@@ -1140,16 +1149,13 @@ public final class RobotTools implements AutoCloseable {
      * @throws Vouch.VouchException when it cannot be signed
      */
     public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, String to, String text) {
-        Map<String, Object> sender = new LinkedHashMap<>();
-        sender.put("did", senderDid);
-        sender.put("seed", seedText(senderSeed, "senderSeed"));
+        requireSeed(senderSeed, "senderSeed");
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("fn", "peerMessage");
-        req.put("sender", sender);
         req.put("to", to);
         req.put("text", text);
         req.put("nowMs", System.currentTimeMillis());
-        return rules(req);
+        return VouchRules.robotToolsSigned(cast(plain(req)), "sender", senderDid, senderSeed);
     }
 
     /**
@@ -1169,12 +1175,9 @@ public final class RobotTools implements AutoCloseable {
         if (options == null) {
             throw new IllegalArgumentException("options must say which robot, tools and area");
         }
-        Map<String, Object> operator = new LinkedHashMap<>();
-        operator.put("did", operatorDid);
-        operator.put("seed", seedText(operatorSeed, "operatorSeed"));
+        requireSeed(operatorSeed, "operatorSeed");
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("fn", "issueGrant");
-        req.put("operator", operator);
         req.put("robot", options.robot());
         req.put("tools", options.tools());
         req.put("area", options.area());
@@ -1192,7 +1195,7 @@ public final class RobotTools implements AutoCloseable {
         if (options.grantId() != null && !options.grantId().isEmpty()) {
             req.put("grantId", options.grantId());
         }
-        return rules(req);
+        return VouchRules.robotToolsSigned(cast(plain(req)), "operator", operatorDid, operatorSeed);
     }
 
     /**

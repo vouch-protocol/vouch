@@ -147,6 +147,33 @@ private func robotRules(_ request: Json) throws -> Json {
     try JsonReader.read(VouchCore.robotToolsRules(requestJson: request.text))
 }
 
+/// A robot tools rule that signs. The request `members` gets the member `who`,
+/// `{"did": did, "seed": <seed in standard base64>}`. The seed is written as
+/// base64 straight into the request's UTF-8 bytes, so no string of it is ever
+/// made, and those bytes are wiped after the call (the core wipes its copy).
+private func signedRobotRules(_ members: [Member], who: String, did: String, seed: Data) throws -> Json {
+    let rest = Data(Json.object(members.filter { $0.name != who }).text.utf8)
+    let head = Data(("{" + Json.string(who).text + ":{\"did\":" + Json.string(did).text + ",\"seed\":\"").utf8)
+    var encoded = seed.base64EncodedData()
+    let more = rest.count > 2
+    // head, the base64 seed, "}, the rest after its "{" (or "}" when empty).
+    var request = Data(capacity: head.count + encoded.count + 2 + (more ? rest.count : 1))
+    defer {
+        request.resetBytes(in: 0..<request.count)
+        encoded.resetBytes(in: 0..<encoded.count)
+    }
+    request.append(head)
+    request.append(encoded)
+    request.append(contentsOf: [UInt8(ascii: "\""), UInt8(ascii: "}")])
+    if more {
+        request.append(UInt8(ascii: ","))
+        request.append(rest.dropFirst())
+    } else {
+        request.append(UInt8(ascii: "}"))
+    }
+    return try JsonReader.read(VouchCore.robotToolsRulesBytes(requestJson: request))
+}
+
 private func get(_ value: Json, _ name: String) -> Json { value[name] ?? .null }
 
 private func isTrue(_ value: Json, _ name: String) -> Bool {
@@ -179,10 +206,6 @@ private func readOrNull(_ text: String?) -> Json {
 private func unixMs(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
 
 private func offsetMinutes(_ date: Date) -> Int64 { Int64(TimeZone.current.secondsFromGMT(for: date) / 60) }
-
-private func person(_ did: String, _ seed: Data) -> Json {
-    .object([Member("did", .string(did)), Member("seed", .string(seed.base64EncodedString()))])
-}
 
 /// v as the core takes it: a number past what a Double holds is null, and a
 /// whole number past 64 bits is read as a float (the core takes no whole number
@@ -379,10 +402,10 @@ public final class RobotTools: @unchecked Sendable {
     /// the last two minutes, not seen before and its text unchanged. Every
     /// message, accepted or not, goes into the audit trail.
     public func readPeerMessage(_ message: String) throws -> String? {
-        var request = signing("readPeer")
+        var request = base("readPeer")
         request.append(Member("peers", keys(options.peers)))
         request.append(Member("message", readOrNull(message)))
-        let answer = try robotRules(.object(request))
+        let answer = try signedRules(request)
         var accepted = isTrue(answer, "ok")
         if accepted {
             var until = 0.0
@@ -421,9 +444,9 @@ public final class RobotTools: @unchecked Sendable {
 
     /// The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON).
     public func signedRecord() throws -> String {
-        var request = signing("signedRecord")
+        var request = base("signedRecord")
         request.append(Member("text", .string(trailText)))
-        return get(try robotRules(.object(request)), "export").text
+        return get(try signedRules(request), "export").text
     }
 
     // MARK: Inside
@@ -441,8 +464,8 @@ public final class RobotTools: @unchecked Sendable {
 
     /// A request for a rule that signs, so it carries the robot's seed
     /// (`check`, `readPeer` and `signedRecord`).
-    private func signing(_ fn: String) -> [Member] {
-        base(fn).map { $0.name == "robot" ? Member("robot", person(robotDid, seed)) : $0 }
+    private func signedRules(_ request: [Member]) throws -> Json {
+        try signedRobotRules(request, who: "robot", did: robotDid, seed: seed)
     }
 
     private func replacedLocked(_ generation: UInt64, _ callId: String) -> Bool {
@@ -452,7 +475,7 @@ public final class RobotTools: @unchecked Sendable {
     /// Runs the standing checks on a call (again, after a wait, with what the
     /// first check found).
     private func check(_ name: String, _ args: Json, _ callId: String, earlier: Json?) throws -> Json {
-        var request = signing("check")
+        var request = base("check")
         request.append(Member("name", .string(name)))
         request.append(Member("tool", specs[name] ?? .null))
         request.append(Member("arguments", args))
@@ -490,7 +513,7 @@ public final class RobotTools: @unchecked Sendable {
             let world = get(earlier, "world")
             if !world.isNull { request.append(Member("world", world)) }
         }
-        let answer = try robotRules(.object(request))
+        let answer = try signedRules(request)
         if case .string("resolve")? = answer["next"], let resolve = o.resolve {
             var world: Json = .null
             let said: RobotWorld?? = try? resolve(name, get(answer, "arguments").text)
@@ -503,7 +526,7 @@ public final class RobotTools: @unchecked Sendable {
             request.append(Member("world", world))
             request.append(Member("signed", get(answer, "signed")))
             request = request.filter { $0.name != "callId" } + [Member("callId", get(answer, "callId"))]
-            return try robotRules(.object(request))
+            return try signedRules(request)
         }
         return answer
     }
@@ -843,9 +866,9 @@ extension VouchRobotics {
     /// ``RobotTools/readPeerMessage(_:)``.
     public static func robotPeerMessage(senderDid: String, senderSeed: Data, to: String, text: String) throws -> String {
         guard senderSeed.count == 32 else { throw RequestRefused(description: "senderSeed must be a 32-byte Ed25519 seed") }
-        return try robotRules(.object([Member("fn", .string("peerMessage")), Member("sender", person(senderDid, senderSeed)),
-                                       Member("to", .string(to)), Member("text", .string(text)),
-                                       Member("nowMs", integer(unixMs(Date())))])).text
+        return try signedRobotRules([Member("fn", .string("peerMessage")), Member("to", .string(to)),
+                                     Member("text", .string(text)), Member("nowMs", integer(unixMs(Date())))],
+                                    who: "sender", did: senderDid, seed: senderSeed).text
     }
 
     /// A robot's grant for its tools (a RobotToolGrant, JSON), signed by the
@@ -862,7 +885,7 @@ extension VouchRobotics {
             throw RequestRefused(description: "valid must be a number of seconds")
         }
         var request: [Member] = [
-            Member("fn", .string("issueGrant")), Member("operator", person(operatorDid, operatorSeed)),
+            Member("fn", .string("issueGrant")),
             Member("robot", .string(options.robot)), Member("tools", texts(options.tools)), Member("area", area),
             Member("validSeconds", integer(Int64(options.valid.rounded(.towardZero)))),
             Member("nowMs", integer(unixMs(Date()))),
@@ -874,7 +897,7 @@ extension VouchRobotics {
         }
         if let resource = options.resource { request.append(Member("resource", .string(resource))) }
         if let grantId = options.grantId { request.append(Member("grantId", .string(grantId))) }
-        return try robotRules(.object(request)).text
+        return try signedRobotRules(request, who: "operator", did: operatorDid, seed: operatorSeed).text
     }
 
     /// Checks one motor command on the robot's side against a signed order
