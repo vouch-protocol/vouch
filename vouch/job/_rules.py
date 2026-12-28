@@ -123,6 +123,37 @@ def check(
     return rule("job.check", **request)
 
 
+def guard_step(
+    credential: Mapping[str, Any],
+    *,
+    action: str,
+    target: str,
+    resource: str,
+    arguments: Optional[Mapping[str, Any]],
+    store_id: Optional[str],
+    consume: bool,
+    done: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """The guard's next job step for a verified credential (see the core's
+    ``job.guard``): ``mark``, ``late``, ``take`` or ``done``. The core keeps
+    the order; the guard only does what it is told and says what it did."""
+    from vouch.guard._resource import json_ready
+
+    return rule(
+        "job.guard",
+        credential=dict(credential),
+        call={
+            "action": action,
+            "target": target,
+            "resource": resource,
+            "arguments": json_ready(dict(arguments or {})),
+        },
+        storeId=store_id,
+        consume=consume,
+        done=dict(done),
+    )
+
+
 def answer(checked: Mapping[str, Any], taken: Any) -> Dict[str, Any]:
     """The decision from the check and the counter's answer."""
     return rule("job.answer", check=dict(checked), taken=taken)
@@ -189,6 +220,7 @@ __all__: List[str] = [
     "call_resource",
     "card_id_of",
     "check",
+    "guard_step",
     "issue",
     "job_of",
     "jobs_folder",

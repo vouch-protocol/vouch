@@ -1410,6 +1410,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.answer", answer_json),
         ("job.lines", lines_json),
         ("job.takeStep", take_step),
+        ("job.guard", crate::job_guard::guard_json),
         ("job.suggest", crate::job_suggest::suggest),
         ("job.review", crate::job_suggest::review),
         ("job.toText", crate::job_text::to_text_json),

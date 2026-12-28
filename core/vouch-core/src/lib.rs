@@ -163,6 +163,8 @@ pub mod jcs;
 pub mod job;
 #[cfg(feature = "std")]
 mod job_approval;
+#[cfg(feature = "std")]
+pub mod job_guard;
 #[cfg(feature = "revoked-file")]
 mod job_store;
 #[cfg(feature = "std")]
