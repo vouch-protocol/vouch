@@ -278,3 +278,5 @@ built here matches every other Vouch SDK.
 New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`), `vouch::pacing::PaceKeeper` (`vouch_pacing.hpp`), `vouch::reputation::ReputationEngine` (`vouch_reputation.hpp`), `vouch::governor::TaskGrantGuard` (`vouch_governor.hpp`). The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+Also new in the next release: a signed list of an operator's devices, and numbers you can add up without showing them. Start with `vouch::pacing::enroll_census_device`, `vouch::pacing::build_census` and `vouch::pacing::commit_magnitude`.

@@ -141,7 +141,13 @@ def _census() -> dict:
     for name, period, enrollments, decommissions, before in (
         ("one device leaves and one joins", "2026-02", [c], [gone], [a, b]),
         ("an old record cannot remove a device", "2026-03", [], [gone], [a, b]),
-        ("a device not in the census", "2026-02", [], [_decommission(operator, "gpu-z", "2026-02", 21)], [a, b]),
+        (
+            "a device not in the census",
+            "2026-02",
+            [],
+            [_decommission(operator, "gpu-z", "2026-02", 21)],
+            [a, b],
+        ),
         ("a device enrolled again", "2026-02", [a], [], [a, b]),
         ("a shorter prior list", "2026-02", [], [], [a]),
     ):
@@ -233,7 +239,11 @@ def _commitments() -> dict:
     return {
         "commit": commits,
         "refused": [
-            {"name": "too large", "magnitude": _pedersen.MAX_MAGNITUDE, "blinding": encode(blindings[0])},
+            {
+                "name": "too large",
+                "magnitude": _pedersen.MAX_MAGNITUDE,
+                "blinding": encode(blindings[0]),
+            },
             {"name": "blinding of zero", "magnitude": 1, "blinding": encode(0)},
             {"name": "blinding of q", "magnitude": 1, "blinding": encode(_pedersen.Q)},
         ],

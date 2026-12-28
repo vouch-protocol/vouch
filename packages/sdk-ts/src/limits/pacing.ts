@@ -613,7 +613,23 @@ export function checkLoad(options: CheckLoadOptions): LoadDecision {
 
 // The device census.
 
-/** An operator's enrolled devices for one period (new in the next release). */
+/**
+ * An operator's enrolled devices for one period (new in the next release).
+ *
+ * @example
+ * ```ts
+ * import { Census } from '@vouch-protocol-official/sdk';
+ *
+ * const census = new Census({
+ *   operator: 'did:web:operator.example',
+ *   root: 'uAAAA',
+ *   cardinality: 1,
+ *   deviceDids: ['did:web:gpu.example'],
+ *   commitmentDigest: 'uAAAA',
+ * });
+ * console.log(census.contains('did:web:gpu.example')); // true
+ * ```
+ */
 export class Census {
   readonly operator: string;
   readonly root: string;
