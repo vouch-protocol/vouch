@@ -2068,6 +2068,8 @@ impl SparseMerkleTree {
     pub fn is_revoked(&self, credential_id: &str) -> bool {
         self.revoked.contains(&smt_key(credential_id))
     }
+    // Without std, defaults() gives a Box, and the borrow is needed there.
+    #[allow(clippy::needless_borrow)]
     pub fn root(&self) -> [u8; 32] {
         smt_node(0, &sorted_keys(&self.revoked), &defaults())
     }
@@ -2075,6 +2077,8 @@ impl SparseMerkleTree {
         mb64(&self.root())
     }
     /// Compressed non-membership proof: only non-default siblings, indexed by a bitmap.
+    // Without std, defaults() gives a Box, and the borrow is needed there.
+    #[allow(clippy::needless_borrow)]
     pub fn non_revocation_proof(&self, credential_id: &str) -> Value {
         let key = smt_key(credential_id);
         let keys = sorted_keys(&self.revoked);

@@ -369,10 +369,7 @@ mod tests {
         let seen = tried.clone();
         let network = Network::new().connect(move |_, _, _| {
             seen.store(true, Ordering::SeqCst);
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "no connection in this test",
-            ))
+            Err(std::io::Error::other("no connection in this test"))
         });
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

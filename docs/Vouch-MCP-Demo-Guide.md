@@ -221,11 +221,12 @@ exactly what a compromised agent with the key would do:
 ```bash
 python3 - <<'EOF'
 import asyncio, importlib.util, json, os
+from pathlib import Path
 from vouch.signer import Signer
 spec = importlib.util.spec_from_file_location("fs", "examples/mcp_server/server.py")
 fs = importlib.util.module_from_spec(spec); spec.loader.exec_module(fs)
 
-signer = Signer(private_key=open(os.environ["VOUCH_KEY"]).read(), did=os.environ["VOUCH_DID"])
+signer = Signer(private_key=Path(os.environ["VOUCH_KEY"]))  # the DID comes from the key file
 rogue = json.dumps(signer.sign(action="read_file", target="files",
                                resource="secrets/keys.txt"))
 try:
