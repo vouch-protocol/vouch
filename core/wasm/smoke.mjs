@@ -978,5 +978,91 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
 }
 
+// Pacing: every case of test-vectors/pacing/<part>.json through limitsRules,
+// compared with Python's answer. A sealed concern is new each time, so it is
+// opened again instead of compared. Each request goes in as the file's own
+// text: JavaScript reads 5.0 as 5, and the cases tell those two apart.
+{
+  const space = (t, i) => { while (' \t\n\r'.includes(t[i])) i++; return i; };
+  // The end of the JSON value that starts at i.
+  const end = (t, i) => {
+    if (t[i] === '"') { i++; while (t[i] !== '"') i += t[i] === '\\' ? 2 : 1; return i + 1; }
+    if (t[i] === '{' || t[i] === '[') {
+      const close = t[i] === '{' ? '}' : ']';
+      i = space(t, i + 1);
+      while (t[i] !== close) {
+        if (close === '}') { i = space(t, end(t, i)); i = space(t, i + 1); }
+        i = space(t, end(t, i));
+        if (t[i] === ',') i = space(t, i + 1);
+      }
+      return i + 1;
+    }
+    while (i < t.length && !',}] \t\n\r'.includes(t[i])) i++;
+    return i;
+  };
+  // The text of each member of the object at i.
+  const members = (t, i) => {
+    const out = {};
+    i = space(t, i + 1);
+    while (t[i] !== '}') {
+      const keyEnd = end(t, i), key = JSON.parse(t.slice(i, keyEnd));
+      const at = space(t, space(t, keyEnd) + 1), stop = end(t, at);
+      out[key] = t.slice(at, stop);
+      i = space(t, stop);
+      if (t[i] === ',') i = space(t, i + 1);
+    }
+    return out;
+  };
+  const items = (t) => {
+    const out = [];
+    let i = space(t, 1);
+    while (t[i] !== ']') {
+      const stop = end(t, i);
+      out.push(t.slice(i, stop));
+      i = space(t, stop);
+      if (t[i] === ',') i = space(t, i + 1);
+    }
+    return out;
+  };
+  // Some cases nest deeper than the core's JSON reader allows, so the two
+  // answers are compared here, member by member.
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
+  };
+  const parts = ['ordering', 'restraint', 'custody', 'oversight', 'prereg', 'redline',
+    'recursion', 'disclosure', 'dissent', 'fuse'];
+  for (const part of parts) {
+    const text = readFileSync(new URL(`../../test-vectors/pacing/${part}.json`, import.meta.url), 'utf8');
+    const file = JSON.parse(text);
+    const requests = items(members(text, space(text, 0)).cases).map((c) => members(c, 0).request);
+    const wrong = [];
+    for (const [n, c] of file.cases.entries()) {
+      let answer = null, error = null;
+      try { answer = JSON.parse(core.limitsRules(requests[n])); }
+      catch (e) { error = String(e.message ?? e); }
+      if (c.error !== undefined) {
+        if (error === null || (typeof c.error === 'string' && !error.includes(c.error))) wrong.push(c.name);
+        continue;
+      }
+      if (error !== null) { wrong.push(`${c.name}: ${error}`); continue; }
+      let expected = c.answer;
+      if (c.opens) {
+        const opened = JSON.parse(core.limitsRules(JSON.stringify({ fn: 'pacing.dissent.unsealConcern',
+          sealed: answer.sealed, escrowPrivateKey: file.escrowPrivateKey })));
+        if (!same(opened.concern, c.opens)) wrong.push(`${c.name}: opens`);
+        const drop = ({ sealed, entryDigest, ...rest }) => rest;
+        answer = drop(answer); expected = drop(expected);
+      }
+      if (!same(answer, expected)) wrong.push(c.name);
+    }
+    ok(`pacing.${part}: ${file.cases.length} cases give Python's answer` +
+      (wrong.length ? ` (wrong: ${wrong.slice(0, 3).join(' | ')})` : ''), wrong.length === 0);
+  }
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

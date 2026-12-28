@@ -137,4 +137,11 @@ export const FEATURES: Feature[] = [
     spec: 'Signing',
     href: '/help/#signed-media',
   },
+  {
+    num: 'xxii.',
+    title: 'Proof of an Agreed Pace',
+    body: 'A lab can prove it kept to an agreed pace of AI development, to someone who cannot see inside. Safety thresholds are fixed before the results come in, a step up in capability waits a time anyone can check, enough human review stands behind each step, and no one goes over a compute limit. Every record is an ordinary signed credential. The checks are the same in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release), and the MCP server can run three of them.',
+    spec: 'Pacing Profile',
+    href: '/demos/pacing/',
+  },
 ];
