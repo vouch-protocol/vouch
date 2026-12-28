@@ -632,8 +632,9 @@ pub(crate) struct LogScan<'a> {
 /// Why a scan cannot be built, and the entry at fault when one is.
 pub(crate) type ScanRefusal = (&'static str, Option<u64>);
 
-/// The root written in a tree head, read as Python's `unmb64` reads it.
-fn loose_root(text: &str) -> Option<Vec<u8>> {
+/// Multibase text read as Python's `_common.unmb64` reads it: letters outside
+/// the alphabet are passed over.
+pub(crate) fn unmb64(text: &str) -> Option<Vec<u8>> {
     let body = text.strip_prefix('u')?;
     let mut standard = body.replace('-', "+").replace('_', "/");
     for _ in 0..(4 - body.chars().count() % 4) % 4 {
@@ -676,7 +677,7 @@ pub(crate) fn read_log<'a>(
         };
         leaves.push(found.ok_or((REASON_LOG_SCAN_MISMATCH, Some(index)))?);
     }
-    let root = loose_root(head.root).ok_or(mismatch)?;
+    let root = unmb64(head.root).ok_or(mismatch)?;
     if merkle::tree_hash(&leaves)[..] != root[..] {
         return Err(mismatch);
     }
