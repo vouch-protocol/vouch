@@ -298,4 +298,152 @@ public final class Pacing {
                 map("fn", "pacing.pace.halfLifeSeconds", "paceLambda", paceLambda)), "seconds");
         return seconds == null ? Double.POSITIVE_INFINITY : LimitRules.number(seconds);
     }
+
+    // -- the device census ------------------------------------------------------
+
+    /**
+     * The operator's signed record that a device joins its census.
+     *
+     * @param operator the operator, who signs
+     * @param deviceDid the device
+     * @param deviceId its serial number or other stable name
+     * @param hardwareAttestation the device's evidence, a JSON object, carried as given
+     * @return the enrollment credential
+     */
+    public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId,
+            String hardwareAttestation) {
+        return enrollCensusDevice(operator, deviceDid, deviceId, hardwareAttestation, null, null);
+    }
+
+    /** {@link #enrollCensusDevice(VouchAgent, String, String, String)} with a device class and a time. */
+    public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId,
+            String hardwareAttestation, String deviceClass, Instant validFrom) {
+        Instant now = validFrom == null ? Instant.now() : validFrom;
+        return sign(operator, ask(LimitRules.with(
+                LimitRules.request("fn", "pacing.census.enrollDevice", "operator", operator.did(),
+                        "deviceDid", deviceDid, "deviceId", deviceId, "deviceClass", deviceClass,
+                        "validFrom", LimitRules.time(now)),
+                "hardwareAttestation", LimitRules.object(hardwareAttestation, "hardwareAttestation")),
+                "credential"), now);
+    }
+
+    /**
+     * The operator's signed record of why a device does no work in a period.
+     *
+     * @param operator the operator, who signs
+     * @param deviceDid the device
+     * @param period the period
+     * @param reason why
+     * @param censusCommitment the digest of the census it takes the device from, or null
+     * @return the decommission credential
+     */
+    public static String decommissionCensusDevice(VouchAgent operator, String deviceDid, String period,
+            String reason, String censusCommitment) {
+        Instant now = Instant.now();
+        return sign(operator, ask(GuardNative.write(LimitRules.request("fn", "pacing.census.decommissionDevice",
+                "operator", operator.did(), "deviceDid", deviceDid, "period", period, "reason", reason,
+                "censusCommitment", censusCommitment, "validFrom", LimitRules.time(now))), "credential"), now);
+    }
+
+    /**
+     * The census over enrollments the operator signed.
+     *
+     * @param operator the operator's DID
+     * @param enrollments the enrollment credentials
+     * @param publicKeys the operator's DID and key
+     * @return the census, or why there is none
+     */
+    public static CensusAnswer buildCensus(String operator, List<String> enrollments,
+            Map<String, String> publicKeys) {
+        return new CensusAnswer(LimitRules.askText(LimitRules.with(
+                map("fn", "pacing.census.buildCensus", "operator", operator, "publicKeys", publicKeys),
+                "enrollments", LimitRules.objects(enrollments, "enrollment"))));
+    }
+
+    /**
+     * The next period's census, from the last one and the signed changes.
+     *
+     * @param prior the last census
+     * @param period the new period
+     * @param enrollments new enrollments
+     * @param decommissions decommissions for this period
+     * @param priorEnrollments the records behind the last census
+     * @param publicKeys the operator's DID and key
+     * @return the census, or why there is none
+     */
+    public static CensusAnswer chainCensus(Census prior, String period, List<String> enrollments,
+            List<String> decommissions, List<String> priorEnrollments, Map<String, String> publicKeys) {
+        return new CensusAnswer(LimitRules.askText(LimitRules.with(
+                map("fn", "pacing.census.chainCensus", "prior", prior.toMap(), "period", period,
+                        "publicKeys", publicKeys),
+                "enrollments", LimitRules.objects(enrollments, "enrollment"),
+                "decommissions", LimitRules.objects(decommissions, "decommission"),
+                "priorEnrollments", LimitRules.objects(priorEnrollments, "enrollment"))));
+    }
+
+    /**
+     * The devices a set of enrollments names, in order.
+     *
+     * @param enrollments the enrollment credentials
+     * @return the device DIDs
+     */
+    public static List<String> censusDeviceDids(List<String> enrollments) {
+        return List.copyOf(GuardNative.texts(ask(LimitRules.with(map("fn", "pacing.census.censusDeviceDids"),
+                "enrollments", LimitRules.objects(enrollments, "enrollment")), "deviceDids")));
+    }
+
+    // -- sealed amounts ---------------------------------------------------------
+
+    /**
+     * Seal a number of units, below 2^53, under a fresh blinding.
+     *
+     * @param magnitude the number
+     * @return the commitment and its blinding
+     */
+    public static MagnitudeCommitment commitMagnitude(long magnitude) {
+        return commitMagnitude(magnitude, null);
+    }
+
+    /** {@link #commitMagnitude(long)} under a blinding you choose. */
+    public static MagnitudeCommitment commitMagnitude(long magnitude, String blinding) {
+        return new MagnitudeCommitment(LimitRules.ask(LimitRules.request(
+                "fn", "pacing.commit.commit", "magnitude", magnitude, "blinding", blinding)));
+    }
+
+    /**
+     * One commitment to the sum of the sealed amounts.
+     *
+     * @param commitments the commitments
+     * @return their product
+     */
+    public static String aggregateCommitments(List<String> commitments) {
+        return LimitRules.text(ask(GuardNative.write(
+                map("fn", "pacing.commit.aggregate", "commitments", commitments)), "commitment"));
+    }
+
+    /**
+     * The blinding that opens {@link #aggregateCommitments} of the same records.
+     *
+     * @param blindings the blindings
+     * @return their sum
+     */
+    public static String aggregateBlindings(List<String> blindings) {
+        return LimitRules.text(ask(GuardNative.write(
+                map("fn", "pacing.commit.aggregateBlindings", "blindings", blindings)), "blinding"));
+    }
+
+    /**
+     * Whether a magnitude and blinding open a commitment.
+     *
+     * @param commitment the sealed number
+     * @param magnitude the number
+     * @param blinding the secret
+     * @param recordCount how many records were added up to make it, 1 for one record
+     * @return true only when they open it
+     */
+    public static boolean verifyOpening(String commitment, long magnitude, String blinding, long recordCount) {
+        return LimitRules.bool(ask(GuardNative.write(map("fn", "pacing.commit.verifyOpening",
+                "commitment", commitment, "magnitude", magnitude, "blinding", blinding,
+                "recordCount", recordCount)), "valid"));
+    }
 }
