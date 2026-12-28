@@ -13125,6 +13125,41 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-er2-a-call-outside-the-grant-never-reaches-the-robot",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "A call outside the grant is refused before the hardware runs, and the model gets the reason in plain words, so it can plan another step.",
+      "tests": [
+        "tests/test_gemini_robotics.py::test_a_point_just_outside_the_area_is_refused",
+        "tests/test_gemini_robotics.py::test_a_tool_the_robot_has_but_the_grant_leaves_out_is_refused",
+        "tests/test_gemini_robotics.py::test_an_ended_grant_is_refused",
+        "tests/test_gemini_robotics.py::test_force_past_the_limit_is_refused_before_anyone_is_asked",
+        "tests/test_gemini_robotics.py::test_a_replayed_approval_is_refused",
+        "tests/test_gemini_robotics.py::test_an_approval_for_a_different_call_is_refused",
+        "tests/test_gemini_robotics.py::test_a_live_tool_call_gets_one_response_per_call",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::refuses outside the area, records each decision and signs the record",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::checks concurrent calls one by one and never moves on a refusal"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-a-broken-trail-is-not-exported",
+      "source": "CHANGELOG.md",
+      "line": 61,
+      "text": "It checks the trail's hash chain first: a broken trail is refused, and nothing is written.",
+      "tests": [
+        "tests/test_audit_export_bigquery.py::test_a_broken_chain_is_refused_and_nothing_is_written",
+        "tests/test_audit_export_bigquery.py::test_the_command_refuses_a_missing_or_broken_trail"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

@@ -24,7 +24,7 @@ import logging
 import os
 import sys
 import tempfile
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import mujoco
 import numpy as np
@@ -228,7 +228,7 @@ def run_gemini(robot_tools: Any, arm: Arm, model: str) -> None:
     print("\nStopped after 20 turns.")
 
 
-def main(argv: List[str] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--model", default=DEFAULT_MODEL, help="the Gemini model id")
     parser.add_argument("--ask", action="store_true", help="approve the grip yourself")
