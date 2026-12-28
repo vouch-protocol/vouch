@@ -16,14 +16,19 @@ const keyEnv = "VOUCH_KEY"
 // The kinds of key a --key or VOUCH_KEY value names.
 const (
 	specFile      = "file"      // a key file on disk
-	specKeyring   = "keyring"   // keyring:<did>, the key file kept in the OS keyring
 	specKMS       = "kms"       // kms:aws:<key> or kms:gcp:<key version>
 	specInline    = "inline"    // a private Multikey or a key file given as the value itself
 	specEphemeral = "ephemeral" // ephemeral or ephemeral:<domain>, a key for this run only
 )
 
-// keySpec is what a --key or VOUCH_KEY value names. For specKeyring the value
-// is the DID, for specKMS the cloud key ("aws:..." or "gcp:..."), for
+// keyringRemoved is why VOUCH_KEY=keyring:<did> is refused, the same words as
+// the Rust core and the Python SDK.
+const keyringRemoved = "VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved " +
+	"identity now stays in ~/.vouch/keys, and its lock is kept in the OS vault (the macOS " +
+	"Keychain, Windows DPAPI, or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use " +
+	"the identity `vouch init` saved, or run `vouch init` to make one"
+
+// keySpec is what a --key or VOUCH_KEY value names. For specKMS the cloud key ("aws:..." or "gcp:..."), for
 // specEphemeral the domain or "", and for the others the path or the text.
 type keySpec struct {
 	kind  string
@@ -47,12 +52,8 @@ func parseKeySpec(value, from string) (keySpec, error) {
 			return keySpec{}, fmt.Errorf("%s=ephemeral: needs a domain after the colon", from)
 		}
 		return keySpec{kind: specEphemeral, value: domain}, nil
-	case strings.HasPrefix(text, keyringPrefix):
-		did := strings.TrimSpace(strings.TrimPrefix(text, keyringPrefix))
-		if !strings.HasPrefix(did, "did:") {
-			return keySpec{}, fmt.Errorf("%s=keyring: needs a DID, like keyring:did:web:a.example", from)
-		}
-		return keySpec{kind: specKeyring, value: did}, nil
+	case strings.HasPrefix(text, "keyring:"):
+		return keySpec{}, errors.New(keyringRemoved)
 	case strings.HasPrefix(text, "kms:"):
 		provider, ref, _ := strings.Cut(strings.TrimPrefix(text, "kms:"), ":")
 		if (provider != "aws" && provider != "gcp") || ref == "" {
@@ -89,7 +90,7 @@ var removedEnv = []struct{ name, instead string }{
 	{"VOUCH_PRIVATE_KEY", "VOUCH_KEY (the key inline, or a file path)"},
 	{"VOUCH_ED25519_SEED", "VOUCH_KEY (a private Multikey inline, or a file path)"},
 	{"VOUCH_PRIVATE_SEED", "VOUCH_KEY (a private Multikey inline, or a file path)"},
-	{"VOUCH_KEYSTORE", "VOUCH_KEY=keyring:<did> or a file path"},
+	{"VOUCH_KEYSTORE", "VOUCH_KEY with a file path"},
 	{"VOUCH_SIDECAR_KMS", "VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>"},
 	{"VOUCH_AUTO_IDENTITY", "VOUCH_KEY=ephemeral or ephemeral:<domain>"},
 	{"VOUCH_AUTO_IDENTITY_DOMAIN", "VOUCH_KEY=ephemeral:<domain>"},

@@ -7,8 +7,6 @@ where the key is, in one of these forms:
   and ``verificationMethod`` Multikey entries carrying ``secretKeyMultibase``,
   see :mod:`vouch.keys.keyfile`; ``vouch keys convert`` writes one), or a text file
   holding a private Multikey;
-- ``keyring:<did>``: the key file kept in the OS keyring (service
-  ``vouch-protocol``, account the DID), as the Go sidecar reads it;
 - ``kms:aws:<key-arn>`` or ``kms:gcp:<resource>``: an Ed25519 key held in a
   cloud key service;
 - a private Multikey given inline (``z3u2...``, the ``ed25519-priv`` codec),
@@ -24,6 +22,9 @@ identity ``vouch init`` saved in ``$VOUCH_DIR/keys`` is used (the one
 The old names (``VOUCH_PRIVATE_KEY``, ``VOUCH_ED25519_SEED``,
 ``VOUCH_PRIVATE_SEED``, ``VOUCH_KEYSTORE``, ``VOUCH_SIDECAR_KMS``,
 ``VOUCH_AUTO_IDENTITY``, ``VOUCH_KEY_PASSWORD``) are gone in release 4.0.
+``keyring:<did>`` is gone in release 5.0: a saved identity stays in the
+keystore folder, and its lock is kept in the OS vault (see
+:mod:`vouch.keys.vault`).
 """
 
 from __future__ import annotations
@@ -48,12 +49,21 @@ REMOVED_KEY_ENVS = {
     "VOUCH_PRIVATE_KEY": "VOUCH_KEY (the key inline, or a file path)",
     "VOUCH_ED25519_SEED": "VOUCH_KEY (a private Multikey inline, or a file path)",
     "VOUCH_PRIVATE_SEED": "VOUCH_KEY (a private Multikey inline, or a file path)",
-    "VOUCH_KEYSTORE": "VOUCH_KEY=keyring:<did> or a file path",
+    "VOUCH_KEYSTORE": "VOUCH_KEY (a key file path)",
     "VOUCH_SIDECAR_KMS": "VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>",
     "VOUCH_AUTO_IDENTITY": "VOUCH_KEY=ephemeral or ephemeral:<domain>",
     "VOUCH_AUTO_IDENTITY_DOMAIN": "VOUCH_KEY=ephemeral:<domain>",
     "VOUCH_KEY_PASSWORD": "VOUCH_KEY_PASSPHRASE",
 }
+
+
+#: What VOUCH_KEY=keyring:<did> says now. The words are the Rust core's.
+KEYRING_REMOVED = (
+    "VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved identity now stays in "
+    "~/.vouch/keys, and its lock is kept in the OS vault (the macOS Keychain, Windows DPAPI, "
+    "or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use the identity `vouch init` "
+    "saved, or run `vouch init` to make one"
+)
 
 
 #: Verification settings release 4.0 removed, with what to use instead. These
@@ -91,8 +101,7 @@ class KeySpec:
 
     Attributes:
       kind: ``"inline"`` (``value`` is a private JWK or a key file, as
-        JSON), ``"file"`` (``value`` is the path), ``"keyring"`` (``value``
-        is the DID of an OS keyring entry),
+        JSON), ``"file"`` (``value`` is the path),
         ``"kms"`` (``value`` is ``aws:<arn>`` or ``gcp:<resource>``) or
         ``"ephemeral"`` (``value`` is the domain, or empty).
       value: see ``kind``.
@@ -165,7 +174,7 @@ _BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]{43,88}={0,2}")
 #: VOUCH_KEY accepts and never repeats the value.
 RAW_KEY_MESSAGE = (
     "VOUCH_KEY looks like raw key material, which it does not accept: give a key file "
-    "path, keyring:<did>, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey "
+    "path, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey "
     "(z...), a private JWK ({...}), or ephemeral"
 )
 
@@ -193,10 +202,7 @@ def parse_key_spec(value: str) -> KeySpec:
             raise KeySourceError("VOUCH_KEY=ephemeral: needs a domain after the colon")
         return KeySpec("ephemeral", domain)
     if text.startswith("keyring:"):
-        did = text[len("keyring:") :].strip()
-        if not did.startswith("did:"):
-            raise KeySourceError("VOUCH_KEY=keyring: needs a DID, like keyring:did:web:a.example")
-        return KeySpec("keyring", did)
+        raise KeySourceError(KEYRING_REMOVED)
     if text.startswith("kms:"):
         rest = text[len("kms:") :]
         provider, _, ref = rest.partition(":")
@@ -274,7 +280,7 @@ def _jwk_and_did(text: str, where: str) -> Tuple[str, Optional[str]]:
 
 
 def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[str, Optional[str]]:
-    """The private JWK an inline, file or keyring ``VOUCH_KEY`` holds, and the
+    """The private JWK an inline or file ``VOUCH_KEY`` holds, and the
     DID its key file names (None for a bare key).
 
     Raises:
@@ -282,16 +288,6 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
     """
     if spec.kind == "inline":
         return _jwk_and_did(spec.value, "the inline value")
-    if spec.kind == "keyring":
-        from vouch.keys.store import KeyringKeyStore
-
-        try:
-            pair = KeyringKeyStore().load(spec.value)
-        except Exception as e:  # noqa: BLE001 - one plain error, fixed text
-            raise KeySourceError(
-                f"VOUCH_KEY: the OS keyring entry cannot be read ({type(e).__name__})"
-            ) from None
-        return pair.private_key_jwk, pair.did or spec.value
     if spec.kind != "file":
         raise KeySourceError(f"VOUCH_KEY={spec.kind}: is not a key this tool reads directly")
     path = spec.value
@@ -313,8 +309,8 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
 
 def key_place(spec: Optional[KeySpec], option: str = KEY_ENV) -> str:
     """Where a key came from, for a message: ``option`` (``VOUCH_KEY`` or
-    ``--key``), or the key file or keyring entry it names."""
-    kind = {"file": "key file", "keyring": "keyring entry"}.get(getattr(spec, "kind", ""))
+    ``--key``), or the key file it names."""
+    kind = {"file": "key file"}.get(getattr(spec, "kind", ""))
     return f"the {kind} {option} names" if kind else option
 
 

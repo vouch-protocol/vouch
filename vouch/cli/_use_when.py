@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Dict
 
 _KEY_FORMS = (
-    "Use it when the key is not the one 'vouch init' saved: a key file on a build server, "
-    "or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. "
+    "Use it when the key is not the one 'vouch init' saved, such as a key file on a build "
+    "server. Give it as a file path or ephemeral. "
     "The key itself never goes on the command line."
 )
 
@@ -203,8 +203,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "again before it ends: a running server reads the new file by itself."
         ),
         "--key KEY": (
-            "Use it when the agent's key is not the saved identity: point at a key file, or a "
-            "system keyring entry."
+            "Use it when the agent's key is not the saved identity: point at a key file."
         ),
         "--did DID": (
             "Use it when several identities are saved, to say which agent runs in the workspace."
@@ -905,7 +904,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "-key file": (
             "Use it when the key is not in the key store: a key file mounted into a container, "
-            "the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
+            "a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
             "version>), or ephemeral for a test run."
         ),
         "-otel-endpoint string": (
@@ -943,10 +942,6 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--out PATH": (
             "Use it to choose where the key file is written. It never overwrites a file that is "
             "already there."
-        ),
-        "--to-keyring": (
-            "Use it when you want the key in the system keyring, so the sidecar can use --key "
-            "keyring:<did> and no key file lies around. It needs the keyring package."
         ),
     },
     "vitals": {

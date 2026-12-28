@@ -2232,6 +2232,19 @@
         "Error: no Vouch identity configured"
       ]
     },
+    "no-vault": {
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Set VOUCH_KEY_PASSPHRASE to a passphrase, or run `vouch init --no-passphrase` to save it with no lock at all.",
+      "contains": [
+        "has no OS vault to keep its lock in"
+      ]
+    },
+    "vault-locked": {
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "contains": [
+        "and the lock could not be read",
+        "VOUCH_VAULT is "
+      ]
+    },
     "identity-locked": {
       "help": "The saved identity is locked with a passphrase, and it was not unlocked. Set VOUCH_KEY_PASSPHRASE to the right passphrase, or run the command in a terminal to be asked for it.",
       "prefixes": [

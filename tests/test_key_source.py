@@ -25,7 +25,6 @@ from vouch.keys import generate_identity
 def test_each_form_is_read():
     assert parse_key_spec("ephemeral").kind == "ephemeral"
     assert parse_key_spec("ephemeral:dev.example").value == "dev.example"
-    assert parse_key_spec("keyring:did:web:a.example").value == "did:web:a.example"
     assert parse_key_spec("kms:aws:arn:aws:kms:eu:1:key/x").value == "aws:arn:aws:kms:eu:1:key/x"
     assert parse_key_spec("/etc/vouch/agent.key").kind == "file"
     keys = generate_identity()
@@ -93,23 +92,9 @@ def test_a_private_multikey_file_and_a_bad_file(tmp_path):
         load_private_key(parse_key_spec(str(tmp_path / "missing.key")))
 
 
-def test_keyring_means_the_os_keyring(monkeypatch):
-    import vouch.keys.store as ks
-
-    keys = generate_identity()
-    stored = {}
-
-    class FakeKeyring:
-        def __init__(self, service=None):
-            self.service = service or "vouch-protocol"
-
-        def load(self, did):
-            stored["asked"] = (self.service, did)
-            return keys
-
-    monkeypatch.setattr(ks, "KeyringKeyStore", FakeKeyring)
-    jwk, did = load_private_key(parse_key_spec(f"keyring:{keys.did}"))
-    assert stored["asked"] == ("vouch-protocol", keys.did) and did == keys.did
+def test_keyring_is_gone():
+    with pytest.raises(KeySourceError, match="removed in release 5.0"):
+        parse_key_spec("keyring:did:web:a.example")
 
 
 def test_a_private_multikey_round_trips():
@@ -165,7 +150,7 @@ def test_raw_key_material_is_refused_without_repeating_it(secret):
         parse_key_spec(secret)
     message = str(caught.value)
     assert not _leaks(message, secret)
-    assert "keyring:<did>" in message and "key file path" in message
+    assert "keyring:<did>" not in message and "key file path" in message
 
 
 def test_a_raw_looking_value_that_is_a_real_file_is_still_a_path(tmp_path, monkeypatch):

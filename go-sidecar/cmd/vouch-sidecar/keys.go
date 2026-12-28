@@ -64,7 +64,7 @@ type identity struct {
 type keyOptions struct {
 	did         string    // --did; may be empty when the key source names the DID
 	envDID      string    // VOUCH_DID: the identity to use when --did is not given
-	keyPath     string    // a key file, or keyring:<did> (--key or VOUCH_KEY)
+	keyPath     string    // a key file (--key or VOUCH_KEY)
 	inlineKey   string    // a private Multikey or a key file given as VOUCH_KEY itself
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the ephemeral key
@@ -116,9 +116,6 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 	switch {
 	case o.keyPath != "" && o.inlineKey != "":
 		return identity{}, fmt.Errorf("set only one of --key and %s", keyEnv)
-
-	case strings.HasPrefix(o.keyPath, keyringPrefix):
-		return identityFromKeyring(strings.TrimPrefix(o.keyPath, keyringPrefix), o.did)
 
 	case o.keyPath != "":
 		top, err := readKeyFile(o.keyPath)
@@ -189,7 +186,7 @@ func inlineIdentity(text, did string) (identity, error) {
 	algorithm, seed, err := signer.DecodeSecretMultikey(text)
 	if err != nil || algorithm != "Ed25519" {
 		return identity{}, fmt.Errorf("%s holds no private Ed25519 Multikey: give a key file path, "+
-			"keyring:<did>, kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
+			"kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
 	}
 	if did == "" {
 		if did, err = signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)); err != nil {

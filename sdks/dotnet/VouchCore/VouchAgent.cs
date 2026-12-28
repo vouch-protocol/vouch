@@ -255,8 +255,10 @@ public partial class VouchAgent
 
     /// <summary>
     /// Save this identity in the keystore (~/.vouch/keys) or in <paramref name="keyDir"/>,
-    /// locked with <paramref name="passphrase"/>. With none the private key is
-    /// written in the clear. Returns where.
+    /// locked with <paramref name="passphrase"/>. With none a random lock is made
+    /// and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or
+    /// the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with
+    /// neither, nothing is saved and the error says what to do. Returns where.
     /// </summary>
     public string Save(string? passphrase = null, string? keyDir = null)
     {

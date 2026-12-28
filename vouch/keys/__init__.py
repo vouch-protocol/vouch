@@ -45,8 +45,8 @@ def ask_new_passphrase(
     name: str, out: Any, read: Optional[Any] = None
 ) -> Tuple[bool, Optional[str]]:
     """Ask the person at the terminal for the passphrase of a new identity:
-    ``(answered, passphrase)``. Empty means no passphrase (None); a passphrase
-    is typed twice. ``answered`` is False, and the reason is printed, when the
+    ``(answered, passphrase)``. Empty means no passphrase (None), which the
+    caller refuses; a passphrase is typed twice. ``answered`` is False, and the reason is printed, when the
     two do not match, the person cancels (end of input, Ctrl-C) or gives no
     answer in time: then no identity is saved. ``vouch init`` uses this.
 
@@ -57,7 +57,7 @@ def ask_new_passphrase(
     read = read or getpass.getpass
     print("\n🔐 Secure Storage", file=out)
     try:
-        passphrase = read(f"Enter passphrase for {name} (leave empty for no encryption): ")
+        passphrase = read(f"Enter passphrase for {name}: ")
         confirm = read("Confirm passphrase: ") if passphrase else ""
     except (EOFError, KeyboardInterrupt):
         print("\nCancelled: no identity was saved.", file=sys.stderr)
@@ -213,6 +213,12 @@ class IdentityDamagedError(IdentityError):
 class IdentityExposedError(IdentityError):
     """The identity file holds a private key that other users can read or
     change, or it belongs to another user. It is not used."""
+
+
+class IdentityVaultError(IdentityError):
+    """The OS vault that keeps the identity's lock did not give it back (a
+    locked keyring, say, or a file copied from another computer). It may open
+    later, once the vault does."""
 
 
 class IdentityBusyError(IdentityError):
@@ -549,11 +555,15 @@ def _load_json_text(text: str, unique_members: bool = False) -> Any:
 
 
 def _is_locked_data(data: Dict[str, Any]) -> bool:
-    """Whether a file is locked. "encrypted" must be absent, true or false."""
+    """Whether a file is locked with a passphrase. "encrypted" must be absent,
+    true or false. A file whose lock is in the OS vault is not: it opens
+    without one."""
+    from vouch.keys import vault
+
     encrypted = data.get("encrypted", False)
     if type(encrypted) is not bool:
         raise _damaged("its 'encrypted' member is not true or false")
-    return encrypted
+    return encrypted and not vault.is_vault_locked(data)
 
 
 def _read_whole(fd: int, limit: int) -> bytes:
@@ -935,11 +945,37 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
     """Open the keys of an identity file already read as JSON (see
     KeyManager.load_identity for the rules and the errors)."""
 
+    from vouch.keys import vault
+
     cipher: Optional[ChaCha20Poly1305] = None
     public_key = data.get("public_key")
     if not isinstance(public_key, str) or not public_key:
         raise _damaged("it has no public key")
-    if _is_locked_data(data):
+    if vault.is_vault_locked(data):
+        # The lock is in the OS vault; a passphrase given with it is not used.
+        cipher_info = data.get("cipher")
+        if not isinstance(cipher_info, dict) or not all(
+            isinstance(cipher_info.get(name), str) for name in ("nonce", "ciphertext")
+        ):
+            raise _damaged("its locked key is missing")
+        nonce = _canonical_b64(cipher_info["nonce"], "its locked key is malformed")
+        ciphertext = _canonical_b64(cipher_info["ciphertext"], "its locked key is malformed")
+        try:
+            lock = vault.get(did, data["kdf"].get("params"))
+        except vault.VaultError as e:
+            message = str(e)
+            if "malformed" in message:
+                raise _damaged("its OS vault settings are malformed") from None
+            raise IdentityVaultError(message) from None
+        cipher = ChaCha20Poly1305(lock)
+        try:
+            private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
+        except Exception:
+            raise _damaged(
+                "the lock the OS vault keeps does not open it, so it was changed, or its lock "
+                "was replaced"
+            ) from None
+    elif _is_locked_data(data):
         if not password:
             raise IdentityLockedError("Password required to decrypt identity")
 
@@ -1109,9 +1145,18 @@ class KeyManager:
             raise ValueError(f"DID does not yield a safe filename: {did!r}")
         return os.path.join(self.key_dir, f"{safe_name}.json")
 
-    def save_identity(self, identity: KeyPair, password: Optional[str] = None):
+    def save_identity(
+        self, identity: KeyPair, password: Optional[str] = None, plain: bool = False
+    ) -> str:
         """
-        Save identity to disk. Encrypts the private keys if password provided.
+        Save identity to disk, and say how it is locked.
+
+        The lock, in this order: ``password`` when one is given; none at all
+        with ``plain`` (``vouch init --no-passphrase``); a random lock kept in
+        the OS vault (see :mod:`vouch.keys.vault`); ``VOUCH_KEY_PASSPHRASE``.
+        A file already locked by the vault keeps its lock. With none of these
+        the save is refused with :class:`vouch.keys.vault.NoVaultError`, whose
+        message says how to go on.
 
         The Ed25519 key keeps the fields it has always had, so earlier readers
         still open the file. Any further keys (see ``KeyPair.additional_keys``)
@@ -1130,7 +1175,22 @@ class KeyManager:
         for row in rows:
             _check_stored_key(row)
 
+        from vouch.keys import vault
+
         filename = self._get_filename(identity.did)
+        # The lock of the file there now, kept when this save uses the vault.
+        lock, old_params = self._lock_kept_for(identity.did, filename)
+        new_lock = False
+        if password or plain:
+            lock = None
+        elif lock is None:
+            try:
+                lock = vault.put(identity.did)
+                new_lock = True
+            except vault.NoVaultError:
+                password = passphrase_from_env()
+                if not password:
+                    raise
 
         data: Dict[str, Any] = {
             "v": 2 if rows or others else 1,
@@ -1140,23 +1200,12 @@ class KeyManager:
             "encrypted": False,
         }
 
-        if password:
-            # Encrypt private key
-            salt = os.urandom(16)
-
-            # KDF: Scrypt (Standard params for interactive login)
-            n_cost = 16384  # 2^14
-            r_block = 8
-            p_parallel = 1
-
-            kdf = Scrypt(
-                salt=salt,
-                length=32,
-                n=n_cost,
-                r=r_block,
-                p=p_parallel,
-            )
-            key = kdf.derive(password.encode())
+        if lock is not None or password:
+            if lock is not None:
+                key = lock.key
+                kdf_info: Dict[str, Any] = {"algo": vault.ALGO, "params": lock.params}
+            else:
+                key, kdf_info = self._passphrase_key(password)
 
             # Encryption: ChaCha20-Poly1305
             nonce = os.urandom(12)
@@ -1164,15 +1213,7 @@ class KeyManager:
             ciphertext = cipher.encrypt(nonce, identity.private_key_jwk.encode(), None)
 
             data["encrypted"] = True
-            data["kdf"] = {
-                "algo": "scrypt",
-                "params": {
-                    "n": n_cost,
-                    "r": r_block,
-                    "p": p_parallel,
-                    "salt": base64.b64encode(salt).decode("utf-8"),
-                },
-            }
+            data["kdf"] = kdf_info
             data["cipher"] = {
                 "algo": "chacha20-poly1305",
                 "nonce": base64.b64encode(nonce).decode("utf-8"),
@@ -1203,8 +1244,7 @@ class KeyManager:
             if encrypted_rows or others:
                 data["keys"] = encrypted_rows + others
         else:
-            # Plaintext storage: discouraged. The private key sits unencrypted
-            # on disk; prefer passing a password.
+            # Plaintext storage, asked for with plain=True (--no-passphrase).
             logger.warning(
                 "Saving identity %s WITHOUT a password: the private key is "
                 "stored in plaintext. Provide a password to encrypt it.",
@@ -1224,13 +1264,36 @@ class KeyManager:
                 ] + others
 
         self._sweep_temporary_files(filename)
-        # Write to a temporary file created with 0o600, so there is no window
-        # where the keys are world/group-readable, then move it into place.
+        try:
+            self._write_owner_only(filename, json.dumps(data, indent=2))
+        except BaseException:
+            if new_lock and lock is not None:
+                # A new lock the file never got: take it out again.
+                vault.forget(lock.params)
+            raise
+        if old_params is not None and old_params != (lock.params if lock else None):
+            vault.forget(old_params)
+        if lock is not None:
+            return f"locked by {lock.words}"
+        return "encrypted" if password else "plaintext"
+
+    @staticmethod
+    def _write_owner_only(filename: str, text: str) -> None:
+        """Put ``text`` at ``filename`` through a temporary file only its
+        owner can read or change, moved into place once it is on the disk, so
+        there is no moment when the keys are readable by others."""
+        if os.name == "nt":  # pragma: no cover - exercised on Windows only
+            # A file mode does nothing there: the core gives the file an
+            # access list that names this user alone.
+            from vouch.keys import vault
+
+            vault.write_owner_only(filename, text)
+            return
         temporary = f"{filename}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(fd, "w") as f:
-                json.dump(data, f, indent=2)
+                f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temporary, filename)
@@ -1239,6 +1302,45 @@ class KeyManager:
                 os.remove(temporary)
             raise
         os.chmod(filename, 0o600)
+
+    @staticmethod
+    def _passphrase_key(password: str) -> Tuple[bytes, Dict[str, Any]]:
+        """The key a passphrase makes, under a fresh salt, and the ``kdf``
+        member that says how."""
+        salt = os.urandom(16)
+        # KDF: Scrypt (Standard params for interactive login)
+        n_cost = 16384  # 2^14
+        r_block = 8
+        p_parallel = 1
+        kdf = Scrypt(salt=salt, length=32, n=n_cost, r=r_block, p=p_parallel)
+        return kdf.derive(password.encode()), {
+            "algo": "scrypt",
+            "params": {
+                "n": n_cost,
+                "r": r_block,
+                "p": p_parallel,
+                "salt": base64.b64encode(salt).decode("utf-8"),
+            },
+        }
+
+    def _lock_kept_for(self, did: str, filename: str) -> Tuple[Optional[Any], Any]:
+        """The lock of the file saved for ``did`` now, when the OS vault keeps
+        it and still gives it back, so saving again keeps the same lock; and
+        the params of that file's vault lock (None when it has none)."""
+        from vouch.keys import vault
+
+        try:
+            data = _read_json_file(filename, owner_only=True)
+        except (OSError, IdentityError):
+            return None, None
+        if data.get("id") != did or not vault.is_vault_locked(data):
+            return None, None
+        params = data["kdf"].get("params")
+        try:
+            key = vault.get(did, params)
+        except vault.VaultError:
+            return None, params
+        return vault.Lock(key=key, params=params, words=vault.words_of(params)), params
 
     @staticmethod
     def _sweep_temporary_files(filename: str) -> None:
@@ -1320,10 +1422,13 @@ class KeyManager:
         finally:
             os.close(fd)
 
-    def create_identity(self, identity: KeyPair, password: Optional[str] = None) -> None:
+    def create_identity(
+        self, identity: KeyPair, password: Optional[str] = None, plain: bool = False
+    ) -> str:
         """
         Save a new identity, refusing to replace any file already saved under
-        its name. Two programs creating the same identity at once: one saves,
+        its name. It is locked as :meth:`save_identity` locks it, and what
+        comes back says how. Two programs creating the same identity at once: one saves,
         the other gets IdentityExistsError.
 
         A new identity also gets its lineage file (see ``start_lineage``), so
@@ -1340,8 +1445,9 @@ class KeyManager:
         with self._identity_lock(identity.did):
             if os.path.exists(self._get_filename(identity.did)):
                 raise IdentityExistsError(f"an identity is already saved for {identity.did}")
-            self.save_identity(identity, password)
+            how = self.save_identity(identity, password, plain)
             self.start_lineage(identity.did)
+        return how
 
     def lineage_dir(self) -> str:
         """Where this keystore keeps its agents' lineage files: ``lineage/``
@@ -1655,7 +1761,9 @@ class NewIdentity:
     path: str
     #: Locked with a passphrase.
     locked: bool = False
-    #: Its key file, written when it has no passphrase.
+    #: The OS vault that keeps its lock, in plain words, or None.
+    vault: Optional[str] = None
+    #: Its key file, written only when it is saved with no lock at all.
     key_file: Optional[str] = None
     #: Why no key file was written, when one should have been.
     key_file_problem: Optional[str] = None
@@ -1666,27 +1774,38 @@ def make_identity(
     km: Optional["KeyManager"] = None,
     keys: Optional[KeyPair] = None,
     key_file: bool = True,
+    plain: bool = False,
 ) -> NewIdentity:
     """Make a new identity and save it, the way ``vouch init`` does.
 
     ``keys`` are made with :func:`new_keys` when not given (a did:key with its
     post-quantum key). They are saved in the keystore (``km``, default the
-    usual one), locked with ``passphrase`` when there is one, else in a file
-    only their owner can read, together with the start of their heartbeat
-    lineage. Without a passphrase, a key file is written too (unless
-    ``key_file`` is False). The passphrase is only used here: it is never
-    kept, logged or put in the environment. The keystore's log line about a
-    key saved without a passphrase is held back: the caller says it.
+    usual one), together with the start of their heartbeat lineage. The lock
+    is ``passphrase`` when there is one; none at all with ``plain``; else a
+    random lock kept in the OS vault; else VOUCH_KEY_PASSPHRASE (see
+    :meth:`KeyManager.save_identity`). Only with ``plain`` is a key file
+    written too (unless ``key_file`` is False): any other lock would be
+    pointless next to a copy of the key in the clear. The passphrase is only
+    used here: it is never kept, logged or put in the environment. The
+    keystore's log line about a key saved without a passphrase is held back:
+    the caller says it.
 
     Raises:
       IdentityExistsError: an identity is already saved under that name.
+      vouch.keys.vault.NoVaultError: no vault and no passphrase, and not
+        ``plain``; the message says how to go on.
       Exception: whatever saving it raised (for example OSError).
     """
     km = km if km is not None else KeyManager()
     keys = keys if keys is not None else new_keys()
     with quiet_plaintext_log():
-        km.create_identity(keys, passphrase or None)
-    made = NewIdentity(keys=keys, path=km._get_filename(keys.did), locked=bool(passphrase))
-    if key_file and not passphrase:
+        how = km.create_identity(keys, passphrase or None, plain=plain and not passphrase)
+    made = NewIdentity(
+        keys=keys,
+        path=km._get_filename(keys.did),
+        locked=how == "encrypted",
+        vault=how[len("locked by ") :] if how.startswith("locked by ") else None,
+    )
+    if key_file and how == "plaintext":
         made.key_file, made.key_file_problem = write_key_file(km, keys)
     return made

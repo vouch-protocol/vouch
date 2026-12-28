@@ -703,7 +703,7 @@ func TestStartupReadsVouchKey(t *testing.T) {
 	}
 	for value, want := range map[string]string{
 		"ephemeral:":   "VOUCH_KEY=ephemeral: needs a domain after the colon",
-		"keyring:nope": "VOUCH_KEY=keyring: needs a DID",
+		"keyring:nope": "VOUCH_KEY=keyring:<did> was removed in release 5.0",
 		"kms:azure:k":  "VOUCH_KEY=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>",
 	} {
 		out, err := runMainWithEnv(t, home, []string{keyEnv + "=" + value}, "--port", "0")
@@ -717,7 +717,6 @@ func TestKeySpecForms(t *testing.T) {
 	for value, want := range map[string]keySpec{
 		"ephemeral":                   {kind: specEphemeral},
 		" ephemeral:agent.example ":   {kind: specEphemeral, value: "agent.example"},
-		"keyring:did:web:a.example":   {kind: specKeyring, value: "did:web:a.example"},
 		"kms:aws:alias/agent":         {kind: specKMS, value: "aws:alias/agent"},
 		"kms:gcp:projects/p/x":        {kind: specKMS, value: "gcp:projects/p/x"},
 		`{"id": "did:web:a.example"}`: {kind: specInline, value: `{"id": "did:web:a.example"}`},
@@ -770,7 +769,7 @@ func TestKeySettingsFoldKMSAndEphemeral(t *testing.T) {
 	if got, err := keySettings("ephemeral", ""); err != nil || !got.ephemeral || got.ephemeralDomain != "" {
 		t.Fatalf("--key ephemeral: %+v %v", got, err)
 	}
-	if got, err := keySettings("keyring:did:web:a.example", "/somewhere/else.json"); err != nil || got.path != "keyring:did:web:a.example" {
+	if got, err := keySettings("/here/agent.json", "/somewhere/else.json"); err != nil || got.path != "/here/agent.json" {
 		t.Fatalf("--key wins: %+v %v", got, err)
 	}
 	if got, err := keySettings("ephemeral", "kms:aws:alias/a"); err != nil || got.kms != "" || !got.ephemeral {

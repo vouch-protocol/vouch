@@ -1222,6 +1222,26 @@ fn vault_get(env: &Env, did: &str, params: &Value) -> Said<Value> {
     Ok(json!({"keyB64": STANDARD.encode(&lock[..])}))
 }
 
+/// For a host that writes identity files itself: put `text` at `path`, a
+/// `.json` file in a folder that exists, through a new file only its owner
+/// can read or change (on Windows an access list that names this user
+/// alone). A link at `path` is refused, never followed.
+fn write_identity_file(path: &str, text: &str) -> Said<Value> {
+    let raw = Zeroizing::new(
+        STANDARD
+            .decode(text)
+            .map_err(|_| "\"textB64\" must be standard base64".to_string())?,
+    );
+    if !path.ends_with(".json") || !Path::new(path).parent().is_some_and(Path::is_dir) {
+        return Err(format!("{path} is not an identity file in a folder that exists"));
+    }
+    if is_link(path) {
+        return Err(format!("the identity file {path} {IS_A_LINK}"));
+    }
+    write_owner_only(path, &raw).map_err(|e| format!("cannot save {path}: {}", words(&e)))?;
+    Ok(Value::Bool(true))
+}
+
 /// Take a lock that is no longer used out of the vault.
 fn vault_forget(env: &Env, params: &Value) -> Said<Value> {
     let found = crate::os_vault::read_params(params)
@@ -1312,7 +1332,7 @@ fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a st
 /// `load` ({"did"?}), `save` ({"keys", "passphrase"?, "plain"?, "keyDir"?}),
 /// `grant` ({"did"}), `sidecarToken`, and for hosts that write identity files
 /// themselves `vaultPut` ({"did"}), `vaultGet` ({"did", "params"}) and
-/// `vaultForget` ({"params"}). Each takes `env`, a map of the variables it reads, or reads this
+/// `vaultForget` ({"params"}), and `writeIdentityFile` ({"path", "textB64"}). Each takes `env`, a map of the variables it reads, or reads this
 /// process's when there is none.
 pub fn rules_json_text(request: String) -> Result<Value> {
     crate::rule_request::with_secrets(request, rules)
@@ -1364,6 +1384,13 @@ fn rules(request: &Value) -> Result<Value> {
             Ok(answer) => answer,
             Err(why) => json!({ "refusal": why }),
         },
+        Some("writeIdentityFile") => said(
+            write_identity_file(
+                text(members, "path")?.unwrap_or_default(),
+                text(members, "textB64")?.unwrap_or_default(),
+            ),
+            "written",
+        ),
         Some("vaultForget") => said(
             vault_forget(&env, members.get("params").unwrap_or(&Value::Null)),
             "forgotten",
@@ -1376,7 +1403,7 @@ fn rules(request: &Value) -> Result<Value> {
         _ => {
             return Err(CoreError::Json(
                 "fn is \"load\", \"save\", \"grant\", \"sidecarToken\", \"vaultPut\", \
-                 \"vaultGet\" or \"vaultForget\""
+                 \"vaultGet\", \"vaultForget\" or \"writeIdentityFile\""
                     .into(),
             ))
         }
@@ -1397,6 +1424,51 @@ mod tests {
             let said = owner_is_trusted(owner, me).unwrap_err();
             assert!(said.contains("belongs to another user"), "{said}");
         }
+    }
+
+    /// A host that writes identity files itself (Python on Windows) gets a
+    /// file only this user can read or change.
+    #[test]
+    fn a_host_that_writes_its_own_file_gets_one_only_this_user_can_open() {
+        let dir = std::env::temp_dir().join(format!("vouch-write-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("did-key-x.json");
+        let path_text = path.to_str().unwrap();
+        let ask = |path: &str, text: &str| {
+            rules(&json!({"fn": "writeIdentityFile", "path": path, "textB64": text})).unwrap()
+        };
+        assert_eq!(ask(path_text, "e30=")["written"], true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        #[cfg(windows)]
+        {
+            let opened = std::fs::File::open(&path).unwrap();
+            let (owner, list) = crate::windows_acl::owner_and_list(&opened).unwrap();
+            let me = crate::windows_acl::current_user().unwrap();
+            assert_eq!(owner, me);
+            assert_eq!(crate::windows_acl::allowed(&list.unwrap()), vec![me]);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // Written again, it is replaced whole.
+        assert_eq!(ask(path_text, "eyJhIjoxfQ==")["written"], true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        // Only a .json file in a folder that exists, never through a link.
+        assert!(ask(dir.join("x.txt").to_str().unwrap(), "e30=")["refusal"].is_string());
+        assert!(ask(dir.join("no").join("x.json").to_str().unwrap(), "e30=")["refusal"].is_string());
+        assert!(ask(path_text, "not base64")["refusal"].is_string());
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(ask(link.to_str().unwrap(), "e30=")["refusal"].is_string());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// On Windows a saved identity is locked by DPAPI, and its file lets in

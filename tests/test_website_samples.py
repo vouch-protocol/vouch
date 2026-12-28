@@ -258,7 +258,9 @@ def _run(sample: Sample, code: str, folder: Path, prepared: bool) -> subprocess.
         code = code.replace(written, real)
     code = code.replace("/var/lib/myapp", str(folder))
     (folder / "photo.jpg").write_bytes(_JPEG)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(folder),
         USERPROFILE=str(folder),

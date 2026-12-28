@@ -68,6 +68,13 @@ LOCKED_KEY_FILE = (
 )
 
 
+#: The refusal for an identity file whose lock the OS vault keeps, given as the key.
+VAULT_KEY_FILE = (
+    "private_key is an identity file whose lock the OS vault keeps. Open it from its "
+    "path: Signer.from_keypair(vouch.keys.load_identity_file(path))"
+)
+
+
 def _read_key_file(text: Any) -> Optional[Tuple[str, Any]]:
     """Read ``private_key`` when it is the text of a key file or a private
     Multikey: ``(private JWK, key file)``, the key file None for a Multikey.
@@ -94,7 +101,9 @@ def _read_key_file(text: Any) -> Optional[Tuple[str, Any]]:
         if not isinstance(data, dict) or "kty" in data:
             return None
         if data.get("encrypted") is True:
-            raise ValueError(LOCKED_KEY_FILE)
+            from vouch.keys import vault
+
+            raise ValueError(VAULT_KEY_FILE if vault.is_vault_locked(data) else LOCKED_KEY_FILE)
         if "verificationMethod" not in data and "private_key" not in data:
             return None
     elif not stripped.startswith("z"):

@@ -409,7 +409,10 @@ public class VouchAgent {
 
     /**
      * Save this identity in the keystore (~/.vouch/keys), locked with
-     * {@code passphrase}. With null the private key is written in the clear.
+     * {@code passphrase}. With null a random lock is made and kept in the OS
+     * vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service
+     * on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is
+     * saved and the error says what to do.
      *
      * @return where it was saved
      */

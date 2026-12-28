@@ -216,8 +216,11 @@ func AgentIdentityFromBackend(did string, publicKey ed25519.PublicKey, sign func
 }
 
 // Save saves this identity in the keystore (~/.vouch/keys), or in keyDir when it
-// is not "", locked with passphrase. With "" the private key is written in the
-// clear. It returns where.
+// is not "", locked with passphrase. With "" a random lock is made and kept in
+// the OS vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
+// Service on Linux; VOUCH_VAULT chooses), else VOUCH_KEY_PASSPHRASE locks it;
+// with neither, nothing is saved and the error says what to do. It returns
+// where, and how it is locked.
 func (a *AgentIdentity) Save(passphrase, keyDir string) (string, error) {
 	if a.signer.signFunc != nil {
 		return "", fmt.Errorf("vouch: the key of %s is held elsewhere, so there is nothing here to save", shown.DID(a.DID()))

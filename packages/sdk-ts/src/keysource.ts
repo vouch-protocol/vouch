@@ -14,8 +14,10 @@
  * - a private Multikey given inline (`z3u2...`), or a private JWK or a key
  *   file given inline (`{...}`);
  * - `ephemeral` or `ephemeral:<domain>`: a throwaway identity for one run;
- * - `keyring:<did>` and `kms:aws:<key>` / `kms:gcp:<key>`: read by the Python
- *   SDK and the sidecar. This SDK names them and refuses them plainly.
+ * - `kms:aws:<key>` / `kms:gcp:<key>`: read by the Python SDK and the
+ *   sidecar. This SDK names them and refuses them plainly.
+ *
+ * `keyring:<did>` was removed in release 5.0 and is refused with what to do.
  *
  * `VOUCH_DID` says which DID to sign as when the key does not name one. The
  * names release 4.0 removed (`VOUCH_PRIVATE_KEY` and the rest) are refused
@@ -54,7 +56,7 @@ export const REMOVED_KEY_ENVS: Readonly<Record<string, string>> = Object.freeze(
   VOUCH_PRIVATE_KEY: 'VOUCH_KEY (the key inline, or a file path)',
   VOUCH_ED25519_SEED: 'VOUCH_KEY (a private Multikey inline, or a file path)',
   VOUCH_PRIVATE_SEED: 'VOUCH_KEY (a private Multikey inline, or a file path)',
-  VOUCH_KEYSTORE: 'VOUCH_KEY=keyring:<did> or a file path',
+  VOUCH_KEYSTORE: 'VOUCH_KEY with a file path',
   VOUCH_SIDECAR_KMS: 'VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>',
   VOUCH_AUTO_IDENTITY: 'VOUCH_KEY=ephemeral or ephemeral:<domain>',
   VOUCH_AUTO_IDENTITY_DOMAIN: 'VOUCH_KEY=ephemeral:<domain>',
@@ -81,11 +83,11 @@ export class KeyFileError extends Error {
 export interface KeySpec {
   /**
    * `inline` (`value` is a private JWK or a key file, as JSON), `file`
-   * (`value` is the path), `keyring` (`value` is the DID), `kms` (`value` is
+   * (`value` is the path), `kms` (`value` is
    * `aws:<arn>` or `gcp:<resource>`) or `ephemeral` (`value` is the domain, or
    * empty).
    */
-  kind: 'inline' | 'file' | 'keyring' | 'kms' | 'ephemeral';
+  kind: 'inline' | 'file' | 'kms' | 'ephemeral';
   value: string;
 }
 
@@ -114,10 +116,17 @@ const MAX_KEY_FILE_BYTES = 1024 * 1024;
 const HEX_SEED = /^[0-9A-Fa-f]{64}$/;
 const BASE64_RUN = /^[A-Za-z0-9+/_-]{43,88}={0,2}$/;
 
+/** Why `VOUCH_KEY=keyring:<did>` is refused, the same words in every SDK. */
+export const KEYRING_REMOVED =
+  'VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved identity now stays in ' +
+  '~/.vouch/keys, and its lock is kept in the OS vault (the macOS Keychain, Windows DPAPI, ' +
+  'or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use the identity `vouch init` ' +
+  'saved, or run `vouch init` to make one';
+
 /** The one message for a value that looks like a raw key; it never repeats it. */
 export const RAW_KEY_MESSAGE =
   'VOUCH_KEY looks like raw key material, which it does not accept: give a key file ' +
-  'path, keyring:<did>, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey ' +
+  'path, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey ' +
   '(z...), a private JWK ({...}), or ephemeral';
 
 const OLDER_FORMAT =
@@ -185,13 +194,7 @@ export function parseKeySpec(value: string): KeySpec {
     if (!domain) throw new KeySourceError('VOUCH_KEY=ephemeral: needs a domain after the colon');
     return { kind: 'ephemeral', value: domain };
   }
-  if (text.startsWith('keyring:')) {
-    const did = text.slice('keyring:'.length).trim();
-    if (!did.startsWith('did:')) {
-      throw new KeySourceError('VOUCH_KEY=keyring: needs a DID, like keyring:did:web:a.example');
-    }
-    return { kind: 'keyring', value: did };
-  }
+  if (text.startsWith('keyring:')) throw new KeySourceError(KEYRING_REMOVED);
   if (text.startsWith('kms:')) {
     const rest = text.slice('kms:'.length);
     const colon = rest.indexOf(':');
@@ -458,11 +461,11 @@ export function checkKeyFileMode(file: string): void {
  * The key an inline or file `VOUCH_KEY` holds.
  *
  * @throws KeySourceError the key cannot be read, or `spec` is a kind this SDK
- *   does not read (keyring, kms, ephemeral).
+ *   does not read (kms, ephemeral).
  */
 export function loadPrivateKey(spec: KeySpec): LoadedKey {
   if (spec.kind === 'inline') return fromKeyFileText(spec.value, 'the inline value');
-  if (spec.kind === 'keyring' || spec.kind === 'kms') {
+  if (spec.kind === 'kms') {
     throw new KeySourceError(
       `VOUCH_KEY=${spec.kind}: is read by the Python SDK and the sidecar; this SDK reads a key file path or an inline key`,
     );
