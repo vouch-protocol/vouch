@@ -743,7 +743,12 @@ class RobotToolsTest {
         Path p = Paths.get("..", "..", "test-vectors", "gemini-robotics", "declarations.json");
         Object want = JsonReader.parseStrict(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
         RanLog ran = new RanLog();
-        assertEquals(want, guardOf(vectorTools(vector(), ran), plainOptions(r -> null)).declarations());
+        RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null));
+        assertEquals(want, guard.declarations());
+        // Each call gives a fresh copy: changing one leaves the guard's alone.
+        guard.declarations().get(0).put("name", "changed");
+        map(guard.declarations().get(0).get("parameters")).put("required", List.of());
+        assertEquals(want, guard.declarations());
     }
 
     private static byte[] seedOf(RobotTools guard) throws Exception {

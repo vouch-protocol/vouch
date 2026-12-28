@@ -210,10 +210,14 @@ public final class RobotTools implements AutoCloseable {
      * ({@code {"functionDeclarations": ...}} in a tool): the same JSON the
      * Python and TypeScript guards give.
      *
-     * @return the declarations, which cannot be changed
+     * @return a fresh copy of the declarations each time, yours to change
      */
     public List<Map<String, Object>> declarations() {
-        return declarations;
+        List<Map<String, Object>> out = new ArrayList<>(declarations.size());
+        for (Map<String, Object> d : declarations) {
+            out.add(cast(plain(d)));
+        }
+        return out;
     }
 
     /**

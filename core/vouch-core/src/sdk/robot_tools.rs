@@ -176,7 +176,9 @@ pub struct RobotToolsOptions {
     pub utc_offset_minutes: Option<i64>,
     /// Gets each line of the audit trail as it is written, before the tool
     /// runs (to keep the trail in a file or send it away). When it fails,
-    /// the call is refused and the robot does not move.
+    /// the call is refused and the robot does not move. It runs while the
+    /// guard holds its lock, so it must not call back into the guard (that
+    /// would wait forever); keep it short, and hand slow work to a thread.
     #[allow(clippy::type_complexity)]
     pub on_record: Option<Arc<dyn Fn(&str) -> std::result::Result<(), BoxError> + Send + Sync>>,
 }
