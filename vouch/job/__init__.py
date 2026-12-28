@@ -114,8 +114,11 @@ def job_card(
       target: the guard's target.
       ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
       workspace: the folder file tools stay inside.
-      store: the counter. Default: a new one on this computer, which keeps
-        the signed card beside its counts, so ``vouch job`` can show it.
+      store: the counter. Give the guard the same one as ``job_store``.
+        Default: a new folder under ``$VOUCH_DIR/jobs`` (``~/.vouch/jobs``),
+        which keeps the signed card beside its counts, so ``vouch job`` can
+        show it. Tests and samples pass a ``MemoryJobStore`` or a
+        ``FileJobStore`` with an explicit ``folder``.
       key_locked: True only when the owner's key is locked with a passphrase.
         Otherwise the card's screen says the key is not locked.
 

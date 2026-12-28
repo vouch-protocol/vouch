@@ -71,6 +71,7 @@ pub fn verify(
     max_seconds: i64,
     now_ns: i128,
 ) -> core::result::Result<Checked, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); approval);
     if max_seconds < 1 {
         return Err("an approval's longest lifetime must be at least 1 second".into());
     }
@@ -116,7 +117,7 @@ pub fn verify(
 }
 
 /// The window of an approval, when both ends are protocol times.
-pub fn window(approval: &Value) -> Option<(i128, i128)> {
+pub(crate) fn window(approval: &Value) -> Option<(i128, i128)> {
     Some((
         rv::time_ns(approval.get("validFrom"))?,
         rv::time_ns(approval.get("validUntil"))?,
@@ -124,7 +125,8 @@ pub fn window(approval: &Value) -> Option<(i128, i128)> {
 }
 
 /// True when the subject says exactly `expected`, member for member.
-pub fn says_exactly(checked: &Checked, expected: &Map<String, Value>) -> bool {
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
+pub(crate) fn says_exactly(checked: &Checked, expected: &Map<String, Value>) -> bool {
     checked.subject.len() == expected.len()
         && expected
             .iter()

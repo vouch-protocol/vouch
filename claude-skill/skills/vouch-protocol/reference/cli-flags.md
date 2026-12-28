@@ -262,7 +262,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch job
 
 - `--tools FILE`: Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label.
-- `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with name and email.
+- `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].
 - `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there.
 - `--ro PATH`: Use it on Linux when the agent must read a folder outside its workspace, such as data it works on.
 - `--rx PATH`: Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment.

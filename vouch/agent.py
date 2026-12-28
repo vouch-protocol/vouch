@@ -610,11 +610,17 @@ class Agent:
         ``approve``, a person at a terminal is asked. See
         :func:`vouch.job.job_card` for every option::
 
+            store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
             card = owner.job_card(
                 "Look up 20 customers and email Asha",
                 to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
-                approve=lambda screen, body: show_and_ask(screen),
+                approve=lambda screen, body: show_and_ask(screen), store=store,
             )
+            guard = Guard(rules, job_store=store)
+
+        Without ``store``, the counts go in a new folder under
+        ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``), where ``vouch job``
+        finds them. Pass the same store to the guard as ``job_store``.
 
         Raises:
           ValueError: nobody said yes, or the card is not one the core takes.

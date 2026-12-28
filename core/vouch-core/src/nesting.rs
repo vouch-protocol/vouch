@@ -371,10 +371,12 @@ mod tests {
     const SEALED_TYPES: &[&str] = &[
         "BlackBoxLog",
         "ChainWalk",
+        "Checked",
         "Decision",
         "DidWebvhVerifyOutcome",
         "IdentityChainResult",
         "LogSet",
+        "Next",
         "PerceptionLog",
         "RobotIdentityChainResult",
         "SafetyEventLog",

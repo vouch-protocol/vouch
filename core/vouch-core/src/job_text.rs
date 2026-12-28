@@ -826,6 +826,30 @@ fn line_words(line: &Line, warnings: &mut Vec<String>) -> String {
 }
 
 /// `job.show`: the screen the owner reads before saying yes, as plain text.
+/// Words in an action's name that say it runs code.
+const CODE_WORDS: &[&str] = &[
+    "bash", "build", "command", "compile", "eval", "exec", "execute", "node", "python", "run",
+    "script", "shell", "test", "tests",
+];
+
+/// True when an action's name reads like running code: `run_tests`,
+/// `run_command`, `execShell`, `pythonEval`.
+fn runs_code_action(action: &str) -> bool {
+    let mut spaced = String::with_capacity(action.len() + 8);
+    let mut previous_lower = false;
+    for c in action.chars() {
+        if c.is_uppercase() && previous_lower {
+            spaced.push(' ');
+        }
+        previous_lower = c.is_lowercase() || c.is_ascii_digit();
+        spaced.push(c);
+    }
+    spaced
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| CODE_WORDS.contains(&w))
+}
+
 pub fn show(request: &Value) -> Result<Value> {
     let m = object(
         request,
@@ -865,7 +889,13 @@ pub fn show(request: &Value) -> Result<Value> {
         .get("countedAt")
         .and_then(Value::as_str)
         .unwrap_or("this computer");
-    let runs_code = m.get("runsCode").and_then(Value::as_bool).unwrap_or(true);
+    // The note about code the agent writes is for cards with a line that runs
+    // code; the host may say so itself.
+    let runs_code = match m.get("runsCode") {
+        Some(Value::Bool(b)) => *b,
+        None | Some(Value::Null) => lines.iter().any(|l| runs_code_action(&l.action)),
+        Some(_) => return Err(bad("\"runsCode\" must be true or false")),
+    };
     let mut warnings: Vec<String> = Vec::new();
     if let Some(why) = look_alike(&title) {
         warnings.push(format!("Check the title: it {why}."));

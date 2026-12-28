@@ -32,7 +32,7 @@ fn bad(message: impl Into<String>) -> CoreError {
 
 /// What the host does next for a call under a job card.
 #[derive(Debug, PartialEq)]
-pub enum Next {
+pub(crate) enum Next {
     /// The call is not under a job card: the host goes on its own way.
     NotAJob,
     /// Mark the credential used. A refusal from the replay store ends the call.
@@ -47,7 +47,7 @@ pub enum Next {
 
 /// What the host has done so far for this call.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Done<'a> {
+pub(crate) struct Done<'a> {
     pub marked: bool,
     pub late: bool,
     pub taken: Option<&'a Value>,
@@ -62,7 +62,7 @@ fn refused_answer(checked: &Value) -> Option<Value> {
 
 /// The job check. A card the core cannot read is a refusal, never an error a
 /// host might take for "no job"; a request that is not a call is an error.
-pub fn checked(
+pub(crate) fn checked(
     credential: &Value,
     chain: Option<&[Value]>,
     call: &Value,
@@ -92,7 +92,7 @@ pub fn checked(
 /// `consume` is false when the host does not mark this call used (a call that
 /// only looks). The steps must come in order: a store answer handed over
 /// before the mark or the late checks is an error, and so the host refuses.
-pub fn next(checked: &Value, consume: bool, done: Done<'_>) -> Result<Next> {
+pub(crate) fn next(checked: &Value, consume: bool, done: Done<'_>) -> Result<Next> {
     let kind = checked
         .get("kind")
         .and_then(Value::as_str)
@@ -127,6 +127,11 @@ pub fn next(checked: &Value, consume: bool, done: Done<'_>) -> Result<Next> {
     Ok(Next::Take {
         store: if kind == "free" { "free" } else { "take" },
     })
+}
+
+/// True when the job answer allows the call.
+pub(crate) fn allows(decision: &Value) -> bool {
+    decision.get("allowed") == Some(&Value::Bool(true))
 }
 
 /// The JSON form of a step, for `job.guard`.
@@ -165,6 +170,7 @@ fn reply(checked: &Value, next: Next) -> Value {
 /// A refusal from the host's own mark or late checks ends the call with that
 /// refusal; the host does not ask again.
 pub fn guard_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = object(
         request,
         &[

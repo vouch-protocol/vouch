@@ -3476,6 +3476,17 @@
       ]
     },
     {
+      "id": "cl-50-old-approvals-refused",
+      "source": "CHANGELOG.md",
+      "text": "Approvals signed before this release are refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-16-arguments-nested-too-deeply-are-refused",
       "source": "CHANGELOG.md",
       "text": "Arguments that are not JSON, and arguments that nest lists and objects more than 64 levels deep, are refused the same way.",
@@ -4227,6 +4238,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-other-guards-refuse-uncounted-job-calls",
+      "source": "CHANGELOG.md",
+      "text": "Guards in the other languages refuse calls under a card until they can count them.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -6355,6 +6377,20 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-job-guards-count-no-slot-on-refusal",
+      "source": "CHANGELOG.md",
+      "text": "The Python and TypeScript guards count calls under a card, and a call that anything else refuses uses no slot.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused",
+        "packages/sdk-ts/tests/job-guard.test.ts::marks a signed call used before it counts, so a replay takes no slot",
+        "packages/sdk-ts/tests/job-guard.test.ts::lets two different customers through, the same one again, and stops the third"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -11422,6 +11458,17 @@
         "tests/test_policy_rules.py::test_empty_rules_deny_everything",
         "tests/test_policy_rules.py::test_denies_on_resource_mismatch_with_a_distinct_reason",
         "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader"
+      ]
+    },
+    {
+      "id": "spec-approval-says-exactly",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The caller then checks that the subject says exactly what it expects, member for member, and refuses anything else.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {

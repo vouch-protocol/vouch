@@ -1377,6 +1377,7 @@ impl<'a> Check<'a> {
         // The job step: the card's lines, after the guard's own rules (they
         // stay the ceiling). A host that cannot count job calls refuses every
         // call under a card, never allowing one uncounted.
+        let mut counted = false;
         if crate::job::under_card(&verified.credential, resource) {
             let Some(job) = self.job.as_ref() else {
                 let code = crate::job::CODE_UNAVAILABLE;
@@ -1418,21 +1419,11 @@ impl<'a> Check<'a> {
                     })));
                 }
                 crate::job_guard::Next::Done(decided) => {
-                    if decided.get("allowed") != Some(&Value::Bool(true)) {
+                    if !crate::job_guard::allows(&decided) {
                         return Err(job_refusal(&decided).into());
                     }
                     // Counted, after its mark: nothing is marked again.
-                    let allowed = Decision {
-                        allowed: true,
-                        reason: None,
-                        detail: None,
-                        note: None,
-                        rule_id: rule.rule_id,
-                        known: self.known.clone(),
-                        code: None,
-                        log: self.allowed_line(),
-                    };
-                    return Ok((allowed, None));
+                    counted = true;
                 }
             }
         }
@@ -1448,7 +1439,10 @@ impl<'a> Check<'a> {
             code: None,
             log: self.allowed_line(),
         };
-        Ok((allowed, self.call.consume.then_some(verified.replay)))
+        Ok((
+            allowed,
+            (self.call.consume && !counted).then_some(verified.replay),
+        ))
     }
 
     // -- the last checks, each only when the guard is told to make it ------

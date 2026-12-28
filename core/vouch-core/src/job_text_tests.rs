@@ -95,7 +95,10 @@ fn the_screen_names_every_line_and_flags_look_alikes() {
     let unfenced = show(&json!({"fn": "job.show", "body": body, "agentDid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "fence": "off", "keyLocked": false}))
     .unwrap();
-    assert!(unfenced["text"].as_str().unwrap().contains("Your key is not locked"));
+    assert!(unfenced["text"]
+        .as_str()
+        .unwrap()
+        .contains("Your key is not locked"));
     assert!(look_alike("аsha@acme.com").is_some());
     assert!(look_alike("asha@acme.com").is_none());
 }
@@ -212,4 +215,27 @@ fn the_wire_vector_holds() {
         .unwrap();
         assert_eq!(got, case["check"]);
     }
+}
+
+#[test]
+fn the_code_note_shows_only_when_a_line_runs_code() {
+    let agent = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let screen = |actions: &[&str], runs: Option<bool>| {
+        let lines: Vec<Value> = actions.iter().map(|a| json!({"action": a})).collect();
+        let mut request = json!({"fn": "job.show", "agentDid": agent,
+            "body": {"title": "A job", "endsIn": 3600, "lines": lines}});
+        if let Some(r) = runs {
+            request["runsCode"] = json!(r);
+        }
+        show(&request).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let note = "test code the agent writes runs as you";
+    assert!(!screen(&["crm_lookup", "send_email"], None).contains(note));
+    assert!(screen(&["crm_lookup", "run_tests"], None).contains(note));
+    assert!(screen(&["execShell"], None).contains(note));
+    assert!(!screen(&["run_tests"], Some(false)).contains(note));
+    assert!(screen(&["crm_lookup"], Some(true)).contains(note));
 }

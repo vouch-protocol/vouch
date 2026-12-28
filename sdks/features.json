@@ -1630,9 +1630,8 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.job.*", "vouch.job.store.*", "job::*", "job_guard::checked",
-        "job_guard::guard_json", "job_guard::next", "job_rules", "job::rules_json",
-        "job::rules_json_text", "jobRules", "Agent.jobCard", "MemoryJobStore",
+        "vouch.job.*", "vouch.job.store.*", "job::*", "job_guard::guard_json", "job_rules",
+        "job::rules_json", "job::rules_json_text", "jobRules", "Agent.jobCard", "MemoryJobStore",
         "MemoryJobStore.approve", "MemoryJobStore.free", "MemoryJobStore.read",
         "MemoryJobStore.stop", "MemoryJobStore.take"
       ]

@@ -320,7 +320,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--contacts FILE": (
             "Use it when the job mentions people by name, so a send tool is pinned to their "
-            "exact address. The file is a JSON list of objects with name and email."
+            "exact address. The file is a JSON list of objects with a name and values, for "
+            'example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].'
         ),
         "--workspace DIR": (
             "Use it for a coding job, so file tools stay inside this folder. On Linux the agent "

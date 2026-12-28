@@ -748,6 +748,48 @@ fn take_step_counts_repeats_free_and_stops_at_the_limit() {
 }
 
 #[test]
+fn an_old_approval_type_or_an_extra_subject_member_is_no_yes() {
+    let (owner, lead, card) = family();
+    let args = json!({"customer_id": "C1"});
+    let checked = check(
+        &call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args),
+        None,
+        &call_of("crm_lookup", &args),
+        Some(STORE_ID),
+    )
+    .unwrap();
+    let key = checked["takes"][0]["keyHex"].as_str().unwrap().to_string();
+    let stored = json!({key.clone(): {"n": 20}});
+    let full = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "now": NOW})).unwrap();
+    let request = filed(&checked, &full["newRequest"], 1, "4Ld6nMnFzTpTqYz8uY1yLK");
+    let at = |approval: &Value| {
+        take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "request": request,
+                          "approval": approval, "now": NOW}))
+        .unwrap()["answer"]
+            .clone()
+    };
+    let opts = BuildProofOptions::new(crate::verification_method::ed25519_method(&owner.did), NOW);
+    let signed = |change: &dyn Fn(&mut Value)| {
+        let mut yes = crate::job_approval::unsigned(&card, &request, NOW, 300).unwrap();
+        change(&mut yes);
+        crate::data_integrity::sign(&yes, &owner.seed, &opts).unwrap()
+    };
+    // The owner's own yes, signed the same way, goes through.
+    assert_eq!(at(&signed(&|_| {})), "allowed");
+    // The type an earlier release signed is refused.
+    for old in ["VouchJobApproval", "VouchActionApproval"] {
+        let yes = signed(&|y| {
+            let types = y["type"].as_array_mut().unwrap();
+            *types.last_mut().unwrap() = json!(old);
+        });
+        assert_eq!(at(&yes), "full", "{old}");
+    }
+    // A subject that says one thing more than the request is refused.
+    let extra = signed(&|y| y["credentialSubject"]["note"] = json!("and anything else"));
+    assert_eq!(at(&extra), "full");
+}
+
+#[test]
 fn take_step_uses_only_an_approval_that_checks_out_now() {
     let (owner, lead, card) = family();
     let args = json!({"customer_id": "C1"});

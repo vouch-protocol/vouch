@@ -140,4 +140,4 @@ def test_the_file_counter_plays_the_counter_vector(tmp_path, monkeypatch):
     from vouch.job import FileJobStore
 
     monkeypatch.setenv("VOUCH_DIR", str(tmp_path / ".vouch"))
-    _play_counter(FileJobStore(COUNTER["storeId"], create=True))
+    _play_counter(FileJobStore(COUNTER["storeId"], folder=str(tmp_path / "store"), create=True))

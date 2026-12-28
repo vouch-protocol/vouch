@@ -104,8 +104,9 @@ def _owner(unlocked_ok: bool, fenced: bool = False) -> Tuple[Any, bool]:
         raise SystemExit(
             f"vouch job: your key ({wanted}) is not locked with a passphrase, and this computer "
             "cannot fence the agent away from it, so an agent that reads its file could sign as "
-            "you. Lock it: vouch keys lock. Or run again with --unlocked-owner-key, and the card "
-            "will say so"
+            "you. To get a locked one, run vouch init in a terminal with VOUCH_DIR set to a new "
+            "folder, and choose a passphrase when asked. Or run again with --unlocked-owner-key, "
+            "and the card will say so"
         )
     passphrase = None
     if locked:
