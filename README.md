@@ -889,7 +889,7 @@ The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide 
 ## Documentation
 
 - [Quick Start](https://github.com/vouch-protocol/vouch#quick-start)
-- [Vouch Specification (v1.7 normative)](https://vouch-protocol.com/specs/)
+- [Vouch Protocol Specification (v1.7 normative)](https://vouch-protocol.com/specs/SPEC/)
 - [Post-Quantum Implementation Guide](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md)
 - [Protocol Specification (developer guide)](https://github.com/vouch-protocol/vouch/blob/main/docs/vouch_guide.md)
 - [Integration Guides](https://github.com/vouch-protocol/vouch/tree/main/vouch/integrations)
