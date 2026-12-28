@@ -32,7 +32,7 @@ export const PATH: Part[] = [
       },
       {
         title: 'Pass on part of your permission',
-        line: 'Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.',
+        line: 'Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.',
         href: '/demos/delegation/',
       },
       {

@@ -29,7 +29,7 @@ Key handling:
     the private key.
 
 Agent card:
-    At startup the sidecar builds the assistant's A2A agent card for the
+    At startup the sidecar builds the AI assistant's A2A agent card for the
     endpoint in VOUCH_A2A_URL and signs it with ``sign_agent_card``. The card's
     content comes from vouch_agent.card, never from the caller, so serving it
     adds nothing to what the chat process can get signed.
