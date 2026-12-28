@@ -63,17 +63,15 @@ jobs:
             os: ubuntu-22.04-arm
             goarch: arm64
             run: true
+          # The same macOS runner then cross-compiles the Intel Mac binary
+          # (darwin-amd64) with an explicit Rust target; Go passes -arch
+          # x86_64 to clang for GOARCH=amd64. Few macOS runners can run at
+          # once, so both macOS binaries share one.
           - platform: darwin-arm64
             os: macos-latest
             goarch: arm64
             run: true
-          # Cross-compiled on the Apple Silicon runner with an explicit Rust
-          # target; Go passes -arch x86_64 to clang for GOARCH=amd64.
-          - platform: darwin-amd64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            goarch: amd64
-            run: false
+            intel-target: x86_64-apple-darwin
           # cgo on Windows uses the MinGW toolchain, so the core is built for
           # the GNU target (a libvouch_core_uniffi.a the MinGW linker reads).
           - platform: windows-amd64
@@ -97,7 +95,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target || matrix.intel-target }}
       - uses: ./.github/actions/cargo-cache
         with:
           name: bin-${{ matrix.platform }}
@@ -151,6 +149,40 @@ jobs:
         with:
           name: ${{ env.ASSET }}
           path: dist/${{ env.ASSET }}
+          if-no-files-found: error
+
+      # The Intel Mac binary, built the same way on the same runner.
+      - name: Build the Rust core for Intel Macs
+        if: matrix.intel-target
+        working-directory: go-sidecar
+        shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.intel-target }}
+          RUSTFLAGS: --print native-static-libs
+          CARGO_TERM_COLOR: never
+        run: |
+          bash build-native.sh 2>&1 | tee core-build-intel.log
+          libs="$(sed -e $'s/\033\\[[0-9;]*m//g' -n -e 's/.*native-static-libs: //p' core-build-intel.log | tail -1)"
+          echo "native libraries: ${libs}"
+          echo "CGO_LDFLAGS=${libs}" >> "$GITHUB_ENV"
+
+      - name: Build vouch-sidecar for Intel Macs
+        if: matrix.intel-target
+        working-directory: go-sidecar
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: amd64
+        run: |
+          go build -trimpath -tags netgo,osusergo -ldflags "-s -w" \
+            -o ../dist/vouch-sidecar-darwin-amd64 ./cmd/vouch-sidecar
+          test "$(lipo -archs ../dist/vouch-sidecar-darwin-amd64)" = x86_64
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.intel-target
+        with:
+          name: vouch-sidecar-darwin-amd64
+          path: dist/vouch-sidecar-darwin-amd64
           if-no-files-found: error
 
   release:
