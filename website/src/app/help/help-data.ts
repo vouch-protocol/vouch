@@ -1402,6 +1402,8 @@ This guide helps you add a post-quantum proof to your credentials. Use it when y
 
 Here's how it works. Each credential carries two separate proofs: the everyday Ed25519 one, and an ML-DSA-44 one that quantum computers can't break. Think of a door with two locks. Both must open for the credential to be accepted.
 
+The [post-quantum demo](/demos/post-quantum/) shows this in your browser, with throwaway keys.
+
 ## Install dependencies
 
 Python:
