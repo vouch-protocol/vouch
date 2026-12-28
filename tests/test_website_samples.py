@@ -338,7 +338,8 @@ def test_sample_runs(sample: Sample, tmp_path: Path) -> None:
         if result.returncode == 0:
             return
         missing = re.search(
-            r"No module named '(?!vouch['.])[\w.]+'|(?:needs|requires)[^\n]*: pip install",
+            r"No module named '(?!vouch['.])[\w.]+'|(?:needs|requires)[^\n]*: pip install"
+            r"|needs the [\w-]+ package, which needs Python [\d.]+ or newer",
             result.stderr,
         )
         if missing:
