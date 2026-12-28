@@ -2000,10 +2000,17 @@ mod tests {
     fn the_folder_of_a_bare_name_is_the_working_folder() {
         assert!(sync_folder("trail.jsonl").is_ok());
         assert!(sync_folder("/").is_ok());
-        let error = sync_folder("/no/such/folder/trail.jsonl")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("Nothing was written"), "{error}");
+        // Only Unix saves a folder entry as a step of its own. Windows keeps
+        // the entry with the file, so there is no folder to open there, and
+        // nothing that can fail (the Python reference does the same).
+        if cfg!(unix) {
+            let error = sync_folder("/no/such/folder/trail.jsonl")
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("Nothing was written"), "{error}");
+        } else {
+            assert!(sync_folder("/no/such/folder/trail.jsonl").is_ok());
+        }
     }
 
     #[test]

@@ -54,8 +54,10 @@ fn read_source(path: &str, trail: bool) -> io::Result<String> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     if trail {
-        // Closing the file gives the lock back.
-        file.lock_shared()?;
+        // Closing the file gives the lock back. A file system with no locks,
+        // such as some network shares, refuses the lock: then the file is
+        // read without it, as the Python reference reads it.
+        let _ = file.lock_shared();
     }
     let mut bytes = Vec::new();
     (&file).take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes)?;

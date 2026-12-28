@@ -624,13 +624,19 @@ mod tests {
         .unwrap()
     }
 
+    /// A file in the folder of `place_of`, written as this system writes a
+    /// path: Windows puts a `\` between the folder and the name.
+    fn in_app(name: &str) -> String {
+        Path::new("/srv/app").join(name).display().to_string()
+    }
+
     #[test]
     fn by_default_the_trail_is_in_the_current_folder() {
         let got = place_of(Value::Null, POLICY, None);
-        assert_eq!(got["path"], "/srv/app/vouch-audit.jsonl");
+        assert_eq!(got["path"], in_app("vouch-audit.jsonl"));
         assert_eq!(got["named"], false);
         assert_eq!(got["required"], false);
-        assert!(got["info"].as_str().unwrap().contains("/srv/app/vouch-audit.jsonl"));
+        assert!(got["info"].as_str().unwrap().contains(&in_app("vouch-audit.jsonl")));
         assert!(got["policyId"].as_str().unwrap().starts_with("sha256:"));
     }
 
@@ -640,7 +646,7 @@ mod tests {
         assert_eq!(place_of(Value::Null, off, None)["path"], Value::Null);
         let named = r#"{"version": 1, "audit": {"file": "logs/a.jsonl", "required": true}}"#;
         let got = place_of(Value::Null, named, None);
-        assert_eq!(got["path"], "/srv/app/logs/a.jsonl");
+        assert_eq!(got["path"], in_app("logs/a.jsonl"));
         assert_eq!(got["named"], true);
         assert_eq!(got["required"], true);
         // The code wins.
