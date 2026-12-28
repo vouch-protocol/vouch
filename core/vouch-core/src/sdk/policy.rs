@@ -248,6 +248,7 @@ impl<T: Into<String>, const N: usize> From<[T; N]> for DidList {
 /// use vouch_core::sdk::{AgentIdentity, Guard, RuleOptions, Rules};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
 /// let rules = Rules::new("crm")
 ///     .trusted_root(boss.did())
