@@ -21,6 +21,7 @@ case "$(uname -s)" in
   *)      SO="lib${NAME}.so";;
 esac
 
+mkdir -p lib
 cp "$CORE/target/release/$SO" "lib/$SO"
 [ -f "$CORE/target/release/lib${NAME}.a" ] && cp "$CORE/target/release/lib${NAME}.a" "lib/" || true
 # The header, as go-sidecar/build-native.sh makes it: from the core with cbindgen
