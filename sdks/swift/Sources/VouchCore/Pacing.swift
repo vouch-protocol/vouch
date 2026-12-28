@@ -2,6 +2,7 @@ import Foundation
 
 // Pace control and load authorization. Holders endorse a pace epoch, which sets
 // how fast authority fades, and a load authorization for a set of parameters.
+// The operator's device census and sealed amounts are here too.
 // Records and credentials are JSON text. The Rust core holds every rule.
 // New in the next release.
 
@@ -33,6 +34,58 @@ public struct LoadDecision: Sendable, Equatable {
     /// The envelope in force, as JSON.
     public let envelope: String
     public let reasons: [String]
+}
+
+/// An operator's enrolled devices for one period.
+public struct Census: Sendable, Equatable {
+    public let operatorDid: String
+    public let root: String
+    public let cardinality: Int
+    public let deviceDids: [String]
+    /// The digest of the commitment, which records name a census by.
+    public let commitmentDigest: String
+
+    init(_ census: Json) throws {
+        operatorDid = try Limits.text(census["operator"])
+        root = try Limits.text(census["root"])
+        cardinality = try Limits.int(census["cardinality"])
+        deviceDids = try Limits.texts(census["deviceDids"])
+        commitmentDigest = try Limits.text(census["commitmentDigest"])
+    }
+
+    private var published: [Json.Member] {
+        [
+            Json.Member("operator", .string(operatorDid)), Json.Member("root", .string(root)),
+            Json.Member("cardinality", .number(String(cardinality))),
+        ]
+    }
+
+    /// What is published, as JSON: the operator, the root and the number of devices.
+    public var commitment: String { Json.object(published).text }
+
+    /// Whether a device is in this census.
+    public func contains(_ deviceDid: String) -> Bool { deviceDids.contains(deviceDid) }
+
+    var json: Json {
+        .object(
+            published + [
+                Json.Member("deviceDids", .array(deviceDids.map(Json.string))),
+                Json.Member("commitmentDigest", .string(commitmentDigest)),
+            ])
+    }
+}
+
+/// A census, or why there is none. With any reason there is no census.
+public struct CensusAnswer: Sendable, Equatable {
+    public let census: Census?
+    public let reasons: [String]
+}
+
+/// A sealed amount (a Pedersen commitment) and the secret that opens it.
+public struct MagnitudeCommitment: Sendable, Equatable {
+    public let commitment: String
+    /// Keep this secret: it opens the commitment.
+    public let blinding: String
 }
 
 /// The pace and load authorization rules.
@@ -296,6 +349,133 @@ public enum Pacing {
         return LoadDecision(
             admitted: try Limits.flag(answer["admitted"]), standing: try Limits.double(answer["standing"]),
             envelope: try Limits.need(answer["envelope"]).text, reasons: try Limits.reasons(answer))
+    }
+
+    // MARK: Device census
+
+    private static func census(_ name: String, _ members: [(String, Json?)]) throws -> Json {
+        try Limits.rule("pacing.census." + name, members)
+    }
+
+    private static func censusAnswer(_ answer: Json) throws -> CensusAnswer {
+        let reasons = try Limits.reasons(answer)
+        let value = try Limits.need(answer["census"])
+        let made = value.isNull ? nil : try Census(value)
+        guard (made == nil) != reasons.isEmpty else { throw Limits.noStep }
+        return CensusAnswer(census: made, reasons: reasons)
+    }
+
+    /// The operator's signed record that a device joins its census. The
+    /// hardware attestation (a JSON object) is carried as given. The device
+    /// class is "accelerator" when nil.
+    public static func enrollCensusDevice(
+        _ operatorSigner: RecordSigner, deviceDid: String, deviceId: String, hardwareAttestation: String,
+        deviceClass: String? = nil, now: Date? = nil
+    ) throws -> String {
+        try signed(
+            operatorSigner,
+            census(
+                "enrollDevice",
+                [
+                    ("operator", .string(operatorSigner.did)), ("deviceDid", .string(deviceDid)),
+                    ("deviceId", .string(deviceId)), ("deviceClass", Limits.string(deviceClass)),
+                    ("hardwareAttestation", try Limits.parse(hardwareAttestation)),
+                    ("validFrom", try Limits.time(now)),
+                ]), now: now)
+    }
+
+    /// The operator's signed record of why a device does no work in a period.
+    /// A census commitment digest ties it to that census.
+    public static func decommissionCensusDevice(
+        _ operatorSigner: RecordSigner, deviceDid: String, period: String, reason: String,
+        censusCommitment: String? = nil, now: Date? = nil
+    ) throws -> String {
+        try signed(
+            operatorSigner,
+            census(
+                "decommissionDevice",
+                [
+                    ("operator", .string(operatorSigner.did)), ("deviceDid", .string(deviceDid)),
+                    ("period", .string(period)), ("reason", .string(reason)),
+                    ("censusCommitment", Limits.string(censusCommitment)), ("validFrom", try Limits.time(now)),
+                ]), now: now)
+    }
+
+    /// The census over enrollments the operator signed. `publicKeys` maps the
+    /// operator's DID to its key.
+    public static func buildCensus(
+        _ operatorDid: String, enrollments: [String], publicKeys: [String: String]
+    ) throws -> CensusAnswer {
+        try censusAnswer(
+            census(
+                "buildCensus",
+                [
+                    ("operator", .string(operatorDid)), ("enrollments", try Limits.parseAll(enrollments)),
+                    ("publicKeys", Limits.map(publicKeys)),
+                ]))
+    }
+
+    /// The next period's census, from the last one and the signed changes.
+    /// `priorEnrollments` are the records behind `prior`.
+    public static func chainCensus(
+        _ prior: Census, period: String, enrollments: [String], decommissions: [String],
+        priorEnrollments: [String], publicKeys: [String: String]
+    ) throws -> CensusAnswer {
+        try censusAnswer(
+            census(
+                "chainCensus",
+                [
+                    ("prior", prior.json), ("period", .string(period)),
+                    ("enrollments", try Limits.parseAll(enrollments)),
+                    ("decommissions", try Limits.parseAll(decommissions)),
+                    ("priorEnrollments", try Limits.parseAll(priorEnrollments)),
+                    ("publicKeys", Limits.map(publicKeys)),
+                ]))
+    }
+
+    /// The devices a set of enrollments names, in order.
+    public static func censusDeviceDids(_ enrollments: [String]) throws -> [String] {
+        try Limits.texts(
+            census("censusDeviceDids", [("enrollments", try Limits.parseAll(enrollments))])["deviceDids"])
+    }
+
+    // MARK: Sealed amounts
+
+    private static func sealed(_ name: String, _ members: [(String, Json?)]) throws -> Json {
+        try Limits.rule("pacing.commit." + name, members)
+    }
+
+    /// Seal a number of units, below 2^53. With no blinding a fresh one is
+    /// drawn. Keep the blinding secret: it opens the commitment.
+    public static func commitMagnitude(_ magnitude: Int, blinding: String? = nil) throws -> MagnitudeCommitment {
+        let answer = try sealed(
+            "commit", [("magnitude", Limits.number(magnitude)), ("blinding", Limits.string(blinding))])
+        return MagnitudeCommitment(
+            commitment: try Limits.text(answer["commitment"]), blinding: try Limits.text(answer["blinding"]))
+    }
+
+    /// One commitment to the sum of the sealed amounts.
+    public static func aggregateCommitments(_ commitments: [String]) throws -> String {
+        try Limits.text(sealed("aggregate", [("commitments", Limits.list(commitments))])["commitment"])
+    }
+
+    /// The blinding that opens ``aggregateCommitments(_:)`` of the same records.
+    public static func aggregateBlindings(_ blindings: [String]) throws -> String {
+        try Limits.text(sealed("aggregateBlindings", [("blindings", Limits.list(blindings))])["blinding"])
+    }
+
+    /// Whether a magnitude and blinding open a commitment. `recordCount` is how
+    /// many records were added up to make it.
+    public static func verifyOpening(
+        _ commitment: String, magnitude: Int, blinding: String, recordCount: Int = 1
+    ) throws -> Bool {
+        try Limits.flag(
+            sealed(
+                "verifyOpening",
+                [
+                    ("commitment", .string(commitment)), ("magnitude", Limits.number(magnitude)),
+                    ("blinding", .string(blinding)), ("recordCount", Limits.number(recordCount)),
+                ])["valid"])
     }
 }
 
