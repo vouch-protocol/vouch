@@ -22,6 +22,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch whoami
 
 - `--did DID`: Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails.
+- `--mldsa-key`: Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.
 
 ## vouch did-document
 
@@ -75,6 +76,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used.
 - `--policy FILE`: Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team.
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
+- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
 ## vouch history
@@ -94,6 +96,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch trust
 
+- `--mldsa-key DID=KEY`: Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 - `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
 
@@ -160,6 +163,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--json`: Use it when a script reads the result, for example an upload pipeline that rejects unsigned images.
 - `--c2pa`: Use it when the image carries a C2PA manifest, from a camera or an editing tool, and not a Vouch Protocol record.
 - `--trust-anchors FILE`: Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks.
+- `--mldsa-key DID=KEY`: Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.
 - `--min-version {3.0,3.1,3.2}`: Use it when you want to refuse old records. 3.2 accepts only records that cover the whole file. Older formats verify with a warning by default.
 
 ## vouch root init
@@ -194,6 +198,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--action ACTION`: Use it when you also want to check that a particular action credential was made by this identity. Give its file.
 - `--root-cred ROOT_CRED`: Use it when you have the Root of Trust credential and want it checked for consistency along with the rest.
 - `--action-required ACTION_REQUIRED`: Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default.
+- `--mldsa-key DID=KEY`: Use it for each did:key in the chain (the root, the issuer and the agent): its DID names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer prints KEY with vouch whoami --mldsa-key.
 
 ## vouch agent enroll
 
@@ -212,6 +217,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--policy FILE`: Use it when your trusted roots live in a policy file other than the default one.
 - `--root ROOT`: Use it when you want to pin one root DID right on the command line, for a quick check. Without it the roots in your policy are used.
 - `--action-required ACTION_REQUIRED`: Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default.
+- `--mldsa-key DID=KEY`: Use it for each did:key in the bundle whose post-quantum key your policy does not pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch whoami --mldsa-key.
 
 ## vouch scan
 
@@ -314,6 +320,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.
 - `-verbose`: Use it when you set up or debug: it logs every request and the startup details. Switch it off again in production, since the log gets long.
 - `-s, -sensitive`: Leave it off. This release refuses to start with it and prints why.
+- `-hybrid`: Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy.
 - `-policy file`: Use it when the policy file is not ./vouch-policy.json in this folder. A policy is required: 'vouch policy init --signer --action ACTION' writes one that says what this sidecar signs.
 
 ## vouch keys convert

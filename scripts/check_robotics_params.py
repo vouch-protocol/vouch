@@ -26,6 +26,18 @@ NAMED = ("verify_access_grant", "check_conformance")
 # Members a facade reads through a closure the scan does not follow.
 EXTRA = {"verify_validity_witness": {"maxEpochGap", "seenEpoch"}}
 
+#: Members a facade reads through a helper the scan cannot follow, by facade:
+#: the members, and the reads the scan then reports that they account for.
+#: mldsa_pair reads the two ML-DSA key members; root_of_trust::post_quantum_of
+#: reads requirePostQuantum and mldsaKeys.
+FOLLOWED = {
+    "build_robot_identity": ({"mldsaPublicKey", "mldsaSecretKey"}, ("gos key k",)),
+    "verify_robot_identity_chain": (
+        {"mldsaKeys", "requirePostQuantum"},
+        ("crate::root_of_trust::post_quantum_of(&p)",),
+    ),
+}
+
 
 def strip_strings(s: str) -> str:
     """Blank out string and char literals so braces inside them are ignored."""
@@ -311,6 +323,10 @@ def facades(src: str):
         if f.name in EXTRA:
             keys = keys | EXTRA[f.name]
             odd = [o for o in odd if not o.startswith("present key k")]
+        if f.name in FOLLOWED:
+            members, notes = FOLLOWED[f.name]
+            keys = keys | members
+            odd = [o for o in odd if o not in notes]
         k = KNOWN.search(f.body)
         listed = None
         if k:

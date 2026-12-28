@@ -1192,6 +1192,14 @@
               "summary": "A new policy that also allows action on resource. The one you call it on does not change."
             },
             {
+              "signature": "public Rules TrustKey(string did, string ed25519, string? mldsa = null)",
+              "summary": "A new policy that pins did's keys: its Ed25519 Multikey (\"z...\") and its ML-DSA Multikey (\"u...\") for its post-quantum proof. A did:key names only its Ed25519 key, so pin its ML-DSA key here: without it, its post-quantum credentials and grants are refused. Once pinned, its ML-DSA proof is always required. Written to the policy's trust.keys."
+            },
+            {
+              "signature": "public Rules TrustKey(AgentIdentity identity)",
+              "summary": "The same for an identity you hold: its DID, its Ed25519 key, and its ML-DSA key when it has one."
+            },
+            {
               "signature": "public Policy ToPolicy()",
               "summary": "The policy these rules are."
             },
@@ -1692,6 +1700,14 @@
             {
               "signature": "public string? StatusListsJson",
               "summary": "The status lists you fetched: a JSON object from each list URL to its list. Default: none."
+            },
+            {
+              "signature": "public IReadOnlyDictionary<string, string>? MldsaKeys",
+              "summary": "DID to ML-DSA public key (base64), for each issuer whose ML-DSA key you pinned. A did:key names only its Ed25519 key, so pin the ML-DSA keys of the root and of each device here. A pinned key's proof is always required. Default: none."
+            },
+            {
+              "signature": "public bool RequirePostQuantum",
+              "summary": "Refuse a credential or grant without its post-quantum proof. Default: true; false accepts a chain signed with the Ed25519 key alone."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
@@ -2062,6 +2078,10 @@
             {
               "signature": "public string? ParentCredential",
               "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs",
@@ -2104,6 +2124,10 @@
             {
               "signature": "public int? ValidSeconds",
               "summary": ""
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
             },
             {
               "signature": "public Action<string, string>? OnSigned",
@@ -2187,8 +2211,8 @@
           "summary": "Cross-device identity by per-device keys and delegation (the OSS path).\n\nThe private key never travels. Each device mints its OWN key locally (see `AgentIdentity.Create`), and the user's root identity delegates scoped, time-bound, revocable authority to that device's DID via `EnrollDevice`. A device signs its own actions with its own key, chained under the root grant, and `VerifyDelegatedChain` checks the whole chain. Losing a device means revoking one delegation, not rotating the whole identity, and no key is ever copied between devices.\n\nMirrors vouch.fleet (Python), fleet.ts (TypeScript), and go-sidecar/signer/fleet.go (Go).",
           "members": [
             {
-              "signature": "public static string EnrollDevice(AgentIdentity root, string deviceDid, string action, string target, string resource, int validSeconds = DefaultValidSeconds)",
-              "summary": "Issues a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key.",
+              "signature": "public static string EnrollDevice(AgentIdentity root, string deviceDid, string action, string target, string resource, int validSeconds = DefaultValidSeconds, bool postQuantum = true)",
+              "summary": "Issues a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key.\n\nThe grant carries both proofs, Ed25519 and ML-DSA. postQuantum false signs it with the Ed25519 key alone.",
               "newIn": "4.5.0"
             },
             {
@@ -2197,7 +2221,7 @@
             },
             {
               "signature": "public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)",
-              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference vouch.fleet.verify_delegated_chain, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a trusted root), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets RequireAction / RequireTarget / RequireResource exactly. Revoked is asked about every issuer, credential id and delegatee in the chain. A credential (or an embedded grant) that carries credentialStatus is checked against StatusListsJson, a JSON object of statusListCredential URL to the list fetched from it; with no lists it is refused, as the reference refuses it offline. CheckStatus false skips the status check. Replay protection is the caller's: mark the returned leaf in your replay store.\n\n`VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential. A map from DID to base64 public key names each accepted root issuer; the first credential's issuer must appear there, and its keys resolve later issuers before a did:key is decoded. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519).",
+              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference vouch.fleet.verify_delegated_chain, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a trusted root), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets RequireAction / RequireTarget / RequireResource exactly. Revoked is asked about every issuer, credential id and delegatee in the chain. A credential (or an embedded grant) that carries credentialStatus is checked against StatusListsJson, a JSON object of statusListCredential URL to the list fetched from it; with no lists it is refused, as the reference refuses it offline. CheckStatus false skips the status check. Replay protection is the caller's: mark the returned leaf in your replay store.\n\n`VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential. A map from DID to base64 public key names each accepted root issuer; the first credential's issuer must appear there, and its keys resolve later issuers before a did:key is decoded. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes.\n\nEach credential needs both proofs, Ed25519 and ML-DSA, by default. A did:key names only its Ed25519 key, so pin each issuer's ML-DSA key in `VerifyDelegatedChainOptions.MldsaKeys`. A pinned key's proof is always required. `VerifyDelegatedChainOptions.RequirePostQuantum` false accepts a chain signed with the Ed25519 key alone.",
               "newIn": "4.5.0"
             }
           ],
@@ -2303,7 +2327,11 @@
             },
             {
               "signature": "public static JsonObject BindMediaIdentity(JsonObject members)",
-              "summary": ""
+              "summary": "What an identity signs for one file and its C2PA manifest. Its credential carries both proofs by default: give \"seedB64\" with the identity's ML-DSA key as \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64). \"postQuantum\": false signs with the Ed25519 key alone. A key held elsewhere (\"publicKeyB64\") signs the Ed25519 proof alone, so it needs \"postQuantum\": false."
+            },
+            {
+              "signature": "public static JsonObject BindMediaIdentity(AgentIdentity identity, JsonObject members, bool postQuantum = true)",
+              "summary": "The same for an identity you hold: its DID and keys go in for you. Both proofs by default; postQuantum false signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. That identity's key signs where it is held."
             },
             {
               "signature": "public static JsonObject MediaManifest(JsonObject members)",
@@ -2315,7 +2343,7 @@
             },
             {
               "signature": "public static JsonObject C2paStep(JsonObject members)",
-              "summary": ""
+              "summary": "One step of the check of a file's C2PA manifest. The identity needs its ML-DSA proof by default: pin each identity's ML-DSA key as \"mldsaKeys\" {DID: \"u...\" Multikey}. \"requirePostQuantum\": false accepts the Ed25519 proof alone from an identity whose ML-DSA key is not pinned."
             },
             {
               "signature": "public static JsonObject ManifestStore(byte[] data, string mime)",
@@ -3359,8 +3387,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 648,
-      "undocumented": 125
+      "memberCount": 655,
+      "undocumented": 123
     },
     {
       "id": "jvm",
@@ -3475,11 +3503,15 @@
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments)",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof."
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential)",
               "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one VOUCH_GRANT names"
+            },
+            {
+              "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential, boolean postQuantum)",
+              "summary": "`#call(McpSession, String, String, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
             },
             {
               "signature": "public static AgentIdentity load()",
@@ -4776,6 +4808,18 @@
               "summary": "Who may call on their own, with no grant."
             },
             {
+              "signature": "public Rules trustKey(String did, String ed25519, String mldsa)",
+              "summary": "Pin the keys of a DID: its Ed25519 key and its ML-DSA key, as Multikeys (\"z...\" and \"u...\"). A did:key names only its Ed25519 key, so the guard needs the ML-DSA key pinned here to check a post-quantum proof."
+            },
+            {
+              "signature": "public Rules trustKey(String did, String ed25519)",
+              "summary": "`#trustKey(String, String, String)` with the Ed25519 key alone."
+            },
+            {
+              "signature": "public Rules trustKey(AgentIdentity identity)",
+              "summary": "`#trustKey(String, String, String)` for an identity you hold: its DID, its Ed25519 key, and its ML-DSA key when it has one."
+            },
+            {
               "signature": "public Rules section(String name, Map<String, ?> value)",
               "summary": "Any other part of a policy file, such as `checks` or `credential`, as the file writes it."
             },
@@ -5426,12 +5470,17 @@
           "members": [
             {
               "signature": "public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource)",
-              "summary": "Issue a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key.",
+              "summary": "Issue a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key. The grant carries the Ed25519 proof and the post-quantum proof.",
               "newIn": "4.5.0"
             },
             {
               "signature": "public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource, int validSeconds)",
               "summary": "",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource, int validSeconds, boolean postQuantum)",
+              "summary": "`#enrollDevice(AgentIdentity, String, String, String, String, int)`, with `postQuantum` false to sign the grant with the Ed25519 key alone, as a root with no ML-DSA key must.",
               "newIn": "4.5.0"
             },
             {
@@ -5444,7 +5493,7 @@
             },
             {
               "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot)",
-              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a DID in trustedRoot), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. trustedRoot says who may issue the first credential, under the name every Vouch Protocol SDK shares. It maps an accepted root issuer DID to its base64 public key; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. An empty map trusts nobody. Each credential is checked with one signature (Ed25519). revoked is asked about every issuer, credential id and delegatee in the chain. Replay protection is the caller's: mark the returned leaf in your replay store."
+              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a DID in trustedRoot), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. trustedRoot says who may issue the first credential, under the name every Vouch Protocol SDK shares. It maps an accepted root issuer DID to its base64 public key; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. An empty map trusts nobody. Each credential needs its Ed25519 proof and its ML-DSA proof: a did:key names only its Ed25519 key, so pin each ML-DSA key with the overload that takes mldsaKeys. requirePostQuantum false there accepts the Ed25519 proof alone from an issuer whose ML-DSA key is not pinned. revoked is asked about every issuer, credential id and delegatee in the chain. Replay protection is the caller's: mark the returned leaf in your replay store."
             },
             {
               "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource)",
@@ -5453,6 +5502,11 @@
             {
               "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource, boolean checkStatus, String statusListsJson)",
               "summary": "`#verifyDelegatedChain(List, Map, RevocationCheck, long, String, String, String)` with the status check spelled out. A credential (or an embedded grant) that carries credentialStatus is checked against statusListsJson, a JSON object of statusListCredential URL to the list fetched from it; with no lists (null) it is refused, as the reference refuses it offline. checkStatus false skips the status check."
+            },
+            {
+              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource, boolean checkStatus, String statusListsJson, Map<String, String> mldsaKeys, boolean requirePostQuantum)",
+              "summary": "`#verifyDelegatedChain(List, Map, RevocationCheck, long, String, String, String, boolean, String)` with the post-quantum check spelled out. mldsaKeys maps a DID to its ML-DSA public key (base64), as `AgentIdentity#mldsaPublicKeyB64()` gives it. requirePostQuantum false accepts the Ed25519 proof alone from an issuer whose ML-DSA key is not pinned; a proof set is still checked in full.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static final class DeviceRegistry",
@@ -5556,7 +5610,15 @@
             },
             {
               "signature": "public static Map<String, Object> bindMediaIdentity(Map<String, ?> members)",
-              "summary": ""
+              "summary": "What an identity signs for one file and its C2PA manifest. Its credential carries both proofs by default: give \"seedB64\" with the identity's ML-DSA key as \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64). \"postQuantum\": false signs with the Ed25519 key alone. A key held elsewhere (\"publicKeyB64\") signs the Ed25519 proof alone, so it needs \"postQuantum\": false."
+            },
+            {
+              "signature": "public static Map<String, Object> bindMediaIdentity(AgentIdentity identity, Map<String, ?> members)",
+              "summary": "`#bindMediaIdentity(AgentIdentity, Map, boolean)` with both proofs."
+            },
+            {
+              "signature": "public static Map<String, Object> bindMediaIdentity(AgentIdentity identity, Map<String, ?> members, boolean postQuantum)",
+              "summary": "The same for an identity you hold: its DID and keys go in for you. Both proofs by default; `postQuantum` false signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. That identity's key signs where it is held."
             },
             {
               "signature": "public static Map<String, Object> mediaManifest(Map<String, ?> members)",
@@ -5568,7 +5630,7 @@
             },
             {
               "signature": "public static Map<String, Object> c2paStep(Map<String, ?> members)",
-              "summary": ""
+              "summary": "One step of the check of a file's C2PA manifest. The identity needs its ML-DSA proof by default: pin each identity's ML-DSA key as \"mldsaKeys\" {DID: \"u...\" Multikey}. \"requirePostQuantum\": false accepts the Ed25519 proof alone from an identity whose ML-DSA key is not pinned."
             },
             {
               "signature": "public static Map<String, Object> manifestStore(byte[] data, String mime)",
@@ -6596,8 +6658,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 683,
-      "undocumented": 92
+      "memberCount": 691,
+      "undocumented": 90
     },
     {
       "id": "swift",
@@ -6879,7 +6941,11 @@
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof."
+            },
+            {
+              "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil, postQuantum: Bool) throws -> String",
+              "summary": "`call(_:_:arguments:target:parentCredential:)`, with `postQuantum: false` to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
             },
             {
               "signature": "public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome",
@@ -7632,7 +7698,11 @@
               "summary": "Called with each credential and tool name before the function runs."
             },
             {
-              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil)",
+              "signature": "public var postQuantum: Bool",
+              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+            },
+            {
+              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true)",
               "summary": ""
             }
           ],
@@ -7895,6 +7965,14 @@
             {
               "signature": "public func allow(_ action: String, resource: String, target: String? = nil, did: String = \"*\", tier: String? = nil, id: String? = nil, except: [String]? = nil) throws -> Rules",
               "summary": "New rules that also allow `action` on `resource`.\n\n- Parameters: - action: the tool or action, or `\"*\"` for any. - resource: what it may act on, such as `\"reports/**\"` (any depth) or `\"reports/*\"` (one level). - target: the target, when it is not the one these rules name. - did: whose calls the rule is for. `\"*\"` is every caller the policy trusts. - tier: `\"routine\"`, `\"sensitive\"` or `\"critical\"`. - id: a name for the rule. A decision shows it. - except: what the rule leaves out, such as `[\"reports/pay/**\"]`. It holds for everyone. - Throws: `PolicyError` when a policy file could not hold the rule."
+            },
+            {
+              "signature": "public func trustKey(_ did: String, ed25519: String, mldsa: String? = nil) throws -> Rules",
+              "summary": "New rules that pin the keys of `did`: its Ed25519 key and its ML-DSA key, as Multikeys (\"z...\" and \"u...\"). A did:key names only its Ed25519 key, so the guard needs the ML-DSA key pinned here to check a post-quantum proof.\n\n- Throws: `PolicyError` when the keys of this DID are pinned already."
+            },
+            {
+              "signature": "public func trustKey(_ identity: AgentIdentity) throws -> Rules",
+              "summary": "The same for an identity you hold: its DID, its Ed25519 key, and its ML-DSA key when it has one."
             },
             {
               "signature": "public func policy() throws -> Policy",
@@ -8711,16 +8789,16 @@
         {
           "name": "VouchFleet",
           "kind": "enum",
-          "summary": "Cross-device identity by per-device keys and delegation (the OSS path).\n\nThe private key never travels. Each device mints its OWN key locally (see `AgentIdentity/create(domain:defaultExpirySeconds:)`), and the user's root identity delegates scoped, time-bound, revocable authority to that device's DID via `enrollDevice(root:deviceDid:action:target:resource:validSeconds:)`. A device signs its own actions with its own key, chained under the root grant, and `verifyDelegatedChain(_:trustedRoot:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:checkStatus:statusListsJson:)` checks the whole chain. Losing a device means revoking one delegation, not rotating the whole identity, and no key is ever copied between devices.\n\nMirrors `vouch.fleet` (Python), `fleet.ts` (TypeScript), and `go-sidecar/signer/fleet.go` (Go).",
+          "summary": "Cross-device identity by per-device keys and delegation (the OSS path).\n\nThe private key never travels. Each device mints its OWN key locally (see `AgentIdentity/create(domain:defaultExpirySeconds:)`), and the user's root identity delegates scoped, time-bound, revocable authority to that device's DID via `enrollDevice(root:deviceDid:action:target:resource:validSeconds:postQuantum:)`. A device signs its own actions with its own key, chained under the root grant, and `verifyDelegatedChain(_:trustedRoot:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:checkStatus:statusListsJson:mldsaKeys:requirePostQuantum:)` checks the whole chain. Losing a device means revoking one delegation, not rotating the whole identity, and no key is ever copied between devices.\n\nMirrors `vouch.fleet` (Python), `fleet.ts` (TypeScript), and `go-sidecar/signer/fleet.go` (Go).",
           "members": [
             {
-              "signature": "public static func enrollDevice(root: AgentIdentity, deviceDid: String, action: String, target: String, resource: String, validSeconds: Int64 = defaultValidSeconds) throws -> String",
-              "summary": "Issues a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key.",
+              "signature": "public static func enrollDevice(root: AgentIdentity, deviceDid: String, action: String, target: String, resource: String, validSeconds: Int64 = defaultValidSeconds, postQuantum: Bool = true) throws -> String",
+              "summary": "Issues a delegation grant from the root agent to a device's DID. The returned grant authorizes deviceDid to act within the given scope; the device, holding its own key, signs its actions with this grant as the parent of its own credential, chaining back to the root. The root never sees or holds the device's key. The grant carries the Ed25519 proof and the post-quantum proof; `postQuantum: false` signs it with the Ed25519 key alone, as a root with no ML-DSA key must.",
               "newIn": "4.5.0"
             },
             {
-              "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoot: TrustedRoot, revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil) -> ChainResult",
-              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its `parentGrantDigest`, or by the last link of the `delegationChain` it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a trusted root), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. revoked is asked about every issuer, credential id and delegatee in the chain. A credential (or an embedded grant) that carries `credentialStatus` is checked against statusListsJson (statusListCredential URL to the list fetched from it); with no lists it is refused, as the reference refuses it offline, and checkStatus false skips the status check. Replay protection is the caller's: mark the returned leaf in your replay store.\n\n`trustedRoot` says who may issue the first credential. A map from DID to public key names each accepted root issuer; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519).",
+              "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoot: TrustedRoot, revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil, mldsaKeys: [String: Data]? = nil, requirePostQuantum: Bool = true) -> ChainResult",
+              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its `parentGrantDigest`, or by the last link of the `delegationChain` it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a trusted root), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. revoked is asked about every issuer, credential id and delegatee in the chain. A credential (or an embedded grant) that carries `credentialStatus` is checked against statusListsJson (statusListCredential URL to the list fetched from it); with no lists it is refused, as the reference refuses it offline, and checkStatus false skips the status check. Replay protection is the caller's: mark the returned leaf in your replay store.\n\n`trustedRoot` says who may issue the first credential. A map from DID to public key names each accepted root issuer; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes.\n\nEach credential needs its Ed25519 proof and its ML-DSA proof. A did:key names only its Ed25519 key, so pin each ML-DSA key in `mldsaKeys` (DID to the raw public key, as `AgentIdentity/mldsaPublicKey` gives it). `requirePostQuantum: false` accepts the Ed25519 proof alone from an issuer whose ML-DSA key is not pinned; a proof set is still checked in full.",
               "newIn": "4.5.0"
             }
           ],
@@ -8817,7 +8895,11 @@
             },
             {
               "signature": "public static func bindMediaIdentity(_ m: Members) throws -> Members",
-              "summary": ""
+              "summary": "What an identity signs for one file and its C2PA manifest. Its credential carries both proofs by default: give \"seedB64\" with the identity's ML-DSA key as \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64). \"postQuantum\": false signs with the Ed25519 key alone. A key held elsewhere (\"publicKeyB64\") signs the Ed25519 proof alone, so it needs \"postQuantum\": false."
+            },
+            {
+              "signature": "public static func bindMediaIdentity(_ identity: AgentIdentity, _ m: Members, postQuantum: Bool = true) throws -> Members",
+              "summary": "The same for an identity you hold: its DID and keys go in for you. Both proofs by default; `postQuantum: false` signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. That identity's key signs where it is held."
             },
             {
               "signature": "public static func mediaManifest(_ m: Members) throws -> Members",
@@ -8829,7 +8911,7 @@
             },
             {
               "signature": "public static func c2paStep(_ m: Members) throws -> Members",
-              "summary": ""
+              "summary": "One step of the check of a file's C2PA manifest. The identity needs its ML-DSA proof by default: pin each identity's ML-DSA key as \"mldsaKeys\" {DID: \"u...\" Multikey}. \"requirePostQuantum\": false accepts the Ed25519 proof alone from an identity whose ML-DSA key is not pinned."
             },
             {
               "signature": "public static func manifestStore(_ data: Data, mime: String) throws -> Members",
@@ -9868,8 +9950,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 631,
-      "undocumented": 158
+      "memberCount": 636,
+      "undocumented": 156
     }
   ],
   "released": {

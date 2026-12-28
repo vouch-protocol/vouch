@@ -83,6 +83,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and want to confirm that one of them "
             "is really on this machine. It must be saved here, or the command fails."
         ),
+        "--mldsa-key": (
+            "Use it when someone checks what you sign and needs your post-quantum key: a did:key "
+            "names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+        ),
     },
     "did-document": {
         "--did DID": (
@@ -243,6 +247,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you check a did:webvh identity that is not hosted yet, or while offline:"
             " read the log from a file instead of fetching it. The log is still checked."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it when a did:key signer's credential carries the post-quantum proof: its DID "
+            "names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints "
+            "KEY with vouch whoami --mldsa-key."
+        ),
         "--json": (
             "Use it when a script reads the answer: a CI step or a gateway. You get JSON to "
             "parse, not text to read."
@@ -311,6 +320,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--policy FILE": (
             "Leave it out when you run this in your server's folder: the policy there is found by "
             "itself. Use it for a policy file that is somewhere else."
+        ),
+        "--mldsa-key DID=KEY": (
+            "Use it when your server checks did:key callers: each one's post-quantum key is "
+            "pinned in the policy, so their second proof can be checked. Pin the root and "
+            "everyone under it; the policy must trust a root first."
         ),
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
@@ -517,6 +531,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real "
             "checks."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 "
+            "key alone, and the identity carries a post-quantum proof. The signer prints KEY with "
+            "vouch whoami --mldsa-key."
+        ),
         "--min-version {3.0,3.1,3.2}": (
             "Use it when you want to refuse old records. 3.2 accepts only records that cover the "
             "whole file. Older formats verify with a warning by default."
@@ -614,6 +633,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when the issuer must be recognized for something other than "
             "issueAgentIdentity, which is the default."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it for each did:key in the chain (the root, the issuer and the agent): its DID "
+            "names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer "
+            "prints KEY with vouch whoami --mldsa-key."
+        ),
     },
     "agent enroll": {
         "--agent-did AGENT_DID": (
@@ -665,6 +689,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--action-required ACTION_REQUIRED": (
             "Use it when the issuer must be recognized for something other than "
             "issueAgentIdentity, which is the default."
+        ),
+        "--mldsa-key DID=KEY": (
+            "Use it for each did:key in the bundle whose post-quantum key your policy does not "
+            "pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch "
+            "whoami --mldsa-key."
         ),
     },
     "scan": {
@@ -902,6 +931,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "sidecar": {
+        "-hybrid": (
+            "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use "
+            "-hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over "
+            "signing.hybrid in the policy."
+        ),
         "-did string": (
             "Use it when the key store holds several identities and the sidecar must sign as one "
             "of them. It can also come from VOUCH_DID. With one identity you can leave it off."

@@ -4432,6 +4432,31 @@
       "why": "group key-held-elsewhere contains"
     },
     {
+      "message": "before post_quantum is True or False after",
+      "help": "The post_quantum option takes True or False. True signs with the standard and post-quantum keys, and False with the standard key alone.",
+      "why": "group post-quantum-option contains"
+    },
+    {
+      "message": "Error: --mldsa-key something",
+      "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
+      "why": "group mldsa-key-pin prefix"
+    },
+    {
+      "message": "before a did:web or did:webvh lists its ML-DSA key in its DID document after",
+      "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
+      "why": "group mldsa-key-pin contains"
+    },
+    {
+      "message": "before would let it call on its own, because after",
+      "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
+      "why": "group mldsa-key-pin contains"
+    },
+    {
+      "message": "before pins another Ed25519 key for after",
+      "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
+      "why": "group mldsa-key-pin contains"
+    },
+    {
       "message": "usage: something",
       "help": "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.",
       "why": "group bad-arguments prefix"

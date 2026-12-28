@@ -7,8 +7,10 @@ A verifier pins ONE Vouch root, then verifies any agent offline by walking:
     action credential  ->  authority-issued identity credential
         ->  recognized-issuer credential  ->  Vouch root
 
-Three credential types compose this chain, all secured with the same
-`eddsa-jcs-2022` Data Integrity proof used elsewhere in Vouch:
+Three credential types compose this chain. Each carries two Data Integrity
+proofs by default, Ed25519 (`eddsa-jcs-2022`) and ML-DSA (`mldsa44-jcs-2024`),
+as every Vouch Protocol credential does. A verifier requires both by default
+and pins each issuer's ML-DSA key (a did:key names only its Ed25519 key):
 
   1. Root of Trust credential      self-issued by the root (issuer == subject)
   2. Recognized-issuer credential  issued by the root, naming an issuer that
@@ -30,11 +32,11 @@ import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from jwcrypto.common import base64url_decode
 
-from vouch.crypto import data_integrity, multikey
+from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
 from vouch.signer import Signer
@@ -155,6 +157,7 @@ def build_root_of_trust(
     valid_from: Optional[datetime] = None,
     created: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Self-issue the Vouch Root of Trust credential.
 
@@ -169,6 +172,8 @@ def build_root_of_trust(
       scope: What the root anchors. Defaults to ["ai-agent", "robot"].
       valid_seconds: Validity window. Defaults to ten years.
       credential_id: Optional credential id. Defaults to a fresh UUID URN.
+      post_quantum: Sign with both proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone.
     """
     credential = _build(
         "root",
@@ -179,7 +184,7 @@ def build_root_of_trust(
         name=name,
         scope=scope,
     )
-    return _sign(root_signer, credential, created=created)
+    return _sign(root_signer, credential, created=created, post_quantum=post_quantum)
 
 
 def build_recognized_issuer(
@@ -192,6 +197,7 @@ def build_recognized_issuer(
     created: Optional[datetime] = None,
     credential_status: Optional[Dict[str, Any]] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Issue a recognized-issuer credential from the root.
 
@@ -209,6 +215,8 @@ def build_recognized_issuer(
       credential_status: Optional W3C `credentialStatus` entry for revocation
         (e.g. via `vouch.status.list.build_status_list_entry`).
       credential_id: Optional credential id.
+      post_quantum: Sign with both proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone.
     """
     credential = _build(
         "recognizedIssuer",
@@ -224,7 +232,7 @@ def build_recognized_issuer(
             else recognized_actions
         ),
     )
-    return _sign(root_signer, credential, created=created)
+    return _sign(root_signer, credential, created=created, post_quantum=post_quantum)
 
 
 def build_agent_identity_credential(
@@ -237,6 +245,7 @@ def build_agent_identity_credential(
     created: Optional[datetime] = None,
     credential_status: Optional[Dict[str, Any]] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Issue an authority-issued identity credential for an agent.
 
@@ -245,9 +254,10 @@ def build_agent_identity_credential(
     time). This is the piece that turns a self-asserted agent DID into an
     identity a third party stands behind.
 
-    The credential's type is ``AgentIdentityCredential`` and it carries one
-    signature (Ed25519). :func:`build_agent_identity_credential` is the same
-    function under the name every Vouch Protocol SDK uses.
+    The credential's type is ``AgentIdentityCredential``. It carries two
+    proofs, Ed25519 and ML-DSA, unless ``post_quantum=False``.
+    :func:`build_agent_identity_credential` is the same function under the
+    name every Vouch Protocol SDK uses.
 
     Args:
       issuer_signer: Signer of a recognized issuer.
@@ -257,6 +267,8 @@ def build_agent_identity_credential(
       valid_seconds: Validity window. Defaults to one year.
       credential_status: Optional W3C `credentialStatus` entry for revocation.
       credential_id: Optional credential id.
+      post_quantum: Sign with both proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone.
     """
     credential = _build(
         "agentIdentity",
@@ -268,7 +280,7 @@ def build_agent_identity_credential(
         subjectDid=subject_did,
         attributes=attributes,
     )
-    return _sign(issuer_signer, credential, created=created)
+    return _sign(issuer_signer, credential, created=created, post_quantum=post_quantum)
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +301,8 @@ def verify_identity_chain(
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
     replay_store: Optional[Any] = None,
     pinned_keys: Optional[Dict[str, str]] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> IdentityChainResult:
     """Verify an agent identity against a pinned Vouch root.
 
@@ -305,10 +319,11 @@ def verify_identity_chain(
 
     ``trusted_root`` and ``pinned_keys`` are two different things, and both
     may be given: the first is the one root you trust, the second is a map of
-    keys. The recognition and the identity credential each carry one
-    signature (Ed25519), and that is the signature checked. An action
-    credential is checked as :meth:`Verifier.check_vouch_credential` checks
-    it.
+    keys. The recognition and the identity credential each carry two proofs,
+    Ed25519 and ML-DSA, and both are checked: the ML-DSA one with the key
+    ``mldsa_keys`` pins for its issuer. An action credential is checked as
+    :meth:`Verifier.check_vouch_credential` checks it, with the agent's
+    pinned ML-DSA key.
 
     Args:
       identity_credential: The authority-issued identity for the agent.
@@ -335,15 +350,31 @@ def verify_identity_chain(
         in-memory store; pass a shared store for several servers, or False to
         turn it off. The identity and recognition are standing credentials
         and are not remembered.
+      require_post_quantum: Every credential of the chain, and the action,
+        must carry its ML-DSA proof (the default). False takes ones signed
+        with the Ed25519 key alone, unless the issuer's ML-DSA key is pinned.
+      mldsa_keys: The ML-DSA public key of each issuer you trust (raw bytes
+        or a "u" Multikey), by DID: the root's, the recognized issuer's and
+        the agent's. A proof set whose issuer has no key here is refused
+        (``<link>_mldsa_key_missing``).
 
     Returns:
       An :class:`IdentityChainResult`.
 
     Raises:
-      ValueError: ``clock_skew_seconds`` is not a whole number from 0 to 120.
+      ValueError: ``clock_skew_seconds`` is not a whole number from 0 to 120,
+        or an ``mldsa_keys`` entry is not an ML-DSA public key.
     """
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
+    pq = post_quantum_members(require_post_quantum, mldsa_keys)
+    subject = (
+        identity_credential.get("credentialSubject")
+        if isinstance(identity_credential, dict)
+        else None
+    )
+    agent = subject.get("id") if isinstance(subject, dict) else None
+    agent_mldsa = pq["mldsaKeys"].get(agent) if isinstance(agent, str) else None
     action: Dict[str, Any] = {}
     # The last moment each status list the action was checked with still
     # counts: judged again before the mark and after the store answers.
@@ -358,7 +389,11 @@ def verify_identity_chain(
             replay_store=False,  # marked below, after the binding checks
         )
         ok, passport = verifier._check(
-            action_credential, require_pinned_did_key=False, list_ends=action_list_ends
+            action_credential,
+            require_pinned_did_key=False,
+            list_ends=action_list_ends,
+            require_post_quantum=pq["requirePostQuantum"],
+            mldsa_public_key=agent_mldsa,
         )
         verified = bool(ok) and passport is not None
         action["passport"] = passport if verified else None
@@ -374,6 +409,7 @@ def verify_identity_chain(
             "hasAction": action_credential is not None,
             "requiredAction": required_action,
             "clockSkewSeconds": clock_skew_seconds,
+            **pq,
         },
         credentials={"recognized": recognized_issuer_credential, "identity": identity_credential},
         pinned_keys=pinned_keys,
@@ -524,6 +560,34 @@ def root_of_trust_pin(trusted_root: Any) -> Any:
     return True
 
 
+def post_quantum_members(
+    require_post_quantum: bool, mldsa_keys: Optional[Mapping[str, Union[bytes, str]]]
+) -> Dict[str, Any]:
+    """``requirePostQuantum`` and ``mldsaKeys`` of a chain walk: the
+    requirement, and each pinned ML-DSA key as a "u" Multikey by DID.
+
+    Raises:
+      ValueError: ``require_post_quantum`` is not True or False, or a key is
+        not an ML-DSA public key.
+    """
+    if require_post_quantum is not True and require_post_quantum is not False:
+        raise ValueError("require_post_quantum is True or False")
+    pinned: Dict[str, str] = {}
+    for did, key in (mldsa_keys or {}).items():
+        if not isinstance(did, str):
+            raise ValueError("mldsa_keys is a map of DID to ML-DSA public key")
+        if isinstance(key, str):
+            algorithm, raw = multikey.decode(key)
+            if multikey.mldsa_algorithm_of_length(len(raw)) != algorithm:
+                raise ValueError(f"the key pinned for {did} is not an ML-DSA public key")
+        elif isinstance(key, (bytes, bytearray)):
+            raw = bytes(key)
+        else:
+            raise ValueError(f"the key pinned for {did} is not an ML-DSA public key")
+        pinned[did] = multikey.encode_mldsa_public(raw)
+    return {"requirePostQuantum": require_post_quantum, "mldsaKeys": pinned}
+
+
 # The request members that carry a credential, and the slot the core names.
 _CREDENTIAL_SLOTS = (
     ("identity", "identity"),
@@ -643,6 +707,8 @@ def verify_bundle(
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
     pinned_keys: Optional[Dict[str, str]] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> IdentityChainResult:
     """Verify a portable identity bundle against a pinned root.
 
@@ -661,11 +727,13 @@ def verify_bundle(
         already hold, as in :func:`verify_identity_chain`.
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is revoked.
+      require_post_quantum: Require the ML-DSA proof on every credential (the
+        default), as in :func:`verify_identity_chain`.
+      mldsa_keys: The pinned ML-DSA key of each issuer, by DID, as in
+        :func:`verify_identity_chain`.
 
     Returns:
       An :class:`IdentityChainResult`.
-
-    Raises:
     """
     if not isinstance(bundle, dict) or bundle.get("type") != IDENTITY_BUNDLE_TYPE:
         return IdentityChainResult(ok=False, reason="bad_bundle")
@@ -693,6 +761,8 @@ def verify_bundle(
         pinned_keys=pinned_keys,
         clock_skew_seconds=clock_skew_seconds,
         is_revoked=is_revoked,
+        require_post_quantum=require_post_quantum,
+        mldsa_keys=mldsa_keys,
     )
 
 
@@ -755,14 +825,45 @@ def _build(
 
 
 def _sign(
-    signer: Signer, credential: Dict[str, Any], *, created: Optional[datetime] = None
+    signer: Signer,
+    credential: Dict[str, Any],
+    *,
+    created: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Attach an eddsa-jcs-2022 Data Integrity proof using ``signer``'s key.
+    """Sign a trust credential with ``signer``: two proofs, Ed25519
+    (eddsa-jcs-2022) and ML-DSA, or with ``post_quantum=False`` the Ed25519
+    proof alone.
 
-    Handles both in-process signers (raw Ed25519 key) and backend signers (a
-    sign-callback whose key lives outside the process). ``created`` overrides
-    the proof timestamp, which is used to produce reproducible test vectors.
+    The Ed25519 proof works with in-process signers (raw Ed25519 key) and
+    backend signers (a sign-callback whose key lives outside the process). The
+    ML-DSA proof needs the keys in this process. ``created`` overrides the
+    proof timestamp, which is used to produce reproducible test vectors.
+
+    Raises:
+      ValueError: ``post_quantum`` is not True or False; or it is True and the
+        signer holds no ML-DSA key, or its key is held elsewhere. The message
+        says to add a key or sign with post_quantum=False.
     """
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
+    if post_quantum:
+        if getattr(signer, "_raw_priv", None) is None:
+            if getattr(signer, "_sign_func", None) is not None:
+                raise ValueError(
+                    f"the key of {signer.did} is held elsewhere, so this identity signs with "
+                    "the Ed25519 key alone: sign with post_quantum=False"
+                )
+            raise ValueError("signer cannot sign: no private key or sign callback available")
+        signer._ensure_mldsa_keypair()  # no key: says how to add one, or to opt out
+        return data_integrity_hybrid.sign_proof_set(
+            credential,
+            ed25519_private_key=signer._raw_priv,
+            ed25519_verification_method=signer.verification_method_id(),
+            mldsa_secret_key=signer._mldsa_secret,
+            mldsa_verification_method=signer.mldsa_verification_method_id(),
+            created=created,
+        )
     if getattr(signer, "_raw_priv", None) is not None:
         key = signer._raw_priv
     elif getattr(signer, "_sign_func", None) is not None:

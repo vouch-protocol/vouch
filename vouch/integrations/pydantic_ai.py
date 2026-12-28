@@ -74,7 +74,7 @@ class VouchToolset(WrapperToolset[Any]):
         function = _function_of(tool)
         try:
             try:
-                signed_already = function_is_signed(function, self.signing.has_options)
+                signed_already = function_is_signed(function, self.signing.given_settings)
             except ValueError as e:  # a signed function added to the toolset later
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
             credential = None
@@ -146,7 +146,7 @@ def sign_toolset(
         signing, toolset = signing.over(toolset.signing), toolset.wrapped
     held = getattr(toolset, "tools", None)
     for tool in held.values() if isinstance(held, dict) else ():
-        function_is_signed(getattr(tool, "function", None), signing.has_options)
+        function_is_signed(getattr(tool, "function", None), signing.given_settings)
     return VouchToolset(wrapped=toolset, signing=signing)
 
 

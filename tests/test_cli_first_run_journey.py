@@ -144,12 +144,17 @@ def test_new_user_signs_and_anyone_verifies(journey):
     assert json.loads((work / "credential.json").read_text())["issuer"] == did
 
     # Someone else, with nothing saved, trusts a did:key only once they name
-    # it: anyone can make one. Named, it verifies from the DID.
+    # it: anyone can make one. A did:key names its Ed25519 key alone, so they
+    # pin the ML-DSA key the signer hands them too. Then it verifies.
     stranger = party("stranger")
     refused = stranger.run("verify", "credential.json")
     assert refused.returncode == 1
-    assert f"--trust {did}" in refused.stdout
-    out = _ok(stranger.run("verify", "--trust", did, "credential.json")).stdout
+    assert f"--trust {did} --mldsa-key {did}=KEY" in refused.stdout
+    assert "vouch whoami --mldsa-key" in refused.stdout
+    key = _ok(me.run("whoami", "--mldsa-key")).stdout.strip()
+    assert key.startswith("u")
+    pin = f"{did}={key}"
+    out = _ok(stranger.run("verify", "--trust", did, "--mldsa-key", pin, "credential.json")).stdout
     assert out.startswith("✅ VALID")
     assert f"Issuer:  {did}" in out
     assert "checked against the issuer's DID" in out
@@ -210,15 +215,21 @@ def test_company_agent_and_sub_agent_delegation(journey):
         )
     )
 
+    # Each did:key names its Ed25519 key alone: the verifier pins the ML-DSA
+    # key each party hands it.
+    pins: List[str] = []
+    for who, did in ((company, company_did), (agent, agent_did), (sub, sub_did)):
+        pins += ["--mldsa-key", f"{did}={_ok(who.run('whoami', '--mldsa-key')).stdout.strip()}"]
+
     # Without trusting the company, the chain is refused, and the refusal
     # names the company as the starting point to trust.
-    untrusted = verifier.run("verify", "action.json")
+    untrusted = verifier.run("verify", "action.json", *pins)
     assert untrusted.returncode == 1
     assert "INVALID" in untrusted.stdout and "not trusted" in untrusted.stdout
     assert f"run `vouch trust {company_did}`" in untrusted.stdout
     assert "yourcompany.com" not in untrusted.stdout
 
-    assert f"Trusted: {company_did}" in _ok(verifier.run("trust", company_did)).stdout
+    assert f"Trusted: {company_did}" in _ok(verifier.run("trust", company_did, *pins)).stdout
     out = _ok(verifier.run("verify", "action.json")).stdout
     assert out.startswith("✅ VALID")
     assert f"Subject: {sub_did}" in out
@@ -261,9 +272,7 @@ def test_company_agent_and_sub_agent_delegation(journey):
     chain = credential["credentialSubject"]["delegationChain"]
     wide = {"action": "update", "target": "calendar", "resource": "calendar/alice/work/today"}
     chain[-1]["intent"] = wide
-    forged = Signer(private_key=keys.private_key_jwk, did=sub_did).sign(
-        intent=wide, delegation_chain=chain
-    )
+    forged = Signer.from_keypair(keys).sign(intent=wide, delegation_chain=chain, post_quantum=True)
     (work / "forged.json").write_text(json.dumps(forged))
     refused = verifier.run("verify", "forged.json")
     assert refused.returncode == 1

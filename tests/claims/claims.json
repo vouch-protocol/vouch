@@ -512,6 +512,19 @@
       ]
     },
     {
+      "id": "cl-pq-two-signatures-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**Signing with two signatures is now the default, and verifiers expect both.** If someone strips the post-quantum signature off, the credential is refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_new_identity_signs_two_separate_proofs",
+        "tests/test_pq_default.py::test_a_stripped_ml_dsa_proof_is_refused",
+        "tests/test_pq_gaps_python.py::test_a_fleet_chain_with_a_stripped_proof_is_refused_even_on_the_opt_out"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -611,6 +624,19 @@
       ],
       "languages": [
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-pq-verifiers-refuse-ed25519-only",
+      "source": "CHANGELOG.md",
+      "text": "**Verifiers now refuse a credential or a grant with only an Ed25519 signature.** To accept one, pass `require_post_quantum=False`, or write `\"credential\": {\"requirePostQuantum\": false}` in your policy file.",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known",
+        "tests/test_pq_gaps_python.py::test_an_ed25519_only_fleet_chain_needs_the_opt_out"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -1677,6 +1703,18 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-pq-a-z-key-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A key starting with `z` is refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_z_ml_dsa_key_is_refused",
+        "tests/test_pq_gaps_python.py::test_a_root_of_trust_pin_must_be_an_ml_dsa_u_multikey"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -4415,7 +4453,7 @@
       "tests": [
         "core/vouch-core/tests/interop_verify_decision.rs::artifacts_of_release_4_3_0",
         "tests/test_compat_430.py::test_case",
-        "packages/sdk-ts/tests/core-vectors.test.ts::three producers, sixteen cases each",
+        "packages/sdk-ts/tests/core-vectors.test.ts::three producers, sixteen cases each, and the 4.4 answer of each case 5.0 answers otherwise",
         "go-sidecar/internal/core::TestArtifactsOfRelease430"
       ],
       "languages": [
@@ -4910,6 +4948,18 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-pq-ml-dsa-87-refused",
+      "source": "CHANGELOG.md",
+      "text": "ML-DSA-87 is refused for now, because the W3C draft does not define it yet.",
+      "tests": [
+        "tests/test_pq_default.py::test_ml_dsa_87_is_refused_while_it_is_off",
+        "tests/test_pq_default.py::test_vouch_init_refuses_ml_dsa_87_with_the_core_text"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -7004,6 +7054,17 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-pq-missing-mldsa-key-code",
+      "source": "CHANGELOG.md",
+      "text": "The refusal code `missing_mldsa44_key` is `missing_mldsa_key`.",
+      "tests": [
+        "tests/test_pq_gaps_python.py::test_a_chain_with_an_unknown_ml_dsa_key_is_refused_as_missing_mldsa_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9176,6 +9237,18 @@
       ]
     },
     {
+      "id": "spec-pq-a-key-has-one-level",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key has one level, read from its Multikey header, and a proof whose suite level differs from its key's level MUST be refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_level_mismatch_is_refused",
+        "tests/test_pq_default.py::test_a_key_of_the_other_level_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-1114-a-lapsed-session-stays-refused-until-a-reset",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A lapsed session, like a session whose canary chain broke, stays refused until an operator resets it.",
@@ -9251,6 +9324,19 @@
       "tests": [
         "tests/test_report_codes_and_action_tree.py::test_an_inner_node_is_not_an_action",
         "tests/test_merkle.py::TestVerificationDefenses::test_second_preimage_attack_blocked_by_domain_separation"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-pq-a-proof-with-no-key-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A post-quantum proof for which the verifier has no key MUST be refused.",
+      "tests": [
+        "tests/test_pq_gaps_python.py::test_a_chain_with_an_unknown_ml_dsa_key_is_refused_as_missing_mldsa_key",
+        "tests/test_pq_gaps_python.py::test_a_fleet_chain_without_a_pin_names_the_credential_that_needs_one",
+        "tests/test_pq_gaps_python.py::test_a_root_of_trust_chain_without_pins_needs_the_keys"
       ],
       "languages": [
         "python"
@@ -9724,6 +9810,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-pq-a-z-ml-dsa-key-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST refuse an ML-DSA key written in base58btc (`z`).",
+      "tests": [
+        "tests/test_pq_default.py::test_a_z_ml_dsa_key_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -10257,9 +10354,11 @@
     {
       "id": "spec-974-there-is-no-negotiation-surface-a-verifier-confi",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof.",
+      "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier that requires the post-quantum proof (the default of the reference verifiers, Section 13.2) MUST reject any credential whose `proof` array does not include a valid ML-DSA proof. A verifier that knows the issuer's ML-DSA key MUST reject it even if it has opted out of the requirement.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
+        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules",
+        "tests/test_pq_default.py::test_a_stripped_ml_dsa_proof_is_refused",
+        "tests/test_pq_default.py::test_a_known_ml_dsa_key_needs_its_proof_even_on_the_opt_out"
       ],
       "languages": [
         "python",
@@ -10271,7 +10370,7 @@
     {
       "id": "spec-963-a-verifier-must-resolve-the-did-fetch-the-multik",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
+      "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 key and, under the dual-proof profile, an ML-DSA key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules",
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
@@ -11230,6 +11329,17 @@
       ]
     },
     {
+      "id": "spec-pq-ml-dsa-87-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The draft does not yet define an ML-DSA-87 suite, and the reference verifiers refuse `mldsa87-jcs-2024`.",
+      "tests": [
+        "tests/test_pq_default.py::test_ml_dsa_87_is_refused_while_it_is_off"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-1501-the-earlier-composite-identifier-hybrid-eddsa-ml",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The earlier composite identifier `hybrid-eddsa-mldsa44-jcs-2026` is refused by the reference implementation as of release 4.0 (a verifier answers that the proof uses an unsupported cryptosuite) and will not be submitted for W3C registration.",
@@ -11438,6 +11548,18 @@
       "text": "The reference validator refuses such an entry, for example one with padding, one in the standard base64 alphabet, one with other printable ASCII characters such as `!` inside, or one whose last character is not the canonical one.",
       "tests": [
         "tests/test_report_codes_and_action_tree.py::test_the_reference_vitals_refuses_the_same_bytes_in_another_spelling"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-pq-reference-verifiers-require-the-post-quantum-proof",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The reference verifiers require the post-quantum proof by default, so a credential carrying only a classical proof is refused unless the relying party opts out (`requirePostQuantum` false).",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known"
       ],
       "languages": [
         "python"

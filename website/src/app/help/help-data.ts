@@ -1640,11 +1640,15 @@ grant = enroll_device(
     target="api.bank",
     resource="https://api.bank/invoices",
 )
+
+# Each credential carries two proofs: Ed25519 and post-quantum ML-DSA.
+# The verifier pins each ML-DSA key (a did:key names the Ed25519 key alone).
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 \`\`\`
 
 ## Sign and verify
 
-The device signs with its own key and attaches the grant. A verifier checks the whole chain back to the trusted root.
+The device signs with its own key and attaches the grant. A verifier checks the whole chain back to the trusted root, both proofs on every credential.
 
 \`\`\`python
 from vouch.identity.fleet import verify_delegated_chain
@@ -1653,7 +1657,9 @@ action = phone.sign(
     action="charge", target="api.bank",
     resource="https://api.bank/invoices/42", parent_credential=grant,
 )
-result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
+result = verify_delegated_chain(
+    [grant, action], trusted_root=trusted_root, mldsa_key_resolver=mldsa_keys.get
+)
 assert result.ok
 \`\`\`
 
@@ -1669,7 +1675,10 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
+    [grant, action],
+    trusted_root=trusted_root,
+    revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 assert not result.ok
 \`\`\`
@@ -1821,13 +1830,13 @@ Your agent's own \`vouch init\` identity stays the same. The root adds to it. Us
 
 ## The three credentials
 
-All three are ordinary Verifiable Credentials, with the same \`eddsa-jcs-2022\` proof Vouch Protocol uses everywhere else.
+All three are ordinary Verifiable Credentials. Each carries the two proofs Vouch Protocol uses everywhere else: Ed25519 (\`eddsa-jcs-2022\`) and post-quantum ML-DSA (\`mldsa44-jcs-2024\`).
 
 1. **Root of Trust** (\`VouchRootOfTrust\`): the root issues it about itself. The verifier pins the root DID.
 2. **Recognized issuer** (\`RecognizedIssuerCredential\`): the root issues it. It names an issuer, what that issuer may do (\`recognizedActions\`: \`issueAgentIdentity\`, \`issueRobotIdentity\`), and points back to the root (\`recognizedIn\`).
 3. **Agent identity** (\`AgentIdentityCredential\`): a recognised issuer issues it about some other DID. It ties the agent's DID to facts such as owner, model and capability class.
 
-An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one; it does not make an \`AgentIdentity\` object. It carries one signature (Ed25519).
+An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one; it does not make an \`AgentIdentity\` object. It carries both proofs. An issuer whose key is held elsewhere signs with \`post_quantum=False\`, and the verifier then accepts it with \`require_post_quantum=False\`.
 
 ## Build a chain in Python
 
@@ -1857,6 +1866,10 @@ identity = build_agent_identity_credential(
   attributes={"owner": "Example Inc.", "model": "claims-assistant-2",
               "capabilityClass": "financial-read"},
 )
+
+# A did:key names the Ed25519 key alone. Each signer hands its ML-DSA key
+# to the verifier, which pins it.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (root, issuer)}
 \`\`\`
 
 ## Verify against the pinned root
@@ -1866,6 +1879,7 @@ result = verify_identity_chain(
   identity, recognized,
   trusted_root=root.did,        # the ONE DID this verifier trusts
   root_credential=root_cred,    # optional self-consistency check
+  mldsa_keys=mldsa_keys,        # the ML-DSA key of each did:key signer
 )
 assert result.ok
 print(result.agent_did, result.issuer_did, result.root_did)
@@ -1898,7 +1912,7 @@ Four commands cover every step:
 - \`vouch root init\` makes a root and its key.
 - \`vouch root recognize\` issues a recognized-issuer credential.
 - \`vouch root issue-identity\` issues an agent identity as a recognized issuer.
-- \`vouch root verify-chain\` follows an agent identity back to a pinned root.
+- \`vouch root verify-chain\` follows an agent identity back to a pinned root. Pin each \`did:key\` signer's ML-DSA key with \`--mldsa-key DID=KEY\`.
 
 Anyone can run \`vouch root init\` and publish the root DID for verifiers to pin. It works the same in Python, TypeScript, Rust and Go, byte for byte, so a chain can mix languages and still check out.
 
@@ -1924,11 +1938,15 @@ vouch agent enroll \\
 # Omit --agent-did to mint a fresh did:key agent identity on the spot.
 \`\`\`
 
-\`vouch agent verify\` pins one root DID and checks the whole bundle against it. For \`did:key\`, that works offline:
+\`vouch agent verify\` pins one root DID and checks the whole bundle against it. For \`did:key\`, that works offline. A \`did:key\` names the Ed25519 key alone, so pin each signer's ML-DSA key too (each prints it with \`vouch whoami --mldsa-key\`):
 
 \`\`\`bash
-vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
-# Or save the root once with: vouch trust <root DID>, and leave out --root
+vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot... \\
+  --mldsa-key did:key:z6MkRoot...=u... --mldsa-key did:key:z6MkIssuer...=u... \\
+  --mldsa-key did:key:z6MkAgent...=u...
+# Or save the root and the keys once with:
+#   vouch trust <root DID> --mldsa-key <DID>=<KEY>
+# and leave out --root and --mldsa-key
 \`\`\`
 
 In code, \`build_identity_bundle\` packs the pieces and \`verify_bundle\` checks them. One check confirms the agent identity against the pinned root, and any action in the bundle too.
@@ -6051,6 +6069,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# A did:key names the Ed25519 key alone: pin each post-quantum (ML-DSA) key.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 
 def phone_charges(invoice):
     action = phone.sign(
@@ -6061,6 +6081,7 @@ def phone_charges(invoice):
         [grant, action],
         trusted_root={root.did: root.public_key_jwk},
         revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
 
 print(phone_charges(41).ok)   # True

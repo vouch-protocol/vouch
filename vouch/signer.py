@@ -577,7 +577,7 @@ class Signer:
             # Ed25519 sign callback.
             if self._sign_func is not None:
                 raise ValueError(
-                    f"the key of {self.did} is held elsewhere, so this signer signs with the "
+                    f"the key of {self.did} is held elsewhere, so this identity signs with the "
                     "Ed25519 key alone: sign with post_quantum=False"
                 )
             raise ValueError(

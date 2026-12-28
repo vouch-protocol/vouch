@@ -144,6 +144,7 @@ def test_every_fleet_case_gets_its_code(case):
         allow_did_resolution=False,
         replay_store=False,
         revoked=case.get("revoked"),
+        require_post_quantum=case["requirePostQuantum"],
     )
     assert not result.ok
     assert (result.reason, result.code) == (case["reason"], case["code"])

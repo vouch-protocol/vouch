@@ -151,6 +151,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> List[AgentTool]:
     """Sign every tool in a list for ``Agent(tools=...)``.
 
@@ -160,7 +161,9 @@ def sign_tools(
     gave. Anything else (a module, a file path) raises ``TypeError``, so a
     tool is never passed through unsigned.
 
-    The options are those of :class:`vouch.integrations._toolsign.CallSigner`.
+    The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
+    each call carries both proofs, Ed25519 and ML-DSA, and
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Raises:
         TypeError: an entry is not a tool or a function.
@@ -176,6 +179,7 @@ def sign_tools(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
     out: List[AgentTool] = []
     options = signing.has_options
@@ -184,12 +188,12 @@ def sign_tools(
             out.append(SignedTool(t._tool, signing.over(t._signing)) if options else t)
         elif isinstance(t, AgentTool):
             function = getattr(t, "_tool_func", None)
-            signed_inside = function_is_signed(function, options)
+            signed_inside = function_is_signed(function, signing.given_settings)
             out.append(t if signed_inside else SignedTool(t, signing.over(function)))
         elif callable(t) and not isinstance(t, type):
             from strands import tool as make_tool
 
-            unsigned = to_wrap(t, options)
+            unsigned = to_wrap(t, signing.given_settings)
             out.append(
                 make_tool(t)
                 if unsigned is None
@@ -214,6 +218,7 @@ def signing_middleware(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """An ``ExecuteToolStage`` Wrap handler that signs every tool call.
 
@@ -241,6 +246,7 @@ def signing_middleware(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
 
     async def vouch_signing(context: Any, next_fn: Callable[..., Any]) -> AsyncGenerator[Any, None]:

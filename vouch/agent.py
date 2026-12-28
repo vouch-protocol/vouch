@@ -73,7 +73,8 @@ _SUITE_ORDER = (_ML_DSA, _ML_DSA_65, _SLH_DSA)
 #: Said when an identity whose key is held elsewhere is asked for more.
 _HELD_ELSEWHERE = (
     "the key of {did} is held elsewhere, so this identity signs with the Ed25519 key "
-    "alone: a post-quantum proof set needs every key in this process"
+    "alone: a post-quantum proof set needs every key in this process. Sign with "
+    "post_quantum=False"
 )
 
 
@@ -1153,6 +1154,7 @@ class AgentIdentity:
         *,
         target: Optional[str] = None,
         parent_credential: Optional[ParentCredential] = None,
+        post_quantum: bool = True,
         **more_arguments: Any,
     ) -> Any:
         """Call a tool on a guarded MCP server: signed, then sent, in one line.
@@ -1167,7 +1169,10 @@ class AgentIdentity:
         is ``target=``, or the one the agent's grant is for, and never what
         the server says. Each call (and on MCP 2.x each round of one, up to
         three rounds for one call) gets a credential of its own, valid for 60
-        seconds, sent in the call's ``_meta``.
+        seconds, sent in the call's ``_meta``. Each credential carries both
+        proofs, Ed25519 and ML-DSA; ``post_quantum=False`` signs with the
+        Ed25519 key alone. A tool argument named ``target``,
+        ``parent_credential`` or ``post_quantum`` goes in the dict.
 
         Returns what ``session.call_tool`` returns; a refusal by the server
         comes back the same way, as an error result.
@@ -1197,6 +1202,7 @@ class AgentIdentity:
             target=target,
             parent_credential=parent_credential,
             more=more_arguments,
+            post_quantum=_bool_option(post_quantum, "post_quantum"),
         )
 
     # -- persistence ----------------------------------------------------------

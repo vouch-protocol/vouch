@@ -929,11 +929,10 @@ def sign_intent(
     grant the environment variable ``VOUCH_GRANT`` names is used, when there
     is one.
 
-    Without ``post_quantum`` the credential carries one signature (Ed25519).
-    With it, the credential carries a proof set
-    (:meth:`Signer.sign_post_quantum`): Ed25519 with ML-DSA, and SLH-DSA
-    too when the signer holds that key. That is for a verifier that pins the
-    agent's post-quantum key or requires one.
+    The credential carries two proofs by default, Ed25519 and ML-DSA (and
+    SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
+    with the Ed25519 key alone, for a key held elsewhere or a verifier that
+    accepts that.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
@@ -1036,6 +1035,7 @@ def delegate(
     parent_credential: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = True,
 ) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -1074,7 +1074,9 @@ def delegate(
     grant, and what comes back is the whole chain (a list), ready to hand to
     ``to``.
 
-    The grant carries one signature (Ed25519).
+    The grant carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False``
+    signs it with the Ed25519 key alone, for a key held elsewhere (a key
+    service holds no ML-DSA key) or a verifier that accepts that.
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -1121,7 +1123,11 @@ def delegate(
     if grant_policy is not None:
         intent["policy"] = grant_policy
     return under.grant(
-        resolved, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
+        resolved,
+        intent,
+        valid_seconds=valid_seconds,
+        reputation_score=reputation_score,
+        post_quantum=_bool_setting(post_quantum),
     )
 
 
@@ -1594,6 +1600,7 @@ def signed(
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
+    post_quantum: bool = True,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -1642,7 +1649,8 @@ def signed(
 
     ``parent_credential`` is the grant to sign under: a grant from
     :func:`delegate`, or a list of grants with the root first. Each credential made here
-    carries one signature (Ed25519).
+    carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False`` signs with
+    the Ed25519 key alone, for a verifier that takes it.
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -1673,6 +1681,8 @@ def signed(
         "valid_seconds": valid_seconds,
         "skip_arguments": tuple(skip_arguments),
         "amount": amount,
+        # Given only when it is not the default.
+        "post_quantum": _wrapped.post_quantum_setting(post_quantum, signed),
     }
 
     def decorate(func: Callable) -> Callable:
@@ -1695,7 +1705,15 @@ _SETTINGS = (
     "valid_seconds",
     "skip_arguments",
     "amount",
+    "post_quantum",
 )
+
+
+def _bool_setting(value: Any) -> bool:
+    """``post_quantum`` as given: True or False, else ValueError."""
+    if value is not True and value is not False:
+        raise ValueError("post_quantum is True or False")
+    return value
 
 
 def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
@@ -1731,8 +1749,13 @@ def sign_function(
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
+    if "post_quantum" in given:
+        # Only turning it off is a setting: signing's default is on.
+        chosen = given["post_quantum"]
+        if chosen is not None:
+            given = {**given, "post_quantum": _wrapped.post_quantum_setting(chosen, signed)}
     if options is None:
-        options = has_options(*given.values())
+        options = _wrapped.new_options(func, given)
     settings = with_earlier(given, _wrapped.settings_of(func))
     kept, func = func, to_wrap(func, options)
     if func is None:
@@ -2127,10 +2150,9 @@ def sign_tools(
         agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
 
-    Each credential carries one signature (Ed25519). A
-    framework's tool helper that takes ``post_quantum=True`` makes a proof
-    set instead: Ed25519 with ML-DSA, and SLH-DSA too when the signer
-    holds that key.
+    Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
+    when the signer holds that key). Pass ``post_quantum=False`` to sign
+    with the Ed25519 key alone, for a key held elsewhere.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even

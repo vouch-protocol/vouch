@@ -9,7 +9,7 @@ A licence plate can be copied. A software key sitting in a config file can be co
 ## Words used here
 
 - **DID (decentralized identifier)**: a name for the vehicle, like `did:key:z6Mk...`, that comes with a public key. Anyone holding the DID can check the vehicle's signatures.
-- **Credential**: a signed statement in the Verifiable Credentials format. Here every credential carries an Ed25519 signature over its canonical bytes.
+- **Credential**: a signed statement in the Verifiable Credentials format. Here every credential carries an Ed25519 signature over its canonical bytes. The manufacturer's credential and the anchor's recognition carry a post-quantum ML-DSA signature too, and the verifier pins each ML-DSA key.
 - **Secure element**: a tamper-resistant chip in the vehicle (a TPM, a hardware security module or an automotive security chip) that holds a key which never leaves it.
 - **Trust anchor**: the one key a verifier pins in advance and trusts. Everything else is checked back to it.
 - **Recognized issuer**: a manufacturer that the trust anchor has signed off as allowed to issue vehicle identities.
@@ -87,12 +87,17 @@ maker_cred = build_robot_identity_credential(
     attributes={"make": "Example Motors", "model": "RT-1", "serial": "VIN-EXAMPLE-0001"},
     hardware_root_key_multibase=secure_element.public_key_multibase(),
 )
+# The anchor and the manufacturer sign with two proofs, Ed25519 and post-quantum
+# ML-DSA. A did:key names the Ed25519 key alone, so the verifier pins each
+# ML-DSA key, as it pins the anchor.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (anchor, maker)}
 result = verify_robot_identity_chain(
     maker_cred,
     recognized,
     hw_cred,
     trusted_root=anchor.did,
     robot_public_key=car.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print(
     "2. chain from the pinned anchor:",
@@ -111,6 +116,7 @@ wrong = verify_robot_identity_chain(
     hw_cred,
     trusted_root=other_anchor.did,
     robot_public_key=car.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print("   pinned a different anchor:", wrong.ok, "| reason:", wrong.reason)
 
@@ -122,6 +128,7 @@ cloned = verify_robot_identity_chain(
     hw_cred,
     trusted_root=anchor.did,
     robot_public_key=clone.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print("   clone with another key:", cloned.ok, "| reason:", cloned.reason)
 ```

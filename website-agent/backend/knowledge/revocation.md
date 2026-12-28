@@ -168,6 +168,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# A did:key names the Ed25519 key alone: pin each post-quantum (ML-DSA) key.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 
 def phone_charges(invoice):
     action = phone.sign(
@@ -178,6 +180,7 @@ def phone_charges(invoice):
         [grant, action],
         trusted_root={root.did: root.public_key_jwk},
         revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
 
 print(phone_charges(41).ok)   # True

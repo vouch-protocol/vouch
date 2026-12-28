@@ -60,12 +60,17 @@ def main() -> None:
         attributes={"make": "Example Motors", "model": "RT-1", "serial": "VIN-EXAMPLE-0001"},
         hardware_root_key_multibase=secure_element.public_key_multibase(),
     )
+    # The anchor and the manufacturer sign with two proofs, Ed25519 and post-quantum
+    # ML-DSA. A did:key names the Ed25519 key alone, so the verifier pins each
+    # ML-DSA key, as it pins the anchor.
+    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (anchor, maker)}
     result = verify_robot_identity_chain(
         maker_cred,
         recognized,
         hw_cred,
         trusted_root=anchor.did,
         robot_public_key=car.get_public_key_multikey(),
+        mldsa_keys=mldsa_keys,
     )
     print(
         "2. chain from the pinned anchor:",
@@ -84,6 +89,7 @@ def main() -> None:
         hw_cred,
         trusted_root=other_anchor.did,
         robot_public_key=car.get_public_key_multikey(),
+        mldsa_keys=mldsa_keys,
     )
     print("   pinned a different anchor:", wrong.ok, "| reason:", wrong.reason)
 
@@ -95,6 +101,7 @@ def main() -> None:
         hw_cred,
         trusted_root=anchor.did,
         robot_public_key=clone.get_public_key_multikey(),
+        mldsa_keys=mldsa_keys,
     )
     print("   clone with another key:", cloned.ok, "| reason:", cloned.reason)
 

@@ -319,7 +319,7 @@ A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
     "keys": {
       "did:web:agent.example.com": {
         "ed25519": "z6Mk...",
-        "mldsa": "z...",
+        "mldsa": "u...",
         "slhdsa128": "u..."
       }
     }
@@ -328,8 +328,9 @@ A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 ```
 
 A pinned post-quantum key checks that suite's proof, and the issuer's
-credentials, and every grant it issues, must then carry it. An SLH-DSA
-Multikey starts with `u`; the other two start with `z`. Without a policy,
+credentials, and every grant it issues, must then carry it. The Ed25519
+Multikey starts with `z` (base58btc). The ML-DSA and SLH-DSA Multikeys start
+with `u` (base64url). Without a policy,
 hand the verifier the key (`slhdsa128_public_key=` in Python,
 `slhdsa128PublicKey` in TypeScript, `WithSLHDSA128PublicKey` in Go) or answer
 it from your own lookup (`slhdsa128_key_resolver=`, `slhdsa128KeyResolver`,

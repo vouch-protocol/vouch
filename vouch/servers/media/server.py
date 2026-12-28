@@ -550,6 +550,8 @@ async def sign_image(
             identity,
             vouch_signer=Signer(private_key=private_jwk, did=req.did),
             tsa_url=None,
+            # The request hands over the Ed25519 key alone: no ML-DSA key here.
+            post_quantum=False,
         )
         result = media_signer.sign_image(to_sign, signed_path, title=req.title or "image")
         if not result.success:

@@ -172,7 +172,7 @@
       "path": "whoami",
       "summary": "Print the DID of your saved identity, on one line",
       "description": "",
-      "usage": "vouch whoami [-h] [--did DID]",
+      "usage": "vouch whoami [-h] [--did DID] [--mldsa-key]",
       "group": false,
       "source": "python",
       "options": [
@@ -187,6 +187,19 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails."
+        },
+        {
+          "name": "--mldsa-key",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "Print the identity's ML-DSA public key instead, for a verifier to pin with --mldsa-key DID=KEY",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -743,7 +756,7 @@
       "path": "verify",
       "summary": "Verify a Vouch Protocol credential",
       "description": "",
-      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--json] token",
+      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--mldsa-key DID=KEY] [--json] token",
       "group": false,
       "source": "python",
       "options": [
@@ -803,6 +816,19 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable). A did:key names its Ed25519 key alone, so pin the other one here: the signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--json",
@@ -1021,7 +1047,7 @@
       "path": "trust",
       "summary": "Trust a starting point for delegation chains, or list the trusted ones",
       "description": "",
-      "usage": "vouch trust [-h] [--policy FILE] [--yes] [root]",
+      "usage": "vouch trust [-h] [--mldsa-key DID=KEY] [--policy FILE] [--yes] [root]",
       "group": false,
       "source": "python",
       "options": [
@@ -1033,6 +1059,19 @@
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "Pin a did:key's ML-DSA public key, so its post-quantum proof can be checked (repeatable). The signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--policy FILE",
@@ -1766,7 +1805,7 @@
       "path": "media verify",
       "summary": "Verify an image's Vouch Protocol signature",
       "description": "",
-      "usage": "vouch media verify [-h] [--json] [--c2pa] [--trust-anchors FILE] [--min-version {3.0,3.1,3.2}] image",
+      "usage": "vouch media verify [-h] [--json] [--c2pa] [--trust-anchors FILE] [--mldsa-key DID=KEY] [--min-version {3.0,3.1,3.2}] image",
       "group": false,
       "source": "python",
       "options": [
@@ -1814,6 +1853,19 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "With --c2pa: the signer's ML-DSA public key, to check the post-quantum proof of its identity with (repeatable). A did:key names its Ed25519 key alone: the signer prints the other one with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--min-version {3.0,3.1,3.2}",
@@ -2093,7 +2145,7 @@
       "path": "root verify-chain",
       "summary": "Verify an agent identity against a pinned root DID",
       "description": "",
-      "usage": "vouch root verify-chain [-h] --identity IDENTITY --recognition RECOGNITION --root ROOT [--action ACTION] [--root-cred ROOT_CRED] [--action-required ACTION_REQUIRED]",
+      "usage": "vouch root verify-chain [-h] --identity IDENTITY --recognition RECOGNITION --root ROOT [--action ACTION] [--root-cred ROOT_CRED] [--action-required ACTION_REQUIRED] [--mldsa-key DID=KEY]",
       "group": false,
       "source": "python",
       "options": [
@@ -2169,6 +2221,19 @@
           "takesValue": true,
           "default": "issueAgentIdentity",
           "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): the root's, the issuer's and the agent's. A did:key names its Ed25519 key alone. Each signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it for each did:key in the chain (the root, the issuer and the agent): its DID names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -2307,7 +2372,7 @@
       "path": "agent verify",
       "summary": "Verify a portable identity bundle against a pinned root DID",
       "description": "",
-      "usage": "vouch agent verify [-h] --bundle BUNDLE [--policy FILE] [--root ROOT] [--action-required ACTION_REQUIRED]",
+      "usage": "vouch agent verify [-h] --bundle BUNDLE [--policy FILE] [--root ROOT] [--action-required ACTION_REQUIRED] [--mldsa-key DID=KEY]",
       "group": false,
       "source": "python",
       "options": [
@@ -2359,6 +2424,19 @@
           "takesValue": true,
           "default": "issueAgentIdentity",
           "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): the root's, the issuer's and the agent's. A did:key names its Ed25519 key alone. Each signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it for each did:key in the bundle whose post-quantum key your policy does not pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -3484,6 +3562,7 @@
           "repeatable": false,
           "takesValue": false,
           "default": "true",
+          "useWhen": "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy.",
           "newIn": "4.5.0"
         },
         {

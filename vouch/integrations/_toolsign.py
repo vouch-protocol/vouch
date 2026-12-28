@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Unio
 
 from vouch._help import help_for, is_table_text
 from vouch._person import offer_identity_soon
-from vouch._wrapped import settings_of, signed_outside
+from vouch._wrapped import post_quantum_setting, settings_of, signed_outside
 from vouch.autosign import (
     AmountField,
     _post_quantum_of,
@@ -184,8 +184,14 @@ class CallSigner:
             "valid_seconds": self.valid_seconds,
             "on_signed": self.on_signed,
             # Given only when turned off: sign_intent's default is on.
-            "post_quantum": None if self.post_quantum is True else False,
+            "post_quantum": post_quantum_setting(self.post_quantum, CallSigner.__init__),
         }
+
+    @property
+    def given_settings(self) -> Dict[str, Any]:
+        """The settings given here, for :func:`vouch._wrapped.to_sign`: only
+        those a signed function lacks count as new."""
+        return self._given()
 
     @property
     def has_options(self) -> bool:
@@ -411,7 +417,7 @@ def wrap_callable(
             takes, while what is signed comes from them (see
             :func:`vouch.autosign.check_layout`).
     """
-    kept, fn = fn, to_wrap(fn, signing.has_options)
+    kept, fn = fn, to_wrap(fn, signing.given_settings)
     if fn is None:
         return kept
     signing = signing.over(kept)

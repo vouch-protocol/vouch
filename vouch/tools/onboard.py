@@ -330,8 +330,17 @@ def _verifier_post_quantum_key(state: OnboardState) -> Optional[str]:
     return key
 
 
-# The gate in the generated Python verifier for an Ed25519-only issuer.
-_PY_GATE_CALL = "vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)"
+# The gate in the generated Python verifier for an Ed25519-only issuer: its
+# credentials carry the Ed25519 proof alone, so the verifier opts out of the
+# post-quantum proof it requires by default.
+_PY_GATE_CALL = (
+    "vouch.verify(\n"
+    "        token,\n"
+    "        public_key=ISSUER_PUBLIC_KEY,\n"
+    "        allow_did_resolution=False,\n"
+    "        require_post_quantum=False,\n"
+    "    )"
+)
 
 
 def _split_literal(value: str, indent: str, width: int = 64) -> str:
@@ -369,7 +378,8 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
         }
     if lang == "typescript":
         if not key:
-            return {"PQ_KEY_LINES": "", "PQ_VERIFY_ARG": ""}
+            # The issuer signs with Ed25519 alone: accept that, on purpose.
+            return {"PQ_KEY_LINES": "", "PQ_VERIFY_ARG": ", { requirePostQuantum: false }"}
         return {
             "PQ_KEY_LINES": (
                 "// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
@@ -385,7 +395,8 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
             "PQ_IMPORT": "",
             "PQ_KEY_CONST": "",
             "PQ_KEY_LOAD": "",
-            "PQ_VERIFY_OPTION": "",
+            # The issuer signs with Ed25519 alone: accept that, on purpose.
+            "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithRequirePostQuantum(false),",
         }
     return {
         "PQ_GO_GET": "",

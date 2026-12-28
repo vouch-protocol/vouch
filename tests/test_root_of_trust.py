@@ -374,13 +374,14 @@ def test_cross_issuer_key_confusion_rejected(chain):
     assert result.reason == "identity_vm_mismatch"
 
 
-def test_hybrid_shaped_proof_array_rejected(chain):
-    """A proof supplied as an array (hybrid shape) is not accepted here."""
+def test_a_one_proof_array_is_refused_as_malformed(chain):
+    """A proof set holds two proofs, Ed25519 and ML-DSA. One proof wrapped in
+    an array is no proof set, and it is refused."""
     forged = copy.deepcopy(chain["identity"])
     forged["proof"] = [forged["proof"]]
     result = verify_identity_chain(forged, chain["recognition"], trusted_root=chain["root"].did)
     assert not result.ok
-    assert result.reason == "identity_no_proof"
+    assert result.reason == "identity_proof_malformed"
 
 
 # ---------------------------------------------------------------------------
