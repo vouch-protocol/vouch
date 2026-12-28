@@ -1948,6 +1948,8 @@ Support for the Root of Trust for Machine Identity is OPTIONAL. An implementatio
 The editor thanks the following individuals and organizations for review, feedback, and adjacent contributions to the agent identity ecosystem:
 
 - Manu Sporny (Digital Bazaar), co-sponsor of this work item in the W3C Credentials Community Group, for review of the v1.6 draft and for foundational work on Verifiable Credentials, Data Integrity, and the `eddsa-jcs-2022` cryptosuite.
+- Alan Karp, for review of the delegation design: the non-expansion rule, the verifier cost budgets, and the policies for narrowing, ending and revoking a chain (Section 9).
+- Amir Hameed Mir, for asking why the protocol is scoped to AI agents, which led to the scope note in Section 1.3.
 - The W3C Verifiable Credentials Working Group, for the body of standards on which this work composes.
 - The W3C Credentials Community Group for hosting and reviewing this incubation effort.
 - The IETF JOSE working group for ongoing work on PQ/T composite signatures.
