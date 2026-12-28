@@ -514,5 +514,5 @@ What to know:
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
 - **The other pacing checks** (ordering, device census, disclosure, dissent,
-  prediction records, safety lines, custody and oversight) and the domain grade
-  are used from Python.
+  prediction records, safety lines, custody and oversight) are in every language
+  too. The domain grade is used from Python.

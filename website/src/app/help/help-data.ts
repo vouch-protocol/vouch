@@ -3098,8 +3098,9 @@ What to know:
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
 - **The other pacing checks** (ordering, device census, disclosure, dissent,
-  prediction records, safety lines, custody and oversight) and the domain grade
-  are used from Python.
+  prediction records, safety lines, custody and oversight) are in every language
+  too, for example \`provePosition\`, \`collectDisclosureRound\`,
+  \`admitWorkload\` and \`attestRestraint\`. The domain grade is used from Python.
 `,
       },
       {
@@ -7774,7 +7775,7 @@ This guide helps you prove you kept a promise about how fast you build autonomou
 
 Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
 
-The Pacing Profile (\`vouch.profiles.pacing\`, Python) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
+The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language from the next release) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
 
 ## What each module answers
 

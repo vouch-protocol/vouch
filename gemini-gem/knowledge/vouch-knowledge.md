@@ -12129,8 +12129,7 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing`. Pace records, load permission and the device census are in every language
-  from the next release.
+- It lives in `vouch.profiles.pacing`. Every part of it is in every language from the next release.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -12663,7 +12662,14 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   `buildCensus`, `chainCensus`, `censusDeviceDids`), each in the language's own
   style. A record that was changed, signed by another key, or given twice is
   refused, and the reason says which.
-- The other checks are used from Python (`vouch.profiles.pacing`).
+- The other checks are in every language too, new in the next release: ordering
+  (`provePosition`), the pipeline bound (`checkPipelineStep`), the sequential
+  delay (`checkAdvancement`), sealed concerns (`registerConcern`), registered
+  steps (`decideStepAdmission`), safety lines (`checkRedlineOrdering`), two sided
+  disclosure (`collectDisclosureRound`), oversight (`authorizeOversightStep`),
+  compute custody (`admitWorkload`) and proof of restraint (`attestRestraint`).
+  Each uses the language's own style and the same refusal words as Python. A
+  function that makes a signed record takes your signer.
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit
@@ -16451,5 +16457,5 @@ What to know:
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
 - **The other pacing checks** (ordering, device census, disclosure, dissent,
-  prediction records, safety lines, custody and oversight) and the domain grade
-  are used from Python.
+  prediction records, safety lines, custody and oversight) are in every language
+  too. The domain grade is used from Python.
