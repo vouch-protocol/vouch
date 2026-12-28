@@ -1,7 +1,8 @@
 """Make svid-certificates.json: which keys and signatures a workload certificate may use.
 
 Every SDK accepts ECDSA P-256 and P-384 with SHA-256 or SHA-384, RSA
-(PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512,
+(PKCS #1 v1.5, or PSS with MGF1 of the same hash and a salt as long as the hash)
+of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512,
 and pure ML-DSA-44, -65 and -87 (RFC 9881), for leaf and authority certificates
 alike. Anything else is refused by name.
 Each case is judged by ``vouch.identity.spiffe.PeerCertificate``, the Python
@@ -16,6 +17,7 @@ path is older.
     PYTHONPATH=. python test-vectors/spiffe/svid_certificates_generate.py --check
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -164,6 +166,215 @@ def with_sha1(cert, key):
     signature = key.sign(tbs, padding.PKCS1v15(), hashes.SHA1())
     algorithm = element(0x30, sha1_rsa + b"\x05\x00")
     return pem_of(element(0x30, tbs + algorithm + element(0x03, b"\x00" + signature)))
+
+
+def children(body):
+    """The DER elements one after another in ``body``, each whole."""
+    out, at = [], 0
+    while at < len(body):
+        size, head = body[at + 1], 2
+        if size & 0x80:
+            count = size & 0x7F
+            size, head = int.from_bytes(body[at + 2 : at + 2 + count], "big"), 2 + count
+        out.append(body[at : at + head + size])
+        at += head + size
+    return out
+
+
+def inside(der):
+    """The content of one DER element."""
+    return der[2 + (der[1] & 0x7F if der[1] & 0x80 else 0) :]
+
+
+def resigned(cert, algorithm, sign, *, spki=None):
+    """``cert`` with another signature algorithm (and key), signed again by ``sign``."""
+    tbs_body = inside(cert.tbs_certificate_bytes)
+    fields = children(tbs_body)
+    fields[2] = algorithm  # version, serial, then the signature algorithm
+    if spki is not None:
+        fields[6] = spki
+    tbs = element(0x30, b"".join(fields))
+    der = element(0x30, tbs + algorithm + element(0x03, b"\x00" + sign(tbs)))
+    # As PEM text by hand: some of these are certificates no reader takes.
+    body = base64.encodebytes(der).decode("ascii").replace("\n", "")
+    lines = "\n".join(body[i : i + 64] for i in range(0, len(body), 64))
+    return f"-----BEGIN CERTIFICATE-----\n{lines}\n-----END CERTIFICATE-----\n"
+
+
+def oid(text):
+    return element(0x06, bytes.fromhex(text))
+
+
+HASHES = {
+    "SHA-1": ("2b0e03021a", hashes.SHA1),
+    "SHA-256": ("608648016503040201", hashes.SHA256),
+    "SHA-384": ("608648016503040202", hashes.SHA384),
+}
+
+
+def pss_algorithm(hash_name, mask_name, salt, *, null=True, bare=False):
+    """RSASSA-PSS with these settings, each left out when None (its default).
+    ``null``: hashes carry their NULL. ``bare``: no parameters at all."""
+    if bare:
+        return element(0x30, oid("2a864886f70d01010a"))
+
+    def hash_id(label):
+        return element(0x30, oid(HASHES[label][0]) + (b"\x05\x00" if null else b""))
+
+    fields = b""
+    if hash_name is not None:
+        fields += element(0xA0, hash_id(hash_name))
+    if mask_name is not None:
+        fields += element(0xA1, element(0x30, oid("2a864886f70d010108") + hash_id(mask_name)))
+    if salt is not None:
+        number = salt.to_bytes((salt.bit_length() + 8) // 8 or 1, "big")
+        fields += element(0xA2, element(0x02, number))
+    return element(0x30, oid("2a864886f70d01010a") + element(0x30, fields))
+
+
+def compressed_spki(key):
+    point = key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.CompressedPoint
+    )
+    p256 = bytes.fromhex("301306072a8648ce3d020106082a8648ce3d030107")
+    return element(0x30, p256 + element(0x03, b"\x00" + point))
+
+
+def rsa_with_exponent(exponent):
+    """A 2048-bit RSA key with an unusual public exponent."""
+    while True:
+        numbers = rsa_key(2048).private_numbers()
+        p, q = numbers.p, numbers.q
+        try:
+            d = pow(exponent, -1, (p - 1) * (q - 1))
+        except ValueError:
+            continue
+        public = rsa.RSAPublicNumbers(exponent, p * q)
+        return rsa.RSAPrivateNumbers(
+            p, q, d, d % (p - 1), d % (q - 1), rsa.rsa_crt_iqmp(p, q), public
+        ).private_key()
+
+
+def setting_cases():
+    """RSA-PSS settings, parameters, point forms, exponents and chain sizes: (roots, cases)."""
+    roots, cases = [], []
+    pss_key = rsa_key(2048)
+    roots.append(pem(root("RSA-PSS settings root", pss_key)))
+
+    def pss_leaf(hash_name, mask_name, salt, **form):
+        """A leaf signed with RSA-PSS as named: the hash, the mask's hash and the
+        salt. One left out (None) is its default: SHA-1, SHA-1 and 20."""
+        plain = certificate("workload", ec_key(), "RSA-PSS settings root", pss_key)
+        message_hash = HASHES[hash_name or "SHA-1"][1]
+        mask_hash = HASHES[mask_name or "SHA-1"][1]
+        size = padding.PSS.MAX_LENGTH if salt == "longest" else (20 if salt is None else salt)
+        written = 222 if salt == "longest" else salt
+
+        def sign(tbs):
+            scheme = padding.PSS(mgf=padding.MGF1(mask_hash()), salt_length=size)
+            return pss_key.sign(tbs, scheme, message_hash())
+
+        return [resigned(plain, pss_algorithm(hash_name, mask_name, written, **form), sign)]
+
+    cases += [
+        ("an RSA-PSS signature written out by hand", pss_leaf("SHA-256", "SHA-256", 32)),
+        ("an RSA-PSS signature that names no hash (so SHA-1)", pss_leaf(None, "SHA-256", 32)),
+        (
+            "an RSA-PSS signature with no parameters (so SHA-1)",
+            pss_leaf(None, None, None, bare=True),
+        ),
+        ("an RSA-PSS signature that writes out its SHA-1 default", pss_leaf("SHA-1", None, None)),
+        (
+            "an RSA-PSS signature with SHA-1 written without NULL",
+            pss_leaf("SHA-1", None, None, null=False),
+        ),
+        ("an RSA-PSS signature with SHA-256 and MGF1 with SHA-1", pss_leaf("SHA-256", "SHA-1", 32)),
+        (
+            "an RSA-PSS signature with SHA-384 and MGF1 with SHA-256",
+            pss_leaf("SHA-384", "SHA-256", 48),
+        ),
+        ("an RSA-PSS signature with SHA-256 and no salt", pss_leaf("SHA-256", "SHA-256", 0)),
+        (
+            "an RSA-PSS signature with SHA-256 and the default salt",
+            pss_leaf("SHA-256", "SHA-256", None),
+        ),
+        (
+            "an RSA-PSS signature that writes out its default salt",
+            pss_leaf("SHA-256", "SHA-256", 20),
+        ),
+        (
+            "an RSA-PSS signature with SHA-256 and the longest salt",
+            pss_leaf("SHA-256", "SHA-256", "longest"),
+        ),
+        (
+            "an RSA-PSS signature whose hashes have no NULL",
+            pss_leaf("SHA-256", "SHA-256", 32, null=False),
+        ),
+    ]
+
+    # ECDSA takes no parameters, and PKCS #1 v1.5 NULL or none.
+    ec_root_key = ec_key()
+    roots.append(pem(root("Parameters root", ec_root_key)))
+    plain = certificate("workload", ec_key(), "Parameters root", ec_root_key)
+    with_number = element(0x30, oid("2a8648ce3d040302") + element(0x02, b"\x01"))
+
+    def ec_sign(tbs):
+        return ec_root_key.sign(tbs, ec.ECDSA(hashes.SHA256()))
+
+    cases.append(
+        ("an ECDSA signature algorithm with parameters", [resigned(plain, with_number, ec_sign)])
+    )
+    rsa_root_key = rsa_key(2048)
+    roots.append(pem(root("No NULL root", rsa_root_key)))
+    plain = certificate("workload", ec_key(), "No NULL root", rsa_root_key)
+
+    def rsa_sign(tbs):
+        return rsa_root_key.sign(tbs, padding.PKCS1v15(), hashes.SHA256())
+
+    bare = element(0x30, oid("2a864886f70d01010b"))
+    with_number = element(0x30, oid("2a864886f70d01010b") + element(0x02, b"\x01"))
+    cases += [
+        ("an RSA signature algorithm without its NULL", [resigned(plain, bare, rsa_sign)]),
+        ("an RSA signature algorithm with parameters", [resigned(plain, with_number, rsa_sign)]),
+    ]
+
+    # A P-256 key written in the short (compressed) form.
+    ecdsa_sha256 = bytes.fromhex("300a06082a8648ce3d040302")
+    leaf_key = ec_key()
+    plain = certificate("workload", leaf_key, "Parameters root", ec_root_key)
+    cases.append(
+        (
+            "a leaf with a compressed P-256 key",
+            [resigned(plain, ecdsa_sha256, ec_sign, spki=compressed_spki(leaf_key))],
+        )
+    )
+    short_key = ec_key()
+    full = root("Compressed root", short_key)
+
+    def short_sign(tbs):
+        return short_key.sign(tbs, ec.ECDSA(hashes.SHA256()))
+
+    roots.append(resigned(full, ecdsa_sha256, short_sign, spki=compressed_spki(short_key)))
+    under = certificate("workload", ec_key(), "Compressed root", short_key)
+    cases.append(("signed by an authority with a compressed P-256 key", [pem(under)]))
+
+    # An RSA key whose public exponent is past what every TLS library takes.
+    odd_key = rsa_with_exponent(2**40 + 1)
+    roots.append(pem(root("Odd exponent root", odd_key)))
+    under = certificate("workload", ec_key(), "Odd exponent root", odd_key)
+    cases.append(("signed by an RSA authority with public exponent 2^40 + 1", [pem(under)]))
+
+    # A chain may hold up to 64 certificates; those not on the path are ignored.
+    mid_key = ec_key()
+    mid = certificate("Parameters mid", mid_key, "Parameters root", ec_root_key, ca=True)
+    below = certificate("workload", ec_key(), "Parameters mid", mid_key)
+    other = pem(root("Unrelated root", ec_key()))
+    cases += [
+        ("a chain of ten certificates", [pem(below), pem(mid)] + [other] * 8),
+        ("a chain of 64 certificates", [pem(below), pem(mid)] + [other] * 62),
+        ("a chain of 65 certificates", [pem(below), pem(mid)] + [other] * 63),
+    ]
+    return roots, cases
 
 
 def openssl(*args):
@@ -328,9 +539,10 @@ def build():
         "RSA-PSS": chain("RSA-PSS", rsa_key(2048), rsa_key(2048)),
     }
     for label, (below, mid) in good.items():
-        cases.append((f"a {label} chain", [pem(below), pem(mid)]))
+        article = "an" if label.startswith("RSA") else "a"
+        cases.append((f"{article} {label} chain", [pem(below), pem(mid)]))
         cases.append(
-            (f"a {label} chain with one signature bit changed", [flipped(below), pem(mid)])
+            (f"{article} {label} chain with one signature bit changed", [flipped(below), pem(mid)])
         )
 
     direct = leaf("P-256")
@@ -368,6 +580,9 @@ def build():
         ml_roots, ml_cases = ml_dsa_cases(folder, authorities["P-384"][0])
     bundles["example.org"] += ml_roots
     cases += ml_cases
+    more_roots, more_cases = setting_cases()
+    bundles["example.org"] += more_roots
+    cases += more_cases
     return bundles, cases
 
 

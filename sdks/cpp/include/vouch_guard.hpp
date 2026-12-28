@@ -1322,12 +1322,14 @@ class PeerCertificate {
       }
     }
     // One look at what was kept, for the whole read: every round asks the
-    // same questions in the same order.
-    Json kept = Json::array();
+    // same questions in the same order. The core reads the leaf's domain only.
+    Json kept = Json::object();
     {
       std::lock_guard<std::mutex> hold(lock_);
       for (const auto& [domain, list] : kept_) {
-        for (const std::string& one : list) kept.push(Json::text(one));
+        Json certs = Json::array();
+        for (const std::string& one : list) certs.push(Json::text(one));
+        kept.set(domain, std::move(certs));
       }
     }
     Json answers = Json::array();

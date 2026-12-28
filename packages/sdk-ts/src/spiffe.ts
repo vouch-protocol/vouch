@@ -222,6 +222,7 @@ function toCertificate(value: BundleCertificate): crypto.X509Certificate {
   }
 }
 
+/** How far fromSocket follows Node's issuer links: a guard against a loop. The core sets the real limits. */
 const MAX_CHAIN_DEPTH = 8;
 
 /** What the core's `peerId` rule answers. */
@@ -263,10 +264,10 @@ export class PeerSpiffe {
   /** Each trust domain's authorities, DER in base64. */
   private readonly anchors: Record<string, string[]> = {};
   /**
-   * The certificates between a leaf and the bundle that were on a checked path. A
+   * The certificates between a leaf and the bundle that were on a checked path, for each trust domain. A
    * connection that resumes an earlier TLS session shows the leaf alone, so these are tried for it.
    */
-  private readonly between = new Set<string>();
+  private readonly between = new Map<string, Set<string>>();
 
   /** @throws TypeError no trust domain, a bad name, or a domain with no CA certificate */
   constructor(options: PeerSpiffeOptions) {
@@ -303,8 +304,6 @@ export class PeerSpiffe {
     if (!Array.isArray(chain) || chain.length === 0 || !chain.every((der) => der instanceof Uint8Array && der.length > 0)) {
       throw new SpiffeError(REASON_SVID_MALFORMED);
     }
-    // A leaf, up to MAX_CHAIN_DEPTH intermediates and a root: a longer chain is not one to search.
-    if (chain.length > MAX_CHAIN_DEPTH + 1) throw new SpiffeError(REASON_SVID_MALFORMED);
     let reply: PeerReply;
     try {
       reply = coreJson<PeerReply>(core().guardRules, {
@@ -312,7 +311,8 @@ export class PeerSpiffe {
         chain: chain.map((der) => Buffer.from(der).toString('base64')),
         bundles: this.anchors,
         nowMs: now.getTime(),
-        kept: [...this.between],
+        // The core reads the leaf's own trust domain only.
+        kept: Object.fromEntries([...this.between].map(([domain, certs]) => [domain, [...certs]])),
         builtIn: true,
       });
     } catch {
@@ -321,10 +321,13 @@ export class PeerSpiffe {
     if (typeof reply.spiffeId !== 'string') {
       throw new SpiffeError(reply.reason ?? REASON_SVID_UNTRUSTED, undefined, reply.detail);
     }
+    const domain = parseSpiffeId(reply.spiffeId).trustDomain;
+    const known = this.between.get(domain) ?? new Set<string>();
     for (const cert of reply.kept ?? []) {
-      this.between.add(cert);
-      if (this.between.size > MAX_BETWEEN) this.between.delete(this.between.values().next().value as string);
+      known.add(cert);
+      if (known.size > MAX_BETWEEN) known.delete(known.values().next().value as string);
     }
+    this.between.set(domain, known);
     return reply.spiffeId;
   }
 

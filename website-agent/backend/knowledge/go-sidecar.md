@@ -399,9 +399,11 @@ A call whose mTLS peer isn't the workload the agent bound itself to is refused w
 For an HTTP server:
 
 - `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})` builds a reader. It refuses to build without a bundle for every trust domain.
-- `reader.PeerFromRequest(r)` verifies the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
+- `reader.PeerFromRequest(r)` has the Vouch Protocol core check the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
 - `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
+- Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it. The Vouch Protocol core checks the chain, the same as in every SDK.
+- `signer.WithGuardAuthority(source)` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 

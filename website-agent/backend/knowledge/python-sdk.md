@@ -518,6 +518,8 @@ route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"exampl
 
 The guard needs `spiffe=` as well. A reader whose guard has no bindings would check nothing, so the server doesn't start, and the error shows the line to add.
 
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it.
+
 How it reads the peer:
 
 - It reads the client certificate from the ASGI `tls` extension, never from a header.

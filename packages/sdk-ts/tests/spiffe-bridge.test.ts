@@ -1078,8 +1078,12 @@ describe.skipIf(!openssl)('hostile chains', () => {
     result = timed(reader, [leaf, ...Array.from({ length: 8 }, (_, i) => raw(`I${i + 1}.pem`))]);
     expect(result.reason).toBe('svid_untrusted');
     expect(result.ms).toBeLessThan(500);
-    // A chain longer than any real one is refused outright.
+    // Forty copies: still one search, and quick.
     result = timed(reader, [leaf, ...Array.from({ length: 40 }, () => I.slice())]);
+    expect(result.reason).toBe('svid_untrusted');
+    expect(result.ms).toBeLessThan(500);
+    // More than 64 certificates, the limit in every SDK, is refused outright.
+    result = timed(reader, [leaf, ...Array.from({ length: 64 }, () => I.slice())]);
     expect(result.reason).toBe('svid_malformed');
     expect(result.ms).toBeLessThan(500);
   });

@@ -297,8 +297,9 @@ def _der_chain(data: bytes) -> List[Any]:
 
 # The keys and signature algorithms a certificate in an X.509-SVID chain may
 # use are the core's list, the same in every Vouch Protocol SDK: ECDSA P-256 or
-# P-384, RSA of 2048 bits and more, and ML-DSA (RFC 9881). The core also checks
-# the ML-DSA signatures.
+# P-384 with SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256,
+# SHA-384 or SHA-512 (PKCS #1 v1.5, or PSS in its usual form), and ML-DSA-44,
+# -65 and -87 (RFC 9881). The core also checks the ML-DSA signatures.
 _ML_DSA = "2.16.840.1.101.3.4.3."
 
 
@@ -416,6 +417,9 @@ domain."""
 
 _MAX_SIGNATURE_CHECKS = 64
 """The most signature checks one chain may cost."""
+
+_MAX_CERTIFICATES = 64
+"""The most certificates a chain or a bundle may hold, as in the core."""
 
 
 def _path_to(
@@ -702,6 +706,8 @@ def x509_svid_facts(
     """
     moment = timefmt.resolve_now(now)
     chain = _certificates(svid)
+    if len(chain) > _MAX_CERTIFICATES:
+        raise SpiffeError(REASON_SVID_MALFORMED)
     leaf = chain[0]
     spiffe_id = _leaf_spiffe_id(leaf)
     # The leaf's own window. A certificate above it counts only when it is on
@@ -804,6 +810,8 @@ class PeerCertificate:
                 raise ValueError(f"the bundle for {domain} cannot be read{why}") from exc
             if not roots:
                 raise ValueError(f"the bundle for {domain} holds no authority")
+            if len(roots) > _MAX_CERTIFICATES:
+                raise ValueError(f"the bundle for {domain} cannot be read")
             if named is not None and named != domain:
                 raise ValueError(f"the bundle for {domain} belongs to {named}")
             self._bundles[domain] = roots

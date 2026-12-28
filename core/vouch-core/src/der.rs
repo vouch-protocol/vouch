@@ -280,7 +280,7 @@ fn signature_algorithm_ok(tlv: &Tlv<'_>) -> bool {
 /// The parameters of an RSASSA-PSS signature, in the one form for SHA-256,
 /// SHA-384 or SHA-512: that hash, MGF1 with the same hash, and a salt as long
 /// as the hash.
-fn pss_params_ok(params: &Tlv<'_>) -> bool {
+pub(crate) fn pss_params_ok(params: &Tlv<'_>) -> bool {
     fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
         let mut out = vec![tag, content.len() as u8];
         out.extend_from_slice(content);

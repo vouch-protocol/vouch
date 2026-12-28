@@ -226,14 +226,10 @@ impl PeerCertificate {
         }
     }
 
-    fn kept_certificates(&self) -> Vec<String> {
-        self.kept
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .flatten()
-            .cloned()
-            .collect()
+    /// Each trust domain's kept certificates. The core looks only at the
+    /// leaf's own trust domain.
+    fn kept_certificates(&self) -> Value {
+        json!(*self.kept.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Remember the certificates that signed a leaf. Each is checked again

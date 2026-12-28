@@ -651,7 +651,7 @@
     },
     {
       "reason": "svid_untrusted",
-      "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+      "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
       "code": null
     },
     {

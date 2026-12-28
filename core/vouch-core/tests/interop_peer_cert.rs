@@ -201,3 +201,48 @@ fn an_answer_for_another_question_refuses() {
     assert!(request(json!([true])).is_err());
     assert!(request(json!([{"question": question, "yes": true, "more": 1}])).is_err());
 }
+
+/// A resumed TLS session shows the leaf alone. What was kept for its own trust
+/// domain is tried for it, and what was kept for any other domain is not.
+#[test]
+fn kept_certificates_count_for_their_own_trust_domain_only() {
+    let vector = read("peer-certificates.json");
+    let now = now_ms(vector["now"].as_str().unwrap());
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "an intermediate")
+        .unwrap();
+    let (leaf, mid) = (&case["chain"][0], &case["chain"][1]);
+    let ask = |kept: Value| {
+        let request = json!({
+            "fn": "peerId",
+            "chain": [leaf],
+            "bundles": vector["bundles"],
+            "nowMs": now,
+            "kept": kept,
+            "builtIn": true,
+        });
+        vouch_core::guard::rules_json(&request)
+    };
+    let as_der = |pem: &Value| {
+        let text: String = pem
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect();
+        Value::String(text)
+    };
+    let answer = ask(json!({ "example.org": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["spiffeId"], case["spiffeId"], "{answer}");
+    // Another domain's list, however long, is not looked at.
+    let others: Vec<Value> = (0..300).map(|_| json!("not a certificate")).collect();
+    let answer = ask(json!({ "partner.test": others, "example.org": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["spiffeId"], case["spiffeId"], "{answer}");
+    let answer = ask(json!({ "partner.test": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["reason"], "svid_untrusted", "{answer}");
+    // One list for every domain is a mistake in the caller.
+    assert!(ask(json!([as_der(mid)])).is_err());
+}

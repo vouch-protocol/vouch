@@ -94,8 +94,8 @@ public final class PeerCertificate {
         }
         List<Object> answers = new ArrayList<>();
         // One look at what was kept, for the whole read: every round asks the
-        // same questions in the same order.
-        List<Object> kept = keptCertificates();
+        // same questions in the same order. The core reads the leaf's domain only.
+        Map<String, Object> kept = keptCertificates();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++) {
             Map<String, Object> request = new LinkedHashMap<>();
@@ -187,10 +187,10 @@ public final class PeerCertificate {
         }
     }
 
-    private List<Object> keptCertificates() {
-        List<Object> all = new ArrayList<>();
+    private Map<String, Object> keptCertificates() {
+        Map<String, Object> all = new LinkedHashMap<>();
         synchronized (kept) {
-            kept.values().forEach(all::addAll);
+            kept.forEach((domain, list) -> all.put(domain, new ArrayList<Object>(list)));
         }
         return all;
     }

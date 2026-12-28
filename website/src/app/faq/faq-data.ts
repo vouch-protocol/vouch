@@ -1627,7 +1627,7 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
-It's in Python (the \`spiffe\` extra), in TypeScript and in the Go sidecar, and it's off unless you turn it on. New in the next release, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
+It's in all eight SDKs (Python needs the \`spiffe\` extra), and it's off unless you turn it on. New in the next release, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
 
 The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
@@ -1639,7 +1639,6 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
 - In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
 - In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
-
 - In Rust, C++, .NET, Java and Swift (new in the next release), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 
 Each one feeds the SPIFFE bridge.

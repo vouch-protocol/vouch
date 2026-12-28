@@ -14,7 +14,11 @@ There are two families of vectors in this directory:
   sets; `issuer.json` says who a proof speaks for: the credential's issuer is a
   DID, and every proof of a set names a key of it), `require-suites/` (the verifier's
   `requireSuites` setting, written by the Rust core), `spiffe/` (a binding of an
-  agent to its SPIFFE ID, and which methods may sign it),
+  agent to its SPIFFE ID, and which methods may sign it; the workload
+  certificate chains every SDK must judge alike, `svid-chains.json`,
+  `peer-certificates.json`, and the keys and signatures they may use,
+  `svid-certificates.json`), `call-resource/` (what a tool call must name as its
+  resource, from its arguments and a template),
   `bitstring-status-list/`, `audit-trail/` (the exact line each entry is
   written as, every refusal when a trail is read, and signed heads, exports
   and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,

@@ -52,8 +52,6 @@ const MAX_BETWEEN: usize = 32;
 const MAX_SIGNATURE_CHECKS: usize = 64;
 /// The most certificates a chain or a bundle may hold.
 const MAX_CERTIFICATES: usize = 64;
-/// The most remembered certificates one read looks at.
-const MAX_KEPT: usize = 256;
 
 /// Key types, curves and signature algorithms, by object identifier.
 const OID_EC_KEY: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
@@ -67,6 +65,11 @@ const OID_PKCS1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
 /// id-ml-dsa-44, -65 and -87 and their pre-hashed (HashML-DSA) forms are
 /// numbers 17 to 19 and 32 to 34 under NIST's sigAlgs, 2.16.840.1.101.3.4.3.
 const OID_NIST_SIG: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03];
+/// NIST's hash algorithms, 2.16.840.1.101.3.4.2: SHA-256 is 1, SHA-384 2,
+/// SHA-512 3 and SHA-224 4.
+const OID_SHA2: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02];
+/// SHA-1, 1.3.14.3.2.26.
+const OID_SHA1: &[u8] = &[0x2b, 0x0e, 0x03, 0x02, 0x1a];
 /// The smallest and largest RSA keys accepted, in bits.
 const RSA_BITS: core::ops::RangeInclusive<usize> = 2048..=16384;
 
@@ -75,6 +78,7 @@ const BOOLEAN: u8 = 0x01;
 const INTEGER: u8 = 0x02;
 const BIT_STRING: u8 = 0x03;
 const OID: u8 = 0x06;
+const NULL: u8 = 0x05;
 const UTC_TIME: u8 = 0x17;
 
 const OID_SAN: &[u8] = &[0x55, 0x1d, 0x11];
@@ -231,6 +235,17 @@ fn algorithm_name(algorithm: &Tlv<'_>) -> Option<core::result::Result<&'static s
     if oid == OID_ED448 {
         return Some(Err("an Ed448 signature".to_string()));
     }
+    // ECDSA and PKCS #1 v1.5 take no parameters, or NULL. Anything else is
+    // not a certificate, as other readers say too.
+    let is_ecdsa = oid.strip_prefix(OID_ECDSA).is_some();
+    let pkcs1 = oid.strip_prefix(OID_PKCS1);
+    if is_ecdsa || pkcs1.is_some_and(|last| last != [0x0a]) {
+        match items.as_slice() {
+            [_] => {}
+            [_, (_, p)] if p.tag == NULL && p.content.is_empty() => {}
+            _ => return None,
+        }
+    }
     if let Some(rest) = oid.strip_prefix(OID_ECDSA) {
         match rest {
             [3, 2] => return Some(Ok("ecdsa-sha256")),
@@ -241,29 +256,95 @@ fn algorithm_name(algorithm: &Tlv<'_>) -> Option<core::result::Result<&'static s
             _ => {}
         }
     }
-    match oid.strip_prefix(OID_PKCS1) {
+    match pkcs1 {
         Some([0x0b]) => return Some(Ok("rsa-sha256")),
         Some([0x0c]) => return Some(Ok("rsa-sha384")),
         Some([0x0d]) => return Some(Ok("rsa-sha512")),
         Some([0x0e]) => return Some(Err("a SHA-224 signature".to_string())),
         Some([0x05]) => return Some(Err("a SHA-1 signature".to_string())),
         Some([0x04]) => return Some(Err("an MD5 signature".to_string())),
-        // The hash of RSASSA-PSS is the last number of its hash OID.
-        Some([0x0a]) => {
-            let hash = items.get(1).map(|p| p.1.content).unwrap_or_default();
-            let at = hash
-                .windows(8)
-                .position(|w| w == [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02]);
-            return Some(match at.and_then(|at| hash.get(at + 8)) {
-                Some(1) => Ok("rsa-pss-sha256"),
-                Some(2) => Ok("rsa-pss-sha384"),
-                Some(3) => Ok("rsa-pss-sha512"),
-                _ => Err("an RSA-PSS signature without SHA-256, SHA-384 or SHA-512".to_string()),
-            });
-        }
+        Some([0x0a]) if items.len() <= 2 => return pss_algorithm(items.get(1).map(|p| &p.1)),
+        Some([0x0a]) => return None,
         _ => {}
     }
     Some(Err(format!("a signature of type {}", dotted(oid))))
+}
+
+/// RSASSA-PSS (RFC 4055), named by the hash in its parameters. Accepted only
+/// in the one usual form: SHA-256, SHA-384 or SHA-512, MGF1 with that same
+/// hash, and a salt as long as the hash. These are the settings every TLS
+/// library uses, so every host checks the signature the same way. A hash
+/// left out is SHA-1. None when the parameters cannot be read.
+fn pss_algorithm(params: Option<&Tlv<'_>>) -> Option<core::result::Result<&'static str, String>> {
+    // No parameters at all means every default, so SHA-1 too.
+    let empty = Tlv {
+        tag: SEQUENCE,
+        content: &[],
+    };
+    let params = params.unwrap_or(&empty);
+    if params.tag != SEQUENCE {
+        return None;
+    }
+    // hashAlgorithm [0], maskGenAlgorithm [1], saltLength [2] and
+    // trailerField [3]: each at most once, in order, each one element.
+    // DER never writes a default out, so SHA-1, MGF1 with SHA-1, a salt of 20
+    // and a trailer of 1 written out are not a certificate.
+    const DEFAULTS: [&[u8]; 4] = [
+        &[
+            0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00,
+        ],
+        &[
+            0x30, 0x16, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08, 0x30,
+            0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00,
+        ],
+        &[0x02, 0x01, 0x14],
+        &[0x02, 0x01, 0x01],
+    ];
+    let fields = parts(params.content)?;
+    let mut last: Option<u8> = None;
+    for (_, field) in &fields {
+        let number = field.tag.checked_sub(0xa0).filter(|n| *n <= 3)?;
+        if last.is_some_and(|l| number <= l)
+            || parts(field.content)?.len() != 1
+            || field.content == DEFAULTS[usize::from(number)]
+        {
+            return None;
+        }
+        last = Some(number);
+    }
+    let hash = match fields.first() {
+        Some((_, field)) if field.tag == 0xa0 => {
+            let algorithm = only(field.content, SEQUENCE)?;
+            let items = parts(algorithm.content)?;
+            let oid = items.first()?.1;
+            if oid.tag != OID {
+                return None;
+            }
+            oid.content
+        }
+        _ => OID_SHA1,
+    };
+    let name = match hash.strip_prefix(OID_SHA2) {
+        _ if hash == OID_SHA1 => return Some(Err("a SHA-1 signature".to_string())),
+        Some([4]) => return Some(Err("a SHA-224 signature".to_string())),
+        Some([1]) => "rsa-pss-sha256",
+        Some([2]) => "rsa-pss-sha384",
+        Some([3]) => "rsa-pss-sha512",
+        _ => {
+            return Some(Err(
+                "an RSA-PSS signature without SHA-256, SHA-384 or SHA-512".to_string(),
+            ))
+        }
+    };
+    Some(if der::pss_params_ok(params) {
+        Ok(name)
+    } else {
+        Err(
+            "an RSA-PSS signature that is not in the usual form (MGF1 with the same hash, and a \
+             salt as long as the hash)"
+                .to_string(),
+        )
+    })
 }
 
 fn general_name(tlv: &Tlv<'_>) -> Name {
@@ -643,11 +724,22 @@ fn key_of(spki: &[u8]) -> core::result::Result<Key<'_>, String> {
         _ => return Err(unreadable()),
     };
     if kind == OID_EC_KEY {
-        return match algorithm.get(1).map(|p| p.1.content) {
-            Some(curve) if curve == OID_P256 => Ok(Key::P256(data)),
-            Some(curve) if curve == OID_P384 => Ok(Key::P384(data)),
-            Some(curve) if curve == OID_P521 => Err("a P-521 key".to_string()),
-            _ => Err("a key on a curve other than P-256 and P-384".to_string()),
+        let (curve, size) = match algorithm.get(1).map(|p| p.1.content) {
+            Some(curve) if curve == OID_P256 => ("P-256", 32),
+            Some(curve) if curve == OID_P384 => ("P-384", 48),
+            Some(curve) if curve == OID_P521 => return Err("a P-521 key".to_string()),
+            _ => return Err("a key on a curve other than P-256 and P-384".to_string()),
+        };
+        // The point written out in full (0x04, x, y). Some TLS libraries
+        // cannot read the short (compressed) form, so no SDK takes it.
+        return match data.split_first() {
+            Some((0x04, xy)) if xy.len() == 2 * size => Ok(if size == 32 {
+                Key::P256(data)
+            } else {
+                Key::P384(data)
+            }),
+            Some((0x02 | 0x03, x)) if x.len() == size => Err(format!("a compressed {curve} key")),
+            _ => Err(unreadable()),
         };
     }
     if let Some(&[number @ (17..=19 | 32..=34)]) = kind.strip_prefix(OID_NIST_SIG) {
@@ -676,13 +768,24 @@ fn key_of(spki: &[u8]) -> core::result::Result<Key<'_>, String> {
                 return Err(unreadable());
             };
             let size = bits(n.content);
-            if RSA_BITS.contains(&size) {
-                Ok(Key::Rsa {
+            if !RSA_BITS.contains(&size) {
+                return Err(format!("a {size}-bit RSA key"));
+            }
+            // An odd public exponent from 3 to 2^33 - 1, the range every
+            // TLS library takes.
+            let exponent = match e.content {
+                [0, rest @ ..] => rest,
+                all => all,
+            };
+            let positive = e.content.first().is_some_and(|b| b & 0x80 == 0);
+            let value = (positive && exponent.len() <= 5)
+                .then(|| exponent.iter().fold(0u64, |v, b| (v << 8) | u64::from(*b)));
+            match value {
+                Some(value) if value % 2 == 1 && (3..1 << 33).contains(&value) => Ok(Key::Rsa {
                     n: n.content,
                     e: e.content,
-                })
-            } else {
-                Err(format!("a {size}-bit RSA key"))
+                }),
+                _ => Err("an RSA key with an unusual public exponent".to_string()),
             }
         }
         Some([0x0a]) => Err("an RSA-PSS key".to_string()),
@@ -1072,7 +1175,7 @@ pub(crate) fn certificate_use_json(request: &Value) -> Result<Value> {
 
 /// `{"fn": "peerId", "chain": the client's certificates, leaf first,
 /// "bundles": {trust domain: certificates}, "nowMs": milliseconds since 1970,
-/// "kept": certificates seen on an earlier checked path, "answers":
+/// "kept": {trust domain: certificates seen on an earlier checked path}, "answers":
 /// [{"question": ..., "yes": true | false}, ...]}`. Certificates are PEM text
 /// or base64 DER.
 ///
@@ -1148,18 +1251,19 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     let Some((_, roots)) = bundles.iter().find(|(name, _)| *name == domain) else {
         return Ok(refused(REASON_TRUST_DOMAIN));
     };
-    let alone = certs.len() == 1;
-    // Each remembered certificate on its own: one that cannot be read, or
-    // one past the limit, is left out and the others still count.
-    let kept: Vec<Cert> = match members.get("kept") {
-        Some(Value::Array(items)) if alone => items
-            .iter()
-            .take(MAX_KEPT)
-            .filter_map(Value::as_str)
-            .filter_map(|text| STANDARD.decode(text.trim()).ok())
-            .filter_map(|der| parse(&der))
-            .collect(),
-        _ => Vec::new(),
+    // Only the leaf's own trust domain counts, and only for a leaf alone.
+    let kept: &[Value] = match members.get("kept") {
+        None | Some(Value::Null) => &[],
+        Some(Value::Object(by_domain)) if certs.len() == 1 => by_domain
+            .get(&domain)
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice),
+        Some(Value::Object(_)) => &[],
+        Some(_) => {
+            return Err(bad(
+                "\"kept\" must map each trust domain to its certificates",
+            ))
+        }
     };
     // A first search with the chain as sent; a resumed TLS session shows the
     // leaf alone, so a second one adds what was on a path before.
@@ -1205,10 +1309,22 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
             }
             Err(Stop::Mismatch) => return Ok(refused(REASON_UNTRUSTED)),
             Err(Stop::None) => {
-                if tries == 1 && !kept.is_empty() {
+                if tries == 1 {
                     tries += 1;
-                    certs.extend(kept.iter().map(|c| parse(&c.raw).expect("read before")));
-                    continue;
+                    // Each remembered certificate on its own: one that cannot
+                    // be read, or one past the limit, is left out and the
+                    // others still count.
+                    let before = certs.len();
+                    certs.extend(
+                        kept.iter()
+                            .take(MAX_BETWEEN)
+                            .filter_map(Value::as_str)
+                            .filter_map(|text| STANDARD.decode(text.trim()).ok())
+                            .filter_map(|der| parse(&der)),
+                    );
+                    if certs.len() > before {
+                        continue;
+                    }
                 }
                 return Ok(match &not_accepted {
                     Some(what) => refused_over(what),

@@ -76,9 +76,9 @@ public sealed class PeerCertificate
         long now = (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds();
         var answers = new List<(string Question, bool Yes)>();
         // One look at what was kept, for the whole read: every round asks the
-        // same questions in the same order.
-        string[] kept;
-        lock (_lock) kept = _kept.Values.SelectMany(list => list).ToArray();
+        // same questions in the same order. The core reads the leaf's domain only.
+        (string Domain, string[] Certs)[] kept;
+        lock (_lock) kept = _kept.Select(k => (k.Key, k.Value.ToArray())).ToArray();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++)
         {
@@ -87,7 +87,9 @@ public sealed class PeerCertificate
                 WriteBundles(w);
                 w.WriteTexts("chain", chain.Select(c => Convert.ToBase64String(c ?? Array.Empty<byte>())));
                 w.WriteNumber("nowMs", now);
-                w.WriteTexts("kept", kept);
+                w.WriteStartObject("kept");
+                foreach ((string domain, string[] certs) in kept) w.WriteTexts(domain, certs);
+                w.WriteEndObject();
                 w.WriteStartArray("answers");
                 foreach ((string question, bool yes) in answers)
                 {

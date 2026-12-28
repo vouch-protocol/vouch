@@ -80,7 +80,7 @@ public final class PeerCertificate: @unchecked Sendable {
         guard millis.isFinite, abs(millis) < 9e15 else { throw PeerCertificateError(reason: "svid_unavailable") }
         var answers: [Json] = []
         // One look at what was kept, for the whole read: every round asks the
-        // same questions in the same order.
+        // same questions in the same order. The core reads the leaf's domain only.
         let kept = keptCertificates()
         // The search asks at most 64 signatures, twice over.
         for _ in 0...128 {
@@ -88,7 +88,7 @@ public final class PeerCertificate: @unchecked Sendable {
                 Json.Member("fn", .string("peerId")), Json.Member("bundles", bundles),
                 Json.Member("chain", .array(chain.map { .string($0.base64EncodedString()) })),
                 Json.Member("nowMs", .number(String(Int64(millis)))),
-                Json.Member("kept", .array(kept.map(Json.string))),
+                Json.Member("kept", kept),
                 Json.Member("answers", .array(answers)),
                 Json.Member("builtIn", .bool(verify == nil)),
             ])
@@ -138,10 +138,10 @@ public final class PeerCertificate: @unchecked Sendable {
         return verify?(SignatureCheck(algorithm: algorithm, publicKey: publicKey, message: message, signature: signature)) == true
     }
 
-    private func keptCertificates() -> [String] {
+    private func keptCertificates() -> Json {
         lock.lock()
         defer { lock.unlock() }
-        return kept.values.flatMap { $0 }
+        return .object(kept.keys.sorted().map { Json.Member($0, .array(kept[$0]!.map(Json.string))) })
     }
 
     // Remember the certificates that signed a leaf: a resumed TLS session shows the leaf alone.
