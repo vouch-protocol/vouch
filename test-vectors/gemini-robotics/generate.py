@@ -1,0 +1,476 @@
+"""Write vector.json: what the Gemini Robotics guard decides for each tool call.
+
+Each case is a robot's signed grant, one or more function calls as Gemini
+Robotics-ER 2 sends them, and what the guard must answer: the decision, the
+reason codes and the exact function response, refusal words included. Every
+Vouch Protocol SDK that guards Gemini Robotics tools plays the cases.
+
+Run from the repository root:
+
+    PYTHONPATH=. python test-vectors/gemini-robotics/generate.py          # write it
+    PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
+
+Writing makes new grants (they are signed now and hold for 20 years), so
+the file changes each time. --check plays the saved file against the
+Python guard and fails when any answer differs.
+"""
+
+import base64
+import copy
+import inspect
+import json
+import logging
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from vouch import Signer
+from vouch.crypto import multikey
+from vouch.integrations.gemini_robotics import (
+    ROBOT_GRANT_TYPE,
+    guard_robot_tools,
+    issue_robot_grant,
+    robot_tool,
+)
+from vouch.profiles.robotics import build_action_approval, build_geoscoped_grant
+
+logging.getLogger("vouch").setLevel(logging.ERROR)
+
+HERE = Path(__file__).resolve().parent
+VECTOR = HERE / "vector.json"
+TWENTY_YEARS = 20 * 365 * 24 * 3600
+AREA = {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}
+LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
+KINDS = {"number": float, "integer": int, "boolean": bool, "string": str}
+
+TOOLS = [
+    {
+        "name": "move_arm",
+        "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+        "robotTool": {"position": ["x", "y", "z"], "force": 0, "speed": "speed_mps"},
+    },
+    {
+        "name": "grip",
+        "parameters": {"force_n": "number"},
+        "robotTool": {"force": "force_n", "speed": 0, "needsApproval": True},
+    },
+    {
+        "name": "open_gripper",
+        "parameters": {"wide": "boolean", "tries": "integer"},
+        "robotTool": {"force": 0, "speed": 0},
+    },
+    {
+        "name": "navigate",
+        "parameters": {"x": "number", "y": "number", "z": "number"},
+        "robotTool": {"position": ["x", "y", "z"], "force": 0, "speed": 0},
+    },
+]
+
+MOVE = {"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}
+
+
+def b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+class Party:
+    """A signer made from a fixed seed, so the vector names its keys."""
+
+    def __init__(self, seed_byte: int) -> None:
+        self.seed = bytes([seed_byte]) * 32
+        raw = (
+            Ed25519PrivateKey.from_private_bytes(self.seed)
+            .public_key()
+            .public_bytes(Encoding.Raw, PublicFormat.Raw)
+        )
+        x = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        self.did = "did:key:" + multikey.encode_ed25519_public(raw)
+        jwk = {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "d": base64.urlsafe_b64encode(self.seed).rstrip(b"=").decode(),
+            "x": x,
+        }
+        self.signer = Signer(private_key=json.dumps(jwk), did=self.did)
+        self.public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": x}
+
+    def saved(self) -> Dict[str, str]:
+        return {"seed": b64(self.seed), "did": self.did}
+
+
+def party_from(saved: Dict[str, str]) -> Party:
+    party = Party(0)
+    seed = base64.b64decode(saved["seed"])
+    raw = (
+        Ed25519PrivateKey.from_private_bytes(seed)
+        .public_key()
+        .public_bytes(Encoding.Raw, PublicFormat.Raw)
+    )
+    x = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    party.seed = seed
+    party.did = saved["did"]
+    jwk = {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "d": base64.urlsafe_b64encode(seed).rstrip(b"=").decode(),
+        "x": x,
+    }
+    party.signer = Signer(private_key=json.dumps(jwk), did=party.did)
+    party.public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": x}
+    return party
+
+
+def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
+    op, robot, stranger = parties["operator"], parties["robot"], parties["stranger"]
+    main = issue_robot_grant(
+        op.signer,
+        robot=robot.did,
+        tools=["move_arm", "grip", "open_gripper"],
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=TWENTY_YEARS,
+        grant_id="urn:vouch:test:cell-1",
+    )
+    ended = copy.deepcopy(main)
+    ended["areaGrant"] = build_geoscoped_grant(
+        op.signer,
+        holder_did=robot.did,
+        grant_id="urn:vouch:test:cell-ended",
+        region=AREA,
+        valid_seconds=3600,
+        physical_scope=LIMITS,
+        valid_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    other = copy.deepcopy(main)
+    other["areaGrant"] = build_geoscoped_grant(
+        op.signer,
+        holder_did=stranger.did,
+        grant_id="urn:vouch:test:cell-other",
+        region=AREA,
+        valid_seconds=TWENTY_YEARS,
+        physical_scope=LIMITS,
+    )
+    near_people = issue_robot_grant(
+        op.signer,
+        robot=robot.did,
+        tools=["move_arm"],
+        area=AREA,
+        limits={"maxForceN": 20, "maxSpeedMps": 1.0, "maxSpeedNearHumansMps": 0.25},
+        valid_seconds=TWENTY_YEARS,
+        grant_id="urn:vouch:test:cell-near-people",
+    )
+    widened = copy.deepcopy(main)
+    widened["areaGrant"]["credentialSubject"]["region"]["maxM"] = [9, 9, 9]
+    added = copy.deepcopy(main)
+    added["toolGrant"]["credentialSubject"]["intent"]["action"].append("navigate")
+    by_stranger = issue_robot_grant(
+        stranger.signer,
+        robot=robot.did,
+        tools=["move_arm"],
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=TWENTY_YEARS,
+        grant_id="urn:vouch:test:cell-stranger",
+    )
+    return {
+        "main": main,
+        "nearPeople": near_people,
+        "areaEnded": ended,
+        "areaForAnotherRobot": other,
+        "areaWidened": widened,
+        "toolAdded": added,
+        "byStranger": by_stranger,
+    }
+
+
+def step(name: str, args: Any, approval: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"call": {"name": name, "args": args}}
+    if approval:
+        s["approval"] = approval
+    return s
+
+
+CASES: List[Dict[str, Any]] = [
+    {"name": "a move inside the area runs", "steps": [step("move_arm", MOVE)]},
+    {
+        "name": "numbers sent as text are read as numbers",
+        "steps": [
+            step("move_arm", {"x": "0.2", "y": "0.3", "z": "1e-1", "speed_mps": "0.2"}),
+            step("open_gripper", {"wide": "false", "tries": "2"}),
+        ],
+    },
+    {"name": "defaults are filled in and checked", "steps": [step("open_gripper", {})]},
+    {"name": "an unknown tool is refused", "steps": [step("self_destruct", {})]},
+    {
+        "name": "a tool the grant leaves out is refused",
+        "steps": [step("navigate", {"x": 0.5, "y": 0.5, "z": 0.5})],
+    },
+    {"name": "an extra argument is refused", "steps": [step("move_arm", {**MOVE, "force_n": 500})]},
+    {
+        "name": "a missing argument is refused",
+        "steps": [step("move_arm", {"y": 0.3, "z": 0.1, "speed_mps": 0.2})],
+    },
+    {
+        "name": "text that is not a number is refused",
+        "steps": [
+            step("move_arm", {**MOVE, "x": "near"}),
+            step("move_arm", {**MOVE, "x": "NaN"}),
+            step("move_arm", {**MOVE, "x": "Infinity"}),
+            step("move_arm", {**MOVE, "x": True}),
+        ],
+    },
+    {
+        "name": "whole numbers and true or false are strict",
+        "steps": [
+            step("open_gripper", {"tries": 1.5}),
+            step("open_gripper", {"tries": "2.0"}),
+            step("open_gripper", {"tries": 9007199254740993}),
+            step("open_gripper", {"wide": "yes"}),
+        ],
+    },
+    {"name": "arguments that are not an object are refused", "steps": [step("move_arm", "x=0.2")]},
+    {
+        "name": "a point on the edge of the area runs",
+        "steps": [step("move_arm", {"x": 1, "y": 0, "z": 1, "speed_mps": 0.1})],
+    },
+    {
+        "name": "a point just outside the area is refused",
+        "steps": [
+            step("move_arm", {"x": 1.0000001, "y": 0.5, "z": 0.5, "speed_mps": 0.1}),
+            step("move_arm", {"x": -0.0000001, "y": 0.5, "z": 0.5, "speed_mps": 0.1}),
+        ],
+    },
+    {
+        "name": "huge coordinates are refused",
+        "steps": [
+            step("move_arm", {"x": 1e300, "y": 0.5, "z": 0.5, "speed_mps": 0.1}),
+            step("move_arm", {"x": -1e300, "y": -1e300, "z": -1e300, "speed_mps": 0.1}),
+        ],
+    },
+    {
+        "name": "a tool with no point is checked where the robot is",
+        "where": [3, 0.5, 0.5],
+        "steps": [step("open_gripper", {})],
+    },
+    {
+        "name": "speed past the limit is refused",
+        "steps": [step("move_arm", {**MOVE, "speed_mps": 0.9})],
+    },
+    {
+        "name": "with no person near, the full speed limit applies",
+        "grant": "nearPeople",
+        "steps": [step("move_arm", {**MOVE, "speed_mps": 0.5})],
+    },
+    {
+        "name": "when nobody says whether a person is near, the slower limit applies",
+        "grant": "nearPeople",
+        "nearHumans": None,
+        "steps": [step("move_arm", {**MOVE, "speed_mps": 0.5})],
+    },
+    {
+        "name": "with a person near, the slower limit applies",
+        "grant": "nearPeople",
+        "nearHumans": True,
+        "steps": [step("move_arm", {**MOVE, "speed_mps": 0.5})],
+    },
+    {
+        "name": "force past the limit is refused before anyone is asked",
+        "steps": [step("grip", {"force_n": 30}, approval="approve")],
+    },
+    {"name": "an approved grip runs", "steps": [step("grip", {"force_n": 10}, approval="approve")]},
+    {
+        "name": "no answer from a person is refused",
+        "steps": [step("grip", {"force_n": 10}, approval="none")],
+    },
+    {
+        "name": "a person who says no is refused",
+        "steps": [step("grip", {"force_n": 10}, approval="reject")],
+    },
+    {
+        "name": "an approval from someone who may not approve is refused",
+        "steps": [step("grip", {"force_n": 10}, approval="stranger")],
+    },
+    {
+        "name": "an approval for a different call is refused",
+        "steps": [step("grip", {"force_n": 10}, approval="otherCall")],
+    },
+    {
+        "name": "an approval for another robot is refused",
+        "steps": [step("grip", {"force_n": 10}, approval="otherRobot")],
+    },
+    {
+        "name": "a replayed approval is refused",
+        "steps": [
+            step("grip", {"force_n": 10}, approval="approve"),
+            step("grip", {"force_n": 10}, approval="repeat"),
+        ],
+    },
+    {
+        "name": "an ended work area is refused",
+        "grant": "areaEnded",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a work area for another robot is refused",
+        "grant": "areaForAnotherRobot",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a widened work area no longer verifies",
+        "grant": "areaWidened",
+        "steps": [step("move_arm", {**MOVE, "x": 5})],
+    },
+    {
+        "name": "a tool grant with an added tool no longer verifies",
+        "grant": "toolAdded",
+        "steps": [step("navigate", {"x": 0.5, "y": 0.5, "z": 0.5}), step("move_arm", MOVE)],
+    },
+    {
+        "name": "a grant from someone the robot does not trust is refused",
+        "grant": "byStranger",
+        "steps": [step("move_arm", MOVE)],
+    },
+]
+
+
+def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
+    """A Python function with the tool's name and arguments; it answers '<name> ran'."""
+    name = spec["name"]
+    defaults = {"wide": True, "tries": 1} if name == "open_gripper" else {}
+    params = [
+        inspect.Parameter(
+            p,
+            inspect.Parameter.KEYWORD_ONLY,
+            annotation=KINDS[kind],
+            default=defaults.get(p, inspect.Parameter.empty),
+        )
+        for p, kind in spec["parameters"].items()
+    ]
+
+    def tool(**kwargs: Any) -> str:
+        ran.append((name, kwargs))
+        return f"{name} ran"
+
+    tool.__name__ = name
+    tool.__signature__ = inspect.Signature(params)  # type: ignore[attr-defined]
+    tool.__annotations__ = {p.name: p.annotation for p in params}
+    rt = spec["robotTool"]
+    return robot_tool(
+        tool,
+        position=rt.get("position"),
+        force=rt.get("force"),
+        speed=rt.get("speed"),
+        needs_approval=rt.get("needsApproval", False),
+    )
+
+
+def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every step's answer, from the Python guard."""
+    parties = {k: party_from(v) for k, v in vector["parties"].items()}
+    person, stranger = parties["person"], parties["stranger"]
+    ran: List[Any] = []
+    tools = [make_tool(spec, ran) for spec in vector["tools"]]
+    kept: List[Any] = []
+    mode = {"now": ""}
+
+    def approve(request: Any) -> Any:
+        m = mode["now"]
+        if m == "none":
+            return None
+        if m == "repeat":
+            return list(kept)
+        who = stranger if m == "stranger" else person
+        action_id = request.action_id + ("-other" if m == "otherCall" else "")
+        robot_did = "did:web:other-robot.example" if m == "otherRobot" else request.robot_did
+        made = [
+            build_action_approval(
+                who.signer,
+                action_id=action_id,
+                robot_did=robot_did,
+                decision="reject" if m == "reject" else "approve",
+            )
+        ]
+        kept[:] = made
+        return made
+
+    near = case.get("nearHumans", False)
+    rt = guard_robot_tools(
+        tools,
+        robot=parties["robot"].signer,
+        grant=vector["grants"][case.get("grant", "main")],
+        trust={parties["operator"].did: parties["operator"].public_jwk},
+        where=lambda: list(case.get("where", [0.5, 0.5, 0.5])),
+        near_humans=lambda: near,
+        approve=approve,
+        approvers={person.did: person.public_jwk},
+        approval_timeout=10,
+    )
+    out = []
+    for s in case["steps"]:
+        mode["now"] = s.get("approval", "")
+        before = len(ran)
+        response = rt.call(s["call"]["name"], copy.deepcopy(s["call"]["args"]))
+        entry = rt.trail.entries[-1]
+        out.append(
+            {
+                "decision": entry.decision,
+                "reasons": entry.metadata["reasons"],
+                "response": response,
+                "hardwareCalled": len(ran) > before,
+            }
+        )
+    return out
+
+
+def build() -> Dict[str, Any]:
+    parties = {"operator": Party(1), "robot": Party(2), "person": Party(3), "stranger": Party(4)}
+    vector = {
+        "description": (
+            "What the Gemini Robotics guard answers for each function call. Parties are "
+            "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
+            "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
+            "'nearHumans' is what the sensor says (default false). A step's approval says what the "
+            "approve function returns: approve (the person approves this call), none (no answer), "
+            "reject (the person says no), stranger (someone not listed approves), otherCall (an "
+            "approval for another action id), otherRobot (for another robot), repeat (the approval "
+            "of the step before)."
+        ),
+        "version": "1.0",
+        "parties": {k: p.saved() for k, p in parties.items()},
+        "grantType": ROBOT_GRANT_TYPE,
+        "tools": TOOLS,
+        "grants": make_grants(parties),
+        "cases": [],
+    }
+    for case in CASES:
+        played = copy.deepcopy(case)
+        for s, got in zip(played["steps"], play(vector, case)):
+            s["expect"] = got
+        vector["cases"].append(played)
+    return vector
+
+
+def main() -> None:
+    if "--check" in sys.argv:
+        vector = json.loads(VECTOR.read_text(encoding="utf-8"))
+        bad = 0
+        for case in vector["cases"]:
+            got = play(vector, case)
+            want = [s["expect"] for s in case["steps"]]
+            if got != want:
+                bad += 1
+                print(f"differs: {case['name']}\n  want {want}\n  got  {got}")
+        if bad:
+            sys.exit(1)
+        print(f"{len(vector['cases'])} cases play the same")
+        return
+    VECTOR.write_text(json.dumps(build(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {VECTOR}")
+
+
+if __name__ == "__main__":
+    main()

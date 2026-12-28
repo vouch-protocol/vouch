@@ -1,0 +1,54 @@
+"""The Gemini Robotics guard plays the shared vectors (test-vectors/gemini-robotics).
+
+The TypeScript guard plays the same file, so both answer every call with the
+same decision, reason codes and words.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent.parent / "test-vectors" / "gemini-robotics"
+VECTOR = json.loads((HERE / "vector.json").read_text(encoding="utf-8"))
+
+
+def _generator():
+    spec = importlib.util.spec_from_file_location("gemini_robotics_vectors", HERE / "generate.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PLAY = _generator().play
+
+
+@pytest.mark.parametrize("case", VECTOR["cases"], ids=[c["name"] for c in VECTOR["cases"]])
+def test_the_guard_plays_the_shared_vector(case):
+    got = PLAY(VECTOR, case)
+    assert got == [s["expect"] for s in case["steps"]]
+    for answer in got:
+        assert answer["hardwareCalled"] == (answer["decision"] in ("allowed", "approved"))
+
+
+def test_the_vector_covers_every_refusal_code():
+    codes = {
+        s["expect"]["reasons"][0]
+        for c in VECTOR["cases"]
+        for s in c["steps"]
+        if s["expect"]["reasons"]
+    }
+    assert codes >= {
+        "unknown_tool",
+        "tool_not_granted",
+        "grant_not_verified",
+        "area_not_verified",
+        "bad_arguments",
+        "outside_area",
+        "over_limits",
+        "no_approval",
+        "approval_not_valid",
+    }

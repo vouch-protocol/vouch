@@ -1,0 +1,1689 @@
+{
+ "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before).",
+ "version": "1.0",
+ "parties": {
+  "operator": {
+   "seed": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+   "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+  },
+  "robot": {
+   "seed": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+   "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+  },
+  "person": {
+   "seed": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+   "did": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+  },
+  "stranger": {
+   "seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+   "did": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+  }
+ },
+ "grantType": "RobotToolGrant",
+ "tools": [
+  {
+   "name": "move_arm",
+   "parameters": {
+    "x": "number",
+    "y": "number",
+    "z": "number",
+    "speed_mps": "number"
+   },
+   "robotTool": {
+    "position": [
+     "x",
+     "y",
+     "z"
+    ],
+    "force": 0,
+    "speed": "speed_mps"
+   }
+  },
+  {
+   "name": "grip",
+   "parameters": {
+    "force_n": "number"
+   },
+   "robotTool": {
+    "force": "force_n",
+    "speed": 0,
+    "needsApproval": true
+   }
+  },
+  {
+   "name": "open_gripper",
+   "parameters": {
+    "wide": "boolean",
+    "tries": "integer"
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": 0
+   }
+  },
+  {
+   "name": "navigate",
+   "parameters": {
+    "x": "number",
+    "y": "number",
+    "z": "number"
+   },
+   "robotTool": {
+    "position": [
+     "x",
+     "y",
+     "z"
+    ],
+    "force": 0,
+    "speed": 0
+   }
+  }
+ ],
+ "grants": {
+  "main": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:829bec14-a8fa-4380-a53c-e767c82dd6cc",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2Dbi98zkphaMUKyAVBWHiLM1Fo1wfiPAUabsfqPsNptjUxPPn7TWHM8DUKfskHTPFCQtk1sP4NRDsb1hpTKJTNWT"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2bp91Kd9eXzp5UUxE31zzF1Dq1YV5Yhu6cE4fBdtE8AYraYaE6WLnxr2gTUM5XzrjuqMBEf7MY88YoYTLTjqMD5L"
+    }
+   }
+  },
+  "nearPeople": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:e5827e55-51c6-4436-8228-01661aed4d1a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": "move_arm",
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z5tvgKVXyCpueSX4f9baYuGYHTm4GA71Dtmd8mGbsogJHtE93NWpgtbHJe1darhEekuLceRhsRyuZMjJbn5eNfPvM"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-near-people",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 1.0,
+      "maxSpeedNearHumansMps": 0.25
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z4eAU67s5Moo2T9v3H4gtGZ4cp3UN44SqCPTRc1jhXdaxARSCpzBXyW7JkvX66hzmVBsBKTafGsEQ4wxfj3aeAKMY"
+    }
+   }
+  },
+  "areaEnded": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:829bec14-a8fa-4380-a53c-e767c82dd6cc",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2Dbi98zkphaMUKyAVBWHiLM1Fo1wfiPAUabsfqPsNptjUxPPn7TWHM8DUKfskHTPFCQtk1sP4NRDsb1hpTKJTNWT"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-01T01:00:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-ended",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-01-01T00:00:00Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2pNhGHNuT2S7ct1RgMYkv6t8Pkbkd5sKSJhRAXxAGK1t8ZondYizeohyqoBYLBun3NksZJzpuFdypMH4FMSNBDkY"
+    }
+   }
+  },
+  "areaForAnotherRobot": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:829bec14-a8fa-4380-a53c-e767c82dd6cc",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2Dbi98zkphaMUKyAVBWHiLM1Fo1wfiPAUabsfqPsNptjUxPPn7TWHM8DUKfskHTPFCQtk1sP4NRDsb1hpTKJTNWT"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "grantId": "urn:vouch:test:cell-other",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z5Qapu5nhtnBHYLKcTRHprwhQcbzrjr7phWiwxFCdbqffALX9Tz1XDMWBJW4dV76pHQqHPfXsPpXwGxUekRnehTUP"
+    }
+   }
+  },
+  "areaWidened": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:829bec14-a8fa-4380-a53c-e767c82dd6cc",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2Dbi98zkphaMUKyAVBWHiLM1Fo1wfiPAUabsfqPsNptjUxPPn7TWHM8DUKfskHTPFCQtk1sP4NRDsb1hpTKJTNWT"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       9,
+       9,
+       9
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2bp91Kd9eXzp5UUxE31zzF1Dq1YV5Yhu6cE4fBdtE8AYraYaE6WLnxr2gTUM5XzrjuqMBEf7MY88YoYTLTjqMD5L"
+    }
+   }
+  },
+  "toolAdded": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:829bec14-a8fa-4380-a53c-e767c82dd6cc",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "navigate"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2Dbi98zkphaMUKyAVBWHiLM1Fo1wfiPAUabsfqPsNptjUxPPn7TWHM8DUKfskHTPFCQtk1sP4NRDsb1hpTKJTNWT"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2bp91Kd9eXzp5UUxE31zzF1Dq1YV5Yhu6cE4fBdtE8AYraYaE6WLnxr2gTUM5XzrjuqMBEf7MY88YoYTLTjqMD5L"
+    }
+   }
+  },
+  "byStranger": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:c2a47e51-0ca2-4575-bcec-377e64ed2b76",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": "move_arm",
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z3tW6dkZFVNHeRdZzjjcdfQpremWVvHz5ZJhuQwo6anEDFp8rpnpVvfnuBq6P5yhMsW2SrJMrFi5j1CYQtn8vtEDD"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "validFrom": "2026-12-28T13:28:30Z",
+    "validUntil": "2046-12-23T13:28:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-stranger",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:28:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z4XWxBg6Mjat3w6hHcTMrJmYDr5sbqnCoGbQURhzs7n13HExwJfkwHLRiEZ1LdNScZKyFWGEmHoeV6mSfXkRpgJ4m"
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "a move inside the area runs",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "numbers sent as text are read as numbers",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "0.2",
+       "y": "0.3",
+       "z": "1e-1",
+       "speed_mps": "0.2"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "wide": "false",
+       "tries": "2"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "open_gripper ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "defaults are filled in and checked",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "open_gripper ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an unknown tool is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "self_destruct",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "unknown_tool"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused self_destruct: it is not one of this robot's tools. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool the grant leaves out is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "tool_not_granted"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not cover this tool. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an extra argument is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2,
+       "force_n": 500
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument force_n is not one of its arguments. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a missing argument is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is missing. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "text that is not a number is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "near",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "NaN",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "Infinity",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": true,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "whole numbers and true or false are strict",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": 1.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is not a whole number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": "2.0"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is not a whole number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": 9007199254740993
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is too large. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "wide": "yes"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument wide is not true or false. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "arguments that are not an object are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": "x=0.2"
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the arguments are not an object. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a point on the edge of the area runs",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1,
+       "y": 0,
+       "z": 1,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a point just outside the area is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1.0000001,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": -1e-07,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "huge coordinates are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1e+300,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": -1e+300,
+       "y": -1e+300,
+       "z": -1e+300,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool with no point is checked where the robot is",
+   "where": [
+    3,
+    0.5,
+    0.5
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "speed past the limit is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.9
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.9 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (speed_exceeded: 0.9 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "with no person near, the full speed limit applies",
+   "grant": "nearPeople",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "when nobody says whether a person is near, the slower limit applies",
+   "grant": "nearPeople",
+   "nearHumans": null,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "near_humans speed_exceeded: 0.5 m/s > 0.25 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (near_humans speed_exceeded: 0.5 m/s > 0.25 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "with a person near, the slower limit applies",
+   "grant": "nearPeople",
+   "nearHumans": true,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "near_humans speed_exceeded: 0.5 m/s > 0.25 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (near_humans speed_exceeded: 0.5 m/s > 0.25 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "force past the limit is refused before anyone is asked",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 30
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "force_exceeded: 30N > 20N"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: it is past the robot's physical limits (force_exceeded: 30N > 20N). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approved grip runs",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "no answer from a person is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "none",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "no_approval"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: no person approved it in time. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a person who says no is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "reject",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval from someone who may not approve is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "stranger",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval for a different call is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "otherCall",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval for another robot is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "otherRobot",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a replayed approval is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "repeat",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an ended work area is refused",
+   "grant": "areaEnded",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a work area for another robot is refused",
+   "grant": "areaForAnotherRobot",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a widened work area no longer verifies",
+   "grant": "areaWidened",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 5,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool grant with an added tool no longer verifies",
+   "grant": "toolAdded",
+   "steps": [
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant from someone the robot does not trust is refused",
+   "grant": "byStranger",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  }
+ ]
+}
