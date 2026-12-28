@@ -13174,6 +13174,31 @@
       ]
     },
     {
+      "id": "cl-pacing-checks-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "line": 62,
+      "text": "They use the same refusal words as Python.",
+      "tests": [
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_restraint_vectors",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_redline_vectors",
+        "packages/sdk-ts/tests/pacing-vectors.test.ts::plays every case",
+        "go-sidecar/signer::TestPacingRuleVectors",
+        "sdks/dotnet/VouchCore.Tests/PacingRulesTests.cs::EveryPacingCaseHoldsThroughThePublicFunctions",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/PacingVectorsTest.java::theWrappersGiveTheSharedAnswers",
+        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-sealed-amount-one-form",
       "source": "CHANGELOG.md",
       "line": 326,
