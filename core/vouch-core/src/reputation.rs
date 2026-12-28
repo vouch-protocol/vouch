@@ -203,8 +203,10 @@ fn signals(receipt: &Value) -> core::result::Result<Vec<Signal>, &'static str> {
 /// whom it is about, its type and what it rates. That is the interaction (with
 /// a state receipt's action or a penalty's kind and dimension), or an
 /// outcome's commitment. A receipt that names neither is known by its whole
-/// subject. As Python's `receipts._claim`.
-fn claim(receipt: &Value) -> String {
+/// subject. An issuer given as an object counts by its `id`. As Python's
+/// `receipts.receipt_claim`. A dispute names it, so a copy signed again is
+/// left out even where the disputed receipt itself was never given.
+pub(crate) fn claim(receipt: &Value) -> String {
     let subject = receipt
         .get("credentialSubject")
         .filter(|s| s.is_object())
@@ -214,7 +216,7 @@ fn claim(receipt: &Value) -> String {
         .into_iter()
         .find(|name| has_type(receipt, name));
     let of = |name: &str| subject.get(name).cloned().unwrap_or(Value::Null);
-    let did = |v: Option<&Value>| bare(v.and_then(Value::as_str).unwrap_or_default());
+    let did = |v: Option<&Value>| bare(named(v).unwrap_or_default());
     let interaction = of("interactionId");
     let rated = if !interaction.is_null() && interaction != json!("") {
         let mut rated = vec![interaction];
@@ -379,7 +381,7 @@ fn round(x: f64, places: usize) -> f64 {
 /// `{"fn": "reputation.score", "agent", "receipts": [text], "publicKeys":
 /// {issuer: key}, "at", "halfLifeDays"?, "baseline"?, "span"?,
 /// "typeWeights"?: {type: n}, "issuerWeights"?: {issuer: n}, "excludedIds"?:
-/// [text], "excludedDigests"?: [text]}` to `{"score": {"version",
+/// [text], "excludedDigests"?: [text], "excludedClaims"?: [text]}` to `{"score": {"version",
 /// "composite", "dimensions", "support", "count"}, "receiptCount",
 /// "evidenceRoot": text | null, "leftOut": [{"index", "reason"}]}`.
 ///
@@ -402,6 +404,7 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
             "issuerWeights",
             "excludedIds",
             "excludedDigests",
+            "excludedClaims",
         ],
     )?;
     let agent = text_member(members, "agent")?;
@@ -413,6 +416,7 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
     let issuer_weights = weights(members, "issuerWeights")?;
     let excluded_ids = texts(members, "excludedIds")?;
     let excluded = texts(members, "excludedDigests")?;
+    let excluded_claims = texts(members, "excludedClaims")?;
     let keys = match present(members, "publicKeys") {
         Some(Value::Object(keys)) => keys,
         _ => return refuse("publicKeys must be an object of one key per issuer"),
@@ -445,13 +449,15 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
             || a.id.as_ref().is_some_and(|id| excluded_ids.contains(id))
     };
     // Excluding a receipt excludes what it says: a copy signed again under a
-    // new id or date does not count either.
-    let claims: BTreeSet<String> = held
+    // new id or date does not count either, also when the disputed receipt
+    // itself is not among these (a dispute names its claim).
+    let mut claims: BTreeSet<String> = held
         .iter()
         .flatten()
         .filter(|a| is_excluded(a))
         .map(|a| a.claim.clone())
         .collect();
+    claims.extend(excluded_claims.iter().cloned());
     for (index, admitted) in held.into_iter().enumerate() {
         let mut out = |reason: &str| left_out.push(json!({"index": index, "reason": reason}));
         let admitted = match admitted {
@@ -722,4 +728,25 @@ pub(crate) fn evaluate_json(request: &Value) -> Result<Value> {
         &reasons,
         Some(json!({"composite": composite.unwrap_or(0.0), "below": below})),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_issuer_object_counts_by_its_id_in_a_claim() {
+        let receipt = json!({
+            "type": ["VerifiableCredential", "StateReceipt"],
+            "issuer": "did:web:rp.example",
+            "credentialSubject": {"id": "did:web:agent.example", "interactionId": "1",
+                                  "action": "pay"},
+        });
+        let mut as_object = receipt.clone();
+        as_object["issuer"] = json!({"id": "did:web:rp.example", "name": "RP"});
+        let mut other = receipt.clone();
+        other["issuer"] = json!({"id": "did:web:other.example"});
+        assert_eq!(claim(&as_object), claim(&receipt));
+        assert_ne!(claim(&other), claim(&receipt));
+    }
 }

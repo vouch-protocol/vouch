@@ -10845,11 +10845,11 @@
               "summary": "Verify a receipt and keep it. False when the ledger holds it already. Throws `LimitRefused` when it cannot be taken."
             },
             {
-              "signature": "public func receipts(_ agent: String) -> [String]",
-              "summary": ""
+              "signature": "public func receipts(_ agent: String) throws -> [String]",
+              "summary": "The receipts that count for the agent. The core leaves out the excluded ones, and a copy of one signed again under a new id or date."
             },
             {
-              "signature": "public func count(_ agent: String) -> Int",
+              "signature": "public func count(_ agent: String) throws -> Int",
               "summary": ""
             },
             {
@@ -13366,7 +13366,7 @@
         }
       ],
       "memberCount": 814,
-      "undocumented": 240
+      "undocumented": 239
     }
   ],
   "released": {

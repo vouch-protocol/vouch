@@ -126,7 +126,7 @@ final class LimitReputationTests: XCTestCase {
         let stranger = try buildStateReceipt(
             arbiter, agent: agent.did, interactionId: "i-3", action: "pay", result: "success")
         XCTAssertThrowsError(try ledger.append(stranger))
-        XCTAssertEqual(ledger.count(agent.did), 2)
+        XCTAssertEqual(try ledger.count(agent.did), 2)
         let before = try ledger.score(agent.did)
         let root = try XCTUnwrap(ledger.root(agent.did))
 
@@ -137,7 +137,7 @@ final class LimitReputationTests: XCTestCase {
         XCTAssertTrue(try verifyDisputeResolution(resolution, publicKey: arbiterKey).ok)
         XCTAssertThrowsError(try ledger.applyResolution(resolution, arbiterPublicKey: partyKey))
         XCTAssertTrue(try ledger.applyResolution(resolution, arbiterPublicKey: arbiterKey))
-        XCTAssertEqual(ledger.receipts(agent.did), [good])
+        XCTAssertEqual(try ledger.receipts(agent.did), [good])
         XCTAssertGreaterThan(try ledger.score(agent.did).composite, before.composite)
         XCTAssertNotEqual(try ledger.root(agent.did), root)
 
@@ -166,5 +166,35 @@ final class LimitReputationTests: XCTestCase {
                 proof, publicKey: partyKey, require: [ReputationPredicate("composite", ">=", 99)]
             ).ok)
         XCTAssertTrue(try reputationPointer(registry: "https://r.example").contains("AccountabilityRecord"))
+    }
+
+    func testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived() throws {
+        let bank = try VouchAgent.create()
+        let shop = try VouchAgent.create()
+        let arbiter = try VouchAgent.create()
+        let agent = "did:web:agent.example"
+        let keys = [
+            bank.did: try Multikey.encodeEd25519Public(bank.publicKey),
+            shop.did: try Multikey.encodeEd25519Public(shop.publicKey),
+        ]
+        let receipt = { (by: VouchAgent, interaction: String) in
+            try buildStateReceipt(by, agent: agent, interactionId: interaction, action: "pay", result: "failure")
+        }
+        let original = try receipt(bank, "i-1")
+        let resolution = try buildDisputeResolution(
+            arbiter, dispute: try buildDispute(arbiter, receipt: original, reason: "not so"), upheld: true)
+        let again = try receipt(bank, "i-1")
+        XCTAssertNotEqual(again, original)
+        let other = try receipt(bank, "i-2")
+        let elsewhere = try receipt(shop, "i-1")
+        let ledger = ReputationLedger(resolver: { keys[$0] })
+        for one in [again, other, elsewhere] { XCTAssertTrue(try ledger.append(one)) }
+        XCTAssertEqual(try ledger.count(agent), 3)
+        let arbiterKey = try Multikey.encodeEd25519Public(arbiter.publicKey)
+        XCTAssertFalse(try ledger.applyResolution(resolution, arbiterPublicKey: arbiterKey))
+        // Another receipt from the same issuer, and the other issuer's about the
+        // same interaction, still count.
+        XCTAssertEqual(try ledger.receipts(agent), [other, elsewhere])
+        XCTAssertEqual(try ledger.count(agent), 2)
     }
 }

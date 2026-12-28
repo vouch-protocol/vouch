@@ -275,7 +275,11 @@ pub(crate) fn dispute_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| refused("the disputed receipt needs an id"))?;
     let subject = json!({
         "id": subject_id(&receipt),
-        "receipt": {"id": id, "digest": crate::reputation::content_digest(&receipt)?},
+        "receipt": {
+            "id": id,
+            "digest": crate::reputation::content_digest(&receipt)?,
+            "claim": crate::reputation::claim(&receipt),
+        },
         "challenger": non_empty(members, "issuer")?,
         "reason": text_member(members, "reason")?,
     });

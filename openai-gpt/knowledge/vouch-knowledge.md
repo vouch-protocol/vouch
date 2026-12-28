@@ -8575,6 +8575,11 @@ stays out even if it reaches the ledger after the resolution.
 `apply_resolution` returns True only when it matched a receipt the ledger
 already held.
 
+A dispute also names what the receipt says: its issuer, its agent, its type
+and the interaction it rates. So a copy the issuer signs again under a new id
+or date stays out too, even in a ledger that never held the first one.
+Another issuer's receipt about the same interaction still counts.
+
 ### When a proof or a snapshot counts
 
 A signed threshold proof or snapshot counts only between its dates, `validFrom`

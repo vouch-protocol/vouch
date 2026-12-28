@@ -127,4 +127,31 @@ class LimitReputationTest {
         RecordCheck shown = Reputation.verifyReputationProof(proof, key(bank), agent, null, null, null);
         assertTrue(shown.allowed(), shown.reasons().toString());
     }
+
+    @Test
+    void aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived() {
+        AgentIdentity bank = AgentIdentity.create(null);
+        AgentIdentity shop = AgentIdentity.create(null);
+        AgentIdentity arbiter = AgentIdentity.create(null);
+        String agent = "did:web:agent.example";
+        Map<String, String> keys = Map.of(bank.did(), key(bank), shop.did(), key(shop));
+        ReputationLedger ledger = new ReputationLedger(keys::get);
+        String original = Reputation.buildStateReceipt(bank, agent, "i-1", "pay", "failure", null);
+        String resolution = Reputation.buildDisputeResolution(arbiter,
+                Reputation.buildDispute(arbiter, original, "not so"), true, null);
+        String again = Reputation.buildStateReceipt(bank, agent, "i-1", "pay", "failure", null);
+        assertFalse(again.equals(original));
+        for (String one : List.of(again, Reputation.buildStateReceipt(bank, agent, "i-2", "pay", "failure", null),
+                Reputation.buildStateReceipt(shop, agent, "i-1", "pay", "failure", null))) {
+            assertTrue(ledger.append(one));
+        }
+        assertFalse(ledger.applyResolution(resolution, key(arbiter)));
+        // Another receipt from the same issuer, and the other issuer's about the same interaction, still count.
+        assertEquals(2, ledger.count(agent));
+        List<?> leftOut = (List<?>) JsonReader.objectStrict(ledger.score(agent, null)).get("leftOut");
+        assertEquals(1, leftOut.size());
+        Map<?, ?> first = (Map<?, ?>) leftOut.get(0);
+        assertEquals("0", String.valueOf(first.get("index")));
+        assertEquals("reputation_receipt_excluded", first.get("reason"));
+    }
 }

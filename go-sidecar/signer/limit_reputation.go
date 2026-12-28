@@ -467,6 +467,7 @@ type ReputationLedger struct {
 	seen            map[string]bool
 	excludedIDs     map[string]bool
 	excludedDigests map[string]bool
+	excludedClaims  map[string]bool
 }
 
 // NewReputationLedger makes a ledger. keyOf gives an issuer's key, or nil when
@@ -474,7 +475,7 @@ type ReputationLedger struct {
 func NewReputationLedger(keyOf func(did string) any, options ScoreOptions) *ReputationLedger {
 	return &ReputationLedger{
 		keyOf: keyOf, options: options, receipts: map[string][]heldReceipt{}, seen: map[string]bool{},
-		excludedIDs: map[string]bool{}, excludedDigests: map[string]bool{},
+		excludedIDs: map[string]bool{}, excludedDigests: map[string]bool{}, excludedClaims: map[string]bool{},
 	}
 }
 
@@ -558,7 +559,7 @@ func keysOf(set map[string]bool) []string {
 func (l *ReputationLedger) Score(agent string, at time.Time) (map[string]any, error) {
 	l.mu.Lock()
 	held := slices.Clone(l.receipts[agent])
-	ids, digests := keysOf(l.excludedIDs), keysOf(l.excludedDigests)
+	ids, digests, claims := keysOf(l.excludedIDs), keysOf(l.excludedDigests), keysOf(l.excludedClaims)
 	l.mu.Unlock()
 	keys, texts := map[string]any{}, []string{}
 	for _, receipt := range held {
@@ -572,7 +573,7 @@ func (l *ReputationLedger) Score(agent string, at time.Time) (map[string]any, er
 	}
 	request := map[string]any{
 		"fn": "reputation.score", "agent": agent, "receipts": texts, "publicKeys": keys, "at": nowOr(at),
-		"excludedIds": ids, "excludedDigests": digests,
+		"excludedIds": ids, "excludedDigests": digests, "excludedClaims": claims,
 	}
 	for name, value := range map[string]*float64{
 		"halfLifeDays": l.options.HalfLifeDays, "baseline": l.options.Baseline, "span": l.options.Span,
@@ -659,6 +660,13 @@ func (l *ReputationLedger) ApplyResolution(resolution, arbiterPublicKey any) (bo
 	id, _ := named["id"].(string)
 	if id == "" {
 		return false, errors.New("vouch: the resolution names no receipt")
+	}
+	// What the receipt says: a copy signed again is left out too, also when
+	// this ledger never held the disputed receipt.
+	if claim, _ := named["claim"].(string); claim != "" {
+		l.mu.Lock()
+		l.excludedClaims[claim] = true
+		l.mu.Unlock()
 	}
 	digest, _ := named["digest"].(string)
 	if digest == "" {

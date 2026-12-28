@@ -224,15 +224,17 @@ public static class Reputation
     /// <summary>The score that a set of receipts gives: <c>{"score", "receiptCount", "evidenceRoot", "leftOut"}</c> as JSON text.</summary>
     public static string AggregateReceipts(string agent, IEnumerable<string> receipts,
         IReadOnlyDictionary<string, string> publicKeys, DateTimeOffset? at = null)
-        => LimitRules.Json(Score(agent, receipts, publicKeys, at, null, null))!;
+        => LimitRules.Json(Score(agent, receipts, publicKeys, at, null, null, null))!;
 
     internal static JsonObject Score(string agent, IEnumerable<string> receipts, IReadOnlyDictionary<string, string> publicKeys,
-        DateTimeOffset? at, IEnumerable<string>? excludedIds, IEnumerable<string>? excludedDigests)
+        DateTimeOffset? at, IEnumerable<string>? excludedIds, IEnumerable<string>? excludedDigests,
+        IEnumerable<string>? excludedClaims)
         => LimitRules.Ask(LimitRules.Request(
             ("fn", "reputation.score"), ("agent", agent), ("receipts", LimitRules.Texts(receipts)),
             ("publicKeys", LimitRules.Map(publicKeys)), ("at", LimitRules.Now(at)),
             ("excludedIds", excludedIds is null ? null : LimitRules.Texts(excludedIds)),
-            ("excludedDigests", excludedDigests is null ? null : LimitRules.Texts(excludedDigests))));
+            ("excludedDigests", excludedDigests is null ? null : LimitRules.Texts(excludedDigests)),
+            ("excludedClaims", excludedClaims is null ? null : LimitRules.Texts(excludedClaims))));
 
     /// <summary>Where an agent publishes its receipts, to put in a token before signing.</summary>
     public static string ReputationPointer(string registry, string? record = null, string? subject = null, string? evidenceRoot = null)
@@ -329,6 +331,7 @@ public sealed class ReputationLedger
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedDigests = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _excludedClaims = new(StringComparer.Ordinal);
 
     /// <param name="keyOf">Gives an issuer's key, or null when you do not know it.</param>
     public ReputationLedger(Func<string, string?> keyOf) => _keyOf = keyOf;
@@ -383,7 +386,7 @@ public sealed class ReputationLedger
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Held held in Of(agent))
             if (Key(held.Issuer) is string key) keys[held.Issuer] = key;
-        return Reputation.Score(agent, Of(agent).Select(h => h.Text), keys, at, _excludedIds, _excludedDigests);
+        return Reputation.Score(agent, Of(agent).Select(h => h.Text), keys, at, _excludedIds, _excludedDigests, _excludedClaims);
     }
 
     private int Counted(string agent, JsonObject score)
@@ -434,8 +437,12 @@ public sealed class ReputationLedger
         string? id = LimitRules.MaybeText(receipt?["id"]);
         if (string.IsNullOrEmpty(id)) throw new LimitRefusedException(new[] { "the resolution names no receipt" });
         string? digest = LimitRules.MaybeText(receipt?["digest"]);
+        string? claim = receipt?["claim"] is JsonValue c && c.TryGetValue(out string? text) ? text : null;
         lock (_lock)
         {
+            // What the receipt says: a copy signed again is left out too, also
+            // when this ledger never held the disputed receipt.
+            if (!string.IsNullOrEmpty(claim)) _excludedClaims.Add(claim);
             if (string.IsNullOrEmpty(digest))
             {
                 _excludedIds.Add(id);

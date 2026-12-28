@@ -119,4 +119,28 @@ public class LimitReputationTests
         RecordCheck shown = Reputation.VerifyReputationProof(proof, LimitShared.Key(bank), agent);
         Assert.True(shown.Allowed, string.Join(",", shown.Reasons));
     }
+
+    [Fact]
+    public void ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived()
+    {
+        AgentIdentity bank = AgentIdentity.Create();
+        AgentIdentity shop = AgentIdentity.Create();
+        AgentIdentity arbiter = AgentIdentity.Create();
+        const string agent = "did:web:agent.example";
+        var keys = new Dictionary<string, string> { [bank.Did] = LimitShared.Key(bank), [shop.Did] = LimitShared.Key(shop) };
+        var ledger = new ReputationLedger(did => keys.TryGetValue(did, out string? key) ? key : null);
+        string original = Reputation.BuildStateReceipt(bank, agent, "i-1", "pay", "failure");
+        string resolution = Reputation.BuildDisputeResolution(arbiter,
+            Reputation.BuildDispute(arbiter, original, "not so"), true);
+        string again = Reputation.BuildStateReceipt(bank, agent, "i-1", "pay", "failure");
+        Assert.NotEqual(original, again);
+        foreach (string one in new[] { again, Reputation.BuildStateReceipt(bank, agent, "i-2", "pay", "failure"),
+                     Reputation.BuildStateReceipt(shop, agent, "i-1", "pay", "failure") })
+            Assert.True(ledger.Append(one));
+        Assert.False(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter)));
+        // Another receipt from the same issuer, and the other issuer's about the same interaction, still count.
+        Assert.Equal(2, ledger.Count(agent));
+        Assert.Equal("""[{"index":0,"reason":"reputation_receipt_excluded"}]""",
+            JsonNode.Parse(ledger.Score(agent))!["leftOut"]!.ToJsonString());
+    }
 }

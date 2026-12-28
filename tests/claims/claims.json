@@ -13176,7 +13176,8 @@
         "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that went away, and a folder higher up that others may change",
         "go-sidecar/signer::TestBudgetRefusesALimitFileThatWentAway",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aLimitFileThatWentAwayRefuses",
-        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses"
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a link or another folder put in place of the one it used"
       ],
       "languages": [
         "rust",
@@ -13194,12 +13195,48 @@
       "tests": [
         "tests/test_reputation_ledger.py::test_an_excluded_receipt_signed_again_stays_excluded",
         "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
-        "go-sidecar/signer::TestSharedReputationVectors"
+        "go-sidecar/signer::TestSharedReputationVectors",
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived"
       ],
       "languages": [
         "python",
         "rust",
-        "go"
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-original-never-seen",
+      "source": "CHANGELOG.md",
+      "line": 61,
+      "text": "This holds even where the ledger never saw the first one, because a dispute now names what the receipt says.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

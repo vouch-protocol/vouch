@@ -34,6 +34,7 @@ public final class ReputationLedger {
     private final Set<String> seen = new HashSet<>();
     private final Set<String> excludedIds = new HashSet<>();
     private final Set<String> excludedDigests = new HashSet<>();
+    private final Set<String> excludedClaims = new HashSet<>();
 
     /**
      * An empty ledger.
@@ -91,7 +92,7 @@ public final class ReputationLedger {
             String key = key(held.issuer);
             if (key != null) keys.put(held.issuer, key);
         }
-        return Reputation.score(agent, texts, keys, at, excludedIds, excludedDigests);
+        return Reputation.score(agent, texts, keys, at, excludedIds, excludedDigests, excludedClaims);
     }
 
     private int counted(String agent, Map<String, Object> score) {
@@ -148,6 +149,10 @@ public final class ReputationLedger {
         if (id == null || id.isEmpty()) {
             throw new LimitRefusedException(List.of("the resolution names no receipt"), null);
         }
+        // What the receipt says: a copy signed again is left out too, also
+        // when this ledger never held the disputed receipt.
+        String claim = JsonReader.string(subject.get("receipt"), "claim");
+        if (claim != null && !claim.isEmpty()) excludedClaims.add(claim);
         String digest = JsonReader.string(subject.get("receipt"), "digest");
         if (digest == null || digest.isEmpty()) {
             exclude(id);

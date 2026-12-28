@@ -46,7 +46,11 @@ from vouch.profiles.reputation.portability import (
     build_reputation_proof,
     verify_reputation_proof,
 )
-from vouch.profiles.reputation.receipts import build_penalty_receipt, build_state_receipt
+from vouch.profiles.reputation.receipts import (
+    build_penalty_receipt,
+    build_state_receipt,
+    _claim_digest,
+)
 
 OUT = Path(__file__).resolve().parent.parent / "test-vectors" / "reputation" / "vector.json"
 AT = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
@@ -327,6 +331,35 @@ def receipts_cases():
             [(0, "reputation_receipt_excluded"), (2, "reputation_receipt_excluded")],
             **how,
         )
+    # The ledger never held the disputed receipt: the dispute names its claim.
+    claim = ruling["credentialSubject"]["receipt"]["claim"]
+    assert claim == _claim_digest(good[1]) == _claim_digest(again)
+    rest = [good[0], good[2], good[3]]
+    ledger = ReputationLedger(resolver=KEYS.get)
+    for receipt in [again, *rest]:
+        assert ledger.append(receipt)
+    assert not ledger.apply_resolution(ruling, OPERATOR.key)
+    assert ledger.root(AGENT.did) == expected_score(rest)["evidenceRoot"]
+    score_case(
+        "attack: a disputed receipt signed again, where the disputed one was never given",
+        [again, *rest],
+        rest,
+        [(0, "reputation_receipt_excluded")],
+        excludedClaims=[claim],
+    )
+    # Another issuer's receipt about the same interaction says something else.
+    elsewhere = copy.deepcopy(good[1])
+    elsewhere["id"] = "urn:uuid:00000000-0000-0000-0000-00000000bbbb"
+    elsewhere["issuer"] = BANK.did
+    elsewhere = resigned(elsewhere, BANK)
+    assert _claim_digest(elsewhere) != claim
+    score_case(
+        "another issuer's receipt about the disputed interaction still counts",
+        [again, elsewhere, *rest],
+        [elsewhere, *rest],
+        [(0, "reputation_receipt_excluded")],
+        excludedClaims=[claim],
+    )
     for bad in (True, False, None, [4], " 4 "):
         rated = resigned(review(BANK, {"reliability": bad}), BANK)
         try:

@@ -719,6 +719,7 @@ export class ReputationLedger {
   private readonly seen = new Set<string>();
   private readonly excludedIds = new Set<string>();
   private readonly excludedDigests = new Set<string>();
+  private readonly excludedClaims = new Set<string>();
 
   /** `keyOf` gives an issuer's key, or null when you do not know it. */
   constructor(
@@ -770,6 +771,7 @@ export class ReputationLedger {
       at: protocolNow(options.at),
       excludedIds: [...this.excludedIds],
       excludedDigests: [...this.excludedDigests],
+      excludedClaims: [...this.excludedClaims],
     });
   }
 
@@ -801,8 +803,11 @@ export class ReputationLedger {
     const check = verifyDisputeResolution(resolution, arbiterPublicKey);
     if (!check.allowed || check.subject === null) throw new LimitRefusedError(check.reasons);
     if (check.subject.upheld !== true) return false;
-    const named = (check.subject.receipt ?? {}) as { id?: unknown; digest?: unknown };
+    const named = (check.subject.receipt ?? {}) as { id?: unknown; digest?: unknown; claim?: unknown };
     if (typeof named.id !== 'string' || !named.id) throw new Error('the resolution names no receipt');
+    // What the receipt says: a copy signed again is left out too, also when
+    // this ledger never held the disputed receipt.
+    if (typeof named.claim === 'string' && named.claim) this.excludedClaims.add(named.claim);
     const digest = named.digest;
     if (typeof digest !== 'string' || !digest) {
       this.exclude(named.id);

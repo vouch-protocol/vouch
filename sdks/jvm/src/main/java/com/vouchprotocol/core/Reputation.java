@@ -236,15 +236,17 @@ public final class Reputation {
      */
     public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys,
             Instant at) {
-        return GuardNative.write(score(agent, receipts, publicKeys, at, null, null));
+        return GuardNative.write(score(agent, receipts, publicKeys, at, null, null, null));
     }
 
     static Map<String, Object> score(String agent, List<String> receipts, Map<String, String> publicKeys,
-            Instant at, Collection<String> excludedIds, Collection<String> excludedDigests) {
+            Instant at, Collection<String> excludedIds, Collection<String> excludedDigests,
+            Collection<String> excludedClaims) {
         return LimitRules.ask(LimitRules.request("fn", "reputation.score", "agent", agent, "receipts", receipts,
                 "publicKeys", publicKeys, "at", LimitRules.time(at == null ? Instant.now() : at),
                 "excludedIds", excludedIds == null ? null : new ArrayList<>(excludedIds),
-                "excludedDigests", excludedDigests == null ? null : new ArrayList<>(excludedDigests)));
+                "excludedDigests", excludedDigests == null ? null : new ArrayList<>(excludedDigests),
+                "excludedClaims", excludedClaims == null ? null : new ArrayList<>(excludedClaims)));
     }
 
     /** Where an agent publishes its receipts, to put in a token before signing. */

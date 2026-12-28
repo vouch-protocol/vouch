@@ -135,4 +135,31 @@ describe('reputation', () => {
     expect(() => ledger.applyResolution(resolution, bank.key)).toThrow(LimitRefusedError);
     expect(reputationPointer({ registry: 'https://r.example' }).kind).toBe('reputation');
   });
+
+  it('leaves out a disputed receipt signed again, even when the ledger never held it', async () => {
+    const [bank, shop, arbiter, agent] = [await party(), await party(), await party(), await party()];
+    const keys: Record<string, string> = { [bank.did]: bank.key, [shop.did]: shop.key };
+    const about = (interactionId: string) => ({ agent: agent.did, interactionId, action: 'pay', result: 'failure' as const });
+    const original = await buildStateReceipt(bank.signer, about('i-1'));
+    const resolution = await buildDisputeResolution(
+      arbiter.signer,
+      await buildDispute(agent.signer, original, 'not mine'),
+      true
+    );
+    const again = await buildStateReceipt(bank.signer, about('i-1'));
+    expect(again.id).not.toBe(original.id);
+    const ledger = new ReputationLedger((did) => keys[did]);
+    for (const receipt of [
+      again,
+      await buildStateReceipt(bank.signer, about('i-2')),
+      await buildStateReceipt(shop.signer, about('i-1')),
+    ]) {
+      expect(ledger.append(receipt)).toBe(true);
+    }
+    expect(ledger.count(agent.did)).toBe(3);
+    expect(ledger.applyResolution(resolution, arbiter.key)).toBe(false);
+    // Another receipt from the same issuer, and the other issuer's about the same interaction, still count.
+    expect(ledger.count(agent.did)).toBe(2);
+    expect(ledger.score(agent.did).leftOut).toEqual([{ index: 0, reason: 'reputation_receipt_excluded' }]);
+  });
 });

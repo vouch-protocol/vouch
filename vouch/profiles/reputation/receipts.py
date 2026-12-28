@@ -16,6 +16,8 @@ that mint the other two types.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import math
 import re
 import uuid
@@ -274,8 +276,15 @@ def receipt_subject(credential: Dict[str, Any]) -> Optional[str]:
 
 
 def _bare(did: Any) -> str:
-    """A DID without its key, query or path, percent-decoded, in lower case."""
-    return unquote(re.split(r"[/?#]", str(did).strip(), maxsplit=1)[0]).lower()
+    """
+    A DID without its key, query or path, percent-decoded, in lower case. An
+    issuer given as an object counts by its ``id``. Anything else is empty.
+    """
+    if isinstance(did, dict):
+        did = did.get("id")
+    if not isinstance(did, str):
+        return ""
+    return unquote(re.split(r"[/?#]", did.strip(), maxsplit=1)[0]).lower()
 
 
 def _claim(credential: Dict[str, Any]) -> bytes:
@@ -319,6 +328,17 @@ def _claim(credential: Dict[str, Any]) -> bytes:
             subject if rated is None else {"rates": rated},
         ]
     )
+
+
+def _claim_digest(credential: Dict[str, Any]) -> str:
+    """
+    What a receipt says, as multibase SHA-256 text: the same for a copy signed
+    again under a new id or date, by the same issuer, about the same
+    interaction. A dispute names it, so a ledger leaves such a copy out even
+    when it never held the disputed receipt.
+    """
+    raw = hashlib.sha256(_claim(credential)).digest()
+    return "u" + base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 def normalize_receipt(credential: Dict[str, Any]) -> List[Signal]:
