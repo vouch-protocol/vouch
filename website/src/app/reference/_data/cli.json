@@ -3555,7 +3555,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -3601,11 +3601,23 @@
             "--create-identity"
           ],
           "positional": false,
-          "help": "When the keystore is empty, make a did:key identity there and keep it. Locked with VOUCH_KEY_PASSPHRASE when that is set",
+          "help": "When the keystore is empty, make a did:key identity there and keep it. Locked with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set."
+          "useWhen": "Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "With --create-identity, keep the new identity with no lock at all, for a container with no OS vault (the heartbeat image sets it). VOUCH_KEY_PASSPHRASE still locks it when that is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --create-identity in a container with no OS vault, such as the heartbeat image, which sets it. The new key is kept with no lock, so keep its folder on a volume only the service can read. VOUCH_KEY_PASSPHRASE still locks it when set."
         },
         {
           "name": "--policy FILE",

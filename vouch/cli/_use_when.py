@@ -961,7 +961,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--create-identity": (
             "Use it on a fresh machine where the key store is empty, such as a new server. It "
             "makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is"
-            " set."
+            " set, else by the OS vault."
+        ),
+        "--no-passphrase": (
+            "Use it with --create-identity in a container with no OS vault, such as the heartbeat"
+            " image, which sets it. The new key is kept with no lock, so keep its folder on a "
+            "volume only the service can read. VOUCH_KEY_PASSPHRASE still locks it when set."
         ),
         "--policy FILE": (
             "Use it to say which agents the vitals service accepts, how often they must beat and how "

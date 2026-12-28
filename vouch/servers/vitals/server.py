@@ -1838,17 +1838,34 @@ def _keystore_files(key_dir: str) -> List[str]:
     return files
 
 
-def _create_if_empty(km: Any, passphrase: Optional[str]) -> Optional[str]:
+def _create_if_empty(km: Any, passphrase: Optional[str], plain: bool = False) -> Optional[str]:
     """Make a did:key identity when the keystore holds no identity file at
-    all. Returns the new DID, or None when the keystore was not empty."""
+    all. Returns the new DID, or None when the keystore was not empty.
+
+    The lock: ``passphrase`` when one is given; none at all with ``plain``
+    (--no-passphrase); else the OS vault. With no vault either, nothing is
+    saved and the refusal names the flag and the variable to set."""
+    from vouch.keys.vault import NoVaultError
+
     if _keystore_files(km.key_dir) or km.file_problem():
         return None
     with _keystore_lock(km.key_dir):
         if _keystore_files(km.key_dir):
             return None
         identity = _new_did_key_identity()
-        km.create_identity(identity, passphrase)
+        try:
+            km.create_identity(identity, passphrase, plain=plain and not passphrase)
+        except NoVaultError:
+            raise VitalsSetupError(_NO_VAULT_MESSAGE.format(key_dir=km.key_dir)) from None
         return identity.did
+
+
+_NO_VAULT_MESSAGE = (
+    "no identity was made: this computer has no OS vault for the key's lock, and "
+    "VOUCH_KEY_PASSPHRASE is not set. Start it with --create-identity --no-passphrase to keep "
+    "the key in {key_dir} with no lock (keep that folder on a volume only this service can "
+    "read), set VOUCH_KEY_PASSPHRASE to lock it with a passphrase, or pass --key <file>"
+)
 
 
 def _check_keystore_files(key_dir: str) -> None:
@@ -1897,7 +1914,7 @@ def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
         km = KeyManager()
         chosen = args.did or os.environ.get(DID_ENV) or None
         if args.create_identity and not chosen:
-            created = _create_if_empty(km, passphrase)
+            created = _create_if_empty(km, passphrase, bool(getattr(args, "no_passphrase", False)))
         if not chosen:
             _check_keystore_files(km.key_dir)
             stored = sorted({entry["did"] for entry in km.list_identities()})
