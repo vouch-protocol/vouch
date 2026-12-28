@@ -313,6 +313,13 @@ def _swift_labels(text: str) -> str:
 
 def swift_names() -> Names:
     names = _wrapper_names("sdks/swift/Sources/VouchCore", ".swift")
+    # Functions on their own, outside any type.
+    for path, text in source_files("sdks/swift/Sources/VouchCore", ".swift"):
+        if path.name == "vouch_core.swift":
+            continue
+        for found in re.finditer(r"^public func ([a-z]\w*)(?=\()", text, re.M):
+            name = found.group(1)
+            names[name + _swift_labels(text[found.start() :])] = Name(name, "")
     # What UniFFI makes can be called too. The C interface answers for those.
     text = (REPO / "sdks/swift/Sources/VouchCore/vouch_core.swift").read_text(encoding="utf-8")
     for name, rest in re.findall(r"^public func ([a-z]\w*)(\(.*)", text, re.M):

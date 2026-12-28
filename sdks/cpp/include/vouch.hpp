@@ -1117,6 +1117,7 @@ class Agent {
 
  private:
   friend struct detail::CallAccess;
+  friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
   Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),

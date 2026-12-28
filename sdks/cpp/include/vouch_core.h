@@ -2441,7 +2441,8 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  *
  * - "limits.reasons": every fixed reason, asked for when an object is made;
  * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
- * "budget.spend", "budget.check", "budget.record";
+ * "budget.spend", "budget.check", "budget.record", "budget.reset";
+ * - the file store of the limits: "limits.fileRead", "limits.fileSwap";
  * - the governor of a task: "governor.request", "governor.levels",
  * "governor.compile", "governor.prepareCall", "governor.task",
  * "governor.epoch", "governor.record", "governor.verifyRecord";
@@ -2454,7 +2455,8 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  *
  * A rule that keeps a total answers {"next": "read" | "swap" | "done",
  * ...}: the host's store reads and swaps, and the rule does the sums. It
- * reads no store, clock or network. The library wipes its copy of the
+ * reads no store, clock or network (the "limits.file*" rules read and write
+ * the one file the caller names). The library wipes its copy of the
  * request, which may hold a secret. NULL (with *err_out set) on a request
  * it cannot read. A caller treats that as a no.
  */

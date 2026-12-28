@@ -378,6 +378,11 @@ public class VouchAgent {
         return found;
     }
 
+    // The Ed25519 signature of input, with the key or the function that holds it.
+    final byte[] signBytes(byte[] input) {
+        return backend != null ? backend.apply(input.clone()) : LimitRules.ed25519(seedB64, input);
+    }
+
     final Map<String, Object> heldKeys() {
         return extra;
     }
