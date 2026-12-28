@@ -5,6 +5,8 @@
 // weights may be loaded, and how far. PaceKeeper keeps the pace in force in a
 // LimitStore, so an older or slower pace never comes back after a restart.
 //
+// The operator's device census and sealed amounts are here too.
+//
 // Records are JSON text. The names are those of the Python SDK. A thrown
 // VouchError is a refusal.
 //
@@ -363,6 +365,200 @@ inline std::string check_load(const std::string& params_json, const std::vector<
   pacing_detail::Json request = limits_detail::request_of(params_json);
   request.set("tensors", pacing_detail::tensors_json(tensors));
   return limits_detail::rule("pacing.loadAuth.checkLoad", std::move(request)).dump();
+}
+
+// -- the device census ---------------------------------------------------------------
+
+// An operator's enrolled devices for one period.
+struct Census {
+  std::string operator_did;
+  std::string root;
+  uint64_t cardinality = 0;
+  std::vector<std::string> device_dids;
+  std::string commitment_digest;
+
+  // What is published: the operator, the root and the number of devices.
+  std::string commitment_json() const {
+    limits_detail::Json out = limits_detail::Json::object();
+    out.set("operator", limits_detail::text(operator_did));
+    out.set("root", limits_detail::text(root));
+    out.set("cardinality", limits_detail::Json::integer(static_cast<int64_t>(cardinality)));
+    return out.dump();
+  }
+  // True when the device is in this census.
+  bool contains(const std::string& device_did) const {
+    for (const std::string& one : device_dids) {
+      if (one == device_did) return true;
+    }
+    return false;
+  }
+};
+
+// A census, or why there is none. With any reason there is no census.
+struct CensusAnswer {
+  std::optional<Census> census;
+  std::vector<std::string> reasons;
+};
+
+namespace pacing_detail {
+
+inline Json census_members(const Census& census) {
+  Json out = object();
+  out.set("operator", limits_detail::text(census.operator_did));
+  out.set("root", limits_detail::text(census.root));
+  out.set("cardinality", Json::integer(static_cast<int64_t>(census.cardinality)));
+  out.set("deviceDids", limits_detail::strings(census.device_dids));
+  out.set("commitmentDigest", limits_detail::text(census.commitment_digest));
+  return out;
+}
+
+inline CensusAnswer census_answer(const char* name, Json request) {
+  const Json answer = limits_detail::rule(std::string("pacing.") + name, std::move(request));
+  CensusAnswer out;
+  out.reasons = limits_detail::reasons_of(answer);
+  const Json census = limits_detail::at(answer, "census");
+  if (!census.is_null()) {
+    Census made;
+    made.operator_did = limits_detail::member_text(census, "operator");
+    made.root = limits_detail::member_text(census, "root");
+    made.cardinality = limits_detail::whole(limits_detail::at(census, "cardinality"));
+    made.device_dids = limits_detail::strings_of(limits_detail::at(census, "deviceDids"));
+    made.commitment_digest = limits_detail::member_text(census, "commitmentDigest");
+    out.census = std::move(made);
+  }
+  if (out.census.has_value() != out.reasons.empty()) throw VouchError(limits_detail::kNoAnswer);
+  return out;
+}
+
+inline std::string signed_record(const char* name, const RecordSigner& operator_key, Json request,
+                                 const std::optional<Time>& now) {
+  request.set("operator", limits_detail::text(operator_key.did()));
+  request.set("validFrom", time_of(now));
+  return limits_detail::with_proof(operator_key, ask(name, std::move(request), "credential"), now).dump();
+}
+
+}  // namespace pacing_detail
+
+// The operator's signed record that a device joins its census. The hardware
+// attestation (a JSON object) is carried as given. An empty device class is
+// "accelerator".
+inline std::string enroll_census_device(
+    const RecordSigner& operator_key, const std::string& device_did, const std::string& device_id,
+    const std::string& hardware_attestation_json, const std::string& device_class = "",
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("deviceDid", limits_detail::text(device_did));
+  request.set("deviceId", limits_detail::text(device_id));
+  request.set("hardwareAttestation", limits_detail::parsed(hardware_attestation_json));
+  if (!device_class.empty()) request.set("deviceClass", limits_detail::text(device_class));
+  return signed_record("census.enrollDevice", operator_key, std::move(request), now);
+}
+
+// The operator's signed record of why a device does no work in a period. A
+// census commitment digest ties it to that census.
+inline std::string decommission_census_device(
+    const RecordSigner& operator_key, const std::string& device_did, const std::string& period,
+    const std::string& reason, const std::string& census_commitment = "",
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("deviceDid", limits_detail::text(device_did));
+  request.set("period", limits_detail::text(period));
+  request.set("reason", limits_detail::text(reason));
+  if (!census_commitment.empty()) request.set("censusCommitment", limits_detail::text(census_commitment));
+  return signed_record("census.decommissionDevice", operator_key, std::move(request), now);
+}
+
+// The census over enrollments the operator signed. `public_keys_json` is
+// {operator DID: public key}.
+inline CensusAnswer build_census(const std::string& operator_did,
+                                 const std::vector<std::string>& enrollments_json,
+                                 const std::string& public_keys_json) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("operator", limits_detail::text(operator_did));
+  request.set("enrollments", list_of(enrollments_json));
+  request.set("publicKeys", limits_detail::parsed(public_keys_json));
+  return census_answer("census.buildCensus", std::move(request));
+}
+
+// The next period's census, from the last one and the signed changes.
+// `prior_enrollments_json` are the records behind `prior`.
+inline CensusAnswer chain_census(const Census& prior, const std::string& period,
+                                 const std::vector<std::string>& enrollments_json,
+                                 const std::vector<std::string>& decommissions_json,
+                                 const std::vector<std::string>& prior_enrollments_json,
+                                 const std::string& public_keys_json) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("prior", census_members(prior));
+  request.set("period", limits_detail::text(period));
+  request.set("enrollments", list_of(enrollments_json));
+  request.set("decommissions", list_of(decommissions_json));
+  request.set("priorEnrollments", list_of(prior_enrollments_json));
+  request.set("publicKeys", limits_detail::parsed(public_keys_json));
+  return census_answer("census.chainCensus", std::move(request));
+}
+
+// The devices a set of enrollments names, in order.
+inline std::vector<std::string> census_device_dids(const std::vector<std::string>& enrollments_json) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("enrollments", list_of(enrollments_json));
+  return limits_detail::strings_of(ask("census.censusDeviceDids", std::move(request), "deviceDids"));
+}
+
+// -- sealed amounts ------------------------------------------------------------------
+
+// A sealed amount (a Pedersen commitment) and the secret that opens it.
+struct MagnitudeCommitment {
+  std::string commitment;
+  std::string blinding;
+};
+
+// Seals `magnitude` units, below 2^53. With no blinding a fresh one is drawn.
+// Keep the blinding secret: it opens the commitment.
+inline MagnitudeCommitment commit_magnitude(uint64_t magnitude, const std::string& blinding = "") {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("magnitude", Json::integer(static_cast<int64_t>(
+                               std::min<uint64_t>(magnitude, std::numeric_limits<int64_t>::max()))));
+  if (!blinding.empty()) request.set("blinding", limits_detail::text(blinding));
+  const Json answer = limits_detail::rule("pacing.commit.commit", std::move(request));
+  return {limits_detail::member_text(answer, "commitment"), limits_detail::member_text(answer, "blinding")};
+}
+
+// One commitment to the sum of the sealed amounts.
+inline std::string aggregate_commitments(const std::vector<std::string>& commitments) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("commitments", limits_detail::strings(commitments));
+  return text_of(ask("commit.aggregate", std::move(request), "commitment"));
+}
+
+// The blinding that opens aggregate_commitments of the same records.
+inline std::string aggregate_blindings(const std::vector<std::string>& blindings) {
+  using namespace pacing_detail;
+  Json request = object();
+  request.set("blindings", limits_detail::strings(blindings));
+  return text_of(ask("commit.aggregateBlindings", std::move(request), "blinding"));
+}
+
+// Whether `magnitude` and `blinding` open `commitment`. `record_count` is how
+// many records were added up to make it, 1 for a single record.
+inline bool verify_opening(const std::string& commitment, uint64_t magnitude, const std::string& blinding,
+                           uint64_t record_count = 1) {
+  using namespace pacing_detail;
+  // A number this large opens nothing a record can seal.
+  constexpr uint64_t kWidest = std::numeric_limits<int64_t>::max();
+  if (magnitude > kWidest || record_count > kWidest) return false;
+  Json request = object();
+  request.set("commitment", limits_detail::text(commitment));
+  request.set("magnitude", Json::integer(static_cast<int64_t>(magnitude)));
+  request.set("blinding", limits_detail::text(blinding));
+  request.set("recordCount", Json::integer(static_cast<int64_t>(record_count)));
+  return yes_of(ask("commit.verifyOpening", std::move(request), "valid"));
 }
 
 }  // namespace pacing

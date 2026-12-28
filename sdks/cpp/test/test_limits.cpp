@@ -819,6 +819,87 @@ static void the_decision_record_is_the_shared_one() {
   CHECK(!gov::append_decision_record(trail, signed_record).empty());
 }
 
+static std::vector<std::string> texts_of(const Json& list) {
+  std::vector<std::string> out;
+  for (const Json& one : list.as_list()) out.push_back(one.as_text());
+  return out;
+}
+static std::vector<std::string> dumps_of(const Json& list) {
+  std::vector<std::string> out;
+  for (const Json& one : list.as_list()) out.push_back(one.dump());
+  return out;
+}
+static uint64_t uint_of(const Json& value) { return std::stoull(value.dump()); }
+
+static vouch::pacing::Census census_of(const Json& from) {
+  return {from.at("operator").as_text(), from.at("root").as_text(), uint_of(from.at("cardinality")),
+          texts_of(from.at("deviceDids")), from.at("commitmentDigest").as_text()};
+}
+
+static void check_census(const Json& one, const vouch::pacing::CensusAnswer& got) {
+  CHECK(got.reasons == texts_of(one.at("reasons")));
+  CHECK(got.census.has_value() == !one.at("census").is_null());
+  if (!got.census) return;
+  const vouch::pacing::Census wanted = census_of(one.at("census"));
+  CHECK(got.census->operator_did == wanted.operator_did);
+  CHECK(got.census->root == wanted.root);
+  CHECK(got.census->cardinality == wanted.cardinality);
+  CHECK(got.census->device_dids == wanted.device_dids);
+  CHECK(got.census->commitment_digest == wanted.commitment_digest);
+  CHECK(Json::parse(got.census->commitment_json()).at("root").as_text() == wanted.root);
+}
+
+static void the_shared_census_vectors_hold() {
+  const Json file = vector_of("pacing/vector.json");
+  const Json& vector = file.at("census");
+  const std::string keys = vector.at("publicKeys").dump();
+  for (const Json& one : vector.at("build").as_list()) {
+    check_census(one, vouch::pacing::build_census(one.at("operator").as_text(), dumps_of(one.at("enrollments")), keys));
+  }
+  for (const Json& one : vector.at("chain").as_list()) {
+    check_census(one, vouch::pacing::chain_census(
+                          census_of(one.at("prior")), one.at("period").as_text(), dumps_of(one.at("enrollments")),
+                          dumps_of(one.at("decommissions")), dumps_of(one.at("priorEnrollments")), keys));
+    CHECK(vouch::pacing::census_device_dids(dumps_of(one.at("enrollments"))) == texts_of(one.at("deviceDids")));
+  }
+
+  const vouch::Agent owner = vouch::Agent::create();
+  Json own = Json::object();
+  own.set(owner.did(), Json::text(multikey_of(owner.did())));
+  const std::string record =
+      vouch::pacing::enroll_census_device(owner, "did:web:gpu.example", "serial-1", "{\"quote\":\"q\"}");
+  const auto built = vouch::pacing::build_census(owner.did(), {record}, own.dump());
+  CHECK(built.census.has_value() && built.census->contains("did:web:gpu.example"));
+  const std::string gone = vouch::pacing::decommission_census_device(
+      owner, "did:web:gpu.example", "2027-01", "retired", built.census.value().commitment_digest);
+  const auto next = vouch::pacing::chain_census(built.census.value(), "2027-01", {}, {gone}, {record}, own.dump());
+  CHECK(next.census.has_value() && next.census->cardinality == 0);
+}
+
+static void the_shared_commitment_vectors_hold() {
+  const Json file = vector_of("pacing/vector.json");
+  const Json& vector = file.at("commit");
+  for (const Json& one : vector.at("commit").as_list()) {
+    const auto made = vouch::pacing::commit_magnitude(uint_of(one.at("magnitude")), one.at("blinding").as_text());
+    CHECK(made.commitment == one.at("commitment").as_text());
+    CHECK(made.blinding == one.at("blinding").as_text());
+  }
+  for (const Json& one : vector.at("refused").as_list()) {
+    CHECK_THROWS(vouch::pacing::commit_magnitude(uint_of(one.at("magnitude")), one.at("blinding").as_text()));
+  }
+  const Json& sum = vector.at("aggregate");
+  CHECK(vouch::pacing::aggregate_commitments(texts_of(sum.at("commitments"))) == sum.at("commitment").as_text());
+  CHECK(vouch::pacing::aggregate_blindings(texts_of(sum.at("blindings"))) == sum.at("blinding").as_text());
+  for (const Json& one : vector.at("openings").as_list()) {
+    CHECK(vouch::pacing::verify_opening(one.at("commitment").as_text(), uint_of(one.at("magnitude")),
+                                        one.at("blinding").as_text(), uint_of(one.at("recordCount"))) ==
+          one.at("valid").as_boolean());
+  }
+  const auto fresh = vouch::pacing::commit_magnitude(7);
+  CHECK(vouch::pacing::verify_opening(fresh.commitment, 7, fresh.blinding));
+  CHECK(!vouch::pacing::verify_opening(fresh.commitment, 8, fresh.blinding));
+}
+
 int main(int, char** argv) {
   std::error_code problem;
   const fs::path here = fs::canonical(argv[0], problem).parent_path();
@@ -841,6 +922,8 @@ int main(int, char** argv) {
       {"a_receipt_whose_issuer_is_an_object_is_admitted", a_receipt_whose_issuer_is_an_object_is_admitted},
       {"a_stricter_pace_stays_after_a_restart", a_stricter_pace_stays_after_a_restart},
       {"the_pacing_sums_come_from_the_core", the_pacing_sums_come_from_the_core},
+      {"the_shared_census_vectors_hold", the_shared_census_vectors_hold},
+      {"the_shared_commitment_vectors_hold", the_shared_commitment_vectors_hold},
       {"the_shared_reputation_vectors_hold", the_shared_reputation_vectors_hold},
       {"a_score_and_a_ledger_work", a_score_and_a_ledger_work},
       {"the_task_cases_of_the_shared_vector_hold", the_task_cases_of_the_shared_vector_hold},
