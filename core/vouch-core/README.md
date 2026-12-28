@@ -409,6 +409,44 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
+## Check an HTTP request (new in the next release)
+
+This runs on your server, before the handler. The request must bring a
+credential in the `Vouch-Credential` header that names this action and this
+exact request. It gives the same answers as the Python and TypeScript guards,
+and the refusal to send back (401, 403, 413 or 503).
+
+```rust
+use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
+
+fn main() -> Result<(), vouch_core::sdk::BoxError> {
+    let agent = AgentIdentity::create()?;
+    let gate = Guard::new(Rules::new("api").trusted_root(agent.did()).allow("read", "**")?)?;
+
+    let credential = agent.sign("read", "api", "GET https://api.example/items")?;
+    let call = HttpCall {
+        method: "GET",
+        scheme: "https",
+        target: "/items", // the path and query as the client sent them
+        headers: vec![
+            ("Host".into(), "api.example".into()),
+            ("Vouch-Credential".into(), credential),
+        ],
+        body: Some(b""),
+        // peer_certificate: Some(&chain), // the client certificate your TLS layer checked
+        ..Default::default()
+    };
+    let d = HttpGuard::new(&gate).check(&call, &HttpRoute::new("read"));
+    assert!(d.allowed(), "{}", d.body); // on a no, answer d.status with d.body
+    Ok(())
+}
+```
+
+To read the caller's workload from its mTLS client certificate, build the
+guard with `GuardOptions::peer_certificate` and set `peer_certificate` on the
+`HttpCall` to the chain your TLS layer verified, in DER, leaf first. The guard
+then reads the caller's SPIFFE ID from that certificate and from nothing else.
+
 ## Sign the calls your agent makes
 
 ```rust

@@ -111,18 +111,6 @@ public sealed class HttpGuard
 
 public sealed partial class Guard
 {
-    // The call the core read from a request, with the workload from the client certificate alone: an ID that
-    // came any other way never counts.
-    private string WithHttpPeer(JsonElement call, IReadOnlyList<byte[]>? chain)
-    {
-        string? id = ReadPeer(chain);
-        if (id is null && !call.TryGetProperty("peerSpiffeId", out _)) return call.GetRawText();
-        JsonObject with = JsonNode.Parse(call.GetRawText())!.AsObject();
-        with.Remove("peerSpiffeId");
-        if (id is not null) with["peerSpiffeId"] = id;
-        return with.ToJsonString();
-    }
-
     private static readonly ConcurrentDictionary<string, bool> Advised = new();
 
     internal HttpDecision CheckHttp(
@@ -211,7 +199,7 @@ public sealed partial class Guard
                 if (next == "done") return Decision.Read(asked.GetProperty("decision"));
                 JsonElement made = asked.GetProperty("call");
                 Shown(seen, ToolSeen(made));
-                return DecideRaw(asked.GetProperty("credential").GetString(), WithHttpPeer(made, call.PeerCertificate), default);
+                return DecideRaw(asked.GetProperty("credential").GetString(), WithPeer(made, call.PeerCertificate), default);
             }
             throw new JsonException("the body was asked for twice");
         }, seen);

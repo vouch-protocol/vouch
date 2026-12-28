@@ -4279,7 +4279,7 @@ To let an AI assistant call a server that already guards its tools, use [Connect
         summary:
           'Add one dependency so your API turns away callers with no trusted credential, and see what each other check covers.',
         body: `
-This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
+This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a server in another language, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
 
 A route guard sits in front of your handler. Before your code runs, it:
 
@@ -4381,6 +4381,31 @@ A refusal answers with a status code, and the body carries the reason from a fix
 - **403** when we know who it is, but it's not allowed: the call doesn't match, the rules, freshness.
 - **503** when the guard couldn't answer: busy, or the status or replay store isn't available.
 - **413** when the request is too large.
+
+## In other languages {#endpoint-other-languages}
+
+The same check runs in TypeScript, Go, Rust, C++, .NET, Java and Swift (Go, Rust, C++, .NET, Java and Swift new in the next release). It reads the same policy file, wants the same \`Vouch-Credential\` header, and gives the same answers and status codes.
+
+| Language | What to call |
+|---|---|
+| TypeScript | \`checkRequest\` |
+| Go | \`signer.NewHTTPGuard(gate).Protect(handler, route)\` |
+| Rust | \`sdk::HttpGuard::check\` |
+| C++ | \`vouch::HttpGuard::check\` |
+| .NET | \`HttpGuard.Check\` |
+| Java | \`HttpGuard.check\` |
+| Swift | \`HttpGuard.check(_:_:)\` |
+
+In Go, one line guards a route:
+
+\`\`\`go
+h := signer.NewHTTPGuard(gate)
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "total"}))
+\`\`\`
+
+In the other languages you hand the guard the request (its method, scheme, target, headers and body) and the route's action. On a no, send back the status and body it gives you. Each SDK's README has a short example.
+
+To know which workload sends the request, give the guard the certificate authorities you accept and hand it the client certificate chain your TLS layer checked: \`HttpCall::peer_certificate\` in Rust and C++, \`HttpCall.PeerCertificate\` in .NET, \`peerCertificate(chain)\` on the \`HttpCall\` in Java, \`HttpCall(..., peerCertificate: chain)\` in Swift, and \`h.PeerCertificate\` in Go. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request. See [the SPIFFE bridge](/help/#spiffe-bridge).
 
 ## Each credential works once {#replay-memory}
 
@@ -5241,6 +5266,8 @@ var guard = new Guard(policy, new GuardOptions {
 });
 var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
 \`\`\`
+
+An HTTP request works the same way: put the chain on the \`HttpCall\` (\`PeerCertificate\` in .NET, \`peer_certificate\` in Rust and C++, \`peerCertificate\` in Java and Swift). In Go, set \`PeerCertificate\` on the \`HTTPGuard\` to a \`spiffe.PeerReader\`. See [A protected web endpoint](/help/#endpoint-other-languages).
 
 Ed25519 certificates work everywhere. ECDSA and RSA certificates, SPIRE's default among them, work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give \`PeerCertificate\` a function that checks those signatures; without one, they are refused.
 

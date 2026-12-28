@@ -507,9 +507,9 @@ public final class Guard {
             if (credential != null && !(credential instanceof String)) {
                 throw new BadAnswer("the credential is not text");
             }
-            // The workload comes from the client certificate alone, never the request.
+            // The workload comes from the client certificate alone: the core
+            // never reads one from the request.
             Map<String, Object> call = new LinkedHashMap<>(GuardNative.object(asked.get("call")));
-            call.remove("peerSpiffeId");
             readPeer(call, chain);
             seen[0] = call;
             return decide((String) credential, call, null, null);

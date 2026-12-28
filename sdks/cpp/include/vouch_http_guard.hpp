@@ -115,12 +115,9 @@ class HttpGuard {
         }
         for (const Json& advice : asked.at("advice").as_list()) say_once(advice.as_text());
         if (next == "done") return Decision(asked.at("decision"), false);
-        // The workload comes from the certificate alone, never the request.
-        const Json& read_call = asked.at("call");
-        Json made = Json::object();
-        for (const std::string& name : read_call.names()) {
-          if (name != "peerSpiffeId") made.set(name, read_call.at(name));
-        }
+        // The workload comes from the client certificate alone: the core
+        // never reads one from the request.
+        Json made = asked.at("call");
         guard_.read_peer(made, call.peer_certificate);
         shown = Guard::shown_call(made);
         return guard_.ask(Guard::input_of(asked.at("credential"), made), true);

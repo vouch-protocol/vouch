@@ -150,11 +150,9 @@ impl<'g> HttpGuard<'g> {
             if asked["next"] == "done" {
                 return Decision::read(asked.get("decision"));
             }
-            // The workload comes from the certificate alone, never the request.
+            // The workload comes from the client certificate alone: the core
+            // never reads one from the request.
             let mut checked = asked["call"].clone();
-            if let Some(fields) = checked.as_object_mut() {
-                fields.remove("peerSpiffeId");
-            }
             self.guard.read_peer(&mut checked, call.peer_certificate);
             *shown = super::shown_call(&checked);
             let credential = asked["credential"].as_str().unwrap_or_default();

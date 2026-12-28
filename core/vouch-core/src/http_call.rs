@@ -915,4 +915,39 @@ mod tests {
             NOT_SAID
         );
     }
+
+    /// Every SDK takes the caller's workload from the client certificate
+    /// alone, and counts on this: nothing in a request puts one in the call.
+    #[test]
+    fn a_request_never_names_the_workload() {
+        let policy = json!({
+            "version": 1,
+            "target": "api",
+            "trust": {"allowAnyIssuer": true},
+            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+        });
+        let spiffe = "spiffe://example.org/agent";
+        let answer = http_call_json(&json!({
+            "fn": "httpCall",
+            "policy": policy.to_string(),
+            "action": "charge",
+            "request": {
+                "method": "POST",
+                "scheme": "https",
+                "target": "/c?peerSpiffeId=spiffe%3A%2F%2Fexample.org%2Fagent",
+                "headers": [
+                    ["Host", "api.example"],
+                    ["Content-Type", "application/json"],
+                    ["peerSpiffeId", spiffe],
+                    ["X-Peer-Spiffe-Id", spiffe],
+                ],
+                "body": {"b64": base64(&format!(r#"{{"peerSpiffeId":"{spiffe}","total":5}}"#))},
+            },
+            "route": {"amount": "total", "params": {"peerSpiffeId": spiffe}},
+        }))
+        .unwrap();
+        let call = answer["call"].as_object().expect(&answer.to_string());
+        assert!(!call.contains_key("peerSpiffeId"), "{call:?}");
+        assert_eq!(call["amount"], 5);
+    }
 }

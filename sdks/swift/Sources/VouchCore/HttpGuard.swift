@@ -153,8 +153,9 @@ public struct HttpGuard: Sendable {
                 }
                 if asked["next"]?.string == "done" { return try gate.refusedByCore(asked) }
                 guard let made = asked["call"], let members = made.members else { throw GuardFailure.badAnswer }
-                // The workload comes from the client certificate alone, never the request.
-                var checked = members.filter { $0.name != "peerSpiffeId" }
+                // The workload comes from the client certificate alone: the core
+                // never reads one from the request.
+                var checked = members
                 if let id = try gate.readPeer(call.peerCertificate) {
                     checked.append(Json.Member("peerSpiffeId", .string(id)))
                 }

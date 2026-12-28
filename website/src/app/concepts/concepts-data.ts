@@ -1507,7 +1507,7 @@ The same guard, and the same policy file, checks other kinds of calls too:
 - **An A2A agent card,** before you talk to that agent. Every address the card tells you to call must be a plain https address on the signer's own host. A card that sends calls to someone else's host is refused, unless your policy trusts its signer.
 - **An OpenAI tool call,** in the shape the OpenAI API gives it. A call that names an argument twice, such as \`{"amount": 1, "amount": 1000}\`, is refused.
 - **A Hasura request,** which gets a Hasura role only when its credential passes.
-- **A web route,** in FastAPI or with \`checkRequest\` in TypeScript.
+- **A web route,** in FastAPI, with \`checkRequest\` in TypeScript, or with the HTTP guard in Go, Rust, C++, .NET, Java and Swift (new in the next release). Its request needs a credential for that action and that exact request.
 
 ## In every language
 

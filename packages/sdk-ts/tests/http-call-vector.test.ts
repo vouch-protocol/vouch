@@ -138,7 +138,7 @@ describe('http-call vector', () => {
         );
         spiffe = new SpiffeBindings([binding]);
       }
-      const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), spiffe, log: false });
+      const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), spiffe, log: false, audit: false });
       const credential = JSON.stringify(
         await agent.sign({ action: vector.action, target: vector.target, resource: c.sign }),
       );
