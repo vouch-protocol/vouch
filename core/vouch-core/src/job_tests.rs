@@ -758,3 +758,30 @@ fn the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count() {
     assert_eq!(reply["decision"]["code"], CODE_UNAVAILABLE);
     assert_eq!(reply["decision"]["reason"], reason_for(CODE_UNAVAILABLE));
 }
+
+#[test]
+fn a_chain_handed_to_a_replica_may_end_with_its_replica_grant() {
+    let (owner, lead, card) = family();
+    let replica = who(77);
+    let grant = sign(
+        &lead,
+        json!({
+            "action": ["crm_lookup"],
+            "target": "acme-dev",
+            "resource": card["credentialSubject"]["intent"]["resource"].clone(),
+            "delegatee": replica.did,
+            "replicaOf": lead.did,
+        }),
+        Some(card.clone()),
+        600,
+    );
+    let chain = crate::grant_chain::grant_chain(&card, &grant).unwrap();
+    assert_eq!(chain.len(), 2);
+    // Signing a grant under it is still refused.
+    let err = crate::grant_chain::check_grant_chain(
+        &chain,
+        &json!({"action": "crm_lookup", "target": "acme-dev", "resource": "x", "delegatee": owner.did}),
+    )
+    .unwrap_err();
+    assert!(err.0.contains("replica_chain_too_long"), "{}", err.0);
+}

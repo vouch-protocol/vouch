@@ -506,3 +506,53 @@ def test_the_guards_own_rules_stay_the_ceiling():
     with pytest.raises(Refused):
         run_tests(credential=credential)
     assert job.store.read()["lines"] == []
+
+
+def test_a_replica_works_under_the_card_and_cannot_hand_it_on():
+    from vouch.delegation.replica import issue_replica_identity
+
+    job = Job()
+    replica_signer, chain = issue_replica_identity(job.lead, parent_credential=job.card)
+    assert [g["credentialSubject"]["intent"]["delegatee"] for g in chain] == [
+        job.lead.did,
+        replica_signer.did,
+    ]
+    replica_intent = chain[1]["credentialSubject"]["intent"]
+    assert replica_intent["resource"] == job.card["credentialSubject"]["intent"]["resource"]
+    assert replica_intent["action"] == job.card["credentialSubject"]["intent"]["action"]
+    # The replica signs its calls under the chain; they count with the lead's.
+    job.call(job.lead, job.card, "crm_lookup", customer_id="lead-1")
+    credential = replica_signer.sign(
+        intent={
+            "action": "crm_lookup",
+            "target": TARGET,
+            "resource": call_resource(job.card_id, {"customer_id": "replica-1"}),
+        },
+        parent_credential=chain,
+    )
+    assert job.tools["crm_lookup"](credential=credential, customer_id="replica-1")
+    lines = job.store.read()["lines"]
+    assert len(lines) == 1 and lines[0]["n"] == 2
+    assert replica_signer.did in {m["did"] for m in job.store.read()["members"]}
+    # Off the card is still refused for the replica, before it is signed.
+    with pytest.raises(ValueError, match="action"):
+        replica_signer.sign(
+            intent={
+                "action": "payroll",
+                "target": TARGET,
+                "resource": call_resource(job.card_id, {}),
+            },
+            parent_credential=chain,
+        )
+    # A replica cannot hand its authority on.
+    helper = identity()
+    with pytest.raises(ValueError):
+        replica_signer.sign(
+            intent={
+                "action": "crm_lookup",
+                "target": TARGET,
+                "resource": job.card["credentialSubject"]["intent"]["resource"],
+                "delegatee": helper.did,
+            },
+            parent_credential=chain,
+        )

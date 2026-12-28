@@ -968,6 +968,12 @@ pub(crate) fn py_repr_str(s: &str) -> String {
 /// Errors: the first rule the chain breaks.
 pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>, GrantChainError> {
     crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); grants, intent);
+    check_chain(grants, Some(intent))
+}
+
+/// [`check_grant_chain`], with `intent` None for a chain that is only handed
+/// on (its last grant may be a replica grant: nothing is signed under it).
+fn check_chain(grants: &[Value], intent: Option<&Value>) -> Result<Vec<Value>, GrantChainError> {
     for (j, grant) in grants.iter().enumerate() {
         intent_of(grant)?;
         if !truthy(grant.get("issuer"))
@@ -1015,7 +1021,13 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
             "Delegation refused: the grant chain names one principal twice ({REASON_DELEGATION_CYCLE})"
         )));
     }
-    let links = chain_links(grants, intent)?;
+    // A chain handed on links its last grant with that grant's own intent.
+    let step = match (intent, grants.last()) {
+        (Some(intent), _) => intent,
+        (None, Some(last)) => intent_of(last)?,
+        (None, None) => return Err(refused("a grant chain needs a grant")),
+    };
+    let links = chain_links(grants, step)?;
     if let Some((index, reason)) = binding_failure(&links) {
         return Err(refused(format!(
             "Delegation refused: grant {} of the grant chain is not bound to the grant before \
@@ -1024,7 +1036,10 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
         )));
     }
     let mut replica = replica_failure(&links).map(|(i, _)| i);
-    if replica.is_none() && grants.last().is_some_and(is_replica_grant) && is_grant_intent(intent) {
+    if replica.is_none()
+        && grants.last().is_some_and(is_replica_grant)
+        && intent.is_some_and(is_grant_intent)
+    {
         replica = Some(grants.len() - 1);
     }
     if let Some(index) = replica {
@@ -1040,10 +1055,12 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
         .iter()
         .map(|g| delegation::capability_view(g, false))
         .collect();
-    placed.push(delegation::capability_view(
-        &json!({"credentialSubject": {"intent": intent}}),
-        false,
-    ));
+    if let Some(intent) = intent {
+        placed.push(delegation::capability_view(
+            &json!({"credentialSubject": {"intent": intent}}),
+            false,
+        ));
+    }
     if attenuation::job_misplaced(&placed) {
         return Err(refused(format!(
             "Delegation refused: a job card may only be the first grant of a chain, and \
@@ -1111,14 +1128,14 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
     if !grant.is_object() {
         return Err(refused("grant must be a signed grant (a dict)"));
     }
-    let intent = intent_of(grant)?;
-    if !is_grant_intent(intent) {
+    if !is_grant_intent(intent_of(grant)?) {
         return Err(refused(
             "this credential names no delegatee, so nobody can sign under it",
         ));
     }
     grants.push(grant.clone());
-    check_grant_chain(&grants, intent)?;
+    // The new grant is the chain's last: a replica grant may end it.
+    check_chain(&grants, None)?;
     Ok(grants)
 }
 
