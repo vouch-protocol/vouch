@@ -2,7 +2,7 @@
 
 A delegation chain proves who allowed an action, step by step: "the principal allowed the agent, the agent allowed the sub-agent, and the sub-agent took the action." A principal is whoever holds the authority to begin with, such as a person or a company.
 
-Each step can only narrow what the step above it allowed. Think of a manager who gives an assistant a spending card with a lower limit than their own. The assistant can hand a helper an even lower one, never a higher one.
+Each step can only narrow what the step above it allowed. Think of a manager who gives a team member a spending card with a lower limit than their own. The team member can hand a helper an even lower one, never a higher one.
 
 ## When to use a delegation chain
 

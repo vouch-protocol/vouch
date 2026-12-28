@@ -95,7 +95,7 @@ jobs:
           SH
           # Read-only: the container cannot change the wheel that is uploaded next.
           docker run --rm --platform linux/arm/v7 -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" sh dist-check.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: core-wheel-${{ matrix.os }}-${{ matrix.target }}-${{ matrix.manylinux || 'native' }}
           path: dist/*.whl
@@ -112,7 +112,7 @@ jobs:
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: core-sdist
           path: dist/*.tar.gz
@@ -126,7 +126,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: core-*
           path: dist
@@ -161,17 +161,6 @@ jobs:
           - { name: vouch-api-client, dir: "sdks/clients/python" }
           # The MCP signer server's install name (code in vouch-protocol).
           - { name: vouch-mcp-signer, dir: "packages/vouch-mcp-signer" }
-          # Retired names: one last release each that only points to the
-          # replacement (vouch-mcp-signer, or a vouch-protocol extra).
-          - { name: vouch-mcp, dir: "packages/vouch-mcp" }
-          - { name: vouch-a2a, dir: "packages/vouch-a2a" }
-          - { name: vouch-langchain, dir: "packages/vouch-langchain" }
-          - { name: vouch-crewai, dir: "packages/vouch-crewai" }
-          - { name: vouch-langgraph, dir: "packages/vouch-langgraph" }
-          - { name: vouch-goose, dir: "packages/vouch-goose" }
-          - { name: vouch-openai, dir: "packages/vouch-openai" }
-          - { name: vouch-mlflow, dir: "packages/vouch-mlflow" }
-          - { name: vouch-safetensors, dir: "packages/vouch-safetensors" }
     name: build ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
@@ -185,14 +174,14 @@ jobs:
           python -m pip install --upgrade build
           rm -rf "${{ matrix.dir }}/dist"
           python -m build "${{ matrix.dir }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pkg-${{ matrix.name }}
           path: ${{ matrix.dir }}/dist/*
 
   # Publishing only downloads what the build job made. It runs after
-  # vouch-protocol is published, because vouch-mcp-signer and vouch-mcp
-  # require the new vouch-protocol version and cannot be installed until it
+  # vouch-protocol is published, because vouch-mcp-signer
+  # requires the new vouch-protocol version and cannot be installed until it
   # is live on PyPI.
   publish:
     needs: [build, publish-core]
@@ -205,19 +194,10 @@ jobs:
         name:
           - vouch-api-client
           - vouch-mcp-signer
-          - vouch-mcp
-          - vouch-a2a
-          - vouch-langchain
-          - vouch-crewai
-          - vouch-langgraph
-          - vouch-goose
-          - vouch-openai
-          - vouch-mlflow
-          - vouch-safetensors
     name: publish ${{ matrix.name }}
     steps:
       - name: Wait until vouch-protocol ${{ needs.publish-core.outputs.version }} is listed on PyPI
-        if: matrix.name == 'vouch-mcp-signer' || matrix.name == 'vouch-mcp'
+        if: matrix.name == 'vouch-mcp-signer'
         shell: bash
         env:
           VERSION: ${{ needs.publish-core.outputs.version }}
@@ -242,7 +222,7 @@ jobs:
           done
           echo "::error::vouch-protocol $VERSION did not appear on PyPI within 10 minutes"
           exit 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pkg-${{ matrix.name }}
           path: dist

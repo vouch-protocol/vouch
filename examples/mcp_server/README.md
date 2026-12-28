@@ -38,7 +38,7 @@ python3 examples/mcp_server/server.py
 
 ## Codex, Claude Code and Claude Desktop
 
-One command stands between the assistant and this server, and signs each call:
+One command stands between the AI assistant and this server, and signs each call:
 
 ```bash
 VOUCH_KEY=/tmp/vouch-demo/agent.key.json vouch connect --target files -- env VOUCH_FS_ROOT=/tmp/vouch-demo VOUCH_POLICY=/tmp/vouch-demo/vouch-policy.json python3 examples/mcp_server/server.py
@@ -56,12 +56,12 @@ settings file, with the full path of `vouch` from the last line it prints:
 }
 ```
 
-Ask for `reports/q3.txt` and the assistant reads it. Ask for `secrets/keys.txt`
+Ask for `reports/q3.txt` and the AI assistant reads it. Ask for `secrets/keys.txt`
 and the server refuses.
 
 ### With the signer as a server of its own
 
-The assistant can also sign by itself, one step at a time. That shows what goes
+The AI assistant can also sign by itself, one step at a time. That shows what goes
 on, and it is more work for the model:
 
 ```json

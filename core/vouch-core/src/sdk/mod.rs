@@ -15,6 +15,7 @@
 //! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 //! let agent = AgentIdentity::create()?;
 //! let gate = Guard::new(
 //!     Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")?,
@@ -64,7 +65,7 @@ pub mod vitals;
 
 pub use crate::rules::RuleDecision;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
-pub use calls::{sign_tools, McpSession, SignToolsOptions, SignedTool};
+pub use calls::{sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, SignedTool};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};

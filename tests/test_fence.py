@@ -2104,6 +2104,58 @@ def test_a_sweep_that_cannot_look_fails_closed(layout, monkeypatch):
     assert any("may still be running" in n for n in notices), notices
 
 
+# A process whose parent reaps it the moment it ends.
+BYSTANDER = """
+import subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+print(child.pid, flush=True)
+child.wait()
+"""
+
+
+@requires_fence
+def test_a_process_ending_during_the_sweep_does_not_lose_the_run(layout, monkeypatch):
+    """The sweep looks at every process on the machine, and any of them can
+    end between being opened and being read. One that did is gone; that does
+    not mean the sweep could not look."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", False)
+    parent = subprocess.Popen([sys.executable, "-c", BYSTANDER], stdout=subprocess.PIPE)
+    bystander = int(parent.stdout.readline())
+    ended = layout.root / "ended"
+    real_open = os.open
+
+    def open_then_end(path, *args, **kwargs):
+        fd = real_open(path, *args, **kwargs)
+        if path == "%d/stat" % bystander and not ended.exists():
+            ended.write_text("yes")
+            os.kill(bystander, signal.SIGKILL)
+            # Wait until the parent has reaped it: only then does reading fail.
+            for _ in range(1000):
+                try:
+                    os.kill(bystander, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.01)
+        return fd
+
+    monkeypatch.setattr(os, "open", open_then_end)
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    try:
+        code = fence.run_fenced(
+            [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=notices.append
+        )
+    finally:
+        parent.kill()
+        parent.wait()
+        parent.stdout.close()
+    assert ended.exists()
+    assert code == 0
+    assert "supervisorLost" not in json.loads(report.read_text())
+    assert notices == []
+
+
 @requires_fence
 def test_the_git_check_has_a_bytes_budget(layout, monkeypatch):
     """Large files in the git folder cannot keep the launcher hashing: past

@@ -1,7 +1,7 @@
 // swift-tools-version:5.7
 import PackageDescription
 
-// VouchCore: the Swift SDK for the Vouch Protocol (#32).
+// VouchCore: the Vouch Protocol Swift SDK.
 //
 // A thin, idiomatic layer over the UniFFI bindings to the canonical Rust core
 // (`vouch-core`), so iOS and macOS verify credentials with the exact same bytes

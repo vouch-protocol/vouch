@@ -12,11 +12,11 @@ use serde_json::{json, Value};
 
 use vouch_core::identity::rules_json;
 use vouch_core::sdk::calls::{
-    sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, Tool, ToolRequest,
+    sign_tools, CallError, McpSession, SignToolsOptions, Tool, ToolRequest,
 };
 use vouch_core::sdk::fetch::{safe_fetch_did_document, safe_fetch_json, Network};
 use vouch_core::sdk::sidecar::{SidecarClient, SidecarSignOptions};
-use vouch_core::sdk::AgentIdentity;
+use vouch_core::sdk::{AgentIdentity, CallOptions};
 
 fn vector(name: &str) -> Value {
     let path = format!(

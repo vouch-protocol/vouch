@@ -326,7 +326,7 @@ EXAMPLES: Dict[str, List[Example]] = {
     "connect": [
         Example(
             "VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp",
-            "Set up your assistant's connection to a protected server, under your grant.",
+            "Set up your AI assistant's connection to a protected server, under your grant.",
         ),
         Example(
             "vouch connect --target files -- python3 server.py",

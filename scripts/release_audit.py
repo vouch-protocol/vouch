@@ -107,7 +107,6 @@ def versions(ref: str) -> Dict[str, str]:
         "swift-binary": swift.group(1) if swift else "missing",
         "pypi:vouch-protocol": toml_version("pyproject.toml"),
         "pypi:vouch-mcp-signer": toml_version("packages/vouch-mcp-signer/pyproject.toml"),
-        "pypi:vouch-mcp": toml_version("packages/vouch-mcp/pyproject.toml"),
         "npm:@vouch-protocol-official/core-wasm": toml_version("core/wasm/Cargo.toml"),
         "npm:@vouch-protocol-official/sdk": pkg_version("packages/sdk-ts/package.json"),
         "npm:@vouch-protocol-official/mcp-guard": pkg_version("packages/vouch-mcp-ts/package.json"),

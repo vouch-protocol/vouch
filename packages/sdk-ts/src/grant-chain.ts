@@ -298,6 +298,18 @@ export function isGrantIntent(intent: unknown): boolean {
 }
 
 /**
+ * Why a grant for `resource` would cover less than its maker means, with the
+ * fix, or undefined. In a grant `*` and `**` are ordinary characters, so a
+ * grant for `reports/**` covers only that text and never `reports/q3`.
+ * Wildcards belong in policy rules. A grant already covers everything under
+ * its resource, so the fix is what stands before the first `*`.
+ */
+export function grantResourceProblem(resource: unknown): string | undefined {
+  if (typeof resource !== 'string' || !resource.includes('*')) return undefined;
+  return rule<string | null>('grantResourceProblem', { resource }) ?? undefined;
+}
+
+/**
  * The grants a parent stands for, root first.
  *
  * A grant chain (a list) is taken as it is. A single grant is a root grant, or

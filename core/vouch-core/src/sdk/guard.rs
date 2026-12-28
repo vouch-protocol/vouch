@@ -237,6 +237,20 @@ type Core = Box<dyn Fn(&Value) -> crate::Result<Value> + Send + Sync>;
 /// a call needs, and only after the policy accepted who signed. When a fetch
 /// fails, or there is no function for it, the call is refused. Your function
 /// sets its own time limit, and does not follow a redirect to another host.
+///
+/// ```
+/// use vouch_core::sdk::{Guard, GuardOptions, Rules};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = GuardOptions::new()
+///     .revocation_registry(|did| Ok(did == "did:web:rogue.example"))
+///     .log(|line| println!("{line}"));
+/// let rules = Rules::new("crm").trusted_root("did:web:boss.example");
+/// let gate = Guard::with_options(rules.allow("read_customer", "customers/**")?, options)?;
+/// # drop(gate);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Default)]
 pub struct GuardOptions {
     audit: Option<Audit>,
@@ -474,6 +488,7 @@ pub use extras::{
 ///
 /// # fn read_customer(id: u32) -> String { format!("customer {id}") }
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
 /// let rules = Rules::new("crm").trusted_root(boss.did());
 /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -657,6 +672,20 @@ impl Guard {
     /// these arguments.
     ///
     /// Run the tool with the [`arguments`](Decision::arguments) of the answer.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{AgentIdentity, Guard, Rules};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let agent = AgentIdentity::create()?;
+    /// let rules = Rules::new("crm").trusted_root(agent.did());
+    /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
+    /// // A call with no credential is refused.
+    /// let params = r#"{"name": "read_customer", "arguments": {"id": 7}}"#;
+    /// assert!(!gate.check_tool_call(params).allowed);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn check_tool_call(&self, params_json: &str) -> Decision {
         self.check_tool_call_with(params_json, ToolOptions::default())
     }
@@ -667,6 +696,7 @@ impl Guard {
     /// use vouch_core::sdk::{AgentIdentity, Guard, Rules, ToolOptions};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
     /// let agent = AgentIdentity::create()?;
     /// let rules = Rules::new("crm").trusted_root(agent.did());
     /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;

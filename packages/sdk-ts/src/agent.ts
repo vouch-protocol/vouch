@@ -44,6 +44,7 @@ import {
 } from './keystore';
 import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
+import { grantResourceProblem } from './grant-chain';
 import { encodeMLDSA44Public } from './multikey';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
@@ -383,6 +384,8 @@ export class Agent {
   ): Promise<VouchCredential>;
   async delegate(opts: AgentDelegateOptions): Promise<VouchCredential | VouchCredential[]>;
   async delegate(opts: AgentDelegateOptions): Promise<VouchCredential | VouchCredential[]> {
+    const starred = grantResourceProblem(opts.resource);
+    if (starred !== undefined) throw new Error(starred);
     const intent: Record<string, unknown> = {
       action: opts.action,
       target: opts.target,

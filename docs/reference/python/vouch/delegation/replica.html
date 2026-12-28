@@ -130,7 +130,8 @@ copy is caught the same way as any other key copy, by its sessions.</p>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>parent:</strong>  the parent agent's Signer.</li>
+<li><strong>parent:</strong>  the parent agent: a Signer, or an Agent (it signs as its
+Signer does).</li>
 <li><strong>action, target, resource:</strong>  what the replica may do (no more than the
 parent may).</li>
 <li><strong>replica:</strong>  the replica's Signer; a fresh did:key identity when None.</li>

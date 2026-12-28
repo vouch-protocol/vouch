@@ -176,12 +176,12 @@ pub fn context_root(members: Value) -> Result<Value> {
     run("contextRoot", members, false)
 }
 
-/// Note a file's text before the assistant edits it.
+/// Note a file's text before the AI assistant edits it.
 pub fn observe_attribution(members: Value) -> Result<Value> {
     run("attributionObserve", members, true)
 }
 
-/// Sign an edit the assistant made.
+/// Sign an edit the AI assistant made.
 pub fn record_attribution_edit(members: Value) -> Result<Value> {
     run("attributionRecord", members, true)
 }

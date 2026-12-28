@@ -1568,14 +1568,16 @@ def _fastest_hide(answer: str, typed: List[str], tries: int) -> Tuple[float, str
 def test_many_typed_keys_split_by_slashes_are_hidden_quickly():
     # One key at a time took 1.7 s on a quiet machine, and its time grew
     # with the square of the input. A shared test machine can be several
-    # times slower than that, so the test compares two sizes: four times
-    # the keys must take well under sixteen times as long.
-    _, small_answer, small_typed = _slashed_keys_case(2_250)
+    # times slower than that, and busy, so the test compares two sizes far
+    # apart: eight times the keys takes about eight times as long when the
+    # work grows in step with the input, and sixty-four times as long when
+    # it grows with the square. Twenty-four sits well between the two.
+    _, small_answer, small_typed = _slashed_keys_case(1_125)
     keys, answer, typed = _slashed_keys_case(9_000)
-    small, _ = _fastest_hide(small_answer, small_typed, tries=3)
+    small, _ = _fastest_hide(small_answer, small_typed, tries=5)
     large, shown = _fastest_hide(answer, typed, tries=2)
     assert large < 10 * _SLOW
-    assert large < 8 * max(small, 0.01), (small, large)
+    assert large < 24 * max(small, 0.01), (small, large)
     for key in keys[:300]:
         for piece in key.rstrip("=").split("/"):
             if len(piece) >= 8:
