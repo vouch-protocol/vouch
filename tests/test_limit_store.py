@@ -256,6 +256,28 @@ def test_a_link_that_leads_to_a_link_in_an_open_folder_is_refused(tmp_path, mode
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+@pytest.mark.parametrize("mode", [0o777, 0o775])
+def test_a_link_under_a_folder_others_can_rename_in_is_refused(tmp_path, mode):
+    # Someone who can rename the link's folder could put another folder of
+    # this user's in its place, with a link to another file.
+    safe, open_folder = tmp_path / "safe", tmp_path / "open"
+    safe.mkdir(mode=0o700)
+    FileLimitStore(safe / "l.db")
+    open_folder.mkdir(mode=0o700)
+    mine = open_folder / "mine"
+    mine.mkdir(mode=0o700)
+    (mine / "l.db").symlink_to(safe / "l.db")
+    assert FileLimitStore(mine / "l.db").swap("k", None, "a", None)
+    open_folder.chmod(mode)
+    with pytest.raises(LimitStoreError, match=f"rename folders in the folder {open_folder} "):
+        FileLimitStore(mine / "l.db")
+    # A shared folder with the sticky bit, like /tmp, is fine.
+    open_folder.chmod(0o1777)
+    assert FileLimitStore(mine / "l.db").read("k") == "a"
+    open_folder.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_a_loop_of_links_is_refused(tmp_path):
     (tmp_path / "a").symlink_to(tmp_path / "b")
     (tmp_path / "b").symlink_to(tmp_path / "a")

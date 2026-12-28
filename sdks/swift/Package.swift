@@ -51,7 +51,10 @@ let package = Package(
             // replica-identity.json links test-vectors/replica-identity/vector.json,
             // live-cosign.json links test-vectors/live-cosign/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
-            // guard-audit.json links test-vectors/guard-audit/vector.json and
+            // guard-audit.json links test-vectors/guard-audit/vector.json,
+            // budget.json links test-vectors/limits/budget.json,
+            // reputation.json links test-vectors/reputation/vector.json,
+            // governor.json links test-vectors/governor/vector.json and
             // gemini-robotics.json links test-vectors/gemini-robotics/vector.json.
             resources: [
                 .process("Resources/vector.json"),
@@ -75,6 +78,9 @@ let package = Package(
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),
+                .process("Resources/budget.json"),
+                .process("Resources/reputation.json"),
+                .process("Resources/governor.json"),
                 .process("Resources/gemini-robotics.json"),
             ]
         ),

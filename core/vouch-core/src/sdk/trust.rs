@@ -71,7 +71,7 @@ impl StatusList {
                 "bitstring length must be at least {DEFAULT_BITSTRING_LENGTH} per BitstringStatusList §4.2, got {length}"
             ));
         }
-        if length % 8 != 0 {
+        if !length.is_multiple_of(8) {
             return refuse(format!(
                 "bitstring length must be a multiple of 8, got {length}"
             ));

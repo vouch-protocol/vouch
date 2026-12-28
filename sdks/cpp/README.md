@@ -925,3 +925,11 @@ linux-x64; run `build-native.sh` on macOS or Windows to produce the `.dylib` or
 The example reads the shared vector at `test-vectors/` and confirms it verifies
 the shared signed credential and reproduces the identical proofValue, so a proof
 built here matches every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`), `vouch::pacing::PaceKeeper` (`vouch_pacing.hpp`), `vouch::reputation::ReputationEngine` (`vouch_reputation.hpp`), `vouch::governor::TaskGrantGuard` (`vouch_governor.hpp`). The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`vouch::FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `vouch::MemoryLimitStore` there, or keep the file on Linux or macOS.

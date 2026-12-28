@@ -41,6 +41,8 @@ public sealed class Policy
         bool hasNetwork = policy.TryGetProperty("network", out JsonElement network);
         SharesReplayStore = !hasNetwork || network.Text("replayStore") != "memory";
         FetchBudget = Duration(hasNetwork ? network.Text("fetchBudget") : null) ?? TimeSpan.FromSeconds(20);
+        bool hasCredential = policy.TryGetProperty("credential", out JsonElement credential);
+        ClockSkew = Duration(hasCredential ? credential.Text("clockSkew") : null) ?? TimeSpan.Zero;
         RevokedListName = policy.TryGetProperty("checks", out JsonElement checks) ? checks.Text("revokedList") : null;
         if (policy.TryGetProperty("trust", out JsonElement trust) && trust.TryGetProperty("roots", out JsonElement roots))
             foreach (JsonElement root in roots.EnumerateArray())
@@ -68,6 +70,9 @@ public sealed class Policy
 
     /// <summary>True when the policy names a replay store that several servers share. Its address can hold a password, so it is kept nowhere.</summary>
     internal bool SharesReplayStore { get; }
+
+    /// <summary>The clock difference a credential is allowed.</summary>
+    internal TimeSpan ClockSkew { get; }
 
     /// <summary>After this long nothing more is fetched for a call.</summary>
     internal TimeSpan FetchBudget { get; }

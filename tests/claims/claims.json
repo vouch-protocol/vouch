@@ -209,6 +209,21 @@
       ]
     },
     {
+      "id": "cl-review-rating-must-be-a-number",
+      "source": "CHANGELOG.md",
+      "text": "**A review rating has to be a number.** A rating of `true` or `false`, or any other value that is not a number, is refused.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_review_rating_that_is_not_a_number_is_refused",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
       "id": "cl-robot-2-a-robot-action-must-say-every-value-its",
       "source": "CHANGELOG.md",
       "text": "**A robot action must say every value its scope limits.** If the scope limits force, speed, zones or shift times, an action that leaves that value out is refused, for example with `field_missing: zone`.",
@@ -309,6 +324,32 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-signed-again",
+      "source": "CHANGELOG.md",
+      "text": "**An excluded receipt stays excluded when it is signed again.** A copy under a new id or date, from the same issuer about the same interaction, is never counted.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_an_excluded_receipt_signed_again_stays_excluded",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors",
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -1360,6 +1401,21 @@
       ]
     },
     {
+      "id": "cl-limit-file-private-folder",
+      "source": "CHANGELOG.md",
+      "text": "A file in a folder other people can change, such as /tmp, is refused, because someone could delete it and reset the totals.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_folder_others_can_add_files_to_is_refused",
+        "core/vouch-core/src/limit_file.rs::a_folder_other_users_may_change_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a limit file in a folder other users may change, or one that is no file"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-a-file-that-belongs-to-root-is-used-when-only",
       "source": "CHANGELOG.md",
       "text": "A file that belongs to root is used when only root and the file's group can open it.",
@@ -2166,6 +2222,26 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-limit-file-kept-to",
+      "source": "CHANGELOG.md",
+      "text": "A program keeps to the file it used: a file that went away, or a folder put in its folder's place, is refused.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_or_folder_swapped_between_calls_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that went away, and a folder higher up that others may change",
+        "go-sidecar/signer::TestBudgetRefusesALimitFileThatWentAway",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aLimitFileThatWentAwayRefuses",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a link or another folder put in place of the one it used"
+      ],
+      "languages": [
+        "rust",
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
       ]
     },
     {
@@ -7527,6 +7603,53 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-limits-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same names and refusal words as Python.",
+      "tests": [
+        "tests/test_limits_vectors.py::test_python_answers_as_the_shared_scenarios_say",
+        "core/vouch-core/src/sdk/budget.rs::the_shared_budget_vectors_hold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::holds the shared vectors",
+        "go-sidecar/signer::TestSharedBudgetVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::TheSharedScenarios",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::theSharedScenarios",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testSharedBudgetVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-original-never-seen",
+      "source": "CHANGELOG.md",
+      "text": "This holds even where the ledger never saw the first one, because a dispute now names what the receipt says.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

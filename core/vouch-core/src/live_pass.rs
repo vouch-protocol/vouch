@@ -184,6 +184,8 @@ fn trust_of(inputs: &TrustInputs, elapsed: f64) -> f64 {
 /// multiplication, division and exact bit operations, so every build of the
 /// core (Python, Go, the C ABI and the WebAssembly the TypeScript SDK runs)
 /// gets the same bits.
+// The fdlibm constants stay digit for digit as fdlibm writes them.
+#[allow(clippy::excessive_precision, clippy::approx_constant)]
 fn det_exp(x: f64) -> f64 {
     const HALF: [f64; 2] = [0.5, -0.5];
     const LN2HI: f64 = 6.931_471_803_691_238_164_90e-01; // 0x3fe62e42 fee00000
@@ -1751,38 +1753,14 @@ mod tests {
     fn det_exp_constants_have_the_fdlibm_bits() {
         // The decimal constants above must round to fdlibm's exact bits.
         let bits = |v: f64| v.to_bits();
-        assert_eq!(
-            bits(6.931_471_803_691_238_164_90e-01),
-            0x3fe6_2e42_fee0_0000
-        );
-        assert_eq!(
-            bits(1.908_214_929_270_587_700_02e-10),
-            0x3dea_39ef_3579_3c76
-        );
-        assert_eq!(
-            bits(1.442_695_040_888_963_387_00e+00),
-            0x3ff7_1547_652b_82fe
-        );
-        assert_eq!(
-            bits(1.666_666_666_666_660_190_37e-01),
-            0x3fc5_5555_5555_553e
-        );
-        assert_eq!(
-            bits(-2.777_777_777_701_559_338_42e-03),
-            0xbf66_c16c_16be_bd93
-        );
-        assert_eq!(
-            bits(6.613_756_321_437_934_361_17e-05),
-            0x3f11_566a_af25_de2c
-        );
-        assert_eq!(
-            bits(-1.653_390_220_546_525_153_90e-06),
-            0xbebb_bd41_c5d2_6bf1
-        );
-        assert_eq!(
-            bits(4.138_136_797_057_238_460_39e-08),
-            0x3e66_3769_72be_a4d0
-        );
+        assert_eq!(bits(6.931_471_803_691_238e-1), 0x3fe6_2e42_fee0_0000);
+        assert_eq!(bits(1.908_214_929_270_587_7e-10), 0x3dea_39ef_3579_3c76);
+        assert_eq!(bits(1.442_695_040_888_963_4), 0x3ff7_1547_652b_82fe);
+        assert_eq!(bits(1.666_666_666_666_660_2e-1), 0x3fc5_5555_5555_553e);
+        assert_eq!(bits(-2.777_777_777_701_559_3e-3), 0xbf66_c16c_16be_bd93);
+        assert_eq!(bits(6.613_756_321_437_934e-5), 0x3f11_566a_af25_de2c);
+        assert_eq!(bits(-1.653_390_220_546_525_2e-6), 0xbebb_bd41_c5d2_6bf1);
+        assert_eq!(bits(4.138_136_797_057_238_5e-8), 0x3e66_3769_72be_a4d0);
     }
 
     #[test]
