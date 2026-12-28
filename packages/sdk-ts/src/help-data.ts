@@ -477,6 +477,16 @@ export const REASONS: ReadonlyArray<readonly [string, string]> = [
   ["this is a sub-grant, and the grants above it are not in this file", "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one."],
   ["the signer is not one of the names you trust, and it carries no grant from one", "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer."],
   ["verification_failed", "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged."],
+  ["outside the job card", "The job card the owner approved does not allow this call. Stay inside the job, or ask the owner for a new job card."],
+  ["job limit reached", "This kind of action has used up its number on the job card, for the agent and all its helpers. The rest of the work can go on, and the owner can allow one more with vouch job approve."],
+  ["needs the owner's approval", "The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again."],
+  ["no job card", "The call names a job, but no job card from the owner is in its chain. Sign the call under the job card you were given."],
+  ["job counted elsewhere", "This server counts the job in another place than the job card names, so it cannot count this call. Ask the owner of this server to use the counter the job card names."],
+  ["job counter unavailable", "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job."],
+  ["job stopped", "The owner stopped this job, so nothing more runs under its job card. Ask the owner whether to start a new job."],
+  ["job_card_misplaced", "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given."],
+  ["arguments do not match the credential", "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments."],
+  ["call already counted", "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran."],
 ];
 
 /** Template reasons, most specific first: [fixed pieces, reason key]. */
@@ -697,6 +707,16 @@ export const REFUSAL_CODES = [
   "malformed_delegation",
   "delegation_chain_required",
   "nonce_replay",
+  "job_outside",
+  "job_full",
+  "job_ask",
+  "job_arguments_mismatch",
+  "job_no_card",
+  "job_card_misplaced",
+  "job_wrong_store",
+  "job_store_unavailable",
+  "job_stopped",
+  "job_already_used",
 ] as const;
 
 /** Codes by reason: [reason key, code]. */
@@ -797,6 +817,16 @@ export const CODES: ReadonlyArray<readonly [string, (typeof REFUSAL_CODES)[numbe
   ["the first grant names a chain above it; pass the whole chain, root first", "delegation_parent_mismatch"],
   ["this is a sub-grant, and the grants above it are not in this file", "delegation_chain_required"],
   ["the signer is not one of the names you trust, and it carries no grant from one", "delegation_chain_required"],
+  ["outside the job card", "job_outside"],
+  ["job limit reached", "job_full"],
+  ["needs the owner's approval", "job_ask"],
+  ["no job card", "job_no_card"],
+  ["job counted elsewhere", "job_wrong_store"],
+  ["job counter unavailable", "job_store_unavailable"],
+  ["job stopped", "job_stopped"],
+  ["job_card_misplaced", "job_card_misplaced"],
+  ["arguments do not match the credential", "job_arguments_mismatch"],
+  ["call already counted", "job_already_used"],
 ];
 
 /** Codes by reason and exact detail: [reason key, detail, code]. */
