@@ -128,7 +128,7 @@ final class RobotToolsTests: XCTestCase {
             let name = spec["name"]?.string ?? ""
             return RobotTool(spec: spec.text) { _ in
                 ran.add(name)
-                return Json.string(name + " ran").text
+                return name + " ran"
             }
         }
     }
@@ -390,7 +390,7 @@ final class RobotToolsTests: XCTestCase {
             lock.lock()
             order = call.order
             lock.unlock()
-            return Json.string("handed over").text
+            return "handed over"
         }
         var opts = RobotToolsOptions()
         opts.where = { [0.5, 0.5, 0.5] }
@@ -565,7 +565,7 @@ final class RobotToolsTests: XCTestCase {
             lock.lock()
             order = call.order
             lock.unlock()
-            return Json.string("handed over").text
+            return "handed over"
         }
         let tools = try webGuard(robot, try webGrant(operatorParty, robot), trust, list)
         XCTAssertEqual(output(tools.call("run_instruction", arguments: #"{"instruction": "pick up the cup"}"#)),
@@ -592,5 +592,168 @@ final class RobotToolsTests: XCTestCase {
         command.robotKey = try XCTUnwrap(Data(base64Encoded: robot.pub))
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trustOf(robot),
                                                            command: command).reasons, ["order_not_verified"])
+    }
+
+    // MARK: Record, time, re-check and declarations
+
+    final class Lines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [String] = []
+        func add(_ line: String) {
+            lock.lock()
+            kept.append(line)
+            lock.unlock()
+        }
+        var all: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return kept
+        }
+    }
+
+    struct DiskFull: Error {}
+
+    /// The options the tests below start from: a place, nobody near, one approver
+    /// who says nothing.
+    private func plainOptions() throws -> RobotToolsOptions {
+        var opts = RobotToolsOptions()
+        opts.where = { [0.5, 0.5, 0.5] }
+        opts.nearHumans = { false }
+        opts.approvers = trustOf(try vectorParty("person"))
+        opts.approve = { _ in nil }
+        return opts
+    }
+
+    private func mainGuard(_ opts: RobotToolsOptions, _ tools: [RobotTool]) throws -> RobotTools {
+        let robot = try vectorParty("robot")
+        return try RobotTools(tools: tools, robotDid: robot.did, robotSeed: robot.seed, grant: mainGrant.text,
+                              trust: try operatorTrust(), options: opts)
+    }
+
+    func testRecordSinkThatFailsRefusesTheCall() throws {
+        let ran = RanLog()
+        var opts = try plainOptions()
+        opts.onRecord = { _ in throw DiskFull() }
+        let tools = try mainGuard(opts, vectorTools(ran))
+        let response = tools.call("move_arm", arguments: moveArm)
+        XCTAssert(errorText(response).contains("its record could not be written"), response)
+        // A refusal stands even when it is not written.
+        XCTAssert(errorText(tools.call("move_arm", arguments: #"{"x": 2, "y": 0, "z": 0, "speed_mps": 0.2}"#))
+            .contains("Vouch Protocol refused move_arm"))
+        XCTAssertEqual(ran.count, 0, "the hardware was called")
+        XCTAssertEqual(tools.entries, [])
+        XCTAssertEqual(tools.trailText, "")
+    }
+
+    func testRecordSinkGetsEveryTrailLine() throws {
+        let ran = RanLog()
+        let lines = Lines()
+        var opts = try plainOptions()
+        opts.onRecord = { lines.add($0) }
+        let tools = try mainGuard(opts, vectorTools(ran))
+        XCTAssertEqual(output(tools.call("move_arm", arguments: moveArm)), "move_arm ran")
+        XCTAssertEqual(lines.all.count, 1)
+        XCTAssertEqual(tools.trailText, lines.all.joined(separator: "\n") + "\n")
+    }
+
+    func testRecordSinkThatFailsRefusesAPeerMessage() throws {
+        let robot = try vectorParty("robot")
+        let other = try vectorParty("person")
+        var opts = try plainOptions()
+        opts.peers = trustOf(other)
+        opts.onRecord = { _ in throw DiskFull() }
+        let tools = try mainGuard(opts, vectorTools(RanLog()))
+        let message = try VouchRobotics.robotPeerMessage(senderDid: other.did, senderSeed: other.seed, to: robot.did,
+                                                         text: "the shelf is clear")
+        XCTAssertNil(try tools.readPeerMessage(message))
+        XCTAssertEqual(tools.entries, [])
+    }
+
+    func testToolTextThatLooksLikeJsonStaysAString() throws {
+        var list = vectorTools(RanLog())
+        list[0].run = { _ in #"{"done": true}"# }
+        let tools = try mainGuard(try plainOptions(), list)
+        XCTAssertEqual(output(tools.call("move_arm", arguments: moveArm)), #"{"done": true}"#)
+    }
+
+    final class TestClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time: Date
+        init(_ time: Date) { self.time = time }
+        var now: Date {
+            get {
+                lock.lock()
+                defer { lock.unlock() }
+                return time
+            }
+            set {
+                lock.lock()
+                time = newValue
+                lock.unlock()
+            }
+        }
+    }
+
+    func testApprovalThatComesAfterItsWaitIsRefused() throws {
+        let person = try vectorParty("person")
+        let ran = RanLog()
+        let start = Date()
+        let clock = TestClock(start)
+        var opts = try plainOptions()
+        opts.approvalTimeout = 5
+        opts.clock = { clock.now }
+        opts.approve = { r in
+            let made = try self.personApproval(person, r.actionId, r.robotDid, "approve")
+            // The robot's clock says the wait is over when the answer comes.
+            clock.now = start.addingTimeInterval(20)
+            return made
+        }
+        let tools = try mainGuard(opts, vectorTools(ran))
+        let response = tools.call("grip", arguments: #"{"force_n": 10}"#)
+        XCTAssert(errorText(response).contains("no person approved it in time"), response)
+        XCTAssertEqual(ran.count, 0, "the hardware was called")
+    }
+
+    func testCheckAgainIsBoundToTheSignedCall() throws {
+        let robot = try vectorParty("robot")
+        let robotOnly = object([("did", .string(robot.did))])
+        let signer = object([("did", .string(robot.did)), ("seed", .string(robot.seed.base64EncodedString()))])
+        let trust = object([(try vectorParty("operator").did, .string(try vectorParty("operator").pub))])
+        let now = Json.number(String(Int64(Date().timeIntervalSince1970 * 1000)))
+        func ask(_ request: [(String, Json)]) throws -> Json {
+            try JsonReader.read(VouchCore.robotToolsRules(requestJson: object(request).text))
+        }
+        let started = try ask([("fn", .string("start")), ("robot", robotOnly), ("grant", mainGrant), ("trust", trust),
+                               ("tools", at(v, "tools")), ("where", .bool(true)), ("approve", .bool(true)),
+                               ("approvers", object([(try vectorParty("person").did,
+                                                      .string(try vectorParty("person").pub))])),
+                               ("stops", .bool(false))])
+        let grip = try XCTUnwrap(items(started["tools"]).first { $0["name"]?.string == "grip" })
+        func check(_ force: String, _ callId: String, signed: Json?) throws -> Json {
+            var request: [(String, Json)] = [
+                ("fn", .string("check")), ("robot", signer), ("grant", mainGrant), ("trust", trust),
+                ("name", .string("grip")), ("tool", grip), ("arguments", object([("force_n", .number(force))])),
+                ("callId", .string(callId)), ("nowMs", now), ("where", .array([.number("0.5"), .number("0.5"), .number("0.5")])),
+                ("nearHumans", .bool(false)), ("resolver", .bool(false)),
+            ]
+            if let signed { request.append(("signed", signed)) }
+            return try ask(request)
+        }
+        let first = try check("10", "call-1", signed: nil)
+        XCTAssertEqual(first["ok"]?.text, "true", first.text)
+        let signed = try XCTUnwrap(first["signed"])
+        XCTAssertEqual(try check("10", "call-1", signed: signed)["ok"]?.text, "true")
+        for again in [try check("15", "call-1", signed: signed), try check("10", "call-2", signed: signed)] {
+            XCTAssertEqual(again["ok"]?.text, "false", again.text)
+            XCTAssertEqual(again["decision"]?["reasons"]?.strings, ["grant_not_verified"], again.text)
+        }
+    }
+
+    func testDeclarationsMatchTheSharedFile() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "gemini-robotics-declarations", withExtension: "json"))
+        let want = try JsonReader.read(String(decoding: try Data(contentsOf: url), as: UTF8.self))
+        let tools = try mainGuard(try plainOptions(), vectorTools(RanLog()))
+        let got = parse(tools.declarations())
+        XCTAssert(same(got, want), "got \(got.text)")
     }
 }

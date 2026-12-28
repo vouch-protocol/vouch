@@ -44,8 +44,8 @@ public struct RobotCall: Sendable {
 /// list of argument names whose vector size is checked. Left out, x, y, z,
 /// force_n, speed_mps and zone are read by name.
 ///
-/// `run` gives the tool's result as JSON text; a text that is not JSON goes back
-/// to the model as a plain string. When it throws, the call failed.
+/// `run` gives the tool's result as text, and it goes back to the model as that
+/// string. When it throws, the call failed.
 public struct RobotTool {
     public var spec: String
     public var run: (RobotCall) throws -> String
@@ -127,6 +127,13 @@ public struct RobotToolsOptions {
     public var repeatWindow: TimeInterval?
     /// The time now (the system clock when not given).
     public var clock: (() -> Date)?
+    /// Gets each line of the audit trail (without the newline) as it is written,
+    /// before the line is kept and before the tool runs (to keep the trail in a
+    /// file or send it away). When it throws, the line is not kept: an allowed
+    /// call is refused and the robot does not move, and a peer message is
+    /// refused. Refusals still stand. It is called while the guard holds its
+    /// lock, so it must not call back into the guard.
+    public var onRecord: ((String) throws -> Void)?
 
     public init() {}
 }
@@ -166,10 +173,6 @@ private func keys(_ keys: [String: String]?) -> Json {
 private func readOrNull(_ text: String?) -> Json {
     guard let text, let value = try? JsonReader.read(text) else { return .null }
     return value
-}
-
-private func readOrText(_ text: String) -> Json {
-    (try? JsonReader.read(text)) ?? .string(text)
 }
 
 private func unixMs(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
@@ -224,9 +227,10 @@ public final class RobotTools: @unchecked Sendable {
         }
     }
 
+    /// The person's answer. It is written before `done` is signalled and read
+    /// only after `done` was waited for.
     private final class ApprovalBox: @unchecked Sendable {
-        let condition = NSCondition()
-        var done = false
+        let done = DispatchSemaphore(value: 0)
         var answer: String?
     }
 
@@ -240,6 +244,7 @@ public final class RobotTools: @unchecked Sendable {
     private var specs: [String: Json] = [:]
     private var resource: Json = .null
     private var statusUrls: [String] = []
+    private var declared: Json = .array([])
     private let peerStore: ReplayStore
 
     /// The lock for everything below, and the signal that a call finished.
@@ -300,11 +305,16 @@ public final class RobotTools: @unchecked Sendable {
             }
         }
         statusUrls = get(started, "statusUrls").strings ?? []
+        declared = started["declarations"] ?? .array([])
     }
 
     deinit {
         seed.resetBytes(in: 0..<seed.count)
     }
+
+    /// The Gemini function declarations for the tools, a JSON list, to give the
+    /// model (`{"functionDeclarations": ...}` in a tool).
+    public func declarations() -> String { declared.text }
 
     /// Marks calls that have not reached the robot yet as replaced. Call it
     /// whenever the app sends new text or speech to a Live session, and after a
@@ -368,7 +378,7 @@ public final class RobotTools: @unchecked Sendable {
     /// the last two minutes, not seen before and its text unchanged. Every
     /// message, accepted or not, goes into the audit trail.
     public func readPeerMessage(_ message: String) throws -> String? {
-        var request = base("readPeer")
+        var request = signing("readPeer")
         request.append(Member("peers", keys(options.peers)))
         request.append(Member("message", readOrNull(message)))
         let answer = try robotRules(.object(request))
@@ -384,7 +394,12 @@ public final class RobotTools: @unchecked Sendable {
                                   Member("decision", .string(accepted ? "accepted" : "refused")),
                                   Member("textSha256", get(answer, "textSha256"))])
         condition.lock()
-        try? recordLocked(.null, checked: nil, peer: peer)
+        do {
+            try recordLocked(.null, checked: nil, peer: peer)
+        } catch {
+            // A message whose record is not taken is refused.
+            accepted = false
+        }
         condition.unlock()
         return accepted ? text(answer, "text") : nil
     }
@@ -405,7 +420,7 @@ public final class RobotTools: @unchecked Sendable {
 
     /// The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON).
     public func signedRecord() throws -> String {
-        var request = base("signedRecord")
+        var request = signing("signedRecord")
         request.append(Member("text", .string(trailText)))
         return get(try robotRules(.object(request)), "export").text
     }
@@ -414,11 +429,19 @@ public final class RobotTools: @unchecked Sendable {
 
     private func now() -> Date { options.clock?() ?? Date() }
 
+    /// A request for a rule that needs no seed.
     private func base(_ fn: String) -> [Member] {
         let at = now()
-        return [Member("fn", .string(fn)), Member("robot", person(robotDid, seed)), Member("grant", grant),
+        return [Member("fn", .string(fn)), Member("robot", .object([Member("did", .string(robotDid))])),
+                Member("grant", grant),
                 Member("trust", trust), Member("nowMs", integer(unixMs(at))),
                 Member("utcOffsetMinutes", integer(offsetMinutes(at)))]
+    }
+
+    /// A request for a rule that signs, so it carries the robot's seed
+    /// (`check`, `readPeer` and `signedRecord`).
+    private func signing(_ fn: String) -> [Member] {
+        base(fn).map { $0.name == "robot" ? Member("robot", person(robotDid, seed)) : $0 }
     }
 
     private func replacedLocked(_ generation: UInt64, _ callId: String) -> Bool {
@@ -428,7 +451,7 @@ public final class RobotTools: @unchecked Sendable {
     /// Runs the standing checks on a call (again, after a wait, with what the
     /// first check found).
     private func check(_ name: String, _ args: Json, _ callId: String, earlier: Json?) throws -> Json {
-        var request = base("check")
+        var request = signing("check")
         request.append(Member("name", .string(name)))
         request.append(Member("tool", specs[name] ?? .null))
         request.append(Member("arguments", args))
@@ -501,7 +524,9 @@ public final class RobotTools: @unchecked Sendable {
             if !orderId.isNull { request.append(Member("orderId", orderId)) }
         }
         let answer = try robotRules(.object(request))
-        trail += text(answer, "line") + "\n"
+        let line = text(answer, "line")
+        try options.onRecord?(line)
+        trail += line + "\n"
         trailState = get(answer, "state")
         if case .object = get(answer, "entry") { trailEntries.append(get(answer, "entry")) }
     }
@@ -576,11 +601,10 @@ public final class RobotTools: @unchecked Sendable {
             case .success(let who): approvers = who
             }
         }
-        var approved = false
-        if case .array(let who) = approvers { approved = !who.isEmpty }
-        if waited || approved {
-            // Time passed: check again, at this moment, before the robot moves.
-            guard let again = try? check(name, raw, cid, earlier: checked) else {
+        if waited || isTrue(get(spec, "robotTool"), "needsApproval") {
+            // Time passed: check again, at this moment, before the robot moves,
+            // on the arguments the first check read.
+            guard let again = try? check(name, args, cid, earlier: checked) else {
                 return refuse(refusal(name, "grant_not_verified", cid, args))
             }
             guard isTrue(again, "ok") else { return refuse(get(again, "decision")) }
@@ -632,7 +656,7 @@ public final class RobotTools: @unchecked Sendable {
         let runCall = RobotCall(arguments: args.text, callId: cid, order: order.members == nil ? nil : order.text)
         let result: Json
         do {
-            result = readOrText(try tool.run(runCall))
+            result = .string(try tool.run(runCall))
         } catch {
             let words = "\(name) failed: \(error)"
             try? record(.object([Member("tool", .string(name)), Member("decision", .string("failed")),
@@ -698,42 +722,35 @@ public final class RobotTools: @unchecked Sendable {
         // whether the call was replaced or the time is up.
         let box = ApprovalBox()
         Thread.detachNewThread {
-            let answer = (try? approve(asked)) ?? nil
-            box.condition.lock()
-            box.answer = answer
-            box.done = true
-            box.condition.broadcast()
-            box.condition.unlock()
+            box.answer = (try? approve(asked)) ?? nil
+            box.done.signal()
         }
-        let deadline = Date().addingTimeInterval(timeout)
+        // DispatchTime does not jump when the system clock is set.
+        let deadline = DispatchTime.now() + timeout
         var answer: String?
         var answered = false
         while !answered {
             condition.lock()
             let replaced = replacedLocked(generation, cid)
             condition.unlock()
-            let left = deadline.timeIntervalSinceNow
-            if replaced || left <= 0 { break }
-            box.condition.lock()
-            if !box.done { _ = box.condition.wait(until: Date().addingTimeInterval(min(0.02, left))) }
-            if box.done {
+            if replaced || DispatchTime.now() >= deadline { break }
+            if box.done.wait(timeout: min(deadline, .now() + 0.02)) == .success {
                 answer = box.answer
                 answered = true
             }
-            box.condition.unlock()
         }
         condition.lock()
         defer { condition.unlock() }
         if replacedLocked(generation, cid) {
             return .failure(Refused(decision: refusal(name, "superseded", cid, args)))
         }
-        if !answered || Date() > deadline { answer = nil }
+        if !answered || DispatchTime.now() > deadline { answer = nil }
         var verdictRequest = base("approval")
         verdictRequest.append(contentsOf: [
             Member("actionId", .string(asked.actionId)), Member("tool", .string(name)), Member("callId", .string(cid)),
             Member("arguments", args), Member("answer", readOrNull(answer)),
             Member("used", .bool(usedActions.contains(asked.actionId))), Member("approvers", keys(options.approvers)),
-            Member("threshold", integer(Int64(options.threshold ?? 1))),
+            Member("threshold", integer(Int64(options.threshold ?? 1))), Member("expires", .string(asked.expires)),
         ])
         guard let verdict = try? robotRules(.object(verdictRequest)) else {
             return .failure(Refused(decision: refusal(name, "approval_not_valid", cid, args)))
