@@ -37,7 +37,7 @@ This file consolidates the Vouch Protocol knowledge corpus. Each section below i
 - Python SDK Reference
 - TypeScript SDK Reference
 - Sidecar: one program for every language
-- AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
+- AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant
 - Release History
 - Try-it-yourself Examples
 
@@ -345,7 +345,7 @@ The lower-level way, with `generate_identity` and `Signer`, is in
 
 ### Python: your first protected MCP server
 
-`docs/lessons/first-protected-mcp-server.md` in the repository builds one in
+`docs/lessons/first-protected-mcp-server.md` in the repository builds one (with customer tools) in
 about ten minutes, and runs as a Colab notebook beside it. The short version:
 
 1. `pip install "vouch-protocol[mcp]"`. `[mcp]` is an extra that also installs
@@ -807,7 +807,7 @@ A: A short validity window limits the damage if a credential leaks. For long-run
 
 A delegation chain proves who allowed an action, step by step: "the principal allowed the agent, the agent allowed the sub-agent, and the sub-agent took the action." A principal is whoever holds the authority to begin with, such as a person or a company.
 
-Each step can only narrow what the step above it allowed. Think of a manager who gives an assistant a spending card with a lower limit than their own. The assistant can hand a helper an even lower one, never a higher one.
+Each step can only narrow what the step above it allowed. Think of a manager who gives a team member a spending card with a lower limit than their own. The team member can hand a helper an even lower one, never a higher one.
 
 ### When to use a delegation chain
 
@@ -1103,6 +1103,31 @@ The action is written out as JSON, so the target and resource stay inside the gr
 vouch delegate --to did:web:worker.example.com --action submit_claim --target claim:HC-001 --resource orders/HC-001/notes --parent chain.json --out worker-chain.json
 vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
+
+### Replica grants (copies of an agent)
+
+When one agent runs as many copies, give each copy its own DID. One DID can hold only one live heartbeat session, and two copies on one DID look like a stolen key.
+
+The agent signs each copy a replica grant. It is an ordinary grant that names the copy as delegatee and carries `replicaOf`, the agent's own DID. The copy signs its calls with that grant as `parent_credential`. A grant lasts one day unless you set another length.
+
+```python
+from vouch.delegation.replica import issue_replica_identity
+
+# agent_signer is the agent's own Signer.
+copy, grant = issue_replica_identity(
+    agent_signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+call = copy.sign(
+    intent={"action": "read", "target": "shop", "resource": "https://shop.example.com/orders/17"},
+    parent_credential=grant,
+)
+```
+
+- The copy can never do more than the grant. The signer refuses, with "Delegation violates the non-expansion rule" or "resource-narrowing rule".
+- A copy cannot hand its permission on. A signer refuses to sign a grant under a replica grant, and every verifier refuses such a chain with `replica_chain_too_long`. Issue grants from the original agent instead.
+- One copy can be cut off alone: revoke that copy's DID or its grant (`vouch revoke <copy DID>` at a server). Or give the grant a `credential_status` entry when issuing it, and revoke it on your status list. The other copies keep working.
+
+In TypeScript it is `issueReplicaIdentity(agent, {action, target, resource})`. See "Language SDKs" for the other languages.
 
 ### Verification
 
@@ -5194,7 +5219,7 @@ The Python, TypeScript and Go rule matchers are checked against the same shared 
 
 ### A Vouch-protected MCP server
 
-`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's own server: `MCPServer` on mcp 2.x, `FastMCP` on mcp 1.x. Use it to make sure no tool on your MCP server runs without a valid credential.
+`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's own server: `MCPServer` on mcp 2.x, `FastMCP` on mcp 1.x. Use it to make sure no tool on your MCP server (such as one for your files or GitHub) runs without a valid credential.
 
 Every tool registered on it is protected by default, whether it's added with `@mcp.tool()`, `mcp.add_tool(fn)` or `FastMCP(tools=[...])`. Before the tool body runs, a call has to arrive with a Vouch Credential that:
 
@@ -5447,7 +5472,7 @@ vouch_verification_card(agent_name="Finance Bot", agent_did="did:web:agent.examp
 
 ### Model Context Protocol (MCP) signer
 
-Vouch Protocol ships a standalone MCP server (stdio) for Claude Desktop, Cursor, and other MCP clients. It lets an assistant sign and check credentials through tools.
+Vouch Protocol ships a standalone MCP server (stdio) for Claude Desktop, Cursor, and other MCP clients. It lets an AI assistant sign and check credentials through tools.
 
 Install it with `pip install vouch-mcp-signer` (the same as `pip install "vouch-protocol[mcp-signer]"`), and run it with the agent identity in the environment:
 
@@ -6167,6 +6192,8 @@ So the verifier requires a co-sign from an M-of-N quorum
 tied to the action by a nonce (a one-time number). The combined result is a
 standard Ed25519 signature. A verifier checks it with the ordinary verifier and
 needs no threshold-signing code of its own.
+
+**Making and checking a co-sign.** The group signs its epoch and status together with the verifier's nonce. The check passes only when the nonce matches, the co-sign is at most 30 seconds old (the default), the group's key signed it and the status is `active`. Refusals include `cosign_nonce_mismatch`, `cosign_stale` and `cosign_malformed`. Every language has both halves: Python `build_live_authority_cosign` / `verify_live_authority_cosign`, TypeScript `buildLiveAuthorityCosign` / `verifyLiveAuthorityCosign`, Go `signer.BuildLiveAuthorityCosign` / `signer.VerifyLiveAuthorityCosign`, Rust `authority_state::build_live_cosign` / `authority_state::verify_live_cosign`, C++ `vouch::build_live_authority_cosign` / `vouch::verify_live_authority_cosign`, .NET `LiveCosign.Build` / `LiveCosign.Verify`, Java and Swift `LiveCosign.build` / `LiveCosign.verify`. You pass your own signing function, so the group key can be a 2-of-3 threshold key.
 
 #### Using it
 
@@ -8955,12 +8982,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--after-file AFTER_FILE`: Use it when the new text is already in a file, which is the usual case for a large edit.
 - `--before BEFORE`: Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed.
 - `--before-file BEFORE_FILE`: Use it when the old text is in a file, for example a copy you saved before the AI tool ran.
-- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your coding assistant reports. It shows up when you ask who wrote a line.
+- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your AI assistant reports. It shows up when you ask who wrote a line.
 - `--session SESSION`: Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ### vouch attribute hook
 
-- `--session SESSION`: Use it when your editor or coding assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
+- `--session SESSION`: Use it when your editor or AI assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 - `--pre`: Use it when you wire the hook to run before a tool does. It takes a snapshot of the files first, so the edit that follows can be compared against it.
 
 ### vouch attribute finalize
@@ -8997,12 +9024,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.
 - `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says.
-- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name.
-- `--policy FILE`: Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
+- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your AI assistant shows its tools under this name.
+- `--policy FILE`: Use it when the AI assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
 - `--cert FILE`: Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes.
 - `--cert-key FILE`: Use it with --cert when the key is in a file of its own.
 - `--ca FILE`: Use it when the server's certificate comes from your company's own authority. Only that authority then counts.
-- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your assistant, as it does in a terminal.
+- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your AI assistant, as it does in a terminal.
 
 ### vouch run
 
@@ -11608,8 +11635,9 @@ change.
 To install it:
 
 1. Install `vouch-protocol` from PyPI into the Python that ROS uses.
-2. Copy the package into a colcon workspace.
-3. Run `colcon build --packages-select vouch_ros2`.
+2. Clone the repository and copy `integrations/ros2` into a colcon workspace.
+3. Run `rosdep install --from-paths src --ignore-src -y` for the ROS dependencies.
+4. Run `colcon build --packages-select vouch_ros2`.
 
 The package is installed from the repository. It isn't on the ROS index.
 
@@ -12716,7 +12744,7 @@ What Vouch Protocol supports for did:webvh:
 - The latest state as the DID document, with metadata: `versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`.
 - Resolver options that pick one version: `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
 - A record of the highest version seen per DID. So a log served later with fewer entries, or with a different history, is refused. When a verifier sees a log that ends in a deactivation, it records that version too. So the copy of the log from before the deactivation is refused afterwards. The Python verifiers keep one record for the whole program by default.
-- Creating a DID: the first log entry for an Ed25519 key, in Python (`vouch.did.webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
+- Creating a DID: the first log entry for an Ed25519 key, in every language (Python `vouch.did.webvh.create_log`, TypeScript `createDidWebvhLog`, Go `signer.CreateDIDWebVHLog`, Rust `did_webvh::create_log`, C++ `vouch::create_did_webvh_log`, .NET `DidWebvh.CreateLog`, Java and Swift `DidWebvh.createLog`) and on the command line (`vouch init --webvh`). The same key, domain, path and time give the same DID and the same bytes in every language. The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
 
 ### Refusals (the rules)
 
@@ -13556,7 +13584,7 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 
 #### Load a key file into the signer
 
-New in the next release: `Signer(private_key=...)` also takes the text of a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init` writes under `~/.vouch/keyfiles` (`vouch init --env` prints its path). Leave `did` out, because the file names it. The file's post-quantum key signs too.
+New in the next release: `Signer(private_key=...)` also takes the text of a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init` writes in `~/.vouch/keyfiles` when you set no passphrase. `vouch init` prints its path after `Key file:`. Leave `did` out, because the file names it. If the file holds a post-quantum key, `signer.sign_post_quantum(...)` signs with it.
 
 ```python
 from pathlib import Path
@@ -13565,7 +13593,7 @@ from vouch import Signer
 signer = Signer(private_key=Path("agent.key.json").read_text())  # the DID comes from the file
 ```
 
-A wrong DID, a damaged file, a locked file or a different post-quantum key is refused with a message that says why. `vouch init` writes a key file when you set no passphrase. For a locked identity, use `Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))`.
+A wrong DID, a damaged file, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A locked identity has no key file. Open it with `Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))`.
 
 This is Python only for now. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
 
@@ -14760,7 +14788,7 @@ When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SI
 
 ---
 
-## AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
+## AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant
 
 Vouch Protocol has four AI assistants that help developers add the protocol
 to their code. Pick the one that lives where you already work.
@@ -14772,8 +14800,8 @@ All four read the same knowledge base, so they give the same answers.
 | Tool | Where it runs | Best for | Limitations |
 |---|---|---|---|
 | Claude Skill | Claude Code (CLI) | Hands-on integration: edits files, runs commands, audits your repo. | CLI-only today. |
-| Vouch Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
-| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted assistant to sign. | Requires a paid ChatGPT plan. |
+| Vouch Protocol AI Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
+| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted Vouch Protocol AI Assistant to sign. | Requires a paid ChatGPT plan. |
 | Gemini Gem | Gemini (Free / Advanced / Workspace) | Google Workspace tools (Docs, Sheets, Gmail, Search). | No programmatic Actions. |
 
 ### Claude Skill
@@ -14812,7 +14840,7 @@ In Codex, start your question with `$vouch-protocol` to use it.
 
 #### Connect Codex or Claude Code to a protected server
 
-To let the assistant use somebody's protected MCP server, run one command with
+To let the AI assistant use somebody's protected MCP server (such as one for their files or GitHub), run one command with
 the grant you were given:
 
 ```bash
@@ -14828,11 +14856,11 @@ prints one line for Codex and one for Claude Code:
 codex mcp add files -- /full/path/to/vouch connect files
 ```
 
-From then on `vouch connect` stands between the assistant and the server and
-signs each tool call on the way. The assistant sees ordinary tools: no
+From then on `vouch connect` stands between the AI assistant and the server and
+signs each tool call on the way. The AI assistant sees ordinary tools: no
 credential argument and no words about signing.
 
-- A call the grant does not cover is not sent. The assistant is told why.
+- A call the grant does not cover is not sent. The AI assistant is told why.
 - The screen says when the grant ends. In code a grant lasts 5 minutes unless
   you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give
   `--valid-for`.
@@ -14846,31 +14874,31 @@ credential argument and no words about signing.
   and it counts from the next call on.
 - The notes on the screen say what your grant or your policy covers: `not in
   your grant`, or `only what your grant covers` for a part of a tool's calls.
-- If the connection to the server breaks during a call, the assistant gets the
+- If the connection to the server breaks during a call, the AI assistant gets the
   answer when the server still has it, or an error that says whether the call
   may have run. If a server at a web address is started again, the next call
   goes on. A question it had asked the user is then closed, and the answer to it
   never counts for another one. A server that is a program belongs to the
-  assistant: if it stops, start the connection again there.
+  AI assistant: if it stops, start the connection again there.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
   else than the server says. That stays your choice when you look again, until
   `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
   The key file must open without a passphrase.
-  Other files there count when the connection is started again in the assistant.
+  Other files there count when the connection is started again in the AI assistant.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in
   `~/.vouch/connections`. The signing key and its passphrase are not in them. What
   the user typed in the address or in the command is.
 - Behind a company proxy, the printed lines carry the proxy settings along. One
-  with a password in it is only named, to be given to the assistant's settings.
+  with a password in it is only named, to be given to the AI assistant's settings.
 - In a script, add `--save`. A server that wants a login (OAuth or an API key)
   does not work with it yet.
 
 #### Let Codex or Claude Code sign
 
-The skill explains Vouch Protocol. To let the assistant sign other things, on
+The skill explains Vouch Protocol. To let the AI assistant sign other things, on
 request, add the MCP signer. This makes an identity and says what it may sign:
 
 ```bash
@@ -14954,8 +14982,7 @@ host a shared GPT, so anyone who needs one builds and owns their own.
 4. Upload all files in `openai-gpt/knowledge/` to the Knowledge section.
 5. Capabilities: enable Web Browsing and Code Interpreter.
 6. Optionally add Actions: paste `actions.yaml`, configure auth per
-   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol
-   Assistant's `/act` endpoint.
+   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol AI Assistant's `/act` endpoint.
 7. Save as Only me (private), Anyone with the link, or Public.
 
 #### Why publish the config instead of a shared GPT
@@ -15033,9 +15060,9 @@ It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and
 
 At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
 
-### Vouch Assistant (the chat on the website)
+### Vouch Protocol AI Assistant (the chat on the website)
 
-The Vouch Assistant is the chat helper on vouch-protocol.org and in the mobile
+The Vouch Protocol AI Assistant is the chat helper on vouch-protocol.org and in the mobile
 app. Use it for quick questions in the browser. It answers questions about
 Vouch Protocol and signs real Vouch Protocol credentials when you ask it to.
 
@@ -15062,9 +15089,10 @@ It's open source, under `website-agent/` in the repo.
 
 #### Its DID and A2A endpoint
 
-The assistant's DID (its public identity) is `did:web:agent.vouch-protocol.com`.
-It resolves to `https://agent.vouch-protocol.com/.well-known/did.json`. The
-assistant serves that file itself, from the signing sidecar's key.
+The Vouch Protocol AI Assistant's DID (its public identity) is
+`did:web:agent.vouch-protocol.com`. It resolves to
+`https://agent.vouch-protocol.com/.well-known/did.json`, a file it serves
+itself, from the signing sidecar's key.
 
 To check a credential it signed, call `vouch.verify(credential)`. The issuer
 key resolves from that DID.
@@ -15085,13 +15113,13 @@ for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 #### Privacy and safety
 
-- The assistant only sees what you type in chat.
+- The Vouch Protocol AI Assistant only sees what you type in chat.
 - It refuses to operate on pasted private keys, JWKs, or mnemonics, and
   advises you to rotate the corresponding key.
 - The signing key never enters the LLM process. It lives in the sidecar.
   Say a prompt-injection attack talks the LLM into leaking the key. There's
   no key in the LLM process to leak.
-- The assistant only signs intents in a small allow-list, so the LLM
+- It only signs intents in a small allow-list, so the LLM
   cannot mint arbitrary credentials.
 
 #### Run it yourself locally
@@ -15109,7 +15137,7 @@ matching API key.
 ### Which one should I use?
 
 - You're integrating Vouch Protocol into your code right now -> **Claude Skill**
-- You want to try Vouch Protocol in your browser, fast -> **Vouch Assistant**
+- You want to try Vouch Protocol in your browser, fast -> **Vouch Protocol AI Assistant**
 - Your team lives in ChatGPT -> **OpenAI Custom GPT**
 - Your team lives in Google Workspace -> **Gemini Gem**
 
@@ -15123,7 +15151,7 @@ fits the tool you use every day.
 This page lists what changed in Vouch Protocol, newest first. Use it to answer
 "what's new" and "when did this change" questions.
 
-Each entry is one version of this knowledge set (the version the assistants show
+Each entry is one version of this knowledge set (the version the AI assistants show
 as "Version: v4.x"). Earlier releases are described in the CHANGELOG in the
 repository.
 
@@ -15191,7 +15219,7 @@ This version covers Vouch Protocol 4.4.
   server's policy. From the next call on it is refused, with no restart.
 - Take a grant back on every server: give it with `vouch delegate --status-list
   URL`, and run `vouch revoke grant.json` later.
-- Codex, Claude Code and other assistants can use a protected MCP server:
+- Codex, Claude Code and other AI assistants can use a protected MCP server (such as one for your files or GitHub):
   `VOUCH_GRANT=grant.json vouch connect ADDRESS`, once.
 - A tool says what a call acts on (`resource="reports/{path}"`) and what it
   spends (`amount="amount"`), so a grant can cover a path and hold a spending
@@ -15398,12 +15426,12 @@ check("end time edited to 2099", stretched, expect=False)
 
 ### Step 3: Pass on part of your permission
 
-Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.
+Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.
 
 Demo: https://vouch-protocol.org/demos/delegation/ . Example file: `examples/demos/delegation.sh`.
 
 ```bash
-# Alice lets her assistant read reports. The assistant can pass on part of
+# Alice lets her AI assistant read reports. The AI assistant can pass on part of
 # that, never more. Each party keeps its own key in its own folder.
 VOUCH_DIR=alice vouch init --yes > /dev/null
 VOUCH_DIR=assistant vouch init --yes > /dev/null
@@ -15412,21 +15440,21 @@ ALICE=$(VOUCH_DIR=alice vouch whoami)
 ASSISTANT=$(VOUCH_DIR=assistant vouch whoami)
 SUB=$(VOUCH_DIR=sub-agent vouch whoami)
 
-# 1. Alice grants her assistant "read" on reports, for one hour.
+# 1. Alice grants her AI assistant "read" on reports, for one hour.
 VOUCH_DIR=alice vouch delegate --to "$ASSISTANT" --action read --resource reports --valid-for 1h --out grant.json > /dev/null
 
-# 2. The assistant reads reports/q3 under that grant. The verifier trusts only Alice.
+# 2. The AI assistant reads reports/q3 under that grant. The verifier trusts only Alice.
 VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > read.json
 vouch verify read.json --trust "$ALICE" > /dev/null
-echo "assistant reads reports/q3: accepted"
+echo "AI assistant reads reports/q3: accepted"
 
 # 3. Asking for more than the grant gives is refused before anything is signed.
 if VOUCH_DIR=assistant vouch sign '{"action": "delete", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > delete.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant deletes reports/q3: refused (the action is broader than the grant)"
+echo "AI assistant deletes reports/q3: refused (the action is broader than the grant)"
 if VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "payroll/q3"}' --json --parent grant.json > payroll.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant reads payroll/q3: refused (the resource is outside the grant)"
+echo "AI assistant reads payroll/q3: refused (the resource is outside the grant)"
 
-# 4. The assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
+# 4. The AI assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
 VOUCH_DIR=assistant vouch delegate --to "$SUB" --action read --resource reports/q3 --valid-for 30m --parent grant.json --out chain.json > /dev/null
 VOUCH_DIR=sub-agent vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent chain.json > sub-read.json
 vouch verify sub-read.json --trust "$ALICE" > /dev/null
@@ -15705,7 +15733,78 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-### Step 8: Make every action say why
+### Step 8: Run one agent as many copies
+
+Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
+
+Demo: https://vouch-protocol.org/demos/replicas/ . Example file: `examples/demos/replicas.py`.
+
+```python
+"""One agent runs as three copies. Each copy gets an identity of its own, under
+a grant from the agent. A copy can't do more than the agent, can't pass its
+grant on, and can be stopped alone while the others keep working."""
+
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [
+    issue_replica_identity(agent, action="read", target="crm", resource="customers")
+    for _ in range(3)
+]
+assert len({copy.did for copy, _ in copies}) == 3  # three different identities
+
+
+def read(n, revoked=None):
+    """Copy n signs a call, and a verifier that trusts the agent checks it."""
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+
+
+for n in (1, 2, 3):
+    assert read(n).valid
+    print(f"copy {n} reads customers/42: allowed")
+
+# A copy can't do more than the agent gave it.
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+    raise AssertionError("a wider call was signed")
+except ValueError as no:
+    assert "non-expansion" in str(no)
+    print("copy 1 deletes: not signed")
+
+# A copy can't hand its grant on.
+helper = Agent(persist=False)
+try:
+    copy.sign(
+        intent={
+            "action": "read",
+            "target": "crm",
+            "resource": "customers",
+            "delegatee": helper.did,
+        },
+        parent_credential=grant,
+    )
+    raise AssertionError("a copy passed its grant on")
+except ValueError as no:
+    assert "replica_chain_too_long" in str(no)
+    print("copy 1 passes it on: not signed (replica_chain_too_long)")
+
+# Stop copy 3 alone, with the list `vouch revoke` keeps next to a server's policy.
+stop_copy_3 = json.dumps(
+    {"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]}
+)
+assert read(1, stop_copy_3).valid and read(2, stop_copy_3).valid
+assert not read(3, stop_copy_3).valid
+print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
+```
+
+### Step 9: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -15779,7 +15878,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-### Step 9: Make irreversible actions wait for a veto
+### Step 10: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -15848,7 +15947,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-### Step 10: Keep a rule binding two hops down
+### Step 11: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -15918,7 +16017,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-### Step 11: Recheck intent at the moment of action
+### Step 12: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -15992,7 +16091,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-### Step 12: A log nobody can rewrite
+### Step 13: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -16057,7 +16156,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-### Step 13: Prove where an output came from
+### Step 14: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -16114,7 +16213,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-### Step 14: Mark AI-made content
+### Step 15: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -16170,7 +16269,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-### Step 15: Robots that check before they act
+### Step 17: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -16234,7 +16333,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-### Step 16: A robot’s safety black box
+### Step 18: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

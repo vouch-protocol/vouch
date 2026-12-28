@@ -1,6 +1,6 @@
-"""Sign an assistant's calls to a protected MCP server: ``vouch connect``.
+"""Sign an AI assistant's calls to a protected MCP server: ``vouch connect``.
 
-The assistant (Codex, Claude Code, any MCP client) starts this in place of the
+The AI assistant (Codex, Claude Code, any MCP client) starts this in place of the
 real server, over stdio. Every message goes through as it is. Three kinds are
 touched on the way:
 
@@ -1226,10 +1226,10 @@ def _unreadable(text: str, problem: Exception) -> Tuple[Any, Optional[Dict[str, 
 
 
 def _own_ends() -> Tuple[Any, Send]:
-    """The assistant's side: this process's stdin and stdout, a message a line.
+    """The AI assistant's side: this process's stdin and stdout, a message a line.
 
     The MCP library's own waits for stdin even when the server has ended, and
-    then the assistant would never learn of it. From here on, whatever else
+    then the AI assistant would never learn of it. From here on, whatever else
     this process prints goes to stderr.
     """
     import asyncio
@@ -1282,7 +1282,7 @@ async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
 
     import anyio
 
-    # An assistant that closes ends this process, some half a second after the
+    # An AI assistant that closes ends this process, some half a second after the
     # first sign. The program this started has to end first, or it stays behind.
     ending = anyio.CancelScope()
 
@@ -1303,7 +1303,7 @@ async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
                 return await relay(signer, _own_ends(), (messages, _sender(stream)))
     finally:
         if ending.cancel_called:  # whatever broke then is nobody's concern any more
-            os._exit(0)  # an assistant that reads no more may hold up a thread of ours
+            os._exit(0)  # an AI assistant that reads no more may hold up a thread of ours
     return True
 
 

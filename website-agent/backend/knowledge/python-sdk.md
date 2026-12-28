@@ -67,7 +67,7 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 
 ### Load a key file into the signer
 
-New in the next release: `Signer(private_key=...)` also takes the text of a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init` writes under `~/.vouch/keyfiles` (`vouch init --env` prints its path). Leave `did` out, because the file names it. The file's post-quantum key signs too.
+New in the next release: `Signer(private_key=...)` also takes the text of a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init` writes in `~/.vouch/keyfiles` when you set no passphrase. `vouch init` prints its path after `Key file:`. Leave `did` out, because the file names it. If the file holds a post-quantum key, `signer.sign_post_quantum(...)` signs with it.
 
 ```python
 from pathlib import Path
@@ -76,7 +76,7 @@ from vouch import Signer
 signer = Signer(private_key=Path("agent.key.json").read_text())  # the DID comes from the file
 ```
 
-A wrong DID, a damaged file, a locked file or a different post-quantum key is refused with a message that says why. `vouch init` writes a key file when you set no passphrase. For a locked identity, use `Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))`.
+A wrong DID, a damaged file, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A locked identity has no key file. Open it with `Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))`.
 
 This is Python only for now. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
 

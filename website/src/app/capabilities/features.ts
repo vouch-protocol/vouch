@@ -4,7 +4,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'i.',
     title: 'Cryptographic Agent Identity',
-    body: 'Every agent holds a Decentralized Identifier (did:web or did:key) backed by an Ed25519 keypair. No API keys, no shared secrets, no bearer tokens.',
+    body: 'Every agent holds a Decentralized Identifier (did:key, did:web or did:webvh) backed by an Ed25519 keypair. A did:webvh identity keeps a signed history of its key changes, and you can create one from any language. Each running copy of an agent gets an identity of its own. No API keys, no shared secrets, no bearer tokens.',
     spec: '§6 Identity Model',
   },
   {
@@ -16,7 +16,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'iii.',
     title: 'Resource-scoped Delegation',
-    body: 'Multi-agent systems gain verifiable principal-to-sub-agent chains. Each link narrows the resource scope. No more "the agent did it" black boxes.',
+    body: 'Multi-agent systems gain verifiable principal-to-sub-agent chains. Each link narrows the resource scope. A running copy of an agent gets a replica grant: it may act, and it can never pass the permission on. No more "the agent did it" black boxes.',
     spec: '§9 Delegation Chains',
   },
   {
@@ -34,7 +34,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'vi.',
     title: 'Authority Freshness',
-    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a live pass minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action. A grant can carry the counter too, so one new number ends every grant an agent holds.',
+    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a live pass minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action, which anyone can make and check in every language. A grant can carry the counter too, so one new number ends every grant an agent holds.',
     spec: 'Authority Freshness',
   },
   {
@@ -112,7 +112,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xviii.',
     title: 'Any AI Assistant, Signed',
-    body: 'vouch connect sits between Codex, Claude Code or any MCP client and a protected server, and signs each tool call on its way out, under the grant VOUCH_GRANT names. The assistant never touches a credential. From your own code, agent.call signs and sends a guarded tool call in one line, in every SDK (new in the next release). It works with MCP 1.x and the newest MCP, 2.x.',
+    body: 'vouch connect sits between Codex, Claude Code or any MCP client and a protected MCP server (such as one for your files or GitHub), and signs each tool call on its way out, under the grant VOUCH_GRANT names. The AI assistant never touches a credential. From your own code, agent.call signs and sends a guarded tool call in one line, in every SDK (new in the next release). It works with MCP 1.x and the newest MCP, 2.x.',
     spec: 'vouch connect',
     href: '/concepts/connect/',
   },

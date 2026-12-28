@@ -137,6 +137,13 @@ class Rules:
         Raises:
           PolicyError: the rule is not one the policy file would load, with
             the file's message.
+
+        Example::
+
+            from vouch.policy import Rules
+
+            rules = Rules(target="crm", issuers=["did:key:z6MkExample"])
+            rules = rules.allow("read_customer", resource="customers/**")
         """
         entry: Dict[str, Any] = {"action": action}
         for key, value in (("target", target), ("resource", resource), ("tier", tier), ("id", id)):

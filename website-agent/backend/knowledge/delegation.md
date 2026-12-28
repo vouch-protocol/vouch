@@ -2,7 +2,7 @@
 
 A delegation chain proves who allowed an action, step by step: "the principal allowed the agent, the agent allowed the sub-agent, and the sub-agent took the action." A principal is whoever holds the authority to begin with, such as a person or a company.
 
-Each step can only narrow what the step above it allowed. Think of a manager who gives an assistant a spending card with a lower limit than their own. The assistant can hand a helper an even lower one, never a higher one.
+Each step can only narrow what the step above it allowed. Think of a manager who gives a team member a spending card with a lower limit than their own. The team member can hand a helper an even lower one, never a higher one.
 
 ## When to use a delegation chain
 
@@ -298,6 +298,31 @@ The action is written out as JSON, so the target and resource stay inside the gr
 vouch delegate --to did:web:worker.example.com --action submit_claim --target claim:HC-001 --resource orders/HC-001/notes --parent chain.json --out worker-chain.json
 vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
+
+## Replica grants (copies of an agent)
+
+When one agent runs as many copies, give each copy its own DID. One DID can hold only one live heartbeat session, and two copies on one DID look like a stolen key.
+
+The agent signs each copy a replica grant. It is an ordinary grant that names the copy as delegatee and carries `replicaOf`, the agent's own DID. The copy signs its calls with that grant as `parent_credential`. A grant lasts one day unless you set another length.
+
+```python
+from vouch.delegation.replica import issue_replica_identity
+
+# agent_signer is the agent's own Signer.
+copy, grant = issue_replica_identity(
+    agent_signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+call = copy.sign(
+    intent={"action": "read", "target": "shop", "resource": "https://shop.example.com/orders/17"},
+    parent_credential=grant,
+)
+```
+
+- The copy can never do more than the grant. The signer refuses, with "Delegation violates the non-expansion rule" or "resource-narrowing rule".
+- A copy cannot hand its permission on. A signer refuses to sign a grant under a replica grant, and every verifier refuses such a chain with `replica_chain_too_long`. Issue grants from the original agent instead.
+- One copy can be cut off alone: revoke that copy's DID or its grant (`vouch revoke <copy DID>` at a server). Or give the grant a `credential_status` entry when issuing it, and revoke it on your status list. The other copies keep working.
+
+In TypeScript it is `issueReplicaIdentity(agent, {action, target, resource})`. See "Language SDKs" for the other languages.
 
 ## Verification
 

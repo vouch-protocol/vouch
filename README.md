@@ -6,8 +6,7 @@
 
 <sub><em>Vouch Protocol™ is a common-law trademark.</em></sub>
 
-<p align="center"><strong>The Open Standard for Identity & Provenance of AI Agents</strong>
-</p>
+<p align="center"><strong>Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.</strong></p>
 
 <p align="center">
  <a href="https://c2pa.org"><img src="https://img.shields.io/badge/C2PA-Member-0891b2?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAyQzYuNDggMiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyek0xMCAMTdsLTUtNSAxLjQxLTEuNDFMMTAgMTQuMTdsNy41OS03LjU5TDE5IDhsLTkgOXoiLz48L3N2Zz4=" alt="C2PA Member"></a>
@@ -63,7 +62,7 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
-New to this? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds a protected MCP server in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb). With Vouch Protocol 4.5.0 or newer, [a second notebook](examples/notebooks/01-first-guarded-server.ipynb) covers the same steps with shorter calls.
+New to this? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb). With Vouch Protocol 4.5.0 or newer, [a second notebook](examples/notebooks/01-first-guarded-server.ipynb) covers the same steps with shorter calls.
 
 ---
 
@@ -430,7 +429,7 @@ It can hand a helper agent a smaller grant by itself. This writes the file the h
 vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
 ```
 
-Is the server a protected MCP server, and the agent Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to the assistant:
+Is the server a protected MCP server (such as one for your files or GitHub), and is your AI assistant Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to your AI assistant:
 
 ```bash
 VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
@@ -566,6 +565,8 @@ decision = check_agent_card(guard, signed_card)
 ```
 
 For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
+
+Every other feature, with one short Python example each, is in [Vouch Protocol from Python](docs/guides/sdk-python.md).
 
 ### 5. Keep trust live with a heartbeat vitals service
 
