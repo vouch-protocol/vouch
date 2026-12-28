@@ -3929,8 +3929,8 @@ def pacing_verify_oversight(
         ]
     except Exception as e:
         return f"Error checking oversight: {e}"
-    # NaN compares false with everything, so a figure that is not a plain
-    # number would pass the ratio check above.
+    # The reference refuses figures that read as NaN or an infinity. This
+    # tool also wants plain numbers, zero or more, before it repeats them.
     if any(finite_non_negative(figure) is None for figure in figures):
         return "INVALID: the measures and the ratio must be finite numbers, zero or more."
     stopped = _stopped_here(authorization)

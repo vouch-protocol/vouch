@@ -988,6 +988,45 @@ class TestOversightReceipts:
 # ---------------------------------------------------------------------------
 
 
+class TestOversightAuthorizationFigures:
+    """A figure that reads as NaN or an infinity never shows the ratio is met."""
+
+    def _authorization(self, signer, **figures):
+        from vouch.profiles.pacing._common import base_credential
+
+        subject = {"id": "step-1", "computeMeasure": 10.0, "oversightMeasure": 5.0}
+        subject["requiredRatio"] = 0.5
+        subject.update(figures)
+        return base_credential(signer, oversight_mod.AUTHORIZATION_TYPE, subject)
+
+    @pytest.mark.parametrize(
+        "figures",
+        [
+            {"requiredRatio": "nan"},
+            {"requiredRatio": "-inf"},
+            {"oversightMeasure": "inf"},
+            {"oversightMeasure": "Infinity"},
+            {"computeMeasure": "-inf"},
+            {"computeMeasure": "NaN"},
+        ],
+    )
+    def test_a_non_finite_figure_is_refused(self, figures):
+        keypair, signer = identity("operator.example.org")
+        authorization = self._authorization(signer, **figures)
+        reasons = oversight_mod.verify_authorization(authorization, keypair.public_key_jwk)
+        assert reasons == [oversight_mod.REASON_RATIO_NOT_MET]
+
+    @pytest.mark.parametrize("expected", [float("nan"), float("inf"), "nan", "-inf"])
+    def test_a_non_finite_expected_ratio_is_refused(self, expected):
+        keypair, signer = identity("operator.example.org")
+        authorization = self._authorization(signer)
+        assert oversight_mod.verify_authorization(authorization, keypair.public_key_jwk) == []
+        reasons = oversight_mod.verify_authorization(
+            authorization, keypair.public_key_jwk, expected_ratio=expected
+        )
+        assert reasons == [oversight_mod.REASON_RATIO_NOT_MET]
+
+
 class TestLoadAndPace:
     TENSORS = [("w", b"\x01" * 64)]
 

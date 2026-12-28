@@ -406,6 +406,18 @@ def _checks() -> None:
         ("a figure that is null", signed(33, requiredRatio=None), None),
         ("changed after signing", {**signed(30), "id": "urn:other"}, None),
         ("not a credential", "text", None),
+        # Python's float() reads these texts as NaN and the infinities. None of
+        # them can show the ratio is met.
+        ("a ratio that is nan", signed(34, requiredRatio="nan"), None),
+        ("a ratio that is NaN, at the expected ratio", signed(35, requiredRatio="NaN"), 0.5),
+        ("an oversight measure that is inf", signed(36, oversightMeasure="inf"), None),
+        ("an oversight measure that is Infinity", signed(37, oversightMeasure=" Infinity "), None),
+        ("a compute measure that is -inf", signed(38, computeMeasure="-inf"), None),
+        ("a compute measure that is nan", signed(39, computeMeasure="nan"), None),
+        ("a ratio that is inf", signed(40, requiredRatio="+inf"), None),
+        ("a ratio that is -nan", signed(41, requiredRatio="-nan"), None),
+        ("a figure written as text", signed(42, oversightMeasure="5.0"), None),
+        ("a figure that is not a number", signed(43, oversightMeasure="lots"), None),
     ):
         request = {
             "fn": "pacing.oversight.verifyAuthorization",

@@ -512,15 +512,25 @@ def verify_authorization(
     *,
     expected_ratio: Optional[float] = None,
 ) -> List[str]:
-    """Re-check a published authorization against the ratio in force."""
+    """Re-check a published authorization against the ratio in force.
+
+    A figure that reads as NaN or an infinity (such as the text "nan" or
+    "-inf") cannot show the ratio is met, so the authorization is refused.
+    """
     if not verify_credential(authorization, operator_public_key, AUTHORIZATION_TYPE):
         return [REASON_INVALID_PROOF]
     subject = subject_of(authorization)
     ratio = float(subject.get("requiredRatio", 0.0))
-    if expected_ratio is not None and abs(ratio - float(expected_ratio)) > 1e-9:
+    if not math.isfinite(ratio):
         return [REASON_RATIO_NOT_MET]
+    if expected_ratio is not None:
+        expected = float(expected_ratio)
+        if not math.isfinite(expected) or abs(ratio - expected) > 1e-9:
+            return [REASON_RATIO_NOT_MET]
     compute_measure = float(subject.get("computeMeasure", 0.0))
     oversight = float(subject.get("oversightMeasure", 0.0))
+    if not (math.isfinite(compute_measure) and math.isfinite(oversight)):
+        return [REASON_RATIO_NOT_MET]
     if oversight + 1e-9 < ratio * compute_measure:
         return [REASON_RATIO_NOT_MET]
     return []
