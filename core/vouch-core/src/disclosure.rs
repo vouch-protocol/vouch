@@ -763,7 +763,8 @@ fn evaluate_predicate(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "descriptor", "state", "threshold"])?;
     let subject = subject_of(member(members, "descriptor"))?;
     let predicate = py_str(subject.get("predicate"));
-    let values = state_member(member(members, "state"), "revealed")?
+    let revealed = state_member(member(members, "state"), "revealed")?;
+    let values = revealed
         .iter()
         .map(|(name, value)| {
             value
@@ -779,7 +780,11 @@ fn evaluate_predicate(request: &Value) -> Result<Value> {
 
     match predicate.as_str() {
         PREDICATE_MAXIMUM => {
-            let highest = values.values().copied().fold(f64::MIN, f64::max);
+            // As Python's max: the first of equal values, in the order given.
+            let highest = revealed
+                .iter()
+                .filter_map(|(_, value)| value.as_f64())
+                .fold(f64::NEG_INFINITY, |high, v| if v > high { v } else { high });
             let leaders: Vec<&str> = values
                 .iter()
                 .filter(|(_, value)| place(**value) == place(highest))
