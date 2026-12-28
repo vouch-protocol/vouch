@@ -1667,18 +1667,24 @@ class RobotTools:
         except Exception:  # noqa: BLE001 - a message that does not check out is dropped
             self._try_peer_record(sender, REFUSED, text)
             return None
-        self._try_peer_record(sender, ACCEPTED, text)
+        try:
+            self._peer_record(sender, ACCEPTED, text)
+        except Exception:  # noqa: BLE001 - a message whose record is not written is refused
+            return None
         return text
+
+    def _peer_record(self, sender: Any, decision: str, text: Any) -> None:
+        self.trail.append(
+            "peer_message",
+            actor=self.robot_did,
+            resource=sender if isinstance(sender, str) else None,
+            decision=decision,
+            metadata={"textSha256": _sha256_jcs(text if isinstance(text, str) else "")},
+        )
 
     def _try_peer_record(self, sender: Any, decision: str, text: Any) -> None:
         try:
-            self.trail.append(
-                "peer_message",
-                actor=self.robot_did,
-                resource=sender if isinstance(sender, str) else None,
-                decision=decision,
-                metadata={"textSha256": _sha256_jcs(text if isinstance(text, str) else "")},
-            )
+            self._peer_record(sender, decision, text)
         except Exception:  # noqa: BLE001 - a dropped message stays dropped
             pass
 

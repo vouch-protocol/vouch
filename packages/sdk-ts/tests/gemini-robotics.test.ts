@@ -657,6 +657,17 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     await expect((await guard(w, [])).readPeerMessage({})).rejects.toThrow(/peers/);
   });
 
+  it('a peer message whose record is not written is refused', async () => {
+    const w = await setup();
+    const peer = await someone();
+    const rt = await guard(w, [], { peers: { [peer.did]: peer.publicJwk } });
+    const message = await robotPeerMessage(peer.signer, { to: w.robot.did, text: 'the shelf is clear' });
+    rt.trail.append = () => {
+      throw new Error('the disk is full');
+    };
+    expect(await rt.readPeerMessage(message)).toBeUndefined();
+  });
+
   it('a stop or a revoked grant halts the motor commands of an order already signed', async () => {
     const p = VECTOR.parties;
     const operator = party(p.operator.seed, p.operator.did);

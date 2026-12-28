@@ -1134,7 +1134,12 @@ export class RobotTools {
       this.tryPeerRecord(sender, 'refused', text);
       return undefined;
     }
-    this.tryPeerRecord(sender, 'accepted', text);
+    try {
+      this.peerRecord(sender, 'accepted', text);
+    } catch {
+      // A message whose record is not written is refused.
+      return undefined;
+    }
     return text as string;
   }
 
@@ -1535,15 +1540,19 @@ export class RobotTools {
     }
   }
 
+  private peerRecord(sender: unknown, decision: string, text: unknown): void {
+    this.trail.append({
+      action: 'peer_message',
+      actor: this.robotDid,
+      resource: typeof sender === 'string' ? sender : undefined,
+      decision,
+      metadata: { textSha256: sha256Jcs(typeof text === 'string' ? text : '') },
+    });
+  }
+
   private tryPeerRecord(sender: unknown, decision: string, text: unknown): void {
     try {
-      this.trail.append({
-        action: 'peer_message',
-        actor: this.robotDid,
-        resource: typeof sender === 'string' ? sender : undefined,
-        decision,
-        metadata: { textSha256: sha256Jcs(typeof text === 'string' ? text : '') },
-      });
+      this.peerRecord(sender, decision, text);
     } catch {
       // A dropped message stays dropped.
     }
