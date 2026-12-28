@@ -71,7 +71,7 @@ import time
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from vouch import replay as _replay
-from vouch.replay import ReplayStoreError, ReplayStoreFullError, ReplayStore
+from vouch.replay import ReplayStore, ReplayStoreError, ReplayStoreFullError
 
 from . import _winacl
 
