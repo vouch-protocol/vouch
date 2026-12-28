@@ -300,3 +300,51 @@ describe('in place of a policy', () => {
     expect((await guard.check(outside, other)).reason).toBe('resource outside scope');
   });
 });
+
+describe('except', () => {
+  const base = new Rules({ target: 'crm', trustedRoot: DID });
+
+  it('carves a path out of what the rule allows', () => {
+    const rules = base.allow('*', { resource: 'reports/**', except: ['reports/private/**'] });
+    expect(decide(rules, DID, 'read', 'crm', 'reports/q3.txt').allow).toBe(true);
+    expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+  });
+
+  it('is never opened by another rule, before or after', () => {
+    const after = base
+      .allow('*', { resource: 'reports/**', except: ['reports/private/**'] })
+      .allow('read', { resource: 'reports/**' });
+    const before = base
+      .allow('read', { resource: 'reports/**' })
+      .allow('*', { resource: 'reports/**', except: ['reports/private/**'] });
+    for (const rules of [after, before]) {
+      expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+      expect(decide(rules, DID, 'read', 'crm', 'Reports/Private/pay.txt').allow).toBe(false);
+    }
+  });
+
+  it('keeps what it was given, whatever happens to the list later', () => {
+    const given = ['reports/private/**'];
+    const rules = base.allow('*', { resource: 'reports/**', except: given });
+    given[0] = 'reports/other/**';
+    expect(decide(rules, DID, 'read', 'crm', 'reports/private/pay.txt').allow).toBe(false);
+  });
+
+  const many = Array.from({ length: 65 }, (_, i) => `reports/p${i}`);
+  it.each([
+    ['reports/**', []],
+    ['reports/**', ['']],
+    ['reports/**', ['reports/a?b']],
+    ['reports/**', 'reports/private/**'],
+    ['reports/**', [7]],
+    ['reports/**', many],
+    ['reports/**', ['reports/**']],
+    ['reports/**', ['reports']],
+    ['reports/q3/**', ['reports/**']],
+    ['reports/**', ['mail/**']],
+  ])('refuses %j except %j', (resource, except) => {
+    const error = thrown(() => base.allow('read', { resource, except: except as unknown as string[] }));
+    expect(error).toBeInstanceOf(PolicyError);
+    expect(error.message).toContain('<rules>: /rules/0/allow/0/except');
+  });
+});

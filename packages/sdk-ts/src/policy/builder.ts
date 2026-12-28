@@ -56,9 +56,11 @@ export interface RulesOptions {
 export interface RuleOptions {
   /** What the action may act on: a pattern such as `reports/**` (any depth) or `reports/*` (one level). */
   resource: string;
-  // `except?: string[]`, for what the rule leaves out, goes here once the loader
-  // reads it. `allow` passes it on as it is, so until then it is refused as in
-  // a file.
+  /**
+   * What the rule leaves out of `resource`: 1 to 64 patterns, such as
+   * `['reports/private/**']`. No other rule opens them.
+   */
+  except?: readonly string[];
   /** The target, when it is not the one the rules were given. */
   target?: string;
   /** Whose calls the rule is for. Default `'*'`: every caller the policy trusts. */

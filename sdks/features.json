@@ -782,7 +782,7 @@
         "Rules.Err", "Rules.Guard", "Rules.MarshalJSON", "Rules.ToPolicy", "Rules.from_json",
         "Rules.issuers", "Rules.section", "Rules.target", "Rules.to_json", "Rules.trusted_root",
         "Rules.trusted_roots", "Rules::allow_with", "Rules::new", "WithID", "WithIssuers",
-        "WithSection", "WithTarget", "WithTier", "WithTrustedRoot"
+        "WithExcept", "WithSection", "WithTarget", "WithTier", "WithTrustedRoot"
       ]
     },
     {
