@@ -109,7 +109,7 @@ export const PATH: Part[] = [
       },
       {
         title: 'Sign for the quantum age',
-        line: 'Sign with two or three proofs at once, change one byte, strip a proof, and watch the check say no.',
+        line: 'Sign one payment three ways, change one byte, strip a proof, and watch the check say no.',
         href: '/demos/post-quantum/',
       },
     ],

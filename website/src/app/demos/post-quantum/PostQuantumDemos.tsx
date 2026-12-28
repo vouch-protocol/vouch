@@ -223,6 +223,25 @@ export default function PostQuantumDemos() {
   });
   const widest = Math.max(1, ...bars.map((b) => b.bytes));
 
+  const checked =
+    core && keys && all && mode !== 'none'
+      ? all.map((kind) => {
+          const credential = signed[kind]!.credential;
+          return {
+            title: TITLES[kind],
+            result: check(core, keys, kind, mode === 'tamper' ? changed(credential) : credential),
+          };
+        })
+      : [];
+
+  // The Ed25519 proof left on its own, as an ordinary one-proof credential.
+  let downgrade: { edOnly: Check; both: Check } | null = null;
+  if (core && keys && all && stripped) {
+    const two = signed.ml!.credential;
+    const one = { ...two, proof: proofsOf(two)[0] };
+    downgrade = { edOnly: check(core, keys, 'ed', one), both: check(core, keys, 'ml', one) };
+  }
+
   return (
     <>
       <Step id="classic" num="I" title="Sign the usual way">
@@ -339,39 +358,33 @@ export default function PostQuantumDemos() {
         {core && keys && all && mode !== 'none' && (
           <>
             {mode === 'tamper' && <p className={styles.said}>invoice-42 is now invoice-43. The proofs are untouched.</p>}
-            <Verdicts
-              rows={all.map((kind) => {
-                const credential = signed[kind]!.credential;
-                return {
-                  title: TITLES[kind],
-                  result: check(core, keys, kind, mode === 'tamper' ? changed(credential) : credential),
-                };
-              })}
-            />
-            <p className={styles.proved}>
-              {mode === 'tamper'
-                ? 'You just proved that changing one byte breaks every one of these signatures.'
-                : 'You just proved that all three credentials are exactly what the agent signed.'}
-            </p>
+            <Verdicts rows={checked} />
+            {checked.every((row) => row.result.valid === (mode === 'check')) && (
+              <p className={styles.proved}>
+                {mode === 'tamper'
+                  ? 'You just proved that changing one byte breaks every one of these signatures.'
+                  : 'You just proved that all three credentials are exactly what the agent signed.'}
+              </p>
+            )}
           </>
         )}
-        {core && keys && all && stripped && (
+        {downgrade && (
           <>
             <p className={styles.said}>
-              Someone deletes the ML-DSA proof from the two-proof credential and leaves the Ed25519 one. That Ed25519
-              signature is still real. The verifier that requires both checks it:
+              Someone deletes the ML-DSA proof from the two-proof credential and sends on the Ed25519 one alone. That
+              Ed25519 signature is still real, so what happens depends on what the verifier asks for:
             </p>
             <Verdicts
               rows={[
-                {
-                  title: 'ML-DSA proof removed, both required',
-                  result: check(core, keys, 'ml', { ...signed.ml!.credential, proof: [signed.ml!.credential.proof[0]] }),
-                },
+                { title: 'A verifier that asks for Ed25519 only', result: downgrade.edOnly },
+                { title: 'A verifier that requires both', result: downgrade.both },
               ]}
             />
-            <p className={styles.proved}>
-              You just proved that nobody can quietly downgrade this credential for a verifier that requires both.
-            </p>
+            {downgrade.edOnly.valid && !downgrade.both.valid && (
+              <p className={styles.proved}>
+                You just proved that nobody can quietly downgrade this credential for a verifier that requires both.
+              </p>
+            )}
           </>
         )}
       </Step>
