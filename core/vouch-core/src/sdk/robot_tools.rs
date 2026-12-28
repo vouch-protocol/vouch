@@ -169,9 +169,29 @@ pub struct RobotToolsOptions {
     pub repeat_window_seconds: Option<f64>,
     /// The clock (default: the system clock).
     pub clock: Option<Arc<dyn Fn() -> SystemTime + Send + Sync>>,
-    /// The local time's offset from UTC in minutes, for shift windows.
+    /// The local time's offset from UTC in minutes, for shift windows. A
+    /// work area whose limits have shift windows needs it: the guard is not
+    /// made without it.
     pub utc_offset_minutes: Option<i64>,
+    /// Gets each line of the audit trail as it is written, before the tool
+    /// runs (to keep the trail in a file or send it away). When it fails,
+    /// the call is refused and the robot does not move.
+    #[allow(clippy::type_complexity)]
+    pub on_record: Option<Arc<dyn Fn(&str) -> std::result::Result<(), BoxError> + Send + Sync>>,
 }
+
+/// Whether a work area grant's limits have shift windows (times of day the
+/// robot may work), which need the local time's offset from UTC.
+fn has_shift_windows(area_grant: &Value) -> bool {
+    match &area_grant["credentialSubject"]["physicalScope"]["shiftWindows"] {
+        Value::Null => false,
+        Value::Array(w) => !w.is_empty(),
+        _ => true,
+    }
+}
+
+const GIVE_OFFSET: &str = "the work area's limits have shift windows, so give \
+                           utc_offset_minutes (the local time's offset from UTC in minutes)";
 
 /// The last call that ran, for the "already done" check.
 #[derive(Clone)]
@@ -210,6 +230,7 @@ pub struct RobotTools {
     grant: Value,
     trust: Value,
     tools: BTreeMap<String, (Value, ToolFn)>,
+    declarations: Vec<Value>,
     resource: Value,
     status_urls: Vec<String>,
     options: RobotToolsOptions,
@@ -245,6 +266,9 @@ impl RobotTools {
         trust: Value,
         options: RobotToolsOptions,
     ) -> Result<Self> {
+        if options.utc_offset_minutes.is_none() && has_shift_windows(&grant["areaGrant"]) {
+            return Err(crate::rule_request::refused(GIVE_OFFSET));
+        }
         let seed = Zeroizing::new(robot.seed()?);
         let seed_b64 = Zeroizing::new(STANDARD.encode(*seed));
         let mut request = json!({
@@ -288,9 +312,14 @@ impl RobotTools {
             .flatten()
             .filter_map(|u| u.as_str().map(String::from))
             .collect();
+        let declarations = started["declarations"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         Ok(RobotTools {
             robot_did: robot.did().to_string(),
             seed_b64,
+            declarations,
             resource: started["resource"].clone(),
             grant,
             trust,
@@ -308,6 +337,13 @@ impl RobotTools {
     /// The robot's DID.
     pub fn robot_did(&self) -> &str {
         &self.robot_did
+    }
+
+    /// The Gemini function declarations for the tools, to give the model
+    /// (`{"functionDeclarations": ...}` in a tool): the same JSON the
+    /// Python and TypeScript guards give.
+    pub fn declarations(&self) -> Vec<Value> {
+        self.declarations.clone()
     }
 
     fn now_ms(&self) -> i64 {
@@ -385,15 +421,25 @@ impl RobotTools {
             .collect()
     }
 
+    /// A request for a rule that needs no seed.
     fn base(&self, function: &str) -> Value {
         json!({
             "fn": function,
-            "robot": {"did": self.robot_did, "seed": &*self.seed_b64},
+            "robot": {"did": self.robot_did},
             "grant": self.grant,
             "trust": self.trust,
             "nowMs": self.now_ms(),
+            // Shift windows refuse a guard with no offset (RobotTools::new).
             "utcOffsetMinutes": self.options.utc_offset_minutes.unwrap_or(0),
         })
+    }
+
+    /// A request for a rule that signs, so it carries the robot's seed
+    /// (`check`, `readPeer` and `signedRecord`).
+    fn signing(&self, function: &str) -> Value {
+        let mut req = self.base(function);
+        req["robot"]["seed"] = (*self.seed_b64).clone().into();
+        req
     }
 
     /// Run the standing checks on a call (again, after a wait, with what the
@@ -405,7 +451,7 @@ impl RobotTools {
         cid: Option<&str>,
         earlier: Option<&Value>,
     ) -> Result<Value> {
-        let mut req = self.base("check");
+        let mut req = self.signing("check");
         req["name"] = name.into();
         req["tool"] = self.tools.get(name).map_or(Value::Null, |t| t.0.clone());
         req["arguments"] = args.clone();
@@ -503,8 +549,20 @@ impl RobotTools {
             }
         }
         let answer = rules(req)?;
-        st.trail_text
-            .push_str(answer["line"].as_str().unwrap_or_default());
+        self.keep_line(st, &answer)
+    }
+
+    /// Hand one trail line to `on_record`, then keep it. A line the sink
+    /// does not take is not kept, and the error says so.
+    fn keep_line(&self, st: &mut State, answer: &Value) -> Result<()> {
+        let line = answer["line"].as_str().unwrap_or_default();
+        if let Some(sink) = &self.options.on_record {
+            match guarded(|| sink(line)) {
+                Some(Ok(())) => {}
+                _ => return Err(crate::rule_request::refused("the record was not taken")),
+            }
+        }
+        st.trail_text.push_str(line);
         st.trail_text.push('\n');
         st.trail_state = answer["state"].clone();
         st.entries.push(answer["entry"].clone());
@@ -573,9 +631,10 @@ impl RobotTools {
                 Err(decision) => return self.refuse(&decision),
             }
         }
-        let checked = if waited || !approvers.is_empty() {
-            // Time passed: check again, at this moment, before the robot moves.
-            match self.check(name, raw, Some(&cid), Some(&checked)) {
+        let checked = if waited || spec["robotTool"]["needsApproval"] == true {
+            // Time passed: check again, at this moment, before the robot
+            // moves, on the arguments the first check read.
+            match self.check(name, &args, Some(&cid), Some(&checked)) {
                 Ok(again) if again["ok"] == true => checked,
                 Ok(again) => return self.refuse(&again["decision"]),
                 Err(_) => {
@@ -794,6 +853,7 @@ impl RobotTools {
         req["used"] = st.used_actions.contains(&request.action_id).into();
         req["approvers"] = self.options.approvers.clone().unwrap_or(Value::Null);
         req["threshold"] = self.options.threshold.unwrap_or(1).into();
+        req["expires"] = request.expires.clone().into();
         match rules(req) {
             Ok(a) if a["ok"] == true => {
                 st.used_actions.insert(request.action_id);
@@ -815,7 +875,7 @@ impl RobotTools {
     /// Every message, accepted or not, goes into the audit trail.
     pub fn read_peer_message(&self, message: &Value) -> Result<Option<String>> {
         let peers = self.options.peers.clone().unwrap_or(Value::Null);
-        let mut req = self.base("readPeer");
+        let mut req = self.signing("readPeer");
         req["peers"] = peers;
         req["message"] = message.clone();
         let answer = rules(req)?;
@@ -844,11 +904,11 @@ impl RobotTools {
                      "textSha256": answer["textSha256"]},
         });
         if let Ok(rec) = rules(req) {
-            st.trail_text
-                .push_str(rec["line"].as_str().unwrap_or_default());
-            st.trail_text.push('\n');
-            st.trail_state = rec["state"].clone();
-            st.entries.push(rec["entry"].clone());
+            // A message is only read: one whose record is not taken is
+            // still refused below.
+            if self.keep_line(&mut st, &rec).is_err() {
+                accepted = false;
+            }
         }
         Ok(accepted.then(|| answer["text"].as_str().unwrap_or_default().to_string()))
     }
@@ -867,7 +927,7 @@ impl RobotTools {
     /// `VouchAuditTrailExport`).
     pub fn signed_record(&self) -> Result<Value> {
         let text = self.trail_text();
-        let mut req = self.base("signedRecord");
+        let mut req = self.signing("signedRecord");
         req["text"] = text.into();
         Ok(rules(req)?["export"].clone())
     }
@@ -999,6 +1059,10 @@ pub fn check_motor_command(
     command: &MotorCommand,
     status_lists: Option<&dyn Fn(&str) -> std::result::Result<Value, BoxError>>,
 ) -> Result<MotorCheck> {
+    let area = &order["credentialSubject"]["intent"]["areaGrant"];
+    if command.utc_offset_minutes.is_none() && has_shift_windows(area) {
+        return Err(crate::rule_request::refused(GIVE_OFFSET));
+    }
     let at = command.now.unwrap_or_else(SystemTime::now);
     let ms = at
         .duration_since(UNIX_EPOCH)

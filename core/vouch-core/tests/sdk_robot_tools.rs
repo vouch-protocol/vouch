@@ -804,3 +804,202 @@ fn a_trusted_key_whose_base64url_text_starts_with_z_is_read() {
     );
     assert_eq!(r, json!({"output": "move_arm ran"}));
 }
+
+#[test]
+fn a_record_sink_that_fails_refuses_the_call() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    for fails in [false, true] {
+        let ran: Ran = Arc::default();
+        let mut options = RobotToolsOptions::default();
+        options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+        let person = party(&v, "person");
+        options.approvers = Some(json!({person.did: person.key}));
+        options.approve = Some(Arc::new(|_| Ok(None)));
+        let lines = seen.clone();
+        options.on_record = Some(Arc::new(move |line: &str| {
+            if fails {
+                return Err("the disk is full".into());
+            }
+            lines.lock().unwrap().push(line.to_string());
+            Ok(())
+        }));
+        let guard = RobotTools::new(
+            tools(&v, &ran),
+            &robot.identity,
+            v["grants"]["main"].clone(),
+            operator_trust(),
+            options,
+        )
+        .unwrap();
+        let r = guard.call(
+            "move_arm",
+            &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}),
+            None,
+        );
+        if fails {
+            assert!(
+                r["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("its record could not be written"),
+                "{r}"
+            );
+            assert!(ran.lock().unwrap().is_empty());
+            assert!(guard.entries().is_empty());
+        } else {
+            assert_eq!(r, json!({"output": "move_arm ran"}));
+            let lines = seen.lock().unwrap();
+            assert_eq!(lines.len(), 1);
+            assert_eq!(format!("{}\n", lines[0]), guard.trail_text());
+        }
+    }
+}
+
+#[test]
+fn an_approval_that_comes_after_its_wait_is_refused() {
+    let v = vector();
+    let ran: Ran = Arc::default();
+    let robot = party(&v, "robot");
+    let person = party(&v, "person");
+    let start = SystemTime::now();
+    let clock = Arc::new(Mutex::new(start));
+    let mut options = RobotToolsOptions::default();
+    options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+    options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+    options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+    options.approval_timeout_seconds = Some(5.0);
+    let read = clock.clone();
+    options.clock = Some(Arc::new(move || *read.lock().unwrap()));
+    let late = clock.clone();
+    options.approve = Some(Arc::new(move |r: &RobotApprovalRequest| {
+        let made = json!([approval(&person, &r.action_id, &r.robot_did, "approve")]);
+        // The robot's clock says the wait is over when the answer comes.
+        *late.lock().unwrap() = start + std::time::Duration::from_secs(20);
+        Ok(Some(made))
+    }));
+    let guard = RobotTools::new(
+        tools(&v, &ran),
+        &robot.identity,
+        v["grants"]["main"].clone(),
+        operator_trust(),
+        options,
+    )
+    .unwrap();
+    let r = guard.call("grip", &json!({"force_n": 10}), None);
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("no person approved it in time"),
+        "{r}"
+    );
+    assert!(ran.lock().unwrap().is_empty());
+}
+
+#[test]
+fn shift_windows_need_the_local_offset_from_utc() {
+    let v = vector();
+    let operator = party(&v, "operator");
+    let robot = party(&v, "robot");
+    let grant = issue_robot_grant(
+        &operator.identity,
+        &RobotGrantOptions {
+            robot: robot.did.clone(),
+            tools: vec!["move_arm".into(), "run_instruction".into()],
+            area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+            limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5,
+                                "shiftWindows": [{"start": "00:00", "end": "23:59"}]})),
+            valid_seconds: 3600,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let ran: Ran = Arc::default();
+    let make = |offset: Option<i64>| {
+        let mut options = RobotToolsOptions::default();
+        options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+        let person = party(&v, "person");
+        options.approvers = Some(json!({person.did: person.key}));
+        options.approve = Some(Arc::new(|_| Ok(None)));
+        options.utc_offset_minutes = offset;
+        RobotTools::new(
+            tools(&v, &ran),
+            &robot.identity,
+            grant.clone(),
+            operator_trust(),
+            options,
+        )
+    };
+    let err = make(None).unwrap_err().to_string();
+    assert!(err.contains("give utc_offset_minutes"), "{err}");
+    let guard = make(Some(0)).unwrap();
+    let r = guard.call(
+        "run_instruction",
+        &json!({"instruction": "pick up the cup"}),
+        None,
+    );
+    assert_eq!(r, json!({"output": "run_instruction ran"}));
+    // The controller needs the offset too.
+    let signed = {
+        let seen: Arc<Mutex<Option<Value>>> = Arc::default();
+        let keep = seen.clone();
+        let mut list = tools(&v, &ran);
+        list[5] = RobotTool::new(v["tools"][5].clone(), move |call| {
+            *keep.lock().unwrap() = call.order.clone();
+            Ok(json!("handed over"))
+        });
+        let mut options = RobotToolsOptions::default();
+        options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        let person = party(&v, "person");
+        options.approvers = Some(json!({person.did: person.key}));
+        options.approve = Some(Arc::new(|_| Ok(None)));
+        options.utc_offset_minutes = Some(0);
+        let g = RobotTools::new(
+            list,
+            &robot.identity,
+            grant.clone(),
+            operator_trust(),
+            options,
+        )
+        .unwrap();
+        g.call("run_instruction", &json!({"instruction": "go"}), None);
+        let order = seen.lock().unwrap().clone();
+        order.unwrap()
+    };
+    let mut command = MotorCommand {
+        point: vec![0.5, 0.5, 0.5],
+        force_n: Some(5.0),
+        speed_mps: Some(0.2),
+        near_humans: Some(false),
+        ..Default::default()
+    };
+    let err = check_motor_command(&signed, &robot.did, &operator_trust(), &command, None)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("give utc_offset_minutes"), "{err}");
+    command.utc_offset_minutes = Some(0);
+    let ok = check_motor_command(&signed, &robot.did, &operator_trust(), &command, None).unwrap();
+    assert!(ok.ok, "{:?}", ok.reasons);
+}
+
+#[test]
+fn the_guard_gives_the_function_declarations_python_gives() {
+    let v = vector();
+    let ran: Ran = Arc::default();
+    let guard = guard_with(
+        approve_by(party(&v, "person")),
+        v["grants"]["main"].clone(),
+        operator_trust(),
+        None,
+        &ran,
+    );
+    let want: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/gemini-robotics/declarations.json"
+    ))
+    .unwrap();
+    assert_eq!(Value::Array(guard.declarations()), want);
+}
