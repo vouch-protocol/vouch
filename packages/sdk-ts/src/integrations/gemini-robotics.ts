@@ -534,7 +534,7 @@ export interface CheckMotorCommandOptions {
  * ```
  */
 export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandOptions): Promise<MotorCheck> {
-  checkStopOptions(opts.stops, opts.stopAuthorities);
+  checkStopOptions(opts.stops, opts.stopAuthorities, opts.fleet);
   const moment = opts.now ?? new Date();
   const no = (reasons: string[], instruction = ''): MotorCheck => ({ ok: false, reasons, instruction });
   const targets = new Set([opts.robot, ...(opts.fleet ?? [])]);
@@ -589,7 +589,12 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
 // Stops and revocation, for the guard and for the robot's controller
 // ---------------------------------------------------------------------------
 
-function checkStopOptions(stops: unknown, authorities: unknown): void {
+function checkStopOptions(stops: unknown, authorities: unknown, fleet?: unknown): void {
+  // A name on its own would be read letter by letter, and its stops missed.
+  const names = fleet instanceof Set ? [...fleet] : fleet;
+  if (names !== undefined && names !== null && !(Array.isArray(names) && names.every((n) => typeof n === 'string' && n))) {
+    throw new Error('fleet must be a list of names, for example ["fleet:cell-1"]');
+  }
   const hasAuthorities = isObj(authorities) && Object.keys(authorities).length > 0;
   if ((stops === undefined) === hasAuthorities) {
     throw new Error(
@@ -598,7 +603,18 @@ function checkStopOptions(stops: unknown, authorities: unknown): void {
   }
 }
 
-/** True when a trusted emergency stop names one of `targets`, or when the stops cannot be read. */
+/** Whether `entry` has the parts every signed stop has. Whether the signature holds is a separate question. */
+function readableStop(entry: unknown): boolean {
+  if (!isObj(entry) || !entry.issuer || !entry.proof) return false;
+  const subject = entry.credentialSubject;
+  return isObj(subject) && typeof subject.id === 'string' && typeof subject.command === 'string';
+}
+
+/**
+ * True when a trusted emergency stop names one of `targets`, or when the stops
+ * cannot be read (not a list, or an entry that is not a whole stop). A target
+ * matches only as exactly the same text.
+ */
 async function stopInForce(
   stops: (() => Obj[] | Promise<Obj[]>) | undefined,
   authorities: Record<string, unknown>,
@@ -614,6 +630,7 @@ async function stopInForce(
   }
   if (!Array.isArray(seen)) return true;
   for (const credential of seen) {
+    if (!readableStop(credential)) return true;
     let answer: { ok: boolean; subject?: Obj };
     try {
       answer = verifyKillswitchCredential(credential as Obj, authorities as never, {
@@ -722,6 +739,7 @@ interface Tool {
 
 interface Run {
   key: string;
+  callId: string;
   done: Promise<void>;
   finish: () => void;
   isDone: boolean;
@@ -854,7 +872,7 @@ export class RobotTools {
     const timeout = opts.approvalTimeoutSeconds ?? 60;
     if (!finite(timeout) || timeout <= 0) throw new Error('approvalTimeoutSeconds must be a positive number of seconds');
     if (opts.trail === undefined || opts.trail === null) throw new Error('trail must name the audit trail file');
-    checkStopOptions(opts.stops, opts.stopAuthorities);
+    checkStopOptions(opts.stops, opts.stopAuthorities, opts.fleet);
     const peerStore = opts.peerReplayStore ?? new MemoryReplayStore();
     if (!peerStore || typeof (peerStore as ReplayStore).checkAndMark !== 'function') {
       throw new Error('peerReplayStore must be a replay store with checkAndMark, for example MemoryReplayStore');
@@ -1378,7 +1396,8 @@ export class RobotTools {
       { tool: tool.name, decision: 'already_done', reasons: [], words: '', approvers: [], callId: cid },
       checked.args,
     );
-    return { output: earlier.result };
+    const note = `already done at ${isoSeconds(new Date(earlier.finished * 1000))} for call ${earlier.callId}; not run again`;
+    return { output: { repeat: note, firstResult: earlier.result } };
   }
 
   // -- the last check before the robot moves ---------------------------------
@@ -1407,7 +1426,7 @@ export class RobotTools {
     const done = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const run: Run = { key, done, finish: () => {}, isDone: false, ok: false, finished: 0 };
+    const run: Run = { key, callId: cid, done, finish: () => {}, isDone: false, ok: false, finished: 0 };
     run.finish = () => {
       run.isDone = true;
       finish();

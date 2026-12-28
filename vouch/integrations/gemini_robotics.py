@@ -563,12 +563,29 @@ def coerce_argument(name: str, kind: Optional[str], value: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def _check_stop_options(stops: Any, stop_authorities: Any) -> None:
+def _check_stop_options(stops: Any, stop_authorities: Any, fleet: Any = None) -> None:
+    # A name on its own would be read letter by letter, and its stops missed.
+    if fleet is not None and not (
+        isinstance(fleet, (list, tuple, set, frozenset))
+        and all(isinstance(n, str) and n for n in fleet)
+    ):
+        raise ValueError('fleet= must be a list of names, for example ["fleet:cell-1"]')
     if (stops is None) != (not stop_authorities):
         raise ValueError(
             "give stops= (returns the emergency stops seen so far) together with "
             "stop_authorities= (the DIDs and keys allowed to stop this robot)"
         )
+
+
+def _readable_stop(entry: Any) -> bool:
+    """Whether ``entry`` has the parts every signed stop has. Whether the
+    signature holds is a separate question."""
+    if not isinstance(entry, dict) or not entry.get("issuer") or not entry.get("proof"):
+        return False
+    subject = entry.get("credentialSubject")
+    return isinstance(subject, dict) and all(
+        isinstance(subject.get(k), str) for k in ("id", "command")
+    )
 
 
 def _stop_in_force(
@@ -579,7 +596,9 @@ def _stop_in_force(
 ) -> bool:
     """True when a trusted emergency stop names one of ``targets``, or when
     the stops cannot be read. ``stops`` returns a list of stops: anything else
-    (one stop on its own, for example) cannot be read, so it counts as a stop."""
+    (one stop on its own, or a list entry that is not a whole stop, for
+    example) cannot be read, so it counts as a stop. A target matches only as
+    exactly the same text."""
     from vouch.profiles.robotics.blackbox import EMERGENCY_STOP, verify_killswitch_credential
 
     if stops is None:
@@ -592,6 +611,8 @@ def _stop_in_force(
     except Exception:  # noqa: BLE001 - stops that cannot be read count as a stop
         return True
     for credential in seen:
+        if not _readable_stop(credential):
+            return True
         try:
             ok, subject = verify_killswitch_credential(
                 credential, dict(authorities), trusted_authorities=set(authorities), now=now
@@ -722,7 +743,7 @@ def check_motor_command(
     from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
     from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
-    _check_stop_options(stops, stop_authorities)
+    _check_stop_options(stops, stop_authorities, fleet)
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if _stop_in_force(stops, stop_authorities or {}, {robot} | set(fleet or ()), moment):
         return MotorCheck(False, ["stopped"])
@@ -834,6 +855,7 @@ class _Run:
 
     key: str
     done: threading.Event
+    call_id: str = ""
     result: Any = None
     ok: bool = False
     finished: float = 0.0
@@ -923,7 +945,7 @@ class RobotTools:
         if not _finite(approval_timeout_seconds) or approval_timeout_seconds <= 0:
             raise ValueError("approval_timeout_seconds must be a positive number of seconds")
         self._timeout = float(approval_timeout_seconds)
-        _check_stop_options(stops, stop_authorities)
+        _check_stop_options(stops, stop_authorities, fleet)
         self._stops = stops
         self._stop_authorities = dict(stop_authorities or {})
         self._stop_targets = {did} | set(fleet or ())
@@ -1423,7 +1445,8 @@ class RobotTools:
     def _repeat(
         self, tool: _Tool, cid: str, checked: _Checked, earlier: _Run
     ) -> Tuple[RobotDecision, Any, bool]:
-        """Answer a call that already ran with what the first run returned."""
+        """Answer a call that already ran: say it was not run again, and give
+        what the first run returned."""
         earlier.done.wait()
         if not earlier.ok:
             decision = self._refuse(tool.name, cid, "superseded")
@@ -1431,7 +1454,12 @@ class RobotTools:
             return decision, None, False
         decision = RobotDecision(tool.name, ALREADY_DONE, call_id=cid)
         self._try_record(decision, checked.args)
-        return decision, earlier.result, True
+        at = datetime.fromtimestamp(earlier.finished, timezone.utc)
+        note = (
+            f"already done at {at.strftime('%Y-%m-%dT%H:%M:%SZ')} "
+            f"for call {earlier.call_id}; not run again"
+        )
+        return decision, {"repeat": note, "firstResult": earlier.result}, True
 
     # -- the last check before the robot moves -------------------------------
 
@@ -1459,7 +1487,7 @@ class RobotTools:
                 if not allowed:
                     raise self._no(tool, cid, "rate_limited")
                 self._used_ms = used
-            run = _Run(key, threading.Event())
+            run = _Run(key, threading.Event(), cid)
             self._last_run = run
         return run, None
 
@@ -1745,7 +1773,8 @@ def guard_robot_tools(
               ``peer_replay_store``: where messages already read are kept
               (in memory by default);
             - ``repeat_window_seconds``: seconds in which the same call, sent again,
-              is answered from the first run instead of moving twice;
+              is not run again. The answer says when it was done and for which
+              call id, with the first run's result;
             - ``trail`` (an AuditTrail or a file path) and ``clock``.
 
     Returns:

@@ -132,7 +132,7 @@ await session.send_realtime_input(text=what_the_person_said)
 
 A call still waiting, for example for a person's approval, is then refused, and an approval that arrives later does not move the robot. Camera frames alone do not replace a call, so do not call `supersede()` for those. A `tool_call_cancellation` message, when one does come, is handled by `respond` for the calls it names. A call already running on the hardware is not stopped by `supersede()`: use the robot's own stop for that.
 
-After a replaced call, the model may ask for the same thing again with a new id. With `repeat_window_seconds=`, the same tool with the same arguments (and, for image points, the same place in the room), sent again right after it ran, gets the first run's answer without moving the robot twice. If the first run is still going, the second waits for it. The record shows it as `already_done`.
+After a replaced call, the model may ask for the same thing again with a new id. With `repeat_window_seconds=`, the same tool with the same arguments (and, for image points, the same place in the room), sent again right after it ran, does not move the robot twice. The answer says so, so the model knows the robot did not act again: `{"output": {"repeat": "already done at <time> for call <id>; not run again", "firstResult": ...}}`. If the first run is still going, the second waits for it. The record shows it as `already_done`.
 
 ```python
 robot_tools = guard_robot_tools(tools, ..., repeat_window_seconds=30)

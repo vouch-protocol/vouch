@@ -1,5 +1,5 @@
 {
- "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds.",
+ "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the time of the first run is written as <time>.",
  "version": "2.0",
  "parties": {
   "operator": {
@@ -2873,7 +2873,8 @@
        "y": 0.3,
        "z": 0.1,
        "speed_mps": 0.2
-      }
+      },
+      "id": "call-1"
      },
      "expect": {
       "decision": "allowed",
@@ -2892,13 +2893,17 @@
        "y": 0.3,
        "z": 0.1,
        "speed_mps": 0.2
-      }
+      },
+      "id": "call-2"
      },
      "expect": {
       "decision": "already_done",
       "reasons": [],
       "response": {
-       "output": "move_arm ran"
+       "output": {
+        "repeat": "already done at <time> for call call-1; not run again",
+        "firstResult": "move_arm ran"
+       }
       },
       "hardwareCalled": false
      }
@@ -2911,7 +2916,8 @@
        "y": 0.3,
        "z": 0.1,
        "speed_mps": 0.2
-      }
+      },
+      "id": "call-3"
      },
      "expect": {
       "decision": "allowed",
@@ -2930,7 +2936,8 @@
        "y": 0.3,
        "z": 0.1,
        "speed_mps": 0.2
-      }
+      },
+      "id": "call-4"
      },
      "expect": {
       "decision": "allowed",

@@ -20,6 +20,7 @@ import copy
 import inspect
 import json
 import logging
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -275,8 +276,10 @@ def make_heartbeats(parties: Dict[str, Party]) -> Dict[str, Any]:
     }
 
 
-def step(name: str, args: Any, approval: str = "") -> Dict[str, Any]:
+def step(name: str, args: Any, approval: str = "", call_id: str = "") -> Dict[str, Any]:
     s: Dict[str, Any] = {"call": {"name": name, "args": args}}
+    if call_id:
+        s["call"]["id"] = call_id
     if approval:
         s["approval"] = approval
     return s
@@ -526,10 +529,10 @@ CASES: List[Dict[str, Any]] = [
         "name": "the same call sent again is answered without moving again",
         "repeatWindow": 60,
         "steps": [
-            step("move_arm", MOVE),
-            step("move_arm", MOVE),
-            step("move_arm", {**MOVE, "x": 0.6}),
-            step("move_arm", MOVE),
+            step("move_arm", MOVE, call_id="call-1"),
+            step("move_arm", MOVE, call_id="call-2"),
+            step("move_arm", {**MOVE, "x": 0.6}, call_id="call-3"),
+            step("move_arm", MOVE, call_id="call-4"),
         ],
     },
     {
@@ -644,8 +647,14 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
     for s in case["steps"]:
         mode["now"] = s.get("approval", "")
         before = len(ran)
-        response = rt.call(s["call"]["name"], copy.deepcopy(s["call"]["args"]))
+        response = rt.call(
+            s["call"]["name"], copy.deepcopy(s["call"]["args"]), call_id=s["call"].get("id")
+        )
         entry = rt.trail.entries[-1]
+        if entry.decision == "already_done":
+            # The time of the first run is the only part that changes from run to run.
+            note = response["output"]["repeat"]
+            response["output"]["repeat"] = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", note)
         out.append(
             {
                 "decision": entry.decision,
@@ -676,7 +685,8 @@ def build() -> Dict[str, Any]:
             "there is none); 'statusList' names the list the status fetch returns (left out: "
             "no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a "
             "point whose first number is NaN; left out: no resolver); 'repeatWindow' is the "
-            "repeat window in seconds."
+            "repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the "
+            "time of the first run is written as <time>."
         ),
         "version": "2.0",
         "parties": {k: p.saved() for k, p in parties.items()},

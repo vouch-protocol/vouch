@@ -10,6 +10,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import logging
+import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -303,7 +305,12 @@ def test_the_same_call_sent_again_does_not_move_twice(world):
     hw = Hardware()
     rt = guard(world, hw, repeat_window_seconds=30)
     assert rt.call("move_arm", MOVE, call_id="a") == {"output": "moved to 0.2"}
-    assert rt.call("move_arm", dict(MOVE), call_id="b") == {"output": "moved to 0.2"}
+    again = rt.call("move_arm", dict(MOVE), call_id="b")["output"]
+    assert again["firstResult"] == "moved to 0.2"
+    assert re.fullmatch(
+        r"already done at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ for call a; not run again",
+        again["repeat"],
+    )
     assert hw.calls == [("move_arm", 0.2, 0.3, 0.1)]
     assert last(rt).decision == "already_done"
 
@@ -322,7 +329,9 @@ def test_a_call_sent_again_while_the_first_still_runs_waits_for_it(world):
     hw.hold.set()
     first.join(5)
     second.join(5)
-    assert out["a"] == out["b"] == {"output": "moved to 0.2"}
+    assert out["a"] == {"output": "moved to 0.2"}
+    assert out["b"]["output"]["firstResult"] == "moved to 0.2"
+    assert out["b"]["output"]["repeat"].endswith("; not run again")
     assert len(hw.calls) == 1
 
 
@@ -609,7 +618,7 @@ def test_a_stop_from_someone_not_trusted_is_ignored_and_unreadable_stops_refuse(
     fake = build_killswitch_credential(
         world["stranger"].signer, target=world["robot"].did, reason="prank"
     )
-    rt = guard(world, hw, stops=lambda: [fake, {"junk": 1}], stop_authorities=world["trust"])
+    rt = guard(world, hw, stops=lambda: [fake], stop_authorities=world["trust"])
     assert "output" in rt.call("move_arm", MOVE)
 
     def broken():
@@ -1177,3 +1186,34 @@ def test_a_replay_store_that_cannot_answer_drops_the_message(world):
     assert rt.read_peer_message(message) is None
     with pytest.raises(ValueError, match="peer_replay_store"):
         guard(world, Hardware(), peer_replay_store=object())
+
+
+def test_a_stop_list_entry_that_cannot_be_read_counts_as_a_stop(world):
+    signer, robot = world["operator"].signer, world["robot"].did
+    stop = build_killswitch_credential(signer, target=robot, reason="person in cell")
+    cut = {k: v for k, v in stop.items() if k != "proof"}
+    for entry in (None, "stop", json.dumps(stop), [stop], {}, {"junk": 1}, cut):
+        hw = Hardware()
+        rt = guard(world, hw, stops=lambda e=entry: [e], stop_authorities=world["trust"])
+        rt.call("move_arm", MOVE)
+        assert refused_for(rt, "stopped") and hw.calls == [], entry
+
+
+def test_a_stop_target_matches_only_as_exactly_the_same_text(world):
+    signer, robot = world["operator"].signer, world["robot"].did
+    near = [robot.upper(), robot + " ", " " + robot, robot + "#key-1", robot[:-1]]
+    others = [build_killswitch_credential(signer, target=t, reason="x") for t in near]
+    hw = Hardware()
+    rt = guard(world, hw, stops=lambda: others, stop_authorities=world["trust"])
+    assert "output" in rt.call("move_arm", MOVE)
+
+
+def test_a_fleet_given_as_one_name_is_refused(world):
+    with pytest.raises(ValueError, match="fleet"):
+        guard(
+            world,
+            Hardware(),
+            stops=lambda: [],
+            stop_authorities=world["trust"],
+            fleet="fleet:cell-1",
+        )

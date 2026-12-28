@@ -142,9 +142,13 @@ async function play(c: any) {
   for (const s of c.steps) {
     mode = s.approval ?? '';
     const before = ran.length;
-    const response = await rt.call(s.call.name, structuredClone(s.call.args));
+    const response: any = await rt.call(s.call.name, structuredClone(s.call.args), s.call.id);
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
     const entry = JSON.parse(lines[lines.length - 1]);
+    if (entry.decision === 'already_done') {
+      // The time of the first run is the only part that changes from run to run.
+      response.output.repeat = response.output.repeat.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/, '<time>');
+    }
     out.push({
       decision: entry.decision,
       reasons: entry.metadata.reasons,
@@ -499,9 +503,16 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     const ran: string[] = [];
     const rt = await guard(w, ran, { repeatWindowSeconds: 30 });
     expect(await rt.call('move_arm', MOVE)).toEqual({ output: 'moved to 0.2' });
-    expect(await rt.call('move_arm', { ...MOVE })).toEqual({ output: 'moved to 0.2' });
+    const again = await rt.call('move_arm', { ...MOVE });
+    expect(again).toEqual({
+      output: {
+        repeat: expect.stringMatching(/^already done at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ for call [0-9a-f]+; not run again$/),
+        firstResult: 'moved to 0.2',
+      },
+    });
     const both = await Promise.all([rt.call('move_arm', { ...MOVE, x: 0.6 }), rt.call('move_arm', { ...MOVE, x: 0.6 })]);
-    expect(both).toEqual([{ output: 'moved to 0.6' }, { output: 'moved to 0.6' }]);
+    expect(both[0]).toEqual({ output: 'moved to 0.6' });
+    expect((both[1] as { output: { firstResult: string } }).output.firstResult).toBe('moved to 0.6');
     expect(ran).toEqual(['move 0.2', 'move 0.6']);
   });
 
@@ -572,6 +583,25 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     expect(await broken.call('move_arm', MOVE)).toEqual({ error: robotRefusalWords('move_arm', 'stopped') });
     await expect(guard(w, ran, { stops: () => [] })).rejects.toThrow(/stopAuthorities/);
     expect(ran).toEqual(['move 0.2']);
+  });
+
+  it('a stop that cannot be read refuses; a target matches only as exact text', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const sign = (target: string) => buildKillswitchCredential(w.operator.signer, { target, reason: 'x' });
+    const stop = await sign(w.robot.did);
+    const { proof: _proof, ...cut } = stop as Record<string, unknown>;
+    const unreadable: unknown[] = [stop, null, undefined, 'stop', {}, [null], ['stop'], [JSON.stringify(stop)], [[stop]], [{}], [{ junk: 1 }], [cut], new Array(1)];
+    for (const got of unreadable) {
+      const rt = await guard(w, ran, { stops: () => got as never, stopAuthorities: w.trust });
+      expect(await rt.call('move_arm', MOVE)).toEqual({ error: robotRefusalWords('move_arm', 'stopped') });
+    }
+    expect(ran).toEqual([]);
+    const did = w.robot.did;
+    const others = await Promise.all([did.toUpperCase(), `${did} `, ` ${did}`, `${did}#key-1`, did.slice(0, -1)].map(sign));
+    const rt = await guard(w, ran, { stops: () => others, stopAuthorities: w.trust });
+    expect(await rt.call('move_arm', MOVE)).toEqual({ output: 'moved to 0.2' });
+    await expect(guard(w, ran, { stops: () => [], stopAuthorities: w.trust, fleet: 'fleet:cell-1' as never })).rejects.toThrow(/fleet/);
   });
 
   it('a signed message from a known robot is read once; others are dropped', async () => {
