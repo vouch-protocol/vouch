@@ -1855,12 +1855,13 @@ def _proc_stat_fields(proc: int, name: str) -> Optional[List[bytes]]:
     the open /proc folder ``proc``; None when the process is gone."""
     try:
         fd = os.open("%s/stat" % name, os.O_RDONLY | os.O_CLOEXEC, dir_fd=proc)
+        try:
+            data = os.read(fd, 4096)
+        finally:
+            os.close(fd)
     except (FileNotFoundError, ProcessLookupError):
+        # Gone before it was opened, or between being opened and being read.
         return None
-    try:
-        data = os.read(fd, 4096)
-    finally:
-        os.close(fd)
     # The command name is in parentheses and may hold anything, so the
     # fields are counted from the last closing parenthesis.
     return data[data.rfind(b")") + 2 :].split()
