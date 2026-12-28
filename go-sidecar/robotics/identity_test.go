@@ -41,7 +41,7 @@ func newRobot(t *testing.T, did string) *signer.Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

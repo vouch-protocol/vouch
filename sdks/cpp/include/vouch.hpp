@@ -713,7 +713,9 @@ struct SignOptions {
   Amount reputation_score;        // 0 to 100.
   std::string parent_credential;  // The grant or grant chain you sign under, as JSON.
                                   // Empty: the one VOUCH_GRANT names, if any.
-  bool post_quantum = false;      // A proof for each post-quantum key held.
+  // A proof for each post-quantum key held, with the Ed25519 proof. On by
+  // default; false signs with the Ed25519 key alone.
+  bool post_quantum = true;
 };
 
 // What AgentIdentity::delegate can also say.
@@ -722,7 +724,8 @@ struct DelegateOptions {
   int64_t valid_seconds = 0;
   Amount reputation_score;
   std::string parent_credential;  // The grant you hold, to pass on part of it.
-  bool post_quantum = false;
+  // Both proofs, Ed25519 and ML-DSA, as sign makes them. false: Ed25519 alone.
+  bool post_quantum = true;
 };
 
 // How AgentIdentity::verify judges a credential when you name whom you trust.
@@ -730,7 +733,10 @@ struct AgentVerifyOptions {
   // The DIDs that may start a chain of grants. Empty: this identity and the
   // issuers it trusts.
   std::vector<std::string> trusted_root;
-  bool require_post_quantum = false;
+  // Refuse a credential, or a grant above it, without a post-quantum proof.
+  // On by default; false accepts the Ed25519 proof alone from an issuer whose
+  // ML-DSA key is not known.
+  bool require_post_quantum = true;
   std::vector<std::string> require_suites;
   std::string expected_resource;
   // What you fetched: DID to DID document, and URL to status list, as JSON text.
@@ -754,12 +760,17 @@ class AgentIdentity {
   using Json = detail::Json;
 
  public:
-  static AgentIdentity create(const std::string& domain = "", int64_t default_expiry_seconds = 300) {
-    // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+  // A new identity: an Ed25519 key, and an ML-DSA key for post-quantum
+  // signing. post_quantum_suite picks the ML-DSA level: "mldsa44-jcs-2024"
+  // (ML-DSA-44, the default) or "mldsa65-jcs-2024" (ML-DSA-65). An empty one
+  // makes an identity with the Ed25519 key alone. Its DID holds only the
+  // Ed25519 key, so a verifier pins the ML-DSA key with trust().
+  static AgentIdentity create(const std::string& domain = "", int64_t default_expiry_seconds = 300,
+                              const std::string& post_quantum_suite = "mldsa44-jcs-2024") {
     Json request = Json::object();
     request.set("fn", Json::text("create"));
     Json suites = Json::array();
-    suites.push(Json::text("mldsa44-jcs-2024"));
+    if (!post_quantum_suite.empty()) suites.push(Json::text(post_quantum_suite));
     request.set("postQuantumSuites", std::move(suites));
     const Json answer = rules(request);
     const Json& keys = answer.at("keys");
@@ -767,8 +778,10 @@ class AgentIdentity {
     AgentIdentity agent(did, keys.at("ed25519Seed").as_text(), keys.at("ed25519PublicKey").as_text(),
                 default_expiry_seconds);
     Json extra = Json::object();
-    extra.set("mldsa44SecretKey", keys.at("mldsa44SecretKey"));
-    extra.set("mldsa44PublicKey", keys.at("mldsa44PublicKey"));
+    for (const char* name : {"mldsaSecretKey", "mldsaPublicKey"}) {
+      const Json* value = keys.find(name);
+      if (value != nullptr && !value->is_null()) extra.set(name, *value);
+    }
     agent.extra_ = std::make_shared<Json>(std::move(extra));
     return agent;
   }
@@ -786,7 +799,7 @@ class AgentIdentity {
     AgentIdentity agent(keys.at("did").as_text(), keys.at("ed25519Seed").as_text(),
                 keys.at("ed25519PublicKey").as_text(), 300);
     Json extra = Json::object();
-    for (const char* name : {"mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey",
+    for (const char* name : {"mldsaSecretKey", "mldsaPublicKey", "slhdsa128SecretKey",
                              "slhdsa128PublicKey", "other"}) {
       if (const Json* value = keys.find(name)) extra.set(name, *value);
     }
@@ -801,7 +814,8 @@ class AgentIdentity {
   // An identity whose Ed25519 key is held elsewhere (a cloud key service, a
   // hardware key). public_key is a Multikey, a JWK or PEM text. Every
   // credential is checked against it before it is handed out. It signs,
-  // delegates and verifies; it cannot sign post-quantum or be saved.
+  // delegates and verifies with the Ed25519 key alone (set post_quantum =
+  // false in the options); it cannot sign post-quantum or be saved.
   static AgentIdentity from_backend(const std::string& did, const std::string& public_key,
                             SignFunction sign) {
     Json read = Json::object();
@@ -887,7 +901,7 @@ class AgentIdentity {
       Json own = Json::object();
       own.set("did", Json::text(did_));
       own.set("ed25519PublicKey", Json::text(public_b64_));
-      for (const char* name : {"mldsa44PublicKey", "slhdsa128PublicKey"}) {
+      for (const char* name : {"mldsaPublicKey", "slhdsa128PublicKey"}) {
         if (const Json* value = extra_->find(name)) own.set(name, *value);
       }
       request.set("own", own);
@@ -898,6 +912,8 @@ class AgentIdentity {
           if (entry.first == did_) continue;
           Json key = Json::object();
           key.set("ed25519", Json::text(entry.second));
+          const auto ml = trusted_mldsa_->find(entry.first);
+          if (ml != trusted_mldsa_->end()) key.set("mldsa", Json::text(ml->second.first));
           trusted.set(entry.first, key);
         }
       }
@@ -970,7 +986,7 @@ class AgentIdentity {
       // for those the one-key check shows the public key is the seed's.
       if (detail::is_key_text(public_b64)) {
         const std::string signed_check = agent.sign_plain("check", "self", "self", 300);
-        own = agent.verify(signed_check, StatusCheck::by_caller()).valid ||
+        own = agent.verify(signed_check, StatusCheck::by_caller(), false).valid ||
               (did.rfind("did:key:", 0) != 0 && verify_with(signed_check, public_b64));
       }
     } catch (const VouchError&) {
@@ -981,6 +997,12 @@ class AgentIdentity {
 
   const std::string& did() const { return did_; }
   const std::string& public_key_b64() const { return public_b64_; }
+  // The ML-DSA public key (base64), of whatever level the identity holds, or
+  // "" when it holds none. A verifier pins it with trust().
+  std::string mldsa_public_key_b64() const {
+    const Json* key = extra_->find("mldsaPublicKey");
+    return key != nullptr && key->is_text() ? key->as_text() : std::string();
+  }
 
   std::string sign(const std::string& action, const std::string& target,
                    const std::string& resource) const {
@@ -989,13 +1011,10 @@ class AgentIdentity {
 
   std::string sign(const std::string& action, const std::string& target,
                    const std::string& resource, int64_t valid_seconds) const {
-    // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-    if (backend_ || std::getenv("VOUCH_GRANT") != nullptr) {
-      SignOptions options;
-      options.valid_seconds = valid_seconds;
-      return sign(action, target, resource, options);
-    }
-    return sign_plain(action, target, resource, valid_seconds);
+    // Both proofs, Ed25519 and ML-DSA, as SignOptions says by default.
+    SignOptions options;
+    options.valid_seconds = valid_seconds;
+    return sign(action, target, resource, options);
   }
 
  private:
@@ -1025,17 +1044,34 @@ class AgentIdentity {
 
  public:
 
-  // Trust another issuer: its DID and its Ed25519 public key (base64). Only
+  // Trust another issuer: its DID, its Ed25519 public key (base64) and, for
+  // its post-quantum proof, its ML-DSA public key (base64, any level). Only
   // this agent's own DID and the issuers named here are accepted; a did:key
-  // is accepted only once it is named here with its key.
-  // Throws VouchError when the DID is empty or the key is not a 32-byte key
-  // in base64.
-  void trust(const std::string& did, const std::string& public_b64) {
+  // is accepted only once it is named here with its key. A did:key names
+  // only the Ed25519 key, so the ML-DSA key is pinned here: without it, the
+  // issuer's post-quantum credentials are refused.
+  // Throws VouchError when the DID is empty, the Ed25519 key is not a
+  // 32-byte key in base64, or the ML-DSA key is not an ML-DSA-44, ML-DSA-65
+  // or ML-DSA-87 public key.
+  void trust(const std::string& did, const std::string& public_b64, const std::string& mldsa_public_b64 = "") {
     if (did.empty() || !detail::is_key_text(public_b64)) {
       throw VouchError("trust needs a DID and its Ed25519 public key in base64");
     }
+    std::string multikey;
+    if (!mldsa_public_b64.empty()) {
+      try {
+        multikey = mldsa_multikey(mldsa_public_b64);
+      } catch (const VouchError&) {
+        throw VouchError("the ML-DSA key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key in base64");
+      }
+    }
     std::lock_guard<std::mutex> lock(*mutex_);
     (*trusted_)[did] = public_b64;
+    if (multikey.empty()) {
+      trusted_mldsa_->erase(did);
+    } else {
+      (*trusted_mldsa_)[did] = {mldsa_public_b64, multikey};
+    }
   }
 
   // Verify a credential with the core's decision (the same rules as every
@@ -1053,7 +1089,17 @@ class AgentIdentity {
   // status left to your own code (StatusCheck::by_caller), and with the reason
   // of a refusal.
   VerifyOutcome verify(const std::string& credential_json, const StatusCheck& status) const {
+    return verify(credential_json, status, true);
+  }
+
+  // The same, with require_post_quantum false to accept a credential that
+  // carries the Ed25519 proof alone, when the issuer's ML-DSA key is not
+  // known. A known ML-DSA key (this identity's own, or one pinned with
+  // trust) always requires its proof.
+  VerifyOutcome verify(const std::string& credential_json, const StatusCheck& status,
+                       bool require_post_quantum) const {
     std::string keys;
+    std::string mldsa_keys;
     {
       std::lock_guard<std::mutex> lock(*mutex_);
       // trustedKeys holds each key as JWK text (a JSON string).
@@ -1066,6 +1112,16 @@ class AgentIdentity {
         keys += ",\"" + detail::json_escape(entry.first) + "\":" + jwk_text(entry.second);
       }
       keys += "}";
+      // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+      auto add_mldsa = [&mldsa_keys](const std::string& did, const std::string& multikey) {
+        mldsa_keys += (mldsa_keys.empty() ? "\"" : ",\"") + detail::json_escape(did) + "\":\"" +
+                      detail::json_escape(multikey) + "\"";
+      };
+      const std::string own = mldsa_public_key_b64();
+      if (!own.empty()) add_mldsa(did_, mldsa_multikey(own));
+      for (const auto& entry : *trusted_mldsa_) {
+        if (entry.first != did_) add_mldsa(entry.first, entry.second.second);
+      }
     }
     std::string lists;
     for (const auto& entry : status.lists_) {
@@ -1076,7 +1132,8 @@ class AgentIdentity {
     }
     std::string now = detail::iso_now();
     std::string request = "{\"credential\":\"" + detail::json_escape(credential_json) + "\",\"now\":\"" + now +
-                          "\",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys +
+                          "\",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys + ",\"mldsaKeys\":{" + mldsa_keys +
+                          "},\"requirePostQuantum\":" + (require_post_quantum ? "true" : "false") +
                           ",\"requireTrustedIssuer\":true,\"statusLists\":{" + lists +
                           "},\"checkStatus\":" + (status.by_caller_ ? "false" : "true") + "}";
     char* err = nullptr;
@@ -1100,15 +1157,24 @@ class AgentIdentity {
   }
 
  public:
-  // Check a credential's signature and validity window under one key, with
-  // no issuer check, no replay memory and no look at a status list. Prefer
-  // verify(), which pins the issuer.
-  static bool verify_with(const std::string& credential_json, const std::string& public_b64) {
+  // Check a credential's signatures and validity window under one key, and
+  // its ML-DSA proof under the issuer's ML-DSA key (base64) when given, with
+  // no issuer check, no replay memory and no look at a status list. A
+  // credential with an ML-DSA proof and no ML-DSA key given is not valid.
+  // Prefer verify(), which pins the issuer.
+  static bool verify_with(const std::string& credential_json, const std::string& public_b64,
+                          const std::string& mldsa_public_b64 = "") {
     char* err = nullptr;
-    std::string result = detail::take(
-        vouch_verify(detail::cstr(credential_json), detail::cstr(public_b64),
-                                detail::cstr(detail::iso_now()), 30, &err),
-        err);
+    const std::string now = detail::iso_now();
+    std::string result =
+        mldsa_public_b64.empty()
+            ? detail::take(vouch_verify(detail::cstr(credential_json), detail::cstr(public_b64), detail::cstr(now), 30,
+                                        &err),
+                           err)
+            : detail::take(vouch_verify_with_keys(detail::cstr(credential_json), detail::cstr(public_b64),
+                                                  detail::cstr(mldsa_public_b64), nullptr, detail::cstr(now), 30, "[]",
+                                                  0, &err),
+                           err);
     return detail::json_member(result, "valid") == "true";
   }
 
@@ -1142,6 +1208,22 @@ class AgentIdentity {
     }
   }
 
+  // The Multikey of an ML-DSA public key in base64. Its length says the
+  // level; a key of no ML-DSA level throws VouchError.
+  static std::string mldsa_multikey(const std::string& public_b64) {
+    size_t chars = public_b64.size();
+    while (chars > 0 && public_b64[chars - 1] == '=') chars--;
+    const size_t bytes = chars * 3 / 4;
+    Json request = Json::object();
+    request.set("op", Json::text("multikeyEncode"));
+    request.set("algorithm", Json::text(bytes == 1952 ? "ML-DSA-65" : bytes == 2592 ? "ML-DSA-87" : "ML-DSA-44"));
+    request.set("publicKey", Json::text(public_b64));
+    const Json answer = ask_core(vouch_proof_rules, request);
+    const Json* multikey = answer.find("multikey");
+    if (multikey == nullptr || !multikey->is_text()) throw VouchError("the ML-DSA key could not be read");
+    return multikey->as_text();
+  }
+
   static Json list(const std::vector<std::string>& items) {
     Json out = Json::array();
     for (const std::string& item : items) out.push(Json::text(item));
@@ -1164,12 +1246,16 @@ class AgentIdentity {
     return out;
   }
 
-  // The identity's keys, as the core takes them.
+  // The identity's keys, as the core takes them: in standard base64, whatever
+  // form of base64 the public key was given in.
   Json keys() const {
     Json out = *extra_;
     out.set("did", Json::text(did_));
     out.set("ed25519Seed", Json::text(seed_b64_));
-    out.set("ed25519PublicKey", Json::text(public_b64_));
+    std::string standard = public_b64_;
+    for (char& c : standard) c = c == '-' ? '+' : c == '_' ? '/' : c;
+    while (standard.size() % 4 != 0) standard.push_back('=');
+    out.set("ed25519PublicKey", Json::text(standard));
     return out;
   }
 
@@ -1240,7 +1326,7 @@ class AgentIdentity {
         if (post_quantum) {
           throw IdentityError("the key of " + did_ +
                               " is held elsewhere, so this identity signs with the Ed25519 key alone: "
-                              "a post-quantum proof set needs every key in this process");
+                              "a post-quantum proof set needs every key in this process. Set post_quantum = false in the options");
         }
         const Json prepared = prepare(sign);
         Json attach = Json::object();
@@ -1267,13 +1353,29 @@ class AgentIdentity {
         request.set("now", Json::text(detail::iso_now()));
         request.set("sign", sign);
         request.set("postQuantum", Json::boolean(post_quantum));
-        credential = rules(request).at("credential");
+        credential = signed_by_core(request).at("credential");
         // With the grant you named, the grant itself comes back, not the chain.
         if (grant && given && !credential.as_list().empty()) return credential.as_list().back().dump();
       }
       return credential.dump();
     } catch (const JsonError&) {
       throw IdentityError("parent_credential is not valid JSON");
+    }
+  }
+
+  // The core's "sign" rule. An identity with no ML-DSA key is told how to
+  // sign anyway.
+  Json signed_by_core(const Json& request) const {
+    try {
+      return rules(request);
+    } catch (const VouchError& e) {
+      std::string said = e.what();
+      if (said.find("holds no post-quantum key") == std::string::npos) throw;
+      if (said.rfind("json error: ", 0) == 0) said.erase(0, 12);
+      throw IdentityError(said + ". To sign with the Ed25519 key alone, set post_quantum = false in the options. "
+                                 "To add an ML-DSA key to a saved identity, run `vouch init --did " + did_ +
+                          " --add-post-quantum-key`, then open it again with AgentIdentity::load. "
+                          "A new identity made with AgentIdentity::create() holds one from the start.");
     }
   }
 
@@ -1292,6 +1394,9 @@ class AgentIdentity {
   // Shared by copies of this AgentIdentity, so a copy remembers the same replays.
   std::shared_ptr<std::map<std::string, std::string>> trusted_ =
       std::make_shared<std::map<std::string, std::string>>();
+  // The ML-DSA keys pinned with trust(): DID to the key in base64 and as a Multikey.
+  std::shared_ptr<std::map<std::string, std::pair<std::string, std::string>>> trusted_mldsa_ =
+      std::make_shared<std::map<std::string, std::pair<std::string, std::string>>>();
   std::shared_ptr<detail::ReplayMemory> seen_ = std::make_shared<detail::ReplayMemory>();
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
   // The post-quantum keys of a saved identity, and the signer of a key held elsewhere.
@@ -1307,6 +1412,9 @@ struct ReplicaOptions {
   int64_t valid_seconds = 86400;
   // A status list entry, as JSON, so this agent can revoke the grant later.
   std::string credential_status;
+  // Sign the grant with both proofs, Ed25519 and ML-DSA (the default). false
+  // signs it with the Ed25519 proof alone.
+  bool post_quantum = true;
 };
 
 // A replica identity and the grant it signs under (JSON).
@@ -1337,6 +1445,11 @@ inline ReplicaIdentity AgentIdentity::issue_replica(const std::string& action, c
   }
   Json credential;
   if (backend_) {
+    if (options.post_quantum) {
+      throw IdentityError("the key of " + did_ +
+                          " is held elsewhere, so this identity signs with the Ed25519 key alone: "
+                          "a post-quantum proof set needs every key in this process. Set post_quantum = false in the options");
+    }
     const Json prepared = prepare(sign);
     Json attach = Json::object();
     attach.set("fn", Json::text("attach"));
@@ -1350,8 +1463,8 @@ inline ReplicaIdentity AgentIdentity::issue_replica(const std::string& action, c
     request.set("keys", keys());
     request.set("now", Json::text(detail::iso_now()));
     request.set("sign", sign);
-    request.set("postQuantum", Json::boolean(false));
-    credential = rules(request).at("credential");
+    request.set("postQuantum", Json::boolean(options.post_quantum));
+    credential = signed_by_core(request).at("credential");
   }
   return ReplicaIdentity{std::move(replica), credential.dump()};
 }
@@ -1370,7 +1483,7 @@ inline std::string grant_digest(const std::string& grant_json) {
 //
 // Make an SLH-DSA key pair (SLH-DSA-SHA2-128s): {"publicKey", "secretKey"}
 // (standard base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey:
-// "u" plus base64url). It is named like generate_mldsa44.
+// "u" plus base64url). It is named like generate_mldsa.
 inline std::string generate_slhdsa128() {
   char* err = nullptr;
   return detail::take(vouch_slhdsa128_generate("{}", &err), err);
@@ -1405,11 +1518,11 @@ inline std::string slhdsa128_verify(const std::string& request_json) {
 // "true" or "false".
 inline std::string verify_proof_set(const std::string& credential_json,
                                     const std::string& ed25519_public_b64,
-                                    const std::string& mldsa44_public_b64 = "",
+                                    const std::string& mldsa_public_b64 = "",
                                     const std::string& slhdsa128_public_b64 = "") {
   char* err = nullptr;
   return detail::take(vouch_verify_proof_set(detail::cstr(credential_json), detail::cstr(ed25519_public_b64),
-                                             mldsa44_public_b64.empty() ? nullptr : detail::cstr(mldsa44_public_b64),
+                                             mldsa_public_b64.empty() ? nullptr : detail::cstr(mldsa_public_b64),
                                              slhdsa128_public_b64.empty() ? nullptr : detail::cstr(slhdsa128_public_b64),
                                              &err),
                       err);
@@ -1507,9 +1620,9 @@ inline std::string verify_with_did_webvh_log(const std::string& request_json) {
 // Verify a credential with the issuer's keys you hold, as one JSON request
 // that keeps a delegation chain's grant keys apart from its trusted roots.
 // request_json is {"credential", "publicKey" (base64 Ed25519),
-// "mldsa44PublicKey" (optional), "now", "clockSkewSeconds", "trustedRoots",
+// "mldsaPublicKey" (optional), "now", "clockSkewSeconds", "trustedRoots",
 // "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant
-// signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or
+// signature, never makes a trusted root), "grantMldsaKeys", "grantLogs" or
 // "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you
 // fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON
 // {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -1719,7 +1832,7 @@ inline bool verify_proof(const std::string& credential_json, const std::string& 
          "true";
 }
 
-// Check a post-quantum proof set: the Ed25519 and the ML-DSA-44 key, base64.
+// Check a post-quantum proof set: the Ed25519 and the ML-DSA key, base64.
 inline bool verify_dual(const std::string& credential_json, const std::string& ed25519_public_b64,
                         const std::string& mldsa_public_b64) {
   char* err = nullptr;
@@ -1778,9 +1891,9 @@ class TrustedRoot {
 struct VerifyOptions {
   // The issuer's Ed25519 public key, base64. Required.
   std::string public_key_b64;
-  // The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44
-  // signature required. Empty: none.
-  std::string mldsa44_public_key_b64;
+  // The issuer's ML-DSA public key (ML-DSA-44 or ML-DSA-65), base64. Giving it
+  // makes the ML-DSA signature required. Empty: none.
+  std::string mldsa_public_key_b64;
   // The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it
   // makes the SLH-DSA signature required. Empty: none.
   std::string slhdsa128_public_key_b64;
@@ -1792,20 +1905,22 @@ struct VerifyOptions {
   // Who may start a chain of grants. Not set: nobody, so a credential with a
   // chain is refused.
   TrustedRoot trusted_root;
-  // Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential
-  // and on every grant.
-  bool require_post_quantum = false;
+  // Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and
+  // on every grant. On by default; false accepts the Ed25519 signature alone
+  // when no ML-DSA key is known.
+  bool require_post_quantum = true;
 };
 
 // Verify a credential with the keys you hold, with named options. This is the
 // form every Vouch Protocol SDK shares. It checks the signatures, the dates
 // and the chain of grants: {proofValid, timeValid, chainValid, valid,
 // chainReason}. The Ed25519 signature is always needed. Every other signature
-// on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from
+// on the credential (ML-DSA, SLH-DSA) must check out too, with its key from
 // the options, and giving one of those keys makes that signature required.
 // trusted_root says who may start a chain of grants; with none, a credential
 // that carries a chain is refused. A map of keys cannot be used together with
-// a post-quantum key or require_post_quantum: for that, use
+// a post-quantum key or require_post_quantum, so it needs
+// require_post_quantum = false: for post-quantum proofs, use
 // verify_credential_request with "grantKeys". Status is not checked here (see
 // check_credential_status) and used credentials are not remembered (see
 // replay_key). Throws VouchError when the public key is missing, or a map of keys
@@ -1816,12 +1931,12 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
   }
   const std::string now = options.now.empty() ? detail::iso_now() : options.now;
   if (options.trusted_root.has_keys()) {
-    if (!options.mldsa44_public_key_b64.empty() || !options.slhdsa128_public_key_b64.empty() ||
+    if (!options.mldsa_public_key_b64.empty() || !options.slhdsa128_public_key_b64.empty() ||
         options.require_post_quantum) {
       throw VouchError(
-          "a trusted root given as a map of keys cannot be used with mldsa44_public_key_b64, "
-          "slhdsa128_public_key_b64 or require_post_quantum: use verify_credential_request, with the roots in "
-          "trustedRoots and their keys in grantKeys");
+          "a trusted root given as a map of keys cannot be used with mldsa_public_key_b64, "
+          "slhdsa128_public_key_b64 or require_post_quantum: set require_post_quantum = false, or use "
+          "verify_credential_request, with the roots in trustedRoots and their keys in grantKeys");
     }
     char* err = nullptr;
     return detail::take(vouch_verify_with_root_keys(detail::cstr(credential_json), detail::cstr(options.public_key_b64),
@@ -1833,7 +1948,7 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
   return detail::take(
       vouch_verify_with_keys(
           detail::cstr(credential_json), detail::cstr(options.public_key_b64),
-          options.mldsa44_public_key_b64.empty() ? nullptr : detail::cstr(options.mldsa44_public_key_b64),
+          options.mldsa_public_key_b64.empty() ? nullptr : detail::cstr(options.mldsa_public_key_b64),
           options.slhdsa128_public_key_b64.empty() ? nullptr : detail::cstr(options.slhdsa128_public_key_b64),
           detail::cstr(now), static_cast<int64_t>(options.clock_skew_seconds), detail::cstr(options.trusted_root.dids_json()),
           options.require_post_quantum ? 1 : 0, &err),
@@ -1845,13 +1960,13 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
 inline std::string check_credential_status(const std::string& credential_json,
                                            const std::string& status_lists_json,
                                            const std::string& issuer_public_b64,
-                                           const std::string& issuer_mldsa44_public_b64,
+                                           const std::string& issuer_mldsa_public_b64,
                                            const std::string& now_iso, int64_t clock_skew_seconds) {
   char* err = nullptr;
   return detail::take(
       vouch_check_credential_status(detail::cstr(credential_json), detail::cstr(status_lists_json),
                                     issuer_public_b64.empty() ? nullptr : detail::cstr(issuer_public_b64),
-                                    issuer_mldsa44_public_b64.empty() ? nullptr : detail::cstr(issuer_mldsa44_public_b64),
+                                    issuer_mldsa_public_b64.empty() ? nullptr : detail::cstr(issuer_mldsa_public_b64),
                                     detail::cstr(now_iso), clock_skew_seconds, &err),
       err);
 }
@@ -1985,26 +2100,29 @@ inline std::string recovery_recover_identity(const std::string& shares_json, con
 
 // -- Post-quantum keys and the proof set -------------------------------------
 
-// An ML-DSA-44 key pair as JSON {secret_b64, public_b64, multikey}.
-inline std::string generate_mldsa44() {
+// An ML-DSA key pair as JSON {secret_b64, public_b64, multikey}. level is
+// "ML-DSA-44" (the default, also when empty), "ML-DSA-65" or "ML-DSA-87".
+inline std::string generate_mldsa(const std::string& level = "") {
   char* err = nullptr;
-  return detail::take(vouch_generate_mldsa44(&err), err);
+  return detail::take(vouch_generate_mldsa(level.empty() ? nullptr : detail::cstr(level), &err), err);
 }
 
-// Sign bytes (base64) with an ML-DSA-44 key; the signature, base64.
-inline std::string mldsa44_sign(const std::string& secret_b64, const std::string& public_b64,
-                                const std::string& message_b64) {
+// Sign bytes (base64) with an ML-DSA key; the signature, base64. The key's
+// length says its level.
+inline std::string mldsa_sign(const std::string& secret_b64, const std::string& public_b64,
+                              const std::string& message_b64) {
   char* err = nullptr;
   return detail::take(
-      vouch_mldsa44_sign(detail::cstr(secret_b64), detail::cstr(public_b64), detail::cstr(message_b64), &err), err);
+      vouch_mldsa_sign(detail::cstr(secret_b64), detail::cstr(public_b64), detail::cstr(message_b64), &err), err);
 }
 
-// Verify an ML-DSA-44 signature (all base64).
-inline bool mldsa44_verify(const std::string& public_b64, const std::string& message_b64,
-                           const std::string& signature_b64) {
+// Verify an ML-DSA signature (all base64). The key's length says its level;
+// a key of no ML-DSA level throws VouchError.
+inline bool mldsa_verify(const std::string& public_b64, const std::string& message_b64,
+                         const std::string& signature_b64) {
   char* err = nullptr;
-  return detail::take(vouch_mldsa44_verify(detail::cstr(public_b64), detail::cstr(message_b64),
-                                           detail::cstr(signature_b64), &err),
+  return detail::take(vouch_mldsa_verify(detail::cstr(public_b64), detail::cstr(message_b64),
+                                         detail::cstr(signature_b64), &err),
                       err) == "true";
 }
 
@@ -2143,14 +2261,14 @@ inline std::string sign_robot_post_quantum(const std::string& credential_json,
 // (Ed25519-only) credential; a non-empty value verifies the hybrid PQ proof.
 inline bool verify_robot_credential(const std::string& credential_json,
                                     const std::string& ed25519_public_b64,
-                                    const std::string& mldsa44_public_b64 = "",
+                                    const std::string& mldsa_public_b64 = "",
                                     const std::string& issuer_did = "",
                                     const std::string& now_iso = "") {
   char* err = nullptr;
   std::string result = detail::take(
       vouch_robotics_verify_robot_credential(detail::cstr(credential_json),
                                              detail::cstr(ed25519_public_b64),
-                                             opt_cstr(mldsa44_public_b64),
+                                             opt_cstr(mldsa_public_b64),
                                              opt_cstr(issuer_did),
                                              opt_cstr(now_iso), &err),
       err);
@@ -2743,9 +2861,9 @@ inline std::string is_post_quantum(const std::string& credential_json) {
 }
 
 // Core `robotics_verify_pq` over the C ABI.
-inline std::string verify_robot_post_quantum(const std::string& credential_json, const std::string& ed25519_public_b64, const std::string& mldsa44_public_b64) {
+inline std::string verify_robot_post_quantum(const std::string& credential_json, const std::string& ed25519_public_b64, const std::string& mldsa_public_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_pq(detail::cstr(credential_json), detail::cstr(ed25519_public_b64), detail::cstr(mldsa44_public_b64), &err), err);
+  return detail::take(vouch_robotics_verify_pq(detail::cstr(credential_json), detail::cstr(ed25519_public_b64), detail::cstr(mldsa_public_b64), &err), err);
 }
 
 // Core `robotics_migrate_to_pq` over the C ABI.

@@ -2,10 +2,9 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"github.com/cloudflare/circl/sign"
 	"strings"
 	"testing"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 // grantStatusCase is a did:key holder's credential under one grant from a
@@ -68,9 +67,9 @@ func TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists(t *testing
 		pinned := map[string]ed25519.PublicKey{root.signer.DID(): root.signer.PublicKeyEd25519()}
 		var opts []VerifyOption
 		if tc.pinML {
-			opts = append(opts, WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) {
+			opts = append(opts, WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) {
 				if did == root.signer.DID() {
-					return root.signer.PublicKeyMLDSA44(), nil
+					return root.signer.PublicKeyMLDSA(), nil
 				}
 				return nil, nil
 			}))
@@ -187,7 +186,7 @@ func tamperPostQuantumProof(t *testing.T, cred map[string]any) map[string]any {
 	for _, p := range proofs {
 		proof, _ := p.(map[string]any)
 		suite, _ := proof["cryptosuite"].(string)
-		if strings.HasPrefix(suite, "mldsa44") {
+		if strings.HasPrefix(suite, "mldsa") {
 			value, _ := proof["proofValue"].(string)
 			last := value[len(value)-2]
 			swap := byte('2')

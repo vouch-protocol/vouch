@@ -8,11 +8,18 @@ public struct ReplicaOptions {
     public var validSeconds: Int64
     /// A status list entry (JSON text), so the parent can revoke the grant later.
     public var credentialStatus: String?
+    /// Sign the grant with the post-quantum keys too. True when left out.
+    /// False signs with the Ed25519 key alone.
+    public var postQuantum: Bool
 
-    public init(replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil) {
+    public init(
+        replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil,
+        postQuantum: Bool = true
+    ) {
         self.replica = replica
         self.validSeconds = validSeconds
         self.credentialStatus = credentialStatus
+        self.postQuantum = postQuantum
     }
 }
 
@@ -55,6 +62,6 @@ public extension AgentIdentity {
             }
             what["credentialStatus"] = entry
         }
-        return (replica, try signAlone(what))
+        return (replica, try signAlone(what, postQuantum: options.postQuantum))
     }
 }

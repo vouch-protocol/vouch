@@ -71,8 +71,8 @@ public sealed class VerifyOptions
     /// <summary>The issuer's Ed25519 public key, base64. Required.</summary>
     public string? PublicKeyB64 { get; set; }
 
-    /// <summary>The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44 signature required. Default: none.</summary>
-    public string? Mldsa44PublicKeyB64 { get; set; }
+    /// <summary>The issuer's ML-DSA public key (ML-DSA-44 or ML-DSA-65), base64. Giving it makes the ML-DSA signature required. Default: none.</summary>
+    public string? MldsaPublicKeyB64 { get; set; }
 
     /// <summary>The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it makes the SLH-DSA signature required. Default: none.</summary>
     public string? Slhdsa128PublicKeyB64 { get; set; }
@@ -86,8 +86,8 @@ public sealed class VerifyOptions
     /// <summary>Who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. Default: nobody, so a credential with a chain is refused.</summary>
     public TrustedRoot? TrustedRoot { get; set; }
 
-    /// <summary>Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false.</summary>
-    public bool RequirePostQuantum { get; set; }
+    /// <summary>Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and on every grant. Default: true. Set it to false to accept a credential with the Ed25519 signature alone.</summary>
+    public bool RequirePostQuantum { get; set; } = true;
 }
 
 /// <summary>

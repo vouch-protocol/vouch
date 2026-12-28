@@ -64,10 +64,10 @@ class TrustTest {
     @Test
     void keysReadAsTheReferenceWritesThem() {
         Map<String, Object> multikey = obj(VECTORS, "multikey");
-        for (String name : new String[] {"ed25519", "mldsa44", "slhdsa128"}) {
+        for (String name : new String[] {"ed25519", "mldsa", "slhdsa128"}) {
             byte[] key = bytes(obj(multikey, name), "publicKey");
             String encoded = name.equals("ed25519") ? Multikey.encodeEd25519Public(key)
-                    : name.equals("mldsa44") ? Multikey.encodeMldsa44Public(key)
+                    : name.equals("mldsa") ? Multikey.encodeMldsaPublic(key)
                     : Multikey.encodeSlhdsa128Public(key);
             assertEquals(text(obj(multikey, name), "text"), encoded);
             assertArrayEquals(key, Multikey.decode(encoded).publicKey());
@@ -228,15 +228,17 @@ class TrustTest {
         String rec = RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, null);
         String id = RootOfTrust.buildAgentIdentityCredential(issuer, agent.did(), "{\"owner\":\"Acme\"}", null);
         RootOfTrust.ChainOptions options = new RootOfTrust.ChainOptions();
+        // The chain checks the action with a post-quantum proof required, and
+        // it knows no ML-DSA key for the agent: the action is refused.
+        RootOfTrust.ChainResult chain = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did());
+        assertTrue(chain.ok, chain.reason);
+        assertEquals(agent.did(), chain.agentDid);
+        assertEquals(issuer.did(), chain.issuerDid);
         options.actionCredential = agent.sign("read", "crm", "customers/1");
-        RootOfTrust.ChainResult first = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options);
-        assertTrue(first.ok, first.reason);
-        assertEquals(agent.did(), first.agentDid);
-        assertEquals(issuer.did(), first.issuerDid);
-        assertEquals("this credential was already used",
-                RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
+        assertEquals("action_proof_invalid", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
         options.replay = false;
-        assertTrue(RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).ok);
+        options.actionCredential = agent.sign("read", "crm", "customers/1", new AgentIdentity.SignOptions().postQuantum(false));
+        assertEquals("action_proof_invalid", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
         options.actionCredential = issuer.sign("read", "crm", "customers/1");
         assertFalse(RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).ok);
         RootOfTrust.ChainOptions revoked = new RootOfTrust.ChainOptions();

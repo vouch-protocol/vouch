@@ -29,7 +29,7 @@ public final class VouchRobotics {
         Pointer vouch_robotics_build_conformance_attestation(String signerSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_conformance_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_sign_pq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String createdIso, PointerByReference err);
-        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso, PointerByReference err);
         Pointer vouch_robotics_authorize_access(String paramsJson, String operatorPublicB64, String robotPublicB64, PointerByReference err);
         Pointer vouch_robotics_verify_fused_attestation(String credentialJson, String publicB64, String fusedOutputMb, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_verify_wear_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
@@ -119,7 +119,7 @@ public final class VouchRobotics {
         Pointer vouch_robotics_verify_decommission(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, PointerByReference err);
         Pointer vouch_robotics_report_digest(String reportJson, PointerByReference err);
         Pointer vouch_robotics_is_pq(String credentialJson, PointerByReference err);
-        Pointer vouch_robotics_verify_pq(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64, PointerByReference err);
+        Pointer vouch_robotics_verify_pq(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, PointerByReference err);
         Pointer vouch_robotics_migrate_to_pq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created, PointerByReference err);
         Pointer vouch_robotics_build_embodiment(String agentSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_embodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
@@ -325,16 +325,16 @@ public final class VouchRobotics {
      * auto-detected from the proof. Pass the ML-DSA-44 public key (base64) for a
      * hybrid credential, or {@code null} for a classical one.
      */
-    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64,
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid) {
-        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsa44PublicB64, issuerDid, null);
+        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, null);
     }
 
     /** As {@link #verifyRobotCredential(String, String, String, String)}, checked at {@code nowIso} (RFC 3339 UTC), or the host clock when null. */
-    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64,
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid, String nowIso) {
         PointerByReference err = new PointerByReference();
-        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsa44PublicB64, issuerDid, nowIso, err), err));
+        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, err), err));
     }
 
     /**
@@ -934,9 +934,9 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_verify_pq} over the C ABI. */
-    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
+    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsaPublicB64) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsa44PublicB64, err), err);
+        return take(LIB.vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsaPublicB64, err), err);
     }
 
     /** Core {@code robotics_migrate_to_pq} over the C ABI. */

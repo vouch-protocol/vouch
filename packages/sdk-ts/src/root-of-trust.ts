@@ -427,7 +427,7 @@ function trustEnded(held: Array<[string, unknown]>, clockSkewSeconds: number): s
  *
  * Each credential in the chain needs one signature, its issuer's Ed25519
  * proof. The action credential is checked as `verify` checks it: the Ed25519
- * proof always, and the ML-DSA-44 and SLH-DSA proofs too when it carries them.
+ * proof always, and the ML-DSA and SLH-DSA proofs too when it carries them.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
  */

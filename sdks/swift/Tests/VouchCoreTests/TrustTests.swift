@@ -43,7 +43,7 @@ final class TrustTests: XCTestCase {
         let vectors = try load("trust-wrappers")
         let multikey = try at(vectors, "multikey")
         let encoders: [(String, (Data) throws -> String)] = [
-            ("ed25519", Multikey.encodeEd25519Public), ("mldsa44", Multikey.encodeMldsa44Public),
+            ("ed25519", Multikey.encodeEd25519Public), ("mldsa", Multikey.encodeMldsaPublic),
             ("slhdsa128", Multikey.encodeSlhdsa128Public),
         ]
         for (name, encode) in encoders {
@@ -234,14 +234,18 @@ final class TrustTests: XCTestCase {
         let id = try RootOfTrust.buildAgentIdentityCredential(
             issuer, subjectDid: agent.did, attributesJson: "{\"owner\":\"Acme\"}")
         var options = RootOfTrust.ChainOptions()
+        // The chain checks the action with a post-quantum proof required, and
+        // it knows no ML-DSA key for the agent: the action is refused.
+        let chain = try check(id, rec, rootKey.did)
+        XCTAssertTrue(chain.ok, chain.reason ?? "")
+        XCTAssertEqual(chain.agentDid, agent.did)
+        XCTAssertEqual(chain.issuerDid, issuer.did)
         options.actionCredential = try agent.sign(action: "read", target: "crm", resource: "customers/1")
-        let first = try check(id, rec, rootKey.did, options)
-        XCTAssertTrue(first.ok, first.reason ?? "")
-        XCTAssertEqual(first.agentDid, agent.did)
-        XCTAssertEqual(first.issuerDid, issuer.did)
-        XCTAssertEqual(try check(id, rec, rootKey.did, options).reason, "this credential was already used")
+        XCTAssertEqual(try check(id, rec, rootKey.did, options).reason, "action_proof_invalid")
         options.replay = false
-        XCTAssertTrue(try check(id, rec, rootKey.did, options).ok)
+        options.actionCredential = try agent.sign(
+            action: "read", target: "crm", resource: "customers/1", options: SignOptions(postQuantum: false))
+        XCTAssertEqual(try check(id, rec, rootKey.did, options).reason, "action_proof_invalid")
         options.actionCredential = try issuer.sign(action: "read", target: "crm", resource: "customers/1")
         XCTAssertFalse(try check(id, rec, rootKey.did, options).ok)
         var revoked = RootOfTrust.ChainOptions()

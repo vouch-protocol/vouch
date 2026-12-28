@@ -433,7 +433,7 @@ def test_post_quantum_verifier_carries_the_ml_dsa_key(workspace, lang, ext):
     option = {
         "python": "mldsa_public_key=ISSUER_MLDSA_KEY",
         "typescript": "{ mldsaPublicKey: ISSUER_MLDSA_KEY }",
-        "go": "signer.WithMLDSA44PublicKey(&issuerMLDSA44)",
+        "go": "signer.WithMLDSAPublicKey(issuerMLDSA)",
     }[lang]
     assert option in verifier
 

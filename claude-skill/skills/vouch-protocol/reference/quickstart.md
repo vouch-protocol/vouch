@@ -37,8 +37,8 @@ That one command writes:
 
 It also prints the command that starts the sidecar with the policy.
 
-Add `--post-quantum` to sign with both proofs. Then did.json also lists the
-post-quantum key (`#key-2`), and the policy it writes sets `signing.hybrid`.
+It signs with both proofs: did.json also lists the post-quantum key
+(`#key-2`). Add `--no-post-quantum` only for an Ed25519-only setup.
 
 When you're ready to write code against the SDK, carry on below.
 
@@ -302,8 +302,8 @@ write the DID document for it:
 vouch did-document --out did.json
 ```
 
-(`--post-quantum` also lists the post-quantum key. Use it only when you sign with
-both proofs, for example when the sidecar's policy sets `signing.hybrid`.)
+(It lists the post-quantum key too. Add `--no-post-quantum` only when you sign
+with Ed25519 alone.)
 
 Publish the file at `https://your-domain.example.com/.well-known/did.json`. Your
 domain's HTTPS server (Vercel, Netlify, GitHub Pages, Cloudflare Workers) serves

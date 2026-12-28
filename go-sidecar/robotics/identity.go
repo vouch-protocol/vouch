@@ -135,13 +135,13 @@ func MintRobotIdentity(robotSigner *signer.Signer, root HardwareRootOfTrust, opt
 }
 
 // VerifyRobotIdentityOptions configures VerifyRobotIdentity. HardwareRootKey,
-// when non-nil, pins the hardware-root key. Mldsa44PublicKey (raw bytes or a
+// when non-nil, pins the hardware-root key. MldsaPublicKey (raw bytes or a
 // Multikey string) is required for a post-quantum identity credential. A zero
 // Now uses the host clock.
 type VerifyRobotIdentityOptions struct {
-	HardwareRootKey  ed25519.PublicKey
-	Mldsa44PublicKey any
-	Now              time.Time
+	HardwareRootKey ed25519.PublicKey
+	MldsaPublicKey  any
+	Now             time.Time
 }
 
 // VerifyRobotIdentity verifies a RobotIdentityCredential: the proof bound to
@@ -149,7 +149,7 @@ type VerifyRobotIdentityOptions struct {
 // present and the window current, AND the hardware-root attestation binding
 // the robot key to the hardware. robotKeys is a {robot DID: key} source (or,
 // for a did:key robot, the bare key). A post-quantum identity verifies through
-// VerifyRobotCredential and needs opts.Mldsa44PublicKey. Returns
+// VerifyRobotCredential and needs opts.MldsaPublicKey. Returns
 // (ok, credentialSubject).
 func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotIdentityOptions) (bool, map[string]any) {
 	if cred == nil {
@@ -163,7 +163,7 @@ func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotId
 	var subject map[string]any
 	if IsPostQuantum(cred) {
 		if !VerifyRobotCredential(cred, robotKeys, VerifyRobotCredentialOptions{
-			Mldsa44PublicKey: opts.Mldsa44PublicKey, ExpectedType: RobotIdentityType, Now: now,
+			MldsaPublicKey: opts.MldsaPublicKey, ExpectedType: RobotIdentityType, Now: now,
 		}) || WindowReason(cred, WindowFromRequired, now, 0) != "" {
 			return false, nil
 		}
@@ -173,7 +173,7 @@ func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotId
 			return false, nil
 		}
 	} else {
-		if opts.Mldsa44PublicKey != nil {
+		if opts.MldsaPublicKey != nil {
 			return false, nil
 		}
 		req, ok := singleKey(cred, robotKeys, "robotPub")

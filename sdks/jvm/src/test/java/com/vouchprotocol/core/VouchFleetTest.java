@@ -286,6 +286,7 @@ class VouchFleetTest {
         VouchCredentials.Credential grantView = new VouchCredentials.Credential(grant);
         String action = grantView.action();
         String target = grantView.target();
-        return device.sign(action, target, resource);
+        // A fleet chain is checked with the Ed25519 keys alone.
+        return device.sign(action, target, resource, new AgentIdentity.SignOptions().postQuantum(false));
     }
 }

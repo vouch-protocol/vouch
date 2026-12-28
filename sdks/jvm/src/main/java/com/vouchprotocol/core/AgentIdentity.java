@@ -48,6 +48,8 @@ public final class AgentIdentity {
     // Issuers this agent trusts (DID to base64 Ed25519 key), and the short-lived
     // credentials it has accepted (replay key to keep-until, epoch seconds).
     private final Map<String, String> trusted = new HashMap<>();
+    // The ML-DSA keys pinned with trust: DID to {the key in base64, the Multikey}.
+    private final Map<String, String[]> trustedMldsa = new HashMap<>();
     private final ReplayMemory seen = new ReplayMemory();
     // The clock the replay mark reads, in seconds since the epoch, with the
     // part of a second. Tests set another one.
@@ -78,7 +80,7 @@ public final class AgentIdentity {
         }
         try {
             String signed = signPlain("check", "self", "self", DEFAULT_EXPIRY_SECONDS);
-            return verify(signed, StatusCheck.byCaller()).valid()
+            return verify(signed, StatusCheck.byCaller(), false).valid()
                     || (!did.startsWith("did:key:") && verifyWith(signed, publicB64));
         } catch (RuntimeException e) {
             return false;
@@ -91,7 +93,7 @@ public final class AgentIdentity {
         private Integer validSeconds;
         private Integer reputationScore;
         private String parentCredential;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         /** What the action spends. Needed under a grant that caps spending. */
         public SignOptions amount(Number value) {
@@ -117,7 +119,11 @@ public final class AgentIdentity {
             return this;
         }
 
-        /** A proof for each post-quantum key the identity holds. It never makes a key up. */
+        /**
+         * A proof for each post-quantum key the identity holds, next to the
+         * Ed25519 proof. Default: true. False signs with the Ed25519 key alone.
+         * It never makes a key up.
+         */
         public SignOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -130,7 +136,7 @@ public final class AgentIdentity {
         private Integer validSeconds;
         private Integer reputationScore;
         private String parentCredential;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         /** The most one action under the grant may spend. */
         public DelegateOptions maxSpend(Number value) {
@@ -154,6 +160,7 @@ public final class AgentIdentity {
             return this;
         }
 
+        /** Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
         public DelegateOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -163,7 +170,7 @@ public final class AgentIdentity {
     /** How {@link #verifyWithOptions} judges a credential. */
     public static final class AgentVerifyOptions {
         private List<String> trustedRoot = new ArrayList<>();
-        private boolean requirePostQuantum;
+        private boolean requirePostQuantum = true;
         private List<String> requireSuites = new ArrayList<>();
         private String expectedResource;
         private final Map<String, String> documents = new HashMap<>();
@@ -175,6 +182,11 @@ public final class AgentIdentity {
             return this;
         }
 
+        /**
+         * Refuse a credential with no post-quantum proof. Default: true. False
+         * accepts the Ed25519 proof alone while no ML-DSA key is known for the
+         * issuer; a known key always needs its proof.
+         */
         public AgentVerifyOptions requirePostQuantum(boolean value) {
             requirePostQuantum = value;
             return this;
@@ -361,7 +373,7 @@ public final class AgentIdentity {
 
     static Map<String, Object> postQuantumKeys(Map<String, Object> keys) {
         Map<String, Object> found = new LinkedHashMap<>();
-        for (String name : new String[] {"mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey",
+        for (String name : new String[] {"mldsaSecretKey", "mldsaPublicKey", "slhdsa128SecretKey",
                 "slhdsa128PublicKey", "other"}) {
             if (keys.get(name) != null) found.put(name, keys.get(name));
         }
@@ -421,8 +433,25 @@ public final class AgentIdentity {
         Map<String, Object> keys = new LinkedHashMap<>(extra);
         keys.put("did", did);
         keys.put("ed25519Seed", seedB64);
-        keys.put("ed25519PublicKey", publicB64);
+        // The core takes the key in standard base64, whatever form it was given in.
+        StringBuilder standard = new StringBuilder(publicB64.replace('-', '+').replace('_', '/'));
+        while (standard.length() % 4 != 0) standard.append('=');
+        keys.put("ed25519PublicKey", standard.toString());
         return keys;
+    }
+
+    // The core signs with this identity's keys. An identity with no ML-DSA key
+    // is told how to sign with the Ed25519 key alone, or how to add one.
+    private Object signedByCore(Map<String, Object> request) {
+        try {
+            return rules(request).get("credential");
+        } catch (AgentIdentityException e) {
+            if (!e.getMessage().contains("holds no post-quantum key")) throw e;
+            throw new AgentIdentityException(e.getMessage() + ". To sign with the Ed25519 key alone, set "
+                    + "postQuantum(false) in the options. To add an ML-DSA key to a saved identity, run "
+                    + "`vouch init --did " + did + " --add-post-quantum-key`, then open it again with "
+                    + "AgentIdentity.load. A new identity made with AgentIdentity.create holds one from the start.");
+        }
     }
 
     private static Map<String, Object> intent(String action, String target, String resource) {
@@ -505,7 +534,8 @@ public final class AgentIdentity {
         if (backend != null) {
             if (postQuantum) {
                 throw new AgentIdentityException("the key of " + did + " is held elsewhere, so this identity signs "
-                        + "with the Ed25519 key alone: a post-quantum proof set needs every key in this process");
+                        + "with the Ed25519 key alone: a post-quantum proof set needs every key in this process. "
+                        + "Set postQuantum(false) in the options");
             }
             Map<String, Object> prepared = prepare(what);
             byte[] signature;
@@ -525,8 +555,8 @@ public final class AgentIdentity {
                 return GuardNative.write(chain.get("ok"));
             }
         } else {
-            credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
-                    "postQuantum", postQuantum)).get("credential");
+            credential = signedByCore(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
+                    "postQuantum", postQuantum));
             // With the grant you named, the grant itself comes back, not the chain.
             if (grant && given && credential instanceof List && !((List<?>) credential).isEmpty()) {
                 List<?> links = (List<?>) credential;
@@ -543,7 +573,7 @@ public final class AgentIdentity {
     // the grant VOUCH_GRANT names: the replica copies this identity, it is not
     // a step further down a chain.
     private String replicaGrant(String replicaDid, String action, String target, String resource, int validSeconds,
-            String credentialStatus) {
+            String credentialStatus, boolean postQuantum) {
         if (did.equals(replicaDid)) throw new AgentIdentityException("a replica needs a DID of its own");
         Map<String, Object> what = request("action", action, "target", target, "resource", resource,
                 "delegatee", replicaDid, "replicaOf", did, "validSeconds", (long) validSeconds);
@@ -561,9 +591,14 @@ public final class AgentIdentity {
         }
         Object credential;
         if (backend == null) {
-            credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
-                    "postQuantum", false)).get("credential");
+            credential = signedByCore(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
+                    "postQuantum", postQuantum));
         } else {
+            if (postQuantum) {
+                throw new AgentIdentityException("the key of " + did + " is held elsewhere, so this identity signs "
+                        + "with the Ed25519 key alone: a post-quantum proof set needs every key in this process. "
+                        + "Set postQuantum(false) in the options");
+            }
             Map<String, Object> prepared = prepare(what);
             byte[] signature;
             try {
@@ -593,7 +628,8 @@ public final class AgentIdentity {
         ReplicaOptions o = options == null ? new ReplicaOptions() : options;
         AgentIdentity replica = o.replica() != null ? o.replica() : AgentIdentity.create((String) null);
         String grant = replicaGrant(replica.did(), action, target, resource,
-                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus());
+                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus(),
+                o.postQuantum());
         return new Replica(replica, grant);
     }
 
@@ -614,12 +650,16 @@ public final class AgentIdentity {
     public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options) {
         try {
             Map<String, Object> own = request("did", did, "ed25519PublicKey", publicB64);
-            for (String name : new String[] {"mldsa44PublicKey", "slhdsa128PublicKey"}) {
+            for (String name : new String[] {"mldsaPublicKey", "slhdsa128PublicKey"}) {
                 if (extra.get(name) != null) own.put(name, extra.get(name));
             }
             Map<String, Object> roots = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : trusted.entrySet()) {
-                if (!e.getKey().equals(did)) roots.put(e.getKey(), request("ed25519", e.getValue()));
+                if (e.getKey().equals(did)) continue;
+                Map<String, Object> key = request("ed25519", e.getValue());
+                String[] ml = trustedMldsa.get(e.getKey());
+                if (ml != null) key.put("mldsa", ml[0]);
+                roots.put(e.getKey(), key);
             }
             Map<String, Object> ask = request("fn", "verifyStep", "credential", credentialJson,
                     "now", iso(Instant.now()), "own", own, "trusted", roots, "checkStatus", true,
@@ -694,15 +734,30 @@ public final class AgentIdentity {
         return VerifyOutcome.refused(reason == null ? "the credential did not verify" : reason);
     }
 
-    /** Mint a fresh identity. With a domain it is did:web, without one did:key. */
+    /**
+     * Mint a fresh identity: an Ed25519 key, and an ML-DSA-44 key for
+     * post-quantum signing. With a domain it is did:web, without one did:key.
+     */
     public static AgentIdentity create(String domain) {
         return create(domain, DEFAULT_EXPIRY_SECONDS);
     }
 
     public static AgentIdentity create(String domain, int defaultExpirySeconds) {
-        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        return create(domain, defaultExpirySeconds, "mldsa44-jcs-2024");
+    }
+
+    /**
+     * {@link #create(String, int)} at the ML-DSA level {@code postQuantumSuite}
+     * names: "mldsa44-jcs-2024" (ML-DSA-44, the default) or "mldsa65-jcs-2024"
+     * (ML-DSA-65). An empty one makes an identity with the Ed25519 key alone.
+     * Its DID holds only the Ed25519 key, so a verifier pins the ML-DSA key
+     * with {@link #trust(String, String, String)}.
+     */
+    public static AgentIdentity create(String domain, int defaultExpirySeconds, String postQuantumSuite) {
+        List<String> suites = postQuantumSuite == null || postQuantumSuite.isEmpty()
+                ? List.of() : List.of(postQuantumSuite);
         Map<String, Object> keys = object(rules(request("fn", "create",
-                "postQuantumSuites", List.of("mldsa44-jcs-2024"))).get("keys"));
+                "postQuantumSuites", suites)).get("keys"));
         String did = (domain != null && !domain.isEmpty()) ? "did:web:" + domain : (String) keys.get("did");
         AgentIdentity agent = new AgentIdentity(did, (String) keys.get("ed25519Seed"),
                 (String) keys.get("ed25519PublicKey"), defaultExpirySeconds, true);
@@ -728,25 +783,31 @@ public final class AgentIdentity {
         return publicB64;
     }
 
+    /** This identity's ML-DSA public key, base64, for a verifier to pin with {@link #trust(String, String, String)}. Null when it holds none. */
+    public final String mldsaPublicKeyB64() {
+        Object key = extra.get("mldsaPublicKey");
+        return key instanceof String ? (String) key : null;
+    }
+
     /** Package-private: the raw seed, for same-package ergonomic layers (e.g. VouchFleet). */
     final String seedB64() {
         return seedB64;
     }
 
-    /** Sign an intent as a Vouch Protocol credential, returning the signed credential JSON. */
+    /**
+     * Sign an intent as a Vouch Protocol credential, returning the signed
+     * credential JSON. It carries an Ed25519 proof and a post-quantum proof.
+     */
     public final String sign(String action, String target, String resource) {
         return sign(action, target, resource, defaultExpirySeconds);
     }
 
     public final String sign(String action, String target, String resource, int validSeconds) {
-        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if (backend != null || environment().get("VOUCH_GRANT") != null) {
-            return sign(action, target, resource, new SignOptions().validSeconds(validSeconds));
-        }
-        return signPlain(action, target, resource, validSeconds);
+        return sign(action, target, resource, new SignOptions().validSeconds(validSeconds));
     }
 
-    // Signs with no grant: also how load checks that the keys belong together.
+    // Signs with the Ed25519 key alone and no grant: how load checks that the
+    // keys belong together.
     private String signPlain(String action, String target, String resource, int validSeconds) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         String validFrom = iso(now);
@@ -776,11 +837,39 @@ public final class AgentIdentity {
      * IllegalArgumentException when the DID is empty or the key is not a 32-byte
      * key in base64.
      */
-    public final synchronized void trust(String issuerDid, String issuerPublicB64) {
+    public final void trust(String issuerDid, String issuerPublicB64) {
+        trust(issuerDid, issuerPublicB64, null);
+    }
+
+    /**
+     * {@link #trust(String, String)}, with the issuer's ML-DSA public key
+     * (base64, from {@link #mldsaPublicKeyB64()}) when it signs post-quantum.
+     * A DID holds only the Ed25519 key, so a post-quantum proof is checked only
+     * with the ML-DSA key given here. Throws IllegalArgumentException when the
+     * ML-DSA key is not an ML-DSA public key in base64.
+     */
+    public final synchronized void trust(String issuerDid, String issuerPublicB64, String issuerMldsaPublicB64) {
         if (issuerDid == null || issuerDid.isEmpty() || !isKeyText(issuerPublicB64)) {
             throw new IllegalArgumentException("trust needs a DID and its public key");
         }
+        String multikey = issuerMldsaPublicB64 == null || issuerMldsaPublicB64.isEmpty()
+                ? null : mldsaMultikey(issuerMldsaPublicB64);
         trusted.put(issuerDid, issuerPublicB64);
+        if (multikey == null) {
+            trustedMldsa.remove(issuerDid);
+        } else {
+            trustedMldsa.put(issuerDid, new String[] {issuerMldsaPublicB64, multikey});
+        }
+    }
+
+    // An ML-DSA public key (base64) as a Multikey; its length says its level.
+    private static String mldsaMultikey(String publicB64) {
+        try {
+            return Multikey.encodeMldsaPublic(Base64.getDecoder().decode(publicB64));
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(
+                    "the ML-DSA key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key in base64");
+        }
     }
 
     /**
@@ -802,7 +891,19 @@ public final class AgentIdentity {
      * with the status left to your own code ({@link StatusCheck#byCaller}), and
      * with the reason of a refusal.
      */
-    public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status) {
+    public final VerifyOutcome verify(String credentialJson, StatusCheck status) {
+        return verify(credentialJson, status, true);
+    }
+
+    /**
+     * {@link #verify(String, StatusCheck)}. {@code requirePostQuantum} false
+     * accepts a credential with the Ed25519 proof alone while no ML-DSA key is
+     * known for its issuer. A known ML-DSA key (this identity's own, or one
+     * pinned with {@link #trust(String, String, String)}) always requires its
+     * proof.
+     */
+    public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status,
+            boolean requirePostQuantum) {
         StringBuilder keys = new StringBuilder("{");
         keys.append(VouchCredentials.str(did)).append(':').append(VouchCredentials.str(jwkText(publicB64)));
         for (Map.Entry<String, String> e : trusted.entrySet()) {
@@ -811,11 +912,20 @@ public final class AgentIdentity {
                     .append(VouchCredentials.str(jwkText(e.getValue())));
         }
         keys.append('}');
+        // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+        StringJoiner mldsaKeys = new StringJoiner(",", "{", "}");
+        String own = mldsaPublicKeyB64();
+        if (own != null) mldsaKeys.add(VouchCredentials.str(did) + ":" + VouchCredentials.str(mldsaMultikey(own)));
+        for (Map.Entry<String, String[]> e : trustedMldsa.entrySet()) {
+            if (e.getKey().equals(did)) continue;
+            mldsaKeys.add(VouchCredentials.str(e.getKey()) + ":" + VouchCredentials.str(e.getValue()[1]));
+        }
         // No StatusCheck at all is the same as one with no lists.
         StatusCheck check = status == null ? StatusCheck.NO_LISTS : status;
         String request = "{\"credential\":" + VouchCredentials.str(credentialJson)
                 + ",\"now\":" + VouchCredentials.str(iso(Instant.now()))
                 + ",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys
+                + ",\"mldsaKeys\":" + mldsaKeys + ",\"requirePostQuantum\":" + requirePostQuantum
                 + ",\"requireTrustedIssuer\":true,\"statusLists\":" + readableLists(check)
                 + ",\"checkStatus\":" + (check.statusLists != null) + "}";
         String answer;
@@ -929,7 +1039,20 @@ public final class AgentIdentity {
      */
     @SuppressWarnings("unchecked")
     public static boolean verifyWith(String credentialJson, String publicB64) {
-        String result = Vouch.verify(credentialJson, publicB64, iso(Instant.now()), 30);
+        return verifyWith(credentialJson, publicB64, null);
+    }
+
+    /**
+     * {@link #verifyWith(String, String)} with the issuer's ML-DSA key (base64):
+     * a credential with a post-quantum proof needs it, and with it that proof
+     * is required.
+     */
+    @SuppressWarnings("unchecked")
+    public static boolean verifyWith(String credentialJson, String publicB64, String mldsaPublicB64) {
+        String result = mldsaPublicB64 == null || mldsaPublicB64.isEmpty()
+                ? Vouch.verify(credentialJson, publicB64, iso(Instant.now()), 30)
+                : Vouch.verifyWithKeys(credentialJson,
+                        new VerifyOptions().publicKeyB64(publicB64).mldsaPublicKeyB64(mldsaPublicB64));
         Object parsed = JsonReader.parse(result);
         return parsed instanceof Map && Boolean.TRUE.equals(((Map<String, Object>) parsed).get("valid"));
     }

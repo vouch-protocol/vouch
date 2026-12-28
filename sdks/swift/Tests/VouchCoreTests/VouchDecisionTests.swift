@@ -29,10 +29,15 @@ final class VouchDecisionTests: XCTestCase {
     func testIssueThenDecide() throws {
         let kp = try Vouch.generateEd25519()
         let credential = try issue(kp)
-        let good = try object(try Vouch.verifyDecision("{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        // The credential carries the Ed25519 proof alone, so the check opts out.
+        let good = try object(try Vouch.verifyDecision(
+            "{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"))
         XCTAssertEqual(good["valid"] as? Bool, true)
         let tampered = credential.replacingOccurrences(of: "https://x/y", with: "https://x/z")
-        let bad = try object(try Vouch.verifyDecision("{\"credential\":\(tampered),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        let strict = try object(try Vouch.verifyDecision("{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        XCTAssertEqual(strict["valid"] as? Bool, false, "a post-quantum proof is required by default")
+        let bad = try object(try Vouch.verifyDecision(
+            "{\"credential\":\(tampered),\"now\":\"\(now())\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"))
         XCTAssertEqual(bad["valid"] as? Bool, false)
         let plan = try object(try Vouch.verifyInputsNeeded("{\"credential\":\(credential),\"now\":\"\(now())\",\"phase\":\"documents\"}"))
         XCTAssertTrue(plan["refusal"] is NSNull)

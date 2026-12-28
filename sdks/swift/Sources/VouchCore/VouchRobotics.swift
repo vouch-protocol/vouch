@@ -124,14 +124,14 @@ public enum VouchRobotics {
     public static func verifyRobotCredential(
         _ credentialJson: String,
         ed25519Public: Data,
-        mldsa44Public: Data? = nil,
+        mldsaPublic: Data? = nil,
         issuerDid: String?,
         now: String? = nil
     ) throws -> Bool {
         try VouchCore.roboticsVerifyRobotCredential(
             credentialJson: credentialJson,
             ed25519Public: ed25519Public,
-            mldsa44Public: mldsa44Public,
+            mldsaPublic: mldsaPublic,
             issuerDid: issuerDid,
             nowIso: now
         )
@@ -662,8 +662,8 @@ public enum VouchRobotics {
     }
 
     /// Core `robotics_verify_pq` through the UniFFI binding.
-    public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsa44Public: Data) throws -> Bool {
-        try VouchCore.roboticsVerifyPq(credentialJson: credentialJson, ed25519Public: ed25519Public, mldsa44Public: mldsa44Public)
+    public static func verifyRobotPostQuantum(credentialJson: String, ed25519Public: Data, mldsaPublic: Data) throws -> Bool {
+        try VouchCore.roboticsVerifyPq(credentialJson: credentialJson, ed25519Public: ed25519Public, mldsaPublic: mldsaPublic)
     }
 
     /// Core `robotics_migrate_to_pq` through the UniFFI binding.

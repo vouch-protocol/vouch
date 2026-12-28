@@ -338,8 +338,8 @@ final class VouchRoboticsNamesTests: XCTestCase {
     }
 
     func testPostQuantumCalls() throws {
-        let keys = try Vouch.generateMldsa44()
-        let otherKeys = try Vouch.generateMldsa44()
+        let keys = try Vouch.generateMldsa()
+        let otherKeys = try Vouch.generateMldsa()
         let cred = try VouchRobotics.buildPhysicalScopeCredential(signerSeed: seed, paramsJson: scopeParams)
 
         let signedFirst = outcome { try VouchRobotics.signRobotPostQuantum(cred, ed25519Seed: self.seed, mldsaSecret: keys.secretKey, mldsaPublic: keys.publicKey, created: self.t0) }
@@ -347,8 +347,8 @@ final class VouchRoboticsNamesTests: XCTestCase {
         XCTAssertTrue(isOk(signedFirst) && isOk(signedSecond))
         // An ML-DSA-44 signature may differ each time, so check both verify alike.
         for s in [body(signedFirst), body(signedSecond)] {
-            XCTAssertEqual("ok:true", outcome({ try VouchRobotics.verifyRobotPostQuantum(credentialJson: s, ed25519Public: self.pub, mldsa44Public: keys.publicKey) }))
-            XCTAssertNotEqual("ok:true", outcome({ try VouchRobotics.verifyRobotPostQuantum(credentialJson: s, ed25519Public: self.pub, mldsa44Public: otherKeys.publicKey) }))
+            XCTAssertEqual("ok:true", outcome({ try VouchRobotics.verifyRobotPostQuantum(credentialJson: s, ed25519Public: self.pub, mldsaPublic: keys.publicKey) }))
+            XCTAssertNotEqual("ok:true", outcome({ try VouchRobotics.verifyRobotPostQuantum(credentialJson: s, ed25519Public: self.pub, mldsaPublic: otherKeys.publicKey) }))
             XCTAssertEqual("ok:true", outcome({ try VouchRobotics.isPostQuantum(credentialJson: s) }))
         }
         XCTAssertEqual("ok:false", outcome({ try VouchRobotics.isPostQuantum(credentialJson: cred) }))
@@ -356,7 +356,7 @@ final class VouchRoboticsNamesTests: XCTestCase {
         XCTAssertFalse(isOk(outcome({ try VouchRobotics.signRobotPostQuantum(cred, ed25519Seed: self.seed, mldsaSecret: Data([0, 0, 0]), mldsaPublic: keys.publicKey, created: self.t0) })))
 
         let migrated = try VouchRobotics.migrateToPostQuantum(credentialJson: cred, ed25519Seed: seed, mldsaSecret: keys.secretKey, mldsaPublic: keys.publicKey, created: t0)
-        XCTAssertTrue(try VouchRobotics.verifyRobotPostQuantum(credentialJson: migrated, ed25519Public: pub, mldsa44Public: keys.publicKey))
+        XCTAssertTrue(try VouchRobotics.verifyRobotPostQuantum(credentialJson: migrated, ed25519Public: pub, mldsaPublic: keys.publicKey))
         XCTAssertTrue(isOk(outcome { try VouchRobotics.migrateToPostQuantum(credentialJson: cred, ed25519Seed: self.seed, mldsaSecret: keys.secretKey, mldsaPublic: keys.publicKey, created: self.t0) }))
         XCTAssertFalse(isOk(outcome({ try VouchRobotics.migrateToPostQuantum(credentialJson: "[]", ed25519Seed: self.seed, mldsaSecret: keys.secretKey, mldsaPublic: keys.publicKey, created: self.t0) })))
     }

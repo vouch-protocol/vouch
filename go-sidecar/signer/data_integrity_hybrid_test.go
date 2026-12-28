@@ -23,10 +23,10 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestEncodeMLDSA44PublicLength(t *testing.T) {
-	if _, err := EncodeMLDSA44Public(make([]byte, 1311)); err == nil {
+	if _, err := EncodeMLDSAPublic(make([]byte, 1311)); err == nil {
 		t.Fatal("expected error on 1311-byte key")
 	}
-	if _, err := EncodeMLDSA44Public(make([]byte, 1313)); err == nil {
+	if _, err := EncodeMLDSAPublic(make([]byte, 1313)); err == nil {
 		t.Fatal("expected error on 1313-byte key")
 	}
 }
@@ -36,12 +36,12 @@ func TestEncodeMLDSA44PublicRoundtrip(t *testing.T) {
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
 	}
-	mk, err := EncodeMLDSA44Public(raw)
+	mk, err := EncodeMLDSAPublic(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mk == "" || mk[0] != 'z' {
-		t.Fatalf("expected z-prefix, got %q", mk[:1])
+	if mk == "" || mk[0] != 'u' {
+		t.Fatalf("expected u-prefix, got %q", mk[:1])
 	}
 	alg, decoded, err := MultikeyDecode(mk)
 	if err != nil {
@@ -57,7 +57,7 @@ func TestEncodeMLDSA44PublicRoundtrip(t *testing.T) {
 
 func TestSignerExposesMLDSA44Multikey(t *testing.T) {
 	s := newTestSigner(t, "")
-	mk, err := s.PublicKeyMLDSA44Multikey()
+	mk, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,15 +135,15 @@ func TestSignHybridShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mlSig) != mldsa44SignatureSize {
-		t.Fatalf("ML-DSA-44 sig size %d, expected %d", len(mlSig), mldsa44SignatureSize)
+	if len(mlSig) != mldsa44.SignatureSize {
+		t.Fatalf("ML-DSA-44 sig size %d, expected %d", len(mlSig), mldsa44.SignatureSize)
 	}
 
 	// The two proofs point at the parallel key slots on the same DID.
 	if ed["verificationMethod"] != s.VerificationMethodID() {
 		t.Fatalf("unexpected Ed25519 verificationMethod: %v", ed["verificationMethod"])
 	}
-	if ml["verificationMethod"] != s.MLDSA44VerificationMethodID() {
+	if ml["verificationMethod"] != s.MLDSAVerificationMethodID() {
 		t.Fatalf("unexpected ML-DSA-44 verificationMethod: %v", ml["verificationMethod"])
 	}
 
@@ -185,7 +185,7 @@ func TestVerifyHybridValidCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok, err := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestVerifyHybridRejectsTamperedIntent(t *testing.T) {
 	intent["resource"] = "https://evil.example.com/x"
 
 	ok, _ := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected tampered credential to fail")
@@ -217,7 +217,7 @@ func TestVerifyHybridRejectsWrongEd25519Key(t *testing.T) {
 	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
-		cred, other.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, other.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected verification with foreign Ed25519 key to fail")
@@ -230,7 +230,7 @@ func TestVerifyHybridRejectsWrongMLDSAKey(t *testing.T) {
 	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), other.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), other.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected verification with foreign ML-DSA-44 key to fail")
@@ -244,7 +244,7 @@ func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 	ed, _ := hybridProofs(t, cred)
 	cred["proof"] = []any{ed}
 
-	ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
+	ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
 	if ok {
 		t.Fatal("expected a proof set without an ML-DSA-44 proof to fail")
 	}
@@ -265,7 +265,7 @@ func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	ml["proofValue"] = "z" + b58Encode(sig)
 
 	// base58btc is read only inside the earlier composite profile (D34).
-	if ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()); ok {
+	if ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA()); ok {
 		t.Fatal("a base58btc ML-DSA-44 proofValue in a proof set verified")
 	}
 }
@@ -281,21 +281,21 @@ func TestVerifyDualAcceptsLegacyMLDSACryptosuiteID(t *testing.T) {
 		"type":               ProofTypeDataIntegrity,
 		"cryptosuite":        CryptosuiteMLDSA44JcsLegacy,
 		"created":            "2026-04-26T10:00:00Z",
-		"verificationMethod": s.MLDSA44VerificationMethodID(),
+		"verificationMethod": s.MLDSAVerificationMethodID(),
 		"proofPurpose":       "assertionMethod",
 	}
 	signingInput, err := HashData(base, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, err := s.mldsa44Private.Sign(rand.Reader, signingInput, crypto.Hash(0))
+	sig, err := s.mldsaPrivate.Sign(rand.Reader, signingInput, crypto.Hash(0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	legacy["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(sig)
 	cred["proof"] = []any{ed, legacy}
 
-	ok, err := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
+	ok, err := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestHybridAndEddsaJcsCoexist(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok, err = VerifyDualProof(
-		credHyb, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		credHyb, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if err != nil || !ok {
 		t.Fatalf("post-quantum path broken: ok=%v err=%v", ok, err)
@@ -434,7 +434,7 @@ func TestBuildAndVerifyHybridProofDirect(t *testing.T) {
 	composite := cred["proof"]
 	pair, err := BuildDualProof(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
-		MLDSA44PrivateKey:         mlPriv,
+		MLDSAPrivateKey:           mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
 	})
 	if err != nil {
@@ -505,7 +505,7 @@ func TestBuildAndVerifyDualProofDirect(t *testing.T) {
 
 	signed, err := SignDual(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
-		MLDSA44PrivateKey:         mlPriv,
+		MLDSAPrivateKey:           mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
 		Created:                   time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC),
 	})

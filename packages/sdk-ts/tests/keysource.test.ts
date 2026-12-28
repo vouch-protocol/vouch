@@ -20,7 +20,7 @@ import {
   signerFromVouchKey,
   verifyDualProof,
 } from '../src';
-import { getMlDsa44 } from '../src/data-integrity-hybrid';
+import { getMlDsa } from '../src/data-integrity-hybrid';
 
 const DID = 'did:web:agent.example.com';
 const SEED = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
@@ -38,7 +38,7 @@ function tmp(name: string, text: string): string {
 }
 
 function mldsaPair() {
-  const kp = getMlDsa44().keygen(new Uint8Array(32).fill(7));
+  const kp = getMlDsa(44).keygen(new Uint8Array(32).fill(7));
   return { publicKey: kp.publicKey, secretKey: kp.secretKey };
 }
 
@@ -48,17 +48,17 @@ describe('the key file', () => {
     const keys = readKeyFile(PYTHON_TEXT);
     expect(keys.did).toBe(DID);
     expect(Buffer.from(keys.ed25519Seed).toString('base64url')).toBe(PYTHON_JWK_D);
-    expect(keys.mldsa44).toBeUndefined();
+    expect(keys.mldsa).toBeUndefined();
   });
 
   test('carries the ML-DSA-44 key, and a signer signs the proof set with it', async () => {
     const pq = mldsaPair();
-    const keys = readKeyFile(keyFileText({ did: DID, ed25519Seed: SEED, mldsa44: pq }));
-    expect(Buffer.from(keys.mldsa44!.publicKey).equals(Buffer.from(pq.publicKey))).toBe(true);
-    const file = tmp('key.json', keyFileText({ did: DID, ed25519Seed: SEED, mldsa44: pq }));
+    const keys = readKeyFile(keyFileText({ did: DID, ed25519Seed: SEED, mldsa: pq }));
+    expect(Buffer.from(keys.mldsa!.publicKey).equals(Buffer.from(pq.publicKey))).toBe(true);
+    const file = tmp('key.json', keyFileText({ did: DID, ed25519Seed: SEED, mldsa: pq }));
     const signer = signerFromVouchKey({ VOUCH_KEY: file })!;
     expect(signer.getDid()).toBe(DID);
-    expect(Buffer.from(signer.publicKeyMLDSA44()).equals(Buffer.from(pq.publicKey))).toBe(true);
+    expect(Buffer.from(signer.publicKeyMLDSA()).equals(Buffer.from(pq.publicKey))).toBe(true);
     const cred = await signer.attachProofSet({ '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential'], issuer: DID, credentialSubject: { id: DID } });
     const { createPublicKey } = await import('crypto');
     const ed = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: PYTHON_JWK_X }, format: 'jwk' });
@@ -89,10 +89,10 @@ describe('the key file', () => {
     const repeated = PYTHON_TEXT.replace('"id": "did:web:agent.example.com",', '"id": "did:web:agent.example.com", "id": "did:web:evil.example",');
     expect(() => readKeyFile(repeated)).toThrow(KeyFileError);
     const a = mldsaPair();
-    const other = getMlDsa44().keygen(new Uint8Array(32).fill(9));
-    const text = keyFileText({ did: DID, ed25519Seed: SEED, mldsa44: a }).replace(
-      JSON.parse(keyFileText({ did: DID, ed25519Seed: SEED, mldsa44: a })).verificationMethod[1].secretKeyMultibase,
-      JSON.parse(keyFileText({ did: DID, ed25519Seed: SEED, mldsa44: { publicKey: other.publicKey, secretKey: other.secretKey } })).verificationMethod[1].secretKeyMultibase,
+    const other = getMlDsa(44).keygen(new Uint8Array(32).fill(9));
+    const text = keyFileText({ did: DID, ed25519Seed: SEED, mldsa: a }).replace(
+      JSON.parse(keyFileText({ did: DID, ed25519Seed: SEED, mldsa: a })).verificationMethod[1].secretKeyMultibase,
+      JSON.parse(keyFileText({ did: DID, ed25519Seed: SEED, mldsa: { publicKey: other.publicKey, secretKey: other.secretKey } })).verificationMethod[1].secretKeyMultibase,
     );
     expect(() => readKeyFile(text)).toThrow(/does not match its secret key/);
   });
@@ -184,8 +184,8 @@ describe('VOUCH_KEY', () => {
 
   test('a saved ML-DSA-44 key that does not belong together is refused by the Signer', () => {
     const a = mldsaPair();
-    const b = getMlDsa44().keygen(new Uint8Array(32).fill(3));
+    const b = getMlDsa(44).keygen(new Uint8Array(32).fill(3));
     const jwk = JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: PYTHON_JWK_D, x: PYTHON_JWK_X });
-    expect(() => new Signer({ privateKey: jwk, did: DID, mldsa44Key: { publicKey: a.publicKey, secretKey: b.secretKey } })).toThrow(/mldsa44Key/);
+    expect(() => new Signer({ privateKey: jwk, did: DID, mldsaKey: { publicKey: a.publicKey, secretKey: b.secretKey } })).toThrow(/mldsaKey/);
   });
 });

@@ -388,28 +388,25 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
             "PQ_VERIFY_OPTION": "",
         }
     return {
-        "PQ_GO_GET": " github.com/cloudflare/circl",
-        "PQ_IMPORT": '\n\t"github.com/cloudflare/circl/sign/mldsa/mldsa44"',
+        "PQ_GO_GET": "",
+        "PQ_IMPORT": "",
         "PQ_KEY_CONST": (
-            "\n\t// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
+            "\n\t// The issuer's post-quantum (ML-DSA) public key, #key-2 in did.json.\n"
             "\t// Credentials must carry both proofs, and this key checks the second one.\n"
-            "\tIssuerMLDSA44Key = "
+            "\tIssuerMLDSAKey = "
             f"{_split_literal(key, chr(9) + chr(9)).replace(chr(10), ' +' + chr(10))}"
         ),
         "PQ_KEY_LOAD": (
-            "\tmlAlgorithm, mlRaw, err := signer.MultikeyDecode(IssuerMLDSA44Key)\n"
+            "\t_, mlRaw, err := signer.MultikeyDecode(IssuerMLDSAKey)\n"
             "\tif err != nil {\n"
-            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA key: %w", err)\n'
             "\t}\n"
-            '\tif mlAlgorithm != "ML-DSA-44" {\n'
-            '\t\treturn nil, errors.New("issuer ML-DSA-44 key must be an ML-DSA-44 key")\n'
-            "\t}\n"
-            "\tvar issuerMLDSA44 mldsa44.PublicKey\n"
-            "\tif err := issuerMLDSA44.UnmarshalBinary(mlRaw); err != nil {\n"
-            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            "\tissuerMLDSA, err := signer.ParseMLDSAPublicKey(mlRaw)\n"
+            "\tif err != nil {\n"
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA key: %w", err)\n'
             "\t}\n"
         ),
-        "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithMLDSA44PublicKey(&issuerMLDSA44),",
+        "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithMLDSAPublicKey(issuerMLDSA),",
     }
 
 

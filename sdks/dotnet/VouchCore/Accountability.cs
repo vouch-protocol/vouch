@@ -115,7 +115,7 @@ public static class Accountability
     /// <summary>{"ledger", ...}: where the records of an agent are kept.</summary>
     public static string AccountabilityPointer(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Accountability, "accountabilityPointer", paramsJson);
 
-    /// <summary>{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.</summary>
+    /// <summary>{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.</summary>
     public static string BuildHistory(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Trail, "history", paramsJson);
 
     /// <summary>{"did", "records"}: the history as a plain text table.</summary>

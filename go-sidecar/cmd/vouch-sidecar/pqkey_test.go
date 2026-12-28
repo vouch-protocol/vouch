@@ -17,6 +17,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -25,7 +26,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // pqRow is the "#key-2" row `vouch init` saves for an ML-DSA-44 key.
-func pqRow(t *testing.T) (map[string]any, *mldsa44.PrivateKey) {
+func pqRow(t *testing.T) (map[string]any, sign.PrivateKey) {
 	t.Helper()
 	public, private, err := mldsa44.GenerateKey(rand.Reader)
 	if err != nil {
@@ -33,7 +34,7 @@ func pqRow(t *testing.T) (map[string]any, *mldsa44.PrivateKey) {
 	}
 	rawPublic, _ := public.MarshalBinary()
 	rawPrivate, _ := private.MarshalBinary()
-	multikey, err := signer.EncodeMLDSA44Public(rawPublic)
+	multikey, err := signer.EncodeMLDSAPublic(rawPublic)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func identityFileWith(t *testing.T, did string, seed []byte, rows ...map[string]
 	return mustJSON(t, doc)
 }
 
-func privateBytes(t *testing.T, key *mldsa44.PrivateKey) []byte {
+func privateBytes(t *testing.T, key sign.PrivateKey) []byte {
 	t.Helper()
 	raw, err := key.MarshalBinary()
 	if err != nil {
@@ -89,11 +90,11 @@ func TestSavedPostQuantumKeyIsReadAndStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.mldsa44 == nil || second.mldsa44 == nil {
+	if first.mldsa == nil || second.mldsa == nil {
 		t.Fatal("the saved post-quantum key was not read")
 	}
 	want := privateBytes(t, private)
-	if !bytes.Equal(privateBytes(t, first.mldsa44), want) || !bytes.Equal(privateBytes(t, second.mldsa44), want) {
+	if !bytes.Equal(privateBytes(t, first.mldsa), want) || !bytes.Equal(privateBytes(t, second.mldsa), want) {
 		t.Fatal("two starts did not load the same post-quantum key")
 	}
 	if !bytes.Equal(first.seed, seedOf(1)) {
@@ -177,7 +178,7 @@ func TestPostQuantumSigningNeedsASavedKey(t *testing.T) {
 	if rec := do(t, without, http.MethodPost, "/sign", goodIntent); rec.Code != http.StatusOK {
 		t.Fatalf("ordinary signing should still work: %d", rec.Code)
 	}
-	if _, has := decode(t, do(t, without, http.MethodGet, "/pubkey", ""))["mldsa44"]; has {
+	if _, has := decode(t, do(t, without, http.MethodGet, "/pubkey", ""))["mldsa"]; has {
 		t.Fatal("/pubkey advertises a post-quantum key the sidecar will not sign with")
 	}
 	if got := decode(t, do(t, without, http.MethodGet, "/health", ""))["postQuantumKey"]; got != pqNone {
@@ -199,7 +200,7 @@ func TestTwoStartsSignWithTheSamePostQuantumKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSA44PrivateKey: pq})
+		s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: pq})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,11 +210,11 @@ func TestTwoStartsSignWithTheSamePostQuantumKey(t *testing.T) {
 	later, runTwo := start()
 
 	cred := decode(t, do(t, runOne, http.MethodPost, "/sign", goodIntent))
-	published := decode(t, do(t, runTwo, http.MethodGet, "/pubkey", ""))["mldsa44"].(map[string]any)["publicKeyMultibase"]
+	published := decode(t, do(t, runTwo, http.MethodGet, "/pubkey", ""))["mldsa"].(map[string]any)["publicKeyMultibase"]
 	if published != row["public_key"] {
 		t.Fatal("the published key is not the saved one")
 	}
-	if ok, _, err := signer.Verify(cred, later.PublicKeyEd25519(), 30, later.PublicKeyMLDSA44()); err != nil || !ok {
+	if ok, _, err := signer.Verify(cred, later.PublicKeyEd25519(), 30, later.PublicKeyMLDSA()); err != nil || !ok {
 		t.Fatalf("a credential from the first start does not verify under the second start's keys: %v", err)
 	}
 	docOne := do(t, runOne, http.MethodGet, "/.well-known/did.json", "").Body.String()
@@ -338,11 +339,11 @@ func TestStartupUsesTheSavedPostQuantumKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, postQuantum, err := newSigner(identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq}, 300, true)
+	s, postQuantum, err := newSigner(identity{did: did, seed: seed, source: keyFromKeystore, mldsa: pq}, 300, true)
 	if err != nil || postQuantum != pqSaved {
 		t.Fatalf("postQuantum=%q err=%v", postQuantum, err)
 	}
-	got, _ := s.PublicKeyMLDSA44().MarshalBinary()
+	got, _ := s.PublicKeyMLDSA().MarshalBinary()
 	want, _ := private.Public().(*mldsa44.PublicKey).MarshalBinary()
 	if !bytes.Equal(got, want) {
 		t.Fatal("the signer does not use the saved post-quantum key")

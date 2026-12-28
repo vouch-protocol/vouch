@@ -52,16 +52,16 @@ An identity is a DID plus its key pair. You make one once and sign with it from 
 from vouch import generate_identity, Signer
 
 # Generate a new agent identity
-keys = generate_identity("agent.example.com")  # returns KeyPair (add post_quantum=True for the ML-DSA-44 key)
+keys = generate_identity("agent.example.com")  # returns a KeyPair with an Ed25519 key and an ML-DSA-44 key
 # keys.did                = "did:web:agent.example.com"
 # keys.private_key_jwk    = JWK JSON string (store securely)
 # keys.public_key_jwk     = JWK JSON string (publish in DID Doc)
 
-# Create a signer (constructor takes the private key JWK and the DID)
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+# Create a signer that carries both keys
+signer = Signer.from_keypair(keys)
 
-# Reload an existing identity from your own key store the same way:
-# read the stored private_key_jwk and did, then construct a Signer.
+# From your own key store you may hold only the Ed25519 JWK. Such a signer
+# has no post-quantum key, so it signs with post_quantum=False.
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
@@ -106,12 +106,12 @@ signed = signer.sign(
 
 ## Post-quantum issuance
 
-Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key.
+Post-quantum signing adds signatures that future quantum computers can't forge. It is on by default: `sign` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key.
 
 ```python
-keys_pq = generate_identity("agent.example.com", post_quantum=True)
-signer_pq = Signer(private_key=keys_pq.private_key_jwk, did=keys_pq.did)
-signed_pq = signer_pq.sign_post_quantum(
+keys_pq = generate_identity("agent.example.com")
+signer_pq = Signer.from_keypair(keys_pq)
+signed_pq = signer_pq.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -127,7 +127,7 @@ import vouch
 ok, passport = vouch.verify(
     signed_pq,
     public_key=keys_pq.public_key_jwk,
-    mldsa44_public_key=signer_pq.public_key_mldsa44(),
+    mldsa_public_key=signer_pq.public_key_mldsa(),
 )
 ```
 
@@ -136,17 +136,17 @@ with the same key:
 
 ```python
 agent = AgentIdentity()
-signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
+signed = agent.sign(action="read", target="files", resource="https://files.example/x")
 agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second post-quantum key, same DID
 signed = agent.sign_post_quantum(
     action="read", target="files", resource="https://files.example/x",
     suites=["slhdsa128-jcs-2024"],
 )
-ok, passport = agent.verify(signed, require_post_quantum=True)
+ok, passport = agent.verify(signed)
 ```
 
 `agent.verify(...)` checks what the agent signed itself, and takes
-`mldsa44_public_key=`, `slhdsa128_public_key=`, `require_post_quantum=` and
+`mldsa_public_key=`, `slhdsa128_public_key=`, `require_post_quantum=` and
 `require_suites=` for what others signed. A new `AgentIdentity` holds its post-quantum key
 from the start, and saves it with the identity. An identity loaded without one gets
 one with `agent.add_post_quantum_key()`, which saves it where the identity is saved
@@ -575,7 +575,7 @@ Each record is marked ok, FAILED (with a reason), unchecked, or unsigned.
 
 In code: `build_history`, `history_json` and `render_table` from `vouch.accountability.history`. The full guide is `docs/agent-history.md`.
 
-History can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa44:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa44_keys` in `build_history`).
+History can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa_keys` in `build_history`).
 
 - Without it, a post-quantum proof set is unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record.
 - With it, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.

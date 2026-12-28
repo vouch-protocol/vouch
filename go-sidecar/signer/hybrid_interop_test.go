@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
@@ -37,7 +38,7 @@ type hybridVector struct {
 	Mldsa44 struct {
 		PublicKeyB64 string `json:"public_key_b64"`
 		SecretKeyB64 string `json:"secret_key_b64"`
-	} `json:"mldsa44"`
+	} `json:"mldsa"`
 	ExpectedCanonicalSHA256B64 string         `json:"expected_canonical_sha256_b64"`
 	SignedCredential           map[string]any `json:"signed_credential"`
 	Now                        string         `json:"now"`
@@ -140,10 +141,10 @@ func TestCompositeCredentialIsRefused(t *testing.T) {
 	if vec.Expected.Valid || vec.Expected.Reason != ReasonUnsupportedCryptosuite {
 		t.Fatalf("unexpected vector expectation: %+v", vec.Expected)
 	}
-	for _, ml := range []*mldsa44.PublicKey{mlPub, nil} {
+	for _, ml := range []sign.PublicKey{mlPub, nil} {
 		opts := []VerifyOption{WithPublicKey(edPub), WithNow(vec.Now), WithoutReplayStore()}
 		if ml != nil {
-			opts = append(opts, WithMLDSA44PublicKey(ml))
+			opts = append(opts, WithMLDSAPublicKey(ml))
 		}
 		valid, _, reason, err := VerifyWithReason(vec.SignedCredential, opts...)
 		if err != nil {

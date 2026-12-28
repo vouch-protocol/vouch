@@ -24,8 +24,8 @@ public sealed class SignOptions
     /// <summary>The grant, or the grant chain, you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any.</summary>
     public string? ParentCredential { get; init; }
 
-    /// <summary>A proof for each post-quantum key the identity holds. It never makes a key up.</summary>
-    public bool PostQuantum { get; init; }
+    /// <summary>A proof for each post-quantum key the identity holds, next to the Ed25519 proof. Default: true. False signs with the Ed25519 key alone. It never makes a key up.</summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>What <see cref="AgentIdentity.Delegate"/> can also say.</summary>
@@ -41,7 +41,8 @@ public sealed class DelegateOptions
     /// <summary>The grant you hold, to pass on part of it.</summary>
     public string? ParentCredential { get; init; }
 
-    public bool PostQuantum { get; init; }
+    /// <summary>Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone.</summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>How <see cref="AgentIdentity.VerifyWithOptions"/> judges a credential.</summary>
@@ -50,7 +51,8 @@ public sealed class AgentVerifyOptions
     /// <summary>The DIDs that may start a chain of grants. Left out, they are this identity and the issuers it trusts.</summary>
     public IReadOnlyList<string>? TrustedRoot { get; init; }
 
-    public bool RequirePostQuantum { get; init; }
+    /// <summary>Refuse a credential with no post-quantum proof. Default: true. False accepts the Ed25519 proof alone while no ML-DSA key is known for the issuer; a known key always needs its proof.</summary>
+    public bool RequirePostQuantum { get; init; } = true;
 
     public IReadOnlyList<string>? RequireSuites { get; init; }
 
@@ -84,6 +86,8 @@ public sealed partial class AgentIdentity
     // short-lived credentials it has accepted (replay key to keep-until).
     // Shared by everything that verifies through this agent.
     private readonly Dictionary<string, string> _trusted = new(StringComparer.Ordinal);
+    // The ML-DSA keys pinned with Trust: DID to the key in base64, and as a Multikey.
+    private readonly Dictionary<string, (string B64, string Multikey)> _trustedMldsa = new(StringComparer.Ordinal);
     private readonly ReplayMemory _seen = new();
     private readonly object _lock = new();
     // The clock the replay mark reads, in seconds since the epoch, with the
@@ -112,7 +116,7 @@ public sealed partial class AgentIdentity
         try
         {
             string signed = SignPlain("check", "self", "self", DefaultExpirySeconds);
-            return Verify(signed, StatusCheck.ByCaller).Valid
+            return Verify(signed, StatusCheck.ByCaller, requirePostQuantum: false).Valid
                 || (!_did.StartsWith("did:key:", StringComparison.Ordinal) && VerifyWith(signed, _publicB64));
         }
         catch (VouchException)
@@ -121,14 +125,24 @@ public sealed partial class AgentIdentity
         }
     }
 
-    /// <summary>Mint a fresh identity. With a domain it is did:web, without one did:key.</summary>
-    public static AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)
+    /// <summary>
+    /// Mint a fresh identity: an Ed25519 key, and an ML-DSA key for post-quantum
+    /// signing. With a domain it is did:web, without one did:key.
+    /// <paramref name="postQuantumSuite"/> picks the ML-DSA level:
+    /// "mldsa44-jcs-2024" (ML-DSA-44, the default) or "mldsa65-jcs-2024"
+    /// (ML-DSA-65). An empty one makes an identity with the Ed25519 key alone.
+    /// Its DID holds only the Ed25519 key, so a verifier pins the ML-DSA key
+    /// with <see cref="Trust"/>.
+    /// </summary>
+    public static AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds,
+        string postQuantumSuite = "mldsa44-jcs-2024")
     {
-        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        var suites = new JsonArray();
+        if (!string.IsNullOrEmpty(postQuantumSuite)) suites.Add(JsonValue.Create(postQuantumSuite));
         var keys = (JsonObject)Rules(new JsonObject
         {
             ["fn"] = "create",
-            ["postQuantumSuites"] = new JsonArray("mldsa44-jcs-2024"),
+            ["postQuantumSuites"] = suites,
         })["keys"]!;
         string did = !string.IsNullOrEmpty(domain) ? $"did:web:{domain}" : Text(keys, "did");
         var agent = new AgentIdentity(did, Text(keys, "ed25519Seed"), Text(keys, "ed25519PublicKey"),
@@ -211,7 +225,7 @@ public sealed partial class AgentIdentity
     private static JsonObject PostQuantumKeys(JsonObject keys)
     {
         var extra = new JsonObject();
-        foreach (string name in new[] { "mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey", "slhdsa128PublicKey", "other" })
+        foreach (string name in new[] { "mldsaSecretKey", "mldsaPublicKey", "slhdsa128SecretKey", "slhdsa128PublicKey", "other" })
             if (keys[name] is JsonNode value) extra[name] = value.DeepClone();
         return extra;
     }
@@ -266,7 +280,9 @@ public sealed partial class AgentIdentity
         var keys = (JsonObject)_extra.DeepClone();
         keys["did"] = _did;
         keys["ed25519Seed"] = _seedB64;
-        keys["ed25519PublicKey"] = _publicB64;
+        // The core takes the key in standard base64, whatever form it was given in.
+        string standard = _publicB64.Replace('-', '+').Replace('_', '/');
+        keys["ed25519PublicKey"] = standard.PadRight(standard.Length + (4 - standard.Length % 4) % 4, '=');
         return keys;
     }
 
@@ -362,7 +378,7 @@ public sealed partial class AgentIdentity
         if (_backend is not null)
         {
             if (postQuantum)
-                throw new VouchException($"the key of {_did} is held elsewhere, so this identity signs with the Ed25519 key alone: a post-quantum proof set needs every key in this process");
+                throw new VouchException($"the key of {_did} is held elsewhere, so this identity signs with the Ed25519 key alone: a post-quantum proof set needs every key in this process. Set PostQuantum = false in the options");
             JsonObject prepared = Prepare(sign);
             byte[] signature;
             try
@@ -391,14 +407,14 @@ public sealed partial class AgentIdentity
         }
         else
         {
-            credential = Rules(new JsonObject
+            credential = SignedByCore(new JsonObject
             {
                 ["fn"] = "sign",
                 ["keys"] = Keys(),
                 ["now"] = Iso(DateTimeOffset.UtcNow),
                 ["sign"] = sign.DeepClone(),
                 ["postQuantum"] = postQuantum,
-            })["credential"]!;
+            });
             // With the grant you named, the grant itself comes back, not the chain.
             if (grant && given && credential is JsonArray links && links.Count > 0)
                 return links[links.Count - 1]!.ToJsonString();
@@ -406,23 +422,44 @@ public sealed partial class AgentIdentity
         return credential.ToJsonString();
     }
 
+    // The core signs with this identity's keys. An identity with no ML-DSA key
+    // is told how to sign with the Ed25519 key alone, or how to add one.
+    private JsonNode SignedByCore(JsonObject request)
+    {
+        try
+        {
+            return Rules(request)["credential"]!;
+        }
+        catch (VouchException e) when (e.Message.Contains("holds no post-quantum key", StringComparison.Ordinal))
+        {
+            throw new VouchException(e.Message + ". To sign with the Ed25519 key alone, set PostQuantum = false in the options. "
+                + $"To add an ML-DSA key to a saved identity, run `vouch init --did {_did} --add-post-quantum-key`, then open it again with AgentIdentity.Load. "
+                + "A new identity made with AgentIdentity.Create() holds one from the start.");
+        }
+    }
+
     /// <summary>
     /// Verify with whom you trust named: a chain of grants must start at
     /// <see cref="AgentVerifyOptions.TrustedRoot"/>. One use, as
-    /// <see cref="Verify(string, StatusCheck)"/> is.
+    /// <see cref="Verify(string, StatusCheck, bool)"/> is.
     /// </summary>
     public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)
     {
         try
         {
             var own = new JsonObject { ["did"] = _did, ["ed25519PublicKey"] = _publicB64 };
-            foreach (string name in new[] { "mldsa44PublicKey", "slhdsa128PublicKey" })
+            foreach (string name in new[] { "mldsaPublicKey", "slhdsa128PublicKey" })
                 if (_extra[name] is JsonNode value) own[name] = value.DeepClone();
             var trusted = new JsonObject();
             lock (_lock)
             {
                 foreach (var entry in _trusted)
-                    if (entry.Key != _did) trusted[entry.Key] = new JsonObject { ["ed25519"] = entry.Value };
+                {
+                    if (entry.Key == _did) continue;
+                    var key = new JsonObject { ["ed25519"] = entry.Value };
+                    if (_trustedMldsa.TryGetValue(entry.Key, out var ml)) key["mldsa"] = ml.B64;
+                    trusted[entry.Key] = key;
+                }
             }
             var request = new JsonObject
             {
@@ -530,19 +567,18 @@ public sealed partial class AgentIdentity
 
     public string PublicKeyB64 => _publicB64;
 
+    /// <summary>This identity's ML-DSA public key, base64, for a verifier to pin with <see cref="Trust"/>. Null when it holds none.</summary>
+    public string? MldsaPublicKeyB64 => _extra["mldsaPublicKey"] is JsonValue value ? value.GetValue<string>() : null;
+
     /// <summary>The raw seed, for same-assembly ergonomic layers (e.g. VouchFleet).</summary>
     internal string SeedB64 => _seedB64;
 
-    /// <summary>Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.</summary>
+    /// <summary>Sign an intent as a Vouch Protocol credential, returning the signed credential JSON. It carries an Ed25519 proof and a post-quantum proof.</summary>
     public string Sign(string action, string target, string resource, int? validSeconds = null)
-    {
-        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if (_backend is not null || Environment.GetEnvironmentVariable("VOUCH_GRANT") is not null)
-            return Sign(action, target, resource, new SignOptions { ValidSeconds = validSeconds });
-        return SignPlain(action, target, resource, validSeconds);
-    }
+        => Sign(action, target, resource, new SignOptions { ValidSeconds = validSeconds });
 
-    // Signs with no grant: also how Load checks that the keys belong together.
+    // Signs with the Ed25519 key alone and no grant: how Load checks that the
+    // keys belong together.
     private string SignPlain(string action, string target, string resource, int? validSeconds)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -563,16 +599,39 @@ public sealed partial class AgentIdentity
     }
 
     /// <summary>
-    /// Trust another issuer: its DID and its Ed25519 public key (base64). Only
-    /// this agent's own DID and the issuers named here are accepted; a did:key is
-    /// accepted only once it is named here with its key. Throws ArgumentException
-    /// when the DID is empty or the key is not a 32-byte key in base64.
+    /// Trust another issuer: its DID, its Ed25519 public key (base64) and, when
+    /// it signs post-quantum, its ML-DSA public key (base64, from
+    /// <see cref="MldsaPublicKeyB64"/>). Only this agent's own DID and the
+    /// issuers named here are accepted; a did:key is accepted only once it is
+    /// named here with its key. A DID holds only the Ed25519 key, so a
+    /// post-quantum proof is checked only with the ML-DSA key given here. Throws
+    /// ArgumentException when the DID is empty, the Ed25519 key is not a 32-byte
+    /// key in base64, or the ML-DSA key is not an ML-DSA public key in base64.
     /// </summary>
-    public void Trust(string did, string publicB64)
+    public void Trust(string did, string publicB64, string? mldsaPublicB64 = null)
     {
         if (string.IsNullOrEmpty(did) || !IsKeyText(publicB64))
             throw new ArgumentException("Trust needs a DID and its Ed25519 public key in base64");
-        lock (_lock) { _trusted[did] = publicB64; }
+        string? multikey = string.IsNullOrEmpty(mldsaPublicB64) ? null : MldsaMultikey(mldsaPublicB64!);
+        lock (_lock)
+        {
+            _trusted[did] = publicB64;
+            if (multikey is null) _trustedMldsa.Remove(did);
+            else _trustedMldsa[did] = (mldsaPublicB64!, multikey);
+        }
+    }
+
+    // An ML-DSA public key (base64) as a Multikey; its length says its level.
+    private static string MldsaMultikey(string publicB64)
+    {
+        try
+        {
+            return Multikey.EncodeMldsaPublic(Convert.FromBase64String(publicB64));
+        }
+        catch (Exception e) when (e is FormatException or VouchException)
+        {
+            throw new ArgumentException("the ML-DSA key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key in base64");
+        }
     }
 
     /// <summary>
@@ -590,16 +649,23 @@ public sealed partial class AgentIdentity
     /// <summary>
     /// The same, with the status lists you fetched (<see cref="StatusCheck.Lists"/>)
     /// or with the status left to your own code (<see cref="StatusCheck.ByCaller"/>),
-    /// and with the reason of a refusal.
+    /// and with the reason of a refusal. <paramref name="requirePostQuantum"/>
+    /// false accepts a credential with the Ed25519 proof alone while no ML-DSA
+    /// key is known for its issuer. A known ML-DSA key (this identity's own, or
+    /// one pinned with <see cref="Trust"/>) always requires its proof.
     /// </summary>
-    public VerifyOutcome Verify(string credentialJson, StatusCheck status)
+    public VerifyOutcome Verify(string credentialJson, StatusCheck status, bool requirePostQuantum = true)
     {
         var keys = new JsonObject();
+        var mldsaKeys = new JsonObject();
         lock (_lock)
         {
             keys[_did] = JwkText(_publicB64);
             foreach (var entry in _trusted)
                 if (entry.Key != _did) keys[entry.Key] = JwkText(entry.Value);
+            if (MldsaPublicKeyB64 is string own) mldsaKeys[_did] = MldsaMultikey(own);
+            foreach (var entry in _trustedMldsa)
+                if (entry.Key != _did) mldsaKeys[entry.Key] = entry.Value.Multikey;
         }
         // No StatusCheck at all is the same as one with no lists.
         status ??= StatusCheck.NoLists;
@@ -609,6 +675,8 @@ public sealed partial class AgentIdentity
             ["now"] = Iso(DateTimeOffset.UtcNow),
             ["clockSkewSeconds"] = 30,
             ["trustedKeys"] = keys,
+            ["mldsaKeys"] = mldsaKeys,
+            ["requirePostQuantum"] = requirePostQuantum,
             ["requireTrustedIssuer"] = true,
             ["checkStatus"] = status.StatusLists is not null,
         };
@@ -721,13 +789,17 @@ public sealed partial class AgentIdentity
         => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out JsonElement member) ? member : default;
 
     /// <summary>
-    /// Check a credential's signature and validity window under one key (base64),
-    /// with no issuer check, no replay memory and no look at a status list. Prefer
-    /// <see cref="Verify"/>, which pins the issuer.
+    /// Check a credential's signature and validity window under the issuer's
+    /// keys (base64), with no issuer check, no replay memory and no look at a
+    /// status list. A credential with a post-quantum proof needs
+    /// <paramref name="mldsaPublicB64"/>; with it, that proof is required.
+    /// Prefer <see cref="Verify(string)"/>, which pins the issuer.
     /// </summary>
-    public static bool VerifyWith(string credentialJson, string publicB64)
+    public static bool VerifyWith(string credentialJson, string publicB64, string? mldsaPublicB64 = null)
     {
-        string result = Vouch.Verify(credentialJson, publicB64, Iso(DateTimeOffset.UtcNow), 30);
+        string result = string.IsNullOrEmpty(mldsaPublicB64)
+            ? Vouch.Verify(credentialJson, publicB64, Iso(DateTimeOffset.UtcNow), 30)
+            : Vouch.VerifyWithKeys(credentialJson, new VerifyOptions { PublicKeyB64 = publicB64, MldsaPublicKeyB64 = mldsaPublicB64 });
         using JsonDocument doc = JsonDocument.Parse(result);
         return doc.RootElement.TryGetProperty("valid", out JsonElement valid) && valid.ValueKind == JsonValueKind.True;
     }

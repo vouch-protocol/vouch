@@ -335,6 +335,7 @@ class GuardExtrasTest {
                     request.put("credential", c.get("credential"));
                     request.put("now", c.get("now"));
                     if (c.get("trustedRoots") != null) request.put("trustedRoots", c.get("trustedRoots"));
+                    if (c.get("requirePostQuantum") != null) request.put("requirePostQuantum", c.get("requirePostQuantum"));
                     Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
                     Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
                             JsonReader.member(said, "passport"), (String) c.get("credential"));
@@ -378,7 +379,7 @@ class GuardExtrasTest {
     }
 
     private static Rules rules(AgentIdentity agent) {
-        return new Rules().target("crm").issuers(agent.did()).allow("read", "a/**");
+        return PinnedKeys.pin(new Rules().target("crm"), agent).issuers(agent.did()).allow("read", "a/**");
     }
 
     @Test
@@ -459,7 +460,7 @@ class GuardExtrasTest {
     void anOpenAiCallThatWasChangedOrShownTwiceIsRefused() {
         AgentIdentity agent = AgentIdentity.create(null);
         AgentIdentity other = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("crm").issuers(agent.did()).allow("read", "**"), quiet());
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), agent).issuers(agent.did()).allow("read", "**"), quiet());
         String toolCall = "{\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"id\\\":7}\"}}";
         String signed = agent.sign("read", "crm", "a/7");
         Decision changed = gate.checkOpenAIToolCall(toolCall.replace("7", "8"), signed, "a/{id}", null);
@@ -478,7 +479,7 @@ class GuardExtrasTest {
     @Test
     void theWebhookTakesOneGoodCredentialOnce() {
         AgentIdentity agent = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("hasura").issuers(agent.did()).allow("hasura.request", "gql"), quiet());
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("hasura"), agent).issuers(agent.did()).allow("hasura.request", "gql"), quiet());
         HasuraWebhook hook = new HasuraWebhook(gate, "gql", null);
         String signed = agent.sign("hasura.request", "hasura", "gql");
         Map<String, List<String>> two = Map.of("Vouch-Credential", List.of(signed, signed));

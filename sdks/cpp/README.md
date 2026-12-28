@@ -23,11 +23,12 @@ sdks/cpp/
 
 JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
-time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
+time-bound rule), post-quantum proof sets with ML-DSA-44 or ML-DSA-65, made and asked for by
+default (the earlier composite proof is refused), and
 BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
 `vouch::AgentIdentity` holds an identity and signs with it.
 `AgentIdentity::verify` decides on the Rust core and accepts the agent's own
-credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
+credentials and those of issuers named with `AgentIdentity::trust(did, public_key, mldsa_public_key)` (a
 did:key only once named, and a short-lived credential once), and
 `vouch_robotics_call` / `vouch_robotics_call_limited` reach every robotics check
 and builder, with the host's limits for long logs. A curated robotics surface in the
@@ -184,7 +185,7 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 
 In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK, and each thing has one name.
 
-- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names.
+- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names.
 - `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `vouch::attach_proof` adds one signature (Ed25519) to a finished credential.
 - `vouch::generate_slhdsa128` makes an SLH-DSA key pair.
@@ -196,7 +197,7 @@ options.trusted_root = "did:web:yourcompany.com";
 std::string answer = vouch::verify_with_keys(credential_json, options);
 ```
 
-There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verify_with_keys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `verify_with_keys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `require_post_quantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
 
 ## Text rules
 
@@ -214,7 +215,8 @@ When a chain of grants is refused, or a credential was already used, there is al
 #include "vouch.hpp"
 
 vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
-agent.trust("did:web:partner.example", partner_public_key_b64);   // an issuer you accept
+agent.trust("did:web:partner.example", partner_public_key_b64,   // an issuer you accept
+            partner_mldsa_public_key_b64);
 
 if (agent.verify(credential_json)) {
   vouch::Credential asked(credential_json);
@@ -225,7 +227,7 @@ if (agent.verify(credential_json)) {
 `AgentIdentity::verify` says yes only when all of this is true:
 
 - The issuer is this agent, or one you named with `AgentIdentity::trust`. A did:key counts only once you have named it.
-- The signature is good, and that issuer's key made it.
+- The signatures are good, and that issuer's keys made them: the Ed25519 one, and the post-quantum one under the ML-DSA key you gave to trust.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
@@ -235,10 +237,9 @@ if (agent.verify(credential_json)) {
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
-- **It does not check post-quantum signatures.** It refuses a credential that carries one. `vouch::verify_decision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`AgentIdentity::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity::verify_with(credential_json, public_key_b64, mldsa_public_key_b64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
@@ -259,6 +260,21 @@ if (!outcome.valid) std::cout << outcome.reason << "\n";
 Fetch a list over https, and only from the website of an issuer you trust. `AgentIdentity::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `AgentIdentity::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Post-quantum by default
+
+`sign`, `delegate` and `issue_replica` put two proofs on each credential: one made with the Ed25519 key and one made with the ML-DSA key. `verify` asks for both.
+
+A DID holds only the Ed25519 key. So when you trust an issuer, give its ML-DSA key too. The issuer reads it with `mldsa_public_key_b64()`.
+
+```cpp
+server.trust(partner_did, partner_public_key_b64, partner_mldsa_public_key_b64);
+```
+
+- `AgentIdentity::create` makes an ML-DSA-44 key. `AgentIdentity::create("", 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `vouch::generate_mldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
+- To sign with the Ed25519 key alone, set `post_quantum = false` in `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
+- To accept a credential with the Ed25519 proof alone, set `require_post_quantum = false` in `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait
 
@@ -317,7 +333,10 @@ vouch::AgentIdentity remote = vouch::AgentIdentity::from_backend(
       return vouch::detail::take(
           vouch_ed25519_sign(service.seed_b64.c_str(), bytes_b64.c_str(), &err), err);
     });
-std::string paid = remote.sign("pay", "bank", "accounts/7");
+// The ML-DSA key is not here, so it signs with the Ed25519 key alone.
+vouch::SignOptions classical;
+classical.post_quantum = false;
+std::string paid = remote.sign("pay", "bank", "accounts/7", classical);
 ```
 
 ### Say how much, and hand on a smaller permission (new in the next release)
@@ -341,7 +360,8 @@ std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
 
 // A third party accepts the helper because its permission starts at the boss.
 vouch::AgentIdentity server = vouch::AgentIdentity::create();
-server.trust(helper.did(), helper.public_key_b64());
+server.trust(boss.did(), boss.public_key_b64(), boss.mldsa_public_key_b64());
+server.trust(helper.did(), helper.public_key_b64(), helper.mldsa_public_key_b64());
 vouch::AgentVerifyOptions from;
 from.trusted_root = {boss.did()};
 vouch::VerifyOutcome outcome = server.verify(credential, from);
@@ -613,7 +633,7 @@ auto key = vouch::root_of_trust::generate_did_key_identity();
 char* err = nullptr;
 
 // An ML-DSA-44 signature next to the Ed25519 one.
-Json mldsa = Json::parse(vouch::generate_mldsa44());
+Json mldsa = Json::parse(vouch::generate_mldsa());
 std::string dual = vouch::sign_dual(
     "{\"issuer\":\"" + key.did + "\"}", key.seed_b64, mldsa.at("secret_b64").as_text(),
     mldsa.at("public_b64").as_text(), key.did + "#key-1", key.did + "#key-2",

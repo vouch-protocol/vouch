@@ -449,10 +449,11 @@ guard's log line ends with the cause:
 
 - `[a proof whose key is not known]`: the grant or the list carries a
   post-quantum proof, and the issuer does not publish that key. Sign it with
-  Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
+  Ed25519 alone: `post_quantum=False` on `sign` for a grant, or on
+  `sign_status_list` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_post_quantum` for a grant,
-  `sign_status_list(lst, post_quantum=True)` for a list.
+  Sign with it too, which is the default: `sign` for a grant,
+  `sign_status_list(lst)` for a list.
 
 ### "credential does not match request" or "credential already used"
 

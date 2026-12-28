@@ -30,13 +30,17 @@
 // --- Multikey (DID key encode/decode) --------------------------------------
 export {
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   decode as decodeMultikey,
   algorithmOf as multikeyAlgorithm,
   ED25519_PUB_PREFIX,
   ED25519_PRIV_PREFIX,
   MLDSA44_PUB_PREFIX,
   MLDSA44_PRIV_PREFIX,
+  MLDSA65_PUB_PREFIX,
+  MLDSA65_PRIV_PREFIX,
+  MLDSA87_PUB_PREFIX,
+  MLDSA87_PRIV_PREFIX,
 } from './multikey';
 
 // --- JCS canonicalization (RFC 8785) ---------------------------------------

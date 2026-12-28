@@ -15,6 +15,9 @@ public sealed class ReplicaOptions
 
     /// <summary>A status list entry (JSON text), so the parent can revoke the grant later.</summary>
     public string? CredentialStatus { get; init; }
+
+    /// <summary>Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone.</summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>A replica identity and the grant it acts under.</summary>
@@ -31,7 +34,7 @@ public partial class AgentIdentity
     // the grant VOUCH_GRANT names: the replica copies this identity, it is not
     // a step further down a chain.
     private string ReplicaGrant(string replicaDid, string action, string target, string resource,
-        int validSeconds, string? credentialStatus)
+        int validSeconds, string? credentialStatus, bool postQuantum)
     {
         if (replicaDid == _did) throw new VouchException("a replica needs a DID of its own");
         var sign = new JsonObject
@@ -60,15 +63,17 @@ public partial class AgentIdentity
         }
         if (_backend is null)
         {
-            return Rules(new JsonObject
+            return SignedByCore(new JsonObject
             {
                 ["fn"] = "sign",
                 ["keys"] = Keys(),
                 ["now"] = Iso(DateTimeOffset.UtcNow),
                 ["sign"] = sign,
-                ["postQuantum"] = false,
-            })["credential"]!.ToJsonString();
+                ["postQuantum"] = postQuantum,
+            }).ToJsonString();
         }
+        if (postQuantum)
+            throw new VouchException($"the key of {_did} is held elsewhere, so this identity signs with the Ed25519 key alone: a post-quantum proof set needs every key in this process. Set PostQuantum = false in the options");
         JsonObject prepared = Prepare(sign);
         byte[] signature;
         try
@@ -102,7 +107,7 @@ public partial class AgentIdentity
         options ??= new ReplicaOptions();
         AgentIdentity replica = options.Replica ?? AgentIdentity.Create();
         string grant = ReplicaGrant(replica.Did, action, target, resource,
-            options.ValidSeconds ?? DefaultReplicaSeconds, options.CredentialStatus);
+            options.ValidSeconds ?? DefaultReplicaSeconds, options.CredentialStatus, options.PostQuantum);
         return new ReplicaIdentity(replica, grant);
     }
 

@@ -40,6 +40,7 @@ import {
   type VerifyOptions,
 } from './verifier';
 import { refuseRenamed, TRUSTED_ROOT_RENAMED } from './renamed';
+import { requiresPostQuantum } from './pq-defaults';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -163,6 +164,12 @@ export interface VerifyDelegatedChainOptions {
    * presentations, so they are never marked as used.
    */
   replayStore?: ReplayStore | false;
+  /**
+   * Every credential must carry its post-quantum proof (default true).
+   * `false` takes credentials signed with the Ed25519 proof alone. A known
+   * ML-DSA key still asks for its proof.
+   */
+  requirePostQuantum?: boolean;
 }
 
 /**
@@ -191,12 +198,13 @@ export interface VerifyDelegatedChainOptions {
  * Each credential's issuer is read as the `issuer` string, the first entry of
  * an issuer list, or an issuer object's string `id`; anything else is
  * `"credential {i} has no issuer"`. A credential with a proof set whose issuer
- * is in the `trustedRoot` map (so its key is pinned) and has no ML-DSA-44 key to
- * check the post-quantum proof with is `"credential {i} needs an ML-DSA-44 key"`.
+ * is in the `trustedRoot` map (so its key is pinned) and has no ML-DSA key to
+ * check the post-quantum proof with is `"credential {i} needs an ML-DSA key"`.
  *
  * Each credential's proofs are checked as `verify` checks them: the Ed25519
- * proof always, and the ML-DSA-44 and SLH-DSA proofs too when the credential
- * carries them.
+ * proof always, and the ML-DSA and SLH-DSA proofs too when the credential
+ * carries them. Post-quantum by default: a credential with the Ed25519 proof
+ * alone is refused unless `requirePostQuantum: false`.
  *
  * @throws TypeError `trustedRoot` is not text, a list of text or a map (a
  *   number, true or false, or a list with an entry that is not text).
@@ -212,6 +220,7 @@ export async function verifyDelegatedChain(
   // as in Python, and a value that is neither (a number, true or false) is a
   // TypeError.
   refuseRenamed(opts, TRUSTED_ROOT_RENAMED);
+  const requirePostQuantum = requiresPostQuantum(opts.requirePostQuantum);
   let rootKeys: Record<string, PublicKeyInput>;
   const named: unknown = opts.trustedRoot;
   const pairs = named !== undefined && named !== null ? rootMapEntries(named) : undefined;
@@ -289,6 +298,7 @@ export async function verifyDelegatedChain(
       // every later one to the delegatee the credential before it names.
       requirePinnedDidKey: false,
       asGrant: isGrant,
+      requirePostQuantum,
     };
     const result: VerifyOutcome = await verifyOnClock(cred, key, skew, options, undefined, ends);
     if (!result.valid || !result.passport) {
@@ -296,7 +306,7 @@ export async function verifyDelegatedChain(
       // The key was pinned from trustedRoot, so nothing can supply the
       // post-quantum half of a proof set.
       if (result.reason === MISSING_MLDSA_KEY) {
-        return refused(`credential ${index} needs an ML-DSA-44 key`, { code });
+        return refused(`credential ${index} needs an ML-DSA key`, { code });
       }
       return refused(`credential ${index} failed verification`, { code });
     }

@@ -27,6 +27,7 @@ func (n notYet) skip(t *testing.T) {
 }
 
 func TestAgentCardVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Cases []*struct {
 			guardCase
@@ -84,6 +85,7 @@ func TestAgentCardVector(t *testing.T) {
 }
 
 func TestOpenAIToolCallVector(t *testing.T) {
+	realPQDefaults(t)
 	type openaiCase struct {
 		guardCase
 		notYet
@@ -180,6 +182,7 @@ func (r *hasuraRoles) mapping() signer.RoleMapping {
 }
 
 func TestHasuraVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Hasura []*struct {
 			guardCase

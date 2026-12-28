@@ -166,7 +166,7 @@ public static class ProtocolTime
 /// <summary>A public key as one short text.</summary>
 public static class Multikey
 {
-    /// <summary>A decoded public key: "Ed25519", "ML-DSA-44" or "SLH-DSA-SHA2-128s", and its bytes.</summary>
+    /// <summary>A decoded public key: "Ed25519", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" or "SLH-DSA-SHA2-128s", and its bytes.</summary>
     public sealed record Decoded(string Algorithm, byte[] PublicKey);
 
     private static string Encode(string algorithm, byte[] key)
@@ -177,7 +177,9 @@ public static class Multikey
 
     public static string EncodeEd25519Public(byte[] publicKey) => Encode("Ed25519", publicKey);
 
-    public static string EncodeMldsa44Public(byte[] publicKey) => Encode("ML-DSA-44", publicKey);
+    /// <summary>An ML-DSA public key as a Multikey. The key's length says its level: 1312 bytes is ML-DSA-44, 1952 ML-DSA-65, 2592 ML-DSA-87.</summary>
+    public static string EncodeMldsaPublic(byte[] publicKey)
+        => Encode(publicKey?.Length switch { 1952 => "ML-DSA-65", 2592 => "ML-DSA-87", _ => "ML-DSA-44" }, publicKey!);
 
     public static string EncodeSlhdsa128Public(byte[] publicKey) => Encode("SLH-DSA-SHA2-128s", publicKey);
 

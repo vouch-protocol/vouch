@@ -161,7 +161,7 @@ type VerifyDelegatedChainOptions struct {
 // ("credential {i}: delegation_parent_mismatch" or "credential {i}:
 // malformed_delegation"). Then, in order: the first issuer is a trusted root,
 // each credential verifies ("credential {i} failed verification", or
-// "credential {i} needs an ML-DSA-44 key"), its status and the status of
+// "credential {i} needs an ML-DSA key"), its status and the status of
 // every grant it embeds are good (unless WithoutStatusCheck), and nothing is
 // revoked. This package fetches nothing over the network: the status lists
 // come from StatusFetcher.

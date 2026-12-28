@@ -1113,7 +1113,7 @@ export class Guard {
       const postQuantum = Boolean(
         p.credential.requirePostQuantum ||
           suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
-          pinnedKeys?.mldsa44 ||
+          pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
       );
       const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
@@ -1301,8 +1301,8 @@ export class Guard {
       // issuer the caller wrote. Every date is read from this guard's own clock.
       result = await verifyWithoutSpan(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
-        mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
-        mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
+        mldsaKeyResolver: (did: string) => pinned.get(did)?.mldsa ?? null,
+        mldsaPublicKey: pinned.get(claimed)?.mldsa,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoot: chainRoots(p.trust),

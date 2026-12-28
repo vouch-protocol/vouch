@@ -103,18 +103,23 @@ class AgentIdentityParityTest {
                 core.vouch_ed25519_sign(seed, Base64.getEncoder().encodeToString(input), new PointerByReference())));
 
         AgentIdentity held = AgentIdentity.fromBackend(did, multikey, sign);
-        assertTrue(held.verify(held.sign("read", "files", "a")));
+        // A key held elsewhere signs with the Ed25519 key alone, once told to.
+        AgentIdentity.SignOptions classical = new AgentIdentity.SignOptions().postQuantum(false);
+        assertTrue(held.verify(held.sign("read", "files", "a", classical), StatusCheck.NO_LISTS, false).valid());
         refused(() -> held.save(null));
+        refused(() -> held.sign("read", "files", "a"));
         refused(() -> held.sign("read", "files", "a", new AgentIdentity.SignOptions().postQuantum(true)));
-        assertFalse(held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports").isEmpty());
+        refused(() -> held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports"));
+        assertFalse(held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports",
+                new AgentIdentity.DelegateOptions().postQuantum(false)).isEmpty());
 
         String other = AgentIdentity.create((String) null).did().substring(8);
-        refused(() -> AgentIdentity.fromBackend("did:web:a.example", other, sign).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend("did:web:a.example", other, sign).sign("read", "files", "a", classical));
         refused(() -> AgentIdentity.fromBackend(did, multikey, input -> {
             throw new IllegalStateException("down");
-        }).sign("read", "files", "a"));
+        }).sign("read", "files", "a", classical));
         refused(() -> AgentIdentity.fromBackend(did, "nonsense", sign));
-        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> new byte[64]).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> new byte[64]).sign("read", "files", "a", classical));
     }
 
     @Test
@@ -132,6 +137,9 @@ class AgentIdentityParityTest {
         AgentIdentity boss = AgentIdentity.create((String) null);
         AgentIdentity helper = AgentIdentity.create((String) null);
         AgentIdentity checker = AgentIdentity.create((String) null);
+        // A DID names only the Ed25519 key: the checker pins each ML-DSA key.
+        checker.trust(boss.did(), boss.publicKeyB64(), boss.mldsaPublicKeyB64());
+        checker.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
         String grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7",
                 new AgentIdentity.DelegateOptions().maxSpend(50));
         refused(() -> helper.sign("pay", "bank", "accounts/7",
@@ -148,8 +156,16 @@ class AgentIdentityParityTest {
         assertFalse(checker.verifyWithOptions(credential.replace("accounts/7", "accounts/8"), from).valid());
         assertTrue(checker.verifyWithOptions(credential, from).valid());
         assertEquals("this credential was already used", checker.verifyWithOptions(credential, from).reason());
-        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", pay),
-                new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).requirePostQuantum(true)).valid());
+        // A chain signed with the Ed25519 keys alone is refused, by default and
+        // under the opt-out too, as the checker knows both ML-DSA keys.
+        String classicalGrant = boss.delegate(helper.did(), "pay", "bank", "accounts/7",
+                new AgentIdentity.DelegateOptions().maxSpend(50).postQuantum(false));
+        AgentIdentity.SignOptions classicalPay = new AgentIdentity.SignOptions().parentCredential(classicalGrant)
+                .amount(20).postQuantum(false);
+        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", classicalPay),
+                new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did())).valid());
+        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", classicalPay),
+                new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).requirePostQuantum(false)).valid());
         assertFalse(checker.verifyWithOptions("not json", from).valid());
     }
 }

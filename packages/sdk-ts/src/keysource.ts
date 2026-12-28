@@ -29,19 +29,18 @@ import * as path from 'path';
 import { PrivateFileError, linkOwnerProblem, privateFileProblem, readPrivateFile } from './file-mode';
 import { parseKeyJson } from './key-json';
 import { loadJsonText } from './keystore';
-import { mldsa44KeysMatch } from './mldsa44-check';
+import { mldsaKeysMatch } from './mldsa-check';
 import {
   ED25519_PRIV_PREFIX,
-  ED25519_PUB_PREFIX,
   MAX_BASE58_LEN,
-  MLDSA44_PRIV_PREFIX,
-  MLDSA44_PUB_PREFIX,
+  MLDSA_ALGORITHMS,
+  REASON_PQ_KEY_NOT_BASE64URL,
   b58decode,
-  b58encode,
   decode as decodeMultikey,
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
 } from './multikey';
+import { proofCall } from './proof-rules';
 import { expandHome } from './readfile';
 import { Signer } from './signer';
 
@@ -94,8 +93,8 @@ export interface KeyFile {
   did: string;
   /** The 32-byte Ed25519 seed. */
   ed25519Seed: Uint8Array;
-  /** The ML-DSA-44 key, when the file holds one. */
-  mldsa44?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  /** The ML-DSA key (of any level), when the file holds one. */
+  mldsa?: { publicKey: Uint8Array; secretKey: Uint8Array };
 }
 
 /** A key read from `VOUCH_KEY`: the private JWK, and the DID its file names. */
@@ -103,12 +102,10 @@ export interface LoadedKey {
   privateKeyJwk: string;
   /** The DID the key file names, or undefined for a bare key. */
   did?: string;
-  mldsa44?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  mldsa?: { publicKey: Uint8Array; secretKey: Uint8Array };
 }
 
 const ED25519_SECRET_SIZE = 32;
-const MLDSA44_SECRET_SIZE = 2560;
-const MLDSA44_PUBLIC_SIZE = 1312;
 const MAX_KEY_FILE_BYTES = 1024 * 1024;
 
 const HEX_SEED = /^[0-9A-Fa-f]{64}$/;
@@ -243,46 +240,40 @@ export function keySpec(env: Record<string, string | undefined> = process.env): 
   return parseKeySpec(value);
 }
 
-/** Read a `secretKeyMultibase` value: the algorithm and the raw secret key. */
-function decodeSecret(value: unknown): { algorithm: 'Ed25519' | 'ML-DSA-44'; raw: Uint8Array } {
-  if (typeof value !== 'string' || !value.startsWith('z')) {
-    throw new KeyFileError('secretKeyMultibase must use base58btc encoding (z-prefix)');
-  }
-  if (value.length > MAX_BASE58_LEN) throw new KeyFileError('secretKeyMultibase is too long');
-  let raw: Uint8Array;
+/** One of the core's secret-key rules, its refusal as a KeyFileError with the core's text. */
+function secretRule<T>(request: Record<string, unknown>): T {
   try {
-    raw = b58decode(value.slice(1));
-  } catch {
-    throw new KeyFileError('secretKeyMultibase is not base58btc');
+    return proofCall<T>(request);
+  } catch (error) {
+    throw new KeyFileError((error as Error).message);
   }
-  const kinds: Array<[Uint8Array, 'Ed25519' | 'ML-DSA-44', number]> = [
-    [ED25519_PRIV_PREFIX, 'Ed25519', ED25519_SECRET_SIZE],
-    [MLDSA44_PRIV_PREFIX, 'ML-DSA-44', MLDSA44_SECRET_SIZE],
-  ];
-  for (const [prefix, algorithm, size] of kinds) {
-    if (startsWith(raw, prefix)) {
-      const body = raw.slice(prefix.length);
-      if (body.length !== size) {
-        throw new KeyFileError(`an ${algorithm} secret key is ${size} bytes, this one is ${body.length}`);
-      }
-      return { algorithm, raw: body };
-    }
-  }
-  if (startsWith(raw, ED25519_PUB_PREFIX) || startsWith(raw, MLDSA44_PUB_PREFIX)) {
-    throw new KeyFileError('secretKeyMultibase carries a public key, not a secret key');
-  }
-  throw new KeyFileError('secretKeyMultibase carries an unknown key type');
 }
 
-/** A secret key as a `secretKeyMultibase` value. */
-function encodeSecret(algorithm: 'Ed25519' | 'ML-DSA-44', raw: Uint8Array): string {
-  const prefix = algorithm === 'Ed25519' ? ED25519_PRIV_PREFIX : MLDSA44_PRIV_PREFIX;
-  const size = algorithm === 'Ed25519' ? ED25519_SECRET_SIZE : MLDSA44_SECRET_SIZE;
-  if (raw.length !== size) throw new KeyFileError(`cannot encode a ${raw.length}-byte ${algorithm} secret key`);
-  const out = new Uint8Array(prefix.length + raw.length);
-  out.set(prefix, 0);
-  out.set(raw, prefix.length);
-  return 'z' + b58encode(out);
+/**
+ * Read a `secretKeyMultibase` value: the algorithm and the raw secret key (in
+ * the core). An Ed25519 key is base58btc ("z"); an ML-DSA key of any level is
+ * base64url ("u"), as the W3C draft writes it.
+ */
+function decodeSecret(value: unknown): { algorithm: string; raw: Uint8Array } {
+  const answer = secretRule<{ algorithm: string; secretKey: string }>({
+    op: 'secretMultikeyDecode',
+    secretKeyMultibase: typeof value === 'string' ? value : null,
+  });
+  const raw = new Uint8Array(Buffer.from(answer.secretKey, 'base64'));
+  if (answer.algorithm !== 'Ed25519' && !(MLDSA_ALGORITHMS as readonly string[]).includes(answer.algorithm)) {
+    // This SDK reads a key file's Ed25519 and ML-DSA keys.
+    throw new KeyFileError('secretKeyMultibase carries an unknown key type');
+  }
+  return { algorithm: answer.algorithm, raw };
+}
+
+/** A secret key as a `secretKeyMultibase` value (in the core). */
+function encodeSecret(algorithm: string, raw: Uint8Array): string {
+  return secretRule<{ secretKeyMultibase: string }>({
+    op: 'secretMultikeyEncode',
+    algorithm,
+    secretKey: Buffer.from(raw).toString('base64'),
+  }).secretKeyMultibase;
 }
 
 const TOP_MEMBERS = new Set(['@context', 'id', 'verificationMethod']);
@@ -319,7 +310,7 @@ export function readKeyFile(text: string): KeyFile {
     throw new KeyFileError('the key file\'s "verificationMethod" must be a list of Multikey objects');
   }
   let seed: Uint8Array | undefined;
-  let pq: KeyFile['mldsa44'];
+  let pq: KeyFile['mldsa'];
   methods.forEach((method, index) => {
     try {
       [seed, pq] = readMethod(did, method, seed, pq);
@@ -329,7 +320,7 @@ export function readKeyFile(text: string): KeyFile {
   });
   if (seed === undefined) throw new KeyFileError('the key file holds no Ed25519 key (#key-1)');
   const out: KeyFile = { did, ed25519Seed: seed };
-  if (pq) out.mldsa44 = pq;
+  if (pq) out.mldsa = pq;
   return out;
 }
 
@@ -337,8 +328,8 @@ function readMethod(
   did: string,
   method: unknown,
   seed: Uint8Array | undefined,
-  pq: KeyFile['mldsa44'],
-): [Uint8Array | undefined, KeyFile['mldsa44']] {
+  pq: KeyFile['mldsa'],
+): [Uint8Array | undefined, KeyFile['mldsa']] {
   if (!method || typeof method !== 'object' || Array.isArray(method)) throw new KeyFileError('it is not an object');
   const m = method as Record<string, unknown>;
   const unknown = Object.keys(m).filter((k) => !METHOD_MEMBERS.has(k)).sort();
@@ -355,18 +346,19 @@ function readMethod(
     }
     return [raw, pq];
   }
-  if (pq !== undefined) throw new KeyFileError('the key file holds two ML-DSA-44 keys');
-  if (m.id !== `${did}#key-2`) throw new KeyFileError(`the ML-DSA-44 key's id must be ${did}#key-2`);
+  if (pq !== undefined) throw new KeyFileError('the key file holds two ML-DSA keys');
+  if (m.id !== `${did}#key-2`) throw new KeyFileError(`the ML-DSA key's id must be ${did}#key-2`);
   let publicKey: Uint8Array = new Uint8Array();
   try {
     if (typeof publicText === 'string') {
       const decoded = decodeMultikey(publicText);
-      if (decoded.algorithm === 'ML-DSA-44') publicKey = decoded.rawKey;
+      if (decoded.algorithm === algorithm) publicKey = decoded.rawKey;
     }
-  } catch {
+  } catch (error) {
+    if ((error as Error).message === REASON_PQ_KEY_NOT_BASE64URL) throw new KeyFileError(REASON_PQ_KEY_NOT_BASE64URL);
     publicKey = new Uint8Array();
   }
-  if (publicKey.length !== MLDSA44_PUBLIC_SIZE || !mldsa44KeysMatch(publicKey, raw)) {
+  if (!mldsaKeysMatch(publicKey, raw)) {
     throw new KeyFileError('its publicKeyMultibase does not match its secret key');
   }
   return [seed, { publicKey, secretKey: raw }];
@@ -386,13 +378,13 @@ export function keyFileText(keys: KeyFile): string {
       secretKeyMultibase: encodeSecret('Ed25519', keys.ed25519Seed),
     },
   ];
-  if (keys.mldsa44) {
+  if (keys.mldsa) {
     methods.push({
       id: `${keys.did}#key-2`,
       type: 'Multikey',
       controller: keys.did,
-      publicKeyMultibase: encodeMLDSA44Public(keys.mldsa44.publicKey),
-      secretKeyMultibase: encodeSecret('ML-DSA-44', keys.mldsa44.secretKey),
+      publicKeyMultibase: encodeMLDSAPublic(keys.mldsa.publicKey),
+      secretKeyMultibase: encodeSecret(decodeMultikey(encodeMLDSAPublic(keys.mldsa.publicKey)).algorithm, keys.mldsa.secretKey),
     });
   }
   return JSON.stringify({ id: keys.did, verificationMethod: methods }, null, 2) + '\n';
@@ -418,7 +410,7 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
     throw new KeySourceError(`VOUCH_KEY: ${where} is not a key file (${(error as Error).name})`);
   }
   const out: LoadedKey = { privateKeyJwk: ed25519SeedToJwk(keys.ed25519Seed), did: keys.did };
-  if (keys.mldsa44) out.mldsa44 = keys.mldsa44;
+  if (keys.mldsa) out.mldsa = keys.mldsa;
   return out;
 }
 
@@ -495,7 +487,7 @@ export function didKeyFor(privateKeyJwk: string): string {
  * A Signer for the key `VOUCH_KEY` names (a key file or an inline key),
  * signing as `VOUCH_DID`, else the DID the key file names, else the key's
  * did:key. Null when `VOUCH_KEY` is not set or names an ephemeral key (the
- * caller makes one). A key file's ML-DSA-44 key comes along.
+ * caller makes one). A key file's ML-DSA key comes along.
  *
  * @throws KeySourceError `VOUCH_KEY` names no usable key, or a removed
  *   setting is still set.
@@ -512,6 +504,6 @@ export function signerFromVouchKey(
     privateKey: key.privateKeyJwk,
     did,
     defaultExpirySeconds: opts?.defaultExpirySeconds,
-    mldsa44Key: key.mldsa44,
+    mldsaKey: key.mldsa,
   });
 }

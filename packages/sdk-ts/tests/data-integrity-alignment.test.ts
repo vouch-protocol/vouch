@@ -31,7 +31,7 @@ import {
   buildDualProof,
   signDual,
   verifyDualProof,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   MLDSA44_CRYPTOSUITE_ID,
   MLDSA44_LEGACY_CRYPTOSUITE_ID,
 } from '../src/data-integrity-hybrid';
@@ -270,12 +270,12 @@ describe('hashData (W3C Data Integrity hashing algorithm)', () => {
 describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
   it('emits the specified identifier and base64url proofValue', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const proofs = buildDualProof(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
       created: new Date('2026-04-26T10:00:00Z'),
     });
 
@@ -290,12 +290,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
 
   it('round-trips through signDual / verifyDualProof', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const signed = signDual(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
     });
     expect(Array.isArray(signed.proof)).toBe(true);
     expect(verifyDualProof(signed, k.publicKey, ml.publicKey)).toBe(true);
@@ -303,12 +303,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
 
   it('rejects a tampered credential', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const signed = signDual(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
     });
     (signed.credentialSubject as Record<string, unknown>) = {
       ...(signed.credentialSubject as Record<string, unknown>),
@@ -321,12 +321,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
     // Proof masking: an attacker corrupts the genuine classical proof and
     // appends a second, valid classical proof. The set MUST NOT verify.
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const signed = signDual(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
       created: new Date('2026-04-26T10:00:00Z'),
     });
     const [edProof, mlProof] = signed.proof as Record<string, unknown>[];
@@ -340,12 +340,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
 
   it('a set with the ML-DSA member removed does not verify', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const signed = signDual(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
       created: new Date('2026-04-26T10:00:00Z'),
     });
     const [edProof] = signed.proof as Record<string, unknown>[];
@@ -356,12 +356,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
 
   it('refuses a set that carries a proof of an unrecognized cryptosuite', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const signed = signDual(sampleCredential(), {
       ed25519PrivateKey: k.privateKey,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: VM,
-      mldsa44VerificationMethod: ML_VM,
+      mldsaVerificationMethod: ML_VM,
       created: new Date('2026-04-26T10:00:00Z'),
     });
     const proofs = signed.proof as Record<string, unknown>[];
@@ -392,7 +392,7 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
 
   it('accepts a pre-alignment ML-DSA proof (2026 identifier, legacy digest), base64url only', () => {
     const k = makeKeys();
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const cred = sampleCredential();
 
     // Ed25519 half: a pre-alignment proof over the legacy digest.

@@ -55,7 +55,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
-        _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
+        _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsaPublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)

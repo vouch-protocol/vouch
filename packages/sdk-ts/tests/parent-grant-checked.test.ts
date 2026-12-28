@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { Signer, checkParentGrants, delegationLinks, generateIdentity, grantChain, knownGrantKeys } from '../src';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 const REFUSED = "Delegation refused: the parent grant's signature does not verify";
 const COMPANY = 'did:web:company.example';
@@ -14,7 +15,7 @@ const CALL = { action: 'read', target: 'files', resource: 'files/a' };
 async function identity(did?: string): Promise<{ signer: Signer; did: string; key: string; jwk: string }> {
   const keys = await generateIdentity('x.example');
   const own = did ?? `did:key:${keys.publicKeyMultikey}`;
-  const signer = new Signer({ privateKey: keys.privateKeyJwk, did: own });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: own });
   return { signer, did: own, key: keys.publicKeyMultikey, jwk: keys.publicKeyJwk };
 }
 
@@ -132,7 +133,7 @@ describe('signing under a grant', () => {
     const boss = await identity();
     const agent = await identity();
     const grant = await boss.signer.signPostQuantum({ intent: { ...SCOPE, delegatee: agent.did }, validSeconds: 3600 });
-    const keyResolver = () => ({ mldsa44: boss.signer.publicKeyMLDSA44() });
+    const keyResolver = () => ({ mldsa: boss.signer.publicKeyMLDSA() });
     await agent.signer.sign({ intent: CALL, parentCredential: grant, keyResolver });
     expect(warned).not.toHaveBeenCalled();
     const classical = { ...grant, proof: (grant.proof as unknown as unknown[])[0] } as never;

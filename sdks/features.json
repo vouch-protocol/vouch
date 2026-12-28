@@ -44,7 +44,7 @@
         "AgentIdentity.from_keypair", "AgentIdentity.load", "AgentIdentity.privateKeyJwk",
         "AgentIdentity.public_key_b64", "AgentIdentity.SignerMethod", "CheckEd25519PublicKey",
         "didKeyFor", "generate_identity", "generateDidKeyIdentity", "GenerateEd25519", "initCore",
-        "IsDIDSyntax", "KeyPair", "KeyPair.key_for", "KeyPair.mldsa44_keypair",
+        "IsDIDSyntax", "KeyPair", "KeyPair.key_for", "KeyPair.mldsa_keypair",
         "KeyPair.slhdsa128_keypair", "Seconds", "signerVerificationMethod", "version", "Vouch",
         "VouchCredentials", "keys::Ed25519KeyPair::generate", "New", "AgentIdentity.PublicKey",
         "AgentIdentity.Signer", "AgentIdentity::create_for_domain",
@@ -154,14 +154,15 @@
         "sign_intent", "Signer", "Signer.AttachHybridProof", "Signer.attachProof",
         "Signer.AttachProofSet", "Signer.CheckSignOptions", "Signer.DID", "Signer.from_keypair",
         "Signer.get_did", "Signer.get_public_key_jwk", "Signer.get_public_key_multikey",
-        "Signer.has_saved_mldsa44_key", "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
-        "Signer.mldsa44_verification_method_id", "Signer.public_key_mldsa44",
-        "Signer.public_key_mldsa44_multikey", "Signer.public_key_slhdsa128",
-        "Signer.public_key_slhdsa128_multikey", "Signer.PublicKeyEd25519",
-        "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_json", "Signer.sign_status_list",
-        "Signer.SignBytes", "Signer.SignToken", "Signer.slhdsa128_verification_method_id",
-        "Signer.verification_method_id", "vouch.signer.*", "VouchCredentials.Build",
-        "AgentIdentity::sign_with"
+        "Signer.has_saved_mldsa_key", "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
+        "Signer.mldsa_verification_method_id", "Signer.public_key_mldsa", "Signer.hasMLDSAKey",
+        "Signer.MLDSALevel", "AgentIdentity::mldsa_public_key",
+        "AgentIdentity::mldsa_public_key_b64", "Signer.public_key_mldsa_multikey",
+        "Signer.public_key_slhdsa128", "Signer.public_key_slhdsa128_multikey",
+        "Signer.PublicKeyEd25519", "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_json",
+        "Signer.sign_status_list", "Signer.SignBytes", "Signer.SignToken",
+        "Signer.slhdsa128_verification_method_id", "Signer.verification_method_id",
+        "vouch.signer.*", "VouchCredentials.Build", "AgentIdentity::sign_with"
       ]
     },
     {
@@ -985,7 +986,7 @@
         "cpp": "vouch::check_credential_status",
         "dotnet": "Vouch.CheckCredentialStatus",
         "java": "Vouch.checkCredentialStatus",
-        "swift": "Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)"
+        "swift": "Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsaPublicKey:now:clockSkewSeconds:)"
       },
       "also": [
         "check_credential_status", "CheckCredentialStatusList", "decodeBitstring",
@@ -1390,7 +1391,7 @@
       "also": [
         "AgentIdentity.PublicKeyForIssuer", "assertionKey", "did_web::*", "didWebToUrl",
         "ed25519", "Ed25519FromDIDKey", "ed25519KeyFromDocument", "IsDIDKey", "keys::*",
-        "mldsa44KeyFromDocument", "parseDidWeb", "publishesMlDsa44Key", "resolveDidWebDocument",
+        "mldsaKeyFromDocument", "parseDidWeb", "publishesMlDsaKey", "resolveDidWebDocument",
         "verification_method::*", "vouch.did.key.*", "vouch.did.web.*", "WithoutPinnedDidKey",
         "AgentIdentity.publicKeyForIssuer", "didKey", "ed25519_public_from_did_key",
         "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
@@ -1410,14 +1411,16 @@
         "swift": "signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)"
       },
       "also": [
-        "buildDualProof", "buildProofSet", "CurrentMLDSA44Multikey", "DecryptVault",
-        "encodeMLDSA44Public", "generate_mldsa44", "GenerateKEMKeyPair", "generateMLDSA44KeyPair",
-        "hybrid::*", "hybridVerificationMethodPair", "isMlDsaCryptosuite", "mldsa44_sign",
-        "mldsa44_verify", "MLDSA44KeysMatch", "mldsa_check::*", "pq::*", "proofSuites",
-        "sign_dual", "signProofSet", "verify_dual", "VerifyCompositeJWS", "verifyDualProof",
-        "verifyProofSet", "vouch.crypto.data_integrity_hybrid.*", "vouch.crypto.mldsa_check.*",
-        "WithMLDSA44KeyResolver", "WithMLDSA44PublicKey", "AgentIdentity.sign_post_quantum",
-        "AgentIdentity.add_post_quantum_key", "Signer.sign_post_quantum"
+        "buildDualProof", "buildProofSet", "DecryptVault", "encodeMLDSAPublic", "generate_mldsa",
+        "GenerateKEMKeyPair", "generateMLDSAKeyPair", "hybrid::*", "hybridVerificationMethodPair",
+        "isMlDsaCryptosuite", "mldsa_sign", "mldsa_verify", "MLDSAKeysMatch", "mldsa_check::*",
+        "pq::*", "proofSuites", "sign_dual", "signProofSet", "verify_dual", "VerifyCompositeJWS",
+        "verifyDualProof", "verifyProofSet", "vouch.crypto.data_integrity_hybrid.*",
+        "vouch.crypto.mldsa_check.*", "WithMLDSAKeyResolver", "WithMLDSAPublicKey",
+        "mldsaSuiteOfPublic", "ReplicaOptions.postQuantum", "Bool", "GenerateMLDSAKey",
+        "MLDSACryptosuite", "ParseMLDSAPrivateKey", "ParseMLDSAPublicKey",
+        "AgentIdentity.sign_post_quantum", "AgentIdentity.add_post_quantum_key",
+        "Signer.sign_post_quantum"
       ]
     },
     {
@@ -1475,7 +1478,7 @@
         "decodeMultikey", "isStrictEd25519Signature", "isWeakEd25519Point", "multicodecVarint",
         "multikey::*", "multikeyAlgorithm", "MultikeyDecode", "VerifyEd25519Strict",
         "vouch.crypto.ed25519_check.*", "vouch.crypto.multikey.*", "multikey.algorithm_of",
-        "multikey.decode", "multikey.encode", "multikey.encode_mldsa44_public",
+        "multikey.decode", "multikey.encode", "multikey.encode_mldsa_public",
         "multikey.encode_slhdsa128_public", "Multikey", "Multikey.Decoded",
         "Multikey.Decoded.algorithm", "Multikey.Decoded.publicKey"
       ]

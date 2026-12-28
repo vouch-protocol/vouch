@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
+**5.0.0: post-quantum by default.** Every new identity now has two keys: an Ed25519 key (today's signature) and an ML-DSA key (built to hold up against quantum computers). Here is what you have to do:
+
+- **`sign` and `delegate` now add two signatures.** For Ed25519 only, pass `post_quantum=False`, for example `agent.sign(action="read", target="crm", resource="customers/7", post_quantum=False)`.
+- **Verifiers now refuse a credential or a grant with only an Ed25519 signature.** To accept one, pass `require_post_quantum=False`, or write `"credential": {"requirePostQuantum": false}` in your policy file.
+- **An identity with no post-quantum key can no longer sign by default.** Give it one with `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`. A key held in a cloud key service signs Ed25519 only, so it needs `post_quantum=False`.
+- **To trust a `did:key` signer, pin both of its public keys.** A `did:key` names only the Ed25519 one. In the policy file: `"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}`. In Python: `vouch.verify(credential, mldsa_public_key=their_key)`.
+- **`vouch did-document` now lists the ML-DSA key.** Use `--no-post-quantum` only for a signer that signs with Ed25519 alone.
+- **Robot credentials and agent identity credentials are still signed with Ed25519 alone.** To give a robot credential both signatures, call `sign_robot_post_quantum`.
+- **The sidecars now sign both by default.** For Ed25519 only, write `"signing": {"hybrid": false}` in the policy file.
+- **ML-DSA keys are now written in base64url, starting with `u`,** as in the W3C draft. A key starting with `z` is refused. Identities saved before 5.0 must be made again, for example with `vouch init`.
+- **The names that said `mldsa44` no longer say the level.** One key slot can now hold ML-DSA-44 or ML-DSA-65. Rename these, each in your language's style:
+  - `mldsa44PublicKey`, `mldsa44SecretKey`, `mldsa44Keys`, `grantMldsa44Keys` and the pin field `mldsa44` are `mldsaPublicKey`, `mldsaSecretKey`, `mldsaKeys`, `grantMldsaKeys` and `mldsa`.
+  - The refusal code `missing_mldsa44_key` is `missing_mldsa_key`. `MissingMLDSA44KeyError` is `MissingMLDSAKeyError`.
+  - `generate_mldsa44`, `mldsa44_sign`, `mldsa44_verify`, `generate_mldsa44_keypair` and `encode_mldsa44_public` are `generate_mldsa`, `mldsa_sign`, `mldsa_verify`, `generate_mldsa_keypair` and `encode_mldsa_public`.
+  - The C functions `vouch_generate_mldsa44`, `vouch_mldsa44_sign` and `vouch_mldsa44_verify` are `vouch_generate_mldsa`, `vouch_mldsa_sign` and `vouch_mldsa_verify`.
+  - Options such as `mldsa44_public_key` and `mldsa44_key_resolver` are `mldsa_public_key` and `mldsa_key_resolver`.
+  - `vouch history --key DID=mldsa44:KEY` is `--key DID=mldsa:KEY`.
+- **In Rust, `trust(did, key)` takes a third value,** the ML-DSA key or `None`: `trust(did, key, mldsa)`.
+- **ML-DSA-65 is new** (`mldsa65-jcs-2024`). Verifiers accept it. ML-DSA-87 is refused for now, because the W3C draft does not define it yet.
+
 - **Each thing now has one name, in every language.** Before, many calls, classes and options worked under two names, an older one and a newer one. Now only one is left, so code and docs show one word for each thing. If your code uses an older name, it now stops with an error that names the missing word. Rename it like this (each language writes it in its own style):
   - The identity class is `AgentIdentity`. `Agent` (Python, TypeScript, C++) and `VouchAgent` (.NET, Java, Swift) are gone.
   - `build_agent_identity` is `build_agent_identity_credential`. `sign_hybrid` is `sign_post_quantum`. `attach_hybrid_proof` (TypeScript `attachProofHybrid`) is `attach_proof_set`. Go's `AttachHybridProof` stays: it is a different call.
@@ -79,6 +99,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **ML-DSA-65, for rules that ask for a stronger key.** Pick it when you make the identity: `vouch init --post-quantum-suite mldsa65-jcs-2024`.
 - **Send a heartbeat in one line.** Before, one heartbeat took a session, a validator, a separate signing step and two DIDs for the same agent. Now: `live_pass = vitals.check(agent.heartbeat(to=vitals.did))`. The agent remembers its session, so each heartbeat follows the one before it. To use several vitals services, name them all at once: `to=[did_a, did_b]`. `agent.heartbeat(retry=True)` sends the last one again after a lost answer.
 - **`Vitals`, built from its own identity.** `Vitals(Agent())` checks a heartbeat and gives back the signed live pass, or raises `HeartbeatRefused`, which says why in plain words. It refuses a heartbeat from its own DID or its own key (`subject_is_vitals`), and `agent.heartbeat(to=agent.did)` is refused too, so an agent can never give itself a pass.
 - **Keep beating on a timer with one call.** `agent.start_heartbeats(to="https://vitals.example.com", every=60)` sends a heartbeat every minute, and `agent.live_pass` holds the latest pass. `agent.stop_heartbeats()` stops it. It works the same in plain and asyncio programs, and it handles a lost answer, a lapsed session and a restart the way `HeartbeatScheduler` does.
@@ -175,6 +196,8 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Changed
 
+- **Signing with two signatures is now the default, and verifiers expect both.** If someone strips the post-quantum signature off, the credential is refused. See Upgrading above.
+- **ML-DSA keys are written as the W3C draft writes them,** in base64url starting with `u`.
 - **Every package now says "Vouch Protocol" first, so it is easier to find.** On PyPI, npm, crates.io, NuGet, Maven and the MCP registry, each package has the same one-line description and the same search words. The MCP server is listed as "Vouch Protocol MCP Signer". Install names stay the same.
 - **The old package folders are gone.** `vouch-mcp` is now `vouch-mcp-signer`, and `vouch-langchain`, `vouch-crewai`, `vouch-langgraph`, `vouch-openai`, `vouch-a2a`, `vouch-goose`, `vouch-mlflow` and `vouch-safetensors` are now extras of `vouch-protocol` (for example `pip install "vouch-protocol[langchain]"`). Their last releases already point to the new names, so nothing changes for you.
 - **A did:webvh log or a status list must say how long it is.** The server's answer needs a `Content-Length` header or chunked encoding, in every language. An answer that only ends when the connection closes is refused with "the answer has no Content-Length and is not chunked". Ordinary web servers already send one of these. A DID document is read as before.

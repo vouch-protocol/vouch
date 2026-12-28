@@ -42,7 +42,7 @@ export const ONBOARD_STEPS: OnboardStep[] = [
     short: 'Identity',
     title: 'Generate the issuer DID',
     blurb:
-      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the policy file the wizard writes sets signing.hybrid. Without the flag, did.json lists the Ed25519 key only. For an optional third proof, a hash-based SLH-DSA one (FIPS 205), add that key with vouch init --add-post-quantum-key --slh-dsa.',
+      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: both proofs are on by default, and did.json lists the post-quantum key as #key-2. Use --no-post-quantum only when every verifier you serve checks Ed25519 alone. For an optional third proof, a hash-based SLH-DSA one (FIPS 205), add that key with vouch init --add-post-quantum-key --slh-dsa.',
     command:
       'vouch onboard --domain agent.acme.example --tier standard --lang python',
     artifact: 'did.json',
@@ -231,6 +231,11 @@ import vouch
 ISSUER_DID = "did:web:agent.acme.example"
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = '{"kty":"OKP","crv":"Ed25519","x":"<base64url public key>"}'
+# The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.
+# Credentials must carry both proofs, and this key checks the second one.
+ISSUER_MLDSA_KEY = (
+    "<base64url ML-DSA public key>"
+)
 POLICY = json.loads(Path("vouch-policy.json").read_text())
 # This gate checks the action alone. A rule that says more than an action on
 # any target and resource needs vouch.Guard, which checks all of it. So does an
@@ -269,7 +274,12 @@ async def require_vouch(request: Request):
     token = tokens[0]
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
-    ok, passport = vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)
+    ok, passport = vouch.verify(
+        token,
+        public_key=ISSUER_PUBLIC_KEY,
+        mldsa_public_key=ISSUER_MLDSA_KEY,
+        allow_did_resolution=False,
+    )
     if not ok or passport is None or passport.issuer != ISSUER_DID:
         raise HTTPException(401, "Invalid Vouch-Credential")
     if passport.action not in ALLOWED_ACTIONS:
@@ -451,7 +461,9 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_root=[company.did])
+# A did:key names only the Ed25519 key, so give the verifier each ML-DSA key.
+mldsa = {a.did: a.signer.public_key_mldsa() for a in (company, agent, worker)}
+ok, passport = vouch.verify(action, trusted_root=[company.did], mldsa_key_resolver=mldsa.get)
 print(ok, passport.issuer == worker.did)   # True True`,
     eta: '10 minutes',
     afterWizard: true,

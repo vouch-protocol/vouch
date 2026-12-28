@@ -53,7 +53,7 @@ function decisionCore(r: Obj): Outcome {
     return { valid: got.valid, reason: got.reason ?? null };
   } catch (e) {
     const m = (e as Error).message;
-    return { error: m.includes('missing_mldsa44_key') ? 'missing_mldsa44_key' : 'invalid_request' };
+    return { error: m.includes('missing_mldsa_key') ? 'missing_mldsa_key' : 'invalid_request' };
   }
 }
 
@@ -78,7 +78,7 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
   const byUrl = new Map(Object.entries(docs).map(([did, doc]) => [didWebToUrl(did), [did, doc] as const]));
   const lists = (r.statusLists ?? {}) as Record<string, Obj>;
   const resolved = (r.resolvedKeys ?? {}) as Record<string, string | null>;
-  const mlKeys = (r.mldsa44Keys ?? {}) as Record<string, string>;
+  const mlKeys = (r.mldsaKeys ?? {}) as Record<string, string>;
   const fetched: string[] = [];
   const options: VerifyOptions = {
     now: r.now as string,
@@ -106,9 +106,9 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
       fetched.push(did);
       return resolved[did] ?? null;
     };
-  if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
+  if (r.mldsaKeys !== undefined) options.mldsaKeyResolver = (did: string) => mlKeys[did] ?? null;
   if (r.trustedRoots !== undefined) options.trustedRoot = r.trustedRoots as string[];
-  if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
+  if (r.mldsaPublicKey !== undefined) options.mldsaPublicKey = r.mldsaPublicKey as string;
   if (r.requirePostQuantum !== undefined) options.requirePostQuantum = r.requirePostQuantum as boolean;
   if (r.expectedResource !== undefined) options.expectedResource = r.expectedResource as string;
   if (r.checkStatus !== undefined) options.checkStatus = r.checkStatus as boolean;
@@ -121,7 +121,7 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
   } catch {
     return { error: 'invalid_request', fetched };
   }
-  if (result.reason === MISSING_MLDSA_KEY) return { error: 'missing_mldsa44_key', fetched };
+  if (result.reason === MISSING_MLDSA_KEY) return { error: 'missing_mldsa_key', fetched };
   return { valid: result.valid, reason: result.reason ?? null, fetched };
 }
 
@@ -155,7 +155,9 @@ async function sign(input: Obj): Promise<Outcome> {
   }
   const intent: Obj = { ...input.intent };
   if (input.nanField) intent[input.nanField] = NaN;
-  const opts: Obj = { intent, credentialId: input.credentialId };
+  // As in the core's issuance request: one Ed25519 proof unless postQuantum.
+  // The signer holds no ML-DSA key, so postQuantum true is refused.
+  const opts: Obj = { intent, credentialId: input.credentialId, postQuantum: input.postQuantum === true };
   if (input.validSeconds !== undefined) opts.validSeconds = input.validSeconds;
   if (input.validFrom !== undefined) {
     // A JavaScript Date is always an instant: a time with no zone cannot be passed.
@@ -196,7 +198,7 @@ function anyAccepts(checks: Array<() => boolean>): boolean {
 
 function compositeProof(input: Obj): Outcome {
   const edRaw = Buffer.from(input.ed25519PublicB64, 'base64');
-  const ml = Buffer.from(input.mldsa44PublicB64, 'base64');
+  const ml = Buffer.from(input.mldsaPublicB64, 'base64');
   const key = crypto.createPublicKey({
     key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), edRaw]),
     format: 'der',
@@ -209,13 +211,13 @@ function compositeProof(input: Obj): Outcome {
       accepted: anyAccepts([
         () => verifyProof(single(), key),
         () => verifyDualProof(set(), key, ml),
-        () => verifyProofSet(set(), key, { mldsa44PublicKey: ml }),
+        () => verifyProofSet(set(), key, { mldsaPublicKey: ml }),
       ]),
     },
     ts_core: {
       accepted: anyAccepts([
-        () => core().verifyDual(JSON.stringify(input.credentialSet), input.ed25519PublicB64, input.mldsa44PublicB64),
-        () => core().verifyProofSet(JSON.stringify(input.credentialSet), input.ed25519PublicB64, input.mldsa44PublicB64, undefined),
+        () => core().verifyDual(JSON.stringify(input.credentialSet), input.ed25519PublicB64, input.mldsaPublicB64),
+        () => core().verifyProofSet(JSON.stringify(input.credentialSet), input.ed25519PublicB64, input.mldsaPublicB64, undefined),
       ]),
     },
   };

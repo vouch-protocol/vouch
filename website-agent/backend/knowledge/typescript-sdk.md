@@ -74,32 +74,34 @@ const signed = await signer.sign({
 
 ## Post-quantum
 
-Use this when you want signatures that will still hold up against future quantum
-computers. `signPostQuantum` gives the credential the usual Ed25519 proof and an
-ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key.
+Signatures that hold up against future quantum computers are on by default.
+`sign` gives the credential the usual Ed25519 proof and an ML-DSA-44 proof, and
+an SLH-DSA proof too when the signer holds that key. Verifiers expect both.
 
 ```ts
-// A Signer built this way makes its own ML-DSA-44 key on first use. An AgentIdentity
-// signs with the key its identity holds: call agent.signer.signPostQuantum.
-// Call signPostQuantum with the same options shape as sign.
-const signedHybrid = await signer.signPostQuantum({
+// A new AgentIdentity holds both keys.
+import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
+
+const agent = await AgentIdentity.create('agent.example.com');
+const signed = await agent.signer.sign({
     intent: {
         action: 'submit_claim',
         target: 'claim:HC-001',
         resource: 'https://insurance.example.com/claims/HC-001',
     },
 });
-// signedHybrid.proof is an array of proofs over the same document: one
-// 'eddsa-jcs-2022' and one 'mldsa44-jcs-2024' (and 'slhdsa128-jcs-2024'
-// when the signer holds an SLH-DSA key)
+// signed.proof is an array of proofs over the same document: one
+// 'eddsa-jcs-2022' and one 'mldsa44-jcs-2024'
 
 // The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its
 // DID document; for a local check, pass it.
-import { verify } from '@vouch-protocol-official/sdk';
-const checked = await verify(signedHybrid, keys.publicKeyJwk, {
-    mldsa44PublicKey: signer.publicKeyMLDSA44(),
+const checked = await verify(signed, agent.signer.getPublicKeyJwk(), {
+    mldsaPublicKey: agent.signer.publicKeyMLDSA(),
 });
 ```
+
+Pass `postQuantum: false` to sign with Ed25519 alone, and
+`requirePostQuantum: false` to accept that.
 
 ## Verification
 
@@ -500,7 +502,7 @@ the same. An issuer your policy names is shown as written.
 - `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText`
   and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the
   Python SDK and the sidecar do. That includes the file's ML-DSA-44 key (the
-  `Signer` option `mldsa44Key`).
+  `Signer` option `mldsaKey`).
 - `openKeystore` opens the saved identities (it was `resolveDefaultStore`).
 - `issueReplicaIdentity` gives each running copy of an agent its own DID under
   one grant.

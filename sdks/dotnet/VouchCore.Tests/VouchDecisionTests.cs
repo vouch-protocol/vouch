@@ -35,9 +35,11 @@ public class VouchDecisionTests
         return Vouch.IssueCredential(request);
     }
 
-    private static string Decide(string credential, object? extra = null)
+    // The credentials issued here carry the Ed25519 proof alone, so the
+    // decision opts out of the post-quantum proof unless told otherwise.
+    private static string Decide(string credential, bool requirePostQuantum = false)
     {
-        var body = JsonSerializer.Serialize(new { credential, now = Now(), clockSkewSeconds = 30 });
+        var body = JsonSerializer.Serialize(new { credential, now = Now(), clockSkewSeconds = 30, requirePostQuantum });
         return Vouch.VerifyDecision(body);
     }
 
@@ -46,6 +48,9 @@ public class VouchDecisionTests
     {
         var (seed, _, did) = Key();
         var credential = Issue(seed, did);
+        using var strict = JsonDocument.Parse(Decide(credential, requirePostQuantum: true));
+        Assert.False(strict.RootElement.GetProperty("valid").GetBoolean());
+        Assert.Equal("a post-quantum proof is required", strict.RootElement.GetProperty("reason").GetString());
         using var decision = JsonDocument.Parse(Decide(credential));
         Assert.True(decision.RootElement.GetProperty("valid").GetBoolean());
         Assert.True(decision.RootElement.GetProperty("replay").GetProperty("singleUse").GetBoolean());
@@ -195,16 +200,16 @@ public class VouchDecisionTests
     }
 
     [Fact]
-    public void Mldsa44AndTheProofSet()
+    public void MldsaAndTheProofSet()
     {
         var (seed, pub, did) = Key();
-        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa44());
+        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa());
         var secret = ml.RootElement.GetProperty("secret_b64").GetString()!;
         var mlPub = ml.RootElement.GetProperty("public_b64").GetString()!;
         var message = Convert.ToBase64String(Encoding.UTF8.GetBytes("hello"));
-        var sig = Vouch.Mldsa44Sign(secret, mlPub, message);
-        Assert.True(Vouch.Mldsa44Verify(mlPub, message, sig));
-        Assert.False(Vouch.Mldsa44Verify(mlPub, Convert.ToBase64String(Encoding.UTF8.GetBytes("hellp")), sig));
+        var sig = Vouch.MldsaSign(secret, mlPub, message);
+        Assert.True(Vouch.MldsaVerify(mlPub, message, sig));
+        Assert.False(Vouch.MldsaVerify(mlPub, Convert.ToBase64String(Encoding.UTF8.GetBytes("hellp")), sig));
 
         var credential = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"" + did + "\",\"credentialSubject\":{\"id\":\"" + did + "\"}}";
         var signed = Vouch.SignDual(credential, seed, secret, mlPub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");

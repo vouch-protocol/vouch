@@ -118,7 +118,7 @@ file first, and refuses what they do not allow.
 
 | Tool | What it does |
 |---|---|
-| `sign` | Sign one action (action, target, resource). With `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
+| `sign` | Sign one action (action, target, resource). The credential carries a proof set by default: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. `post_quantum=False` signs with Ed25519 alone. |
 | `verify` | Check a credential another agent or service presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`. |
 | `get_identity` | The DID this server signs as. |
 | `delegate` | Issue a narrowed grant to another agent's DID, or pass on a grant this identity holds. |

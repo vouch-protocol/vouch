@@ -9,7 +9,10 @@ final class VouchFleetTests: XCTestCase {
 
     private func signDeviceAction(_ device: AgentIdentity, grant: String, resource: String) throws -> String {
         let grantView = VouchCredentials.Credential(grant)
-        return try device.sign(action: grantView.action!, target: grantView.target!, resource: resource)
+        // A fleet chain is checked with the Ed25519 keys alone.
+        return try device.sign(
+            action: grantView.action!, target: grantView.target!, resource: resource,
+            options: SignOptions(postQuantum: false))
     }
 
     func testEnrollAndVerifyChain() throws {

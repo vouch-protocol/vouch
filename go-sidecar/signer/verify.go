@@ -20,10 +20,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -137,11 +138,11 @@ type KeyResolver func(did string) (ed25519.PublicKey, error)
 // something that is not a key: the core keeps the requirement and refuses.
 const unusablePostQuantumKey = "unusable"
 
-// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID: the
-// credential issuer's, or a delegation grant issuer's. A key it returns makes
-// that DID's ML-DSA-44 proof required, as a pinned key does. Return nil, nil
-// for a DID it has no key for; an error refuses the credential.
-type MLDSA44KeyResolver func(did string) (*mldsa44.PublicKey, error)
+// MLDSAKeyResolver returns the ML-DSA public key (of any level) for a DID:
+// the credential issuer's, or a delegation grant issuer's. A key it returns
+// makes that DID's ML-DSA proof required, as a pinned key does. Return nil,
+// nil for a DID it has no key for; an error refuses the credential.
+type MLDSAKeyResolver func(did string) (sign.PublicKey, error)
 
 // ReasonUnpinnedDidKey is the refusal for a did:key issuer the caller neither
 // pinned nor listed (the same words in every SDK).
@@ -152,7 +153,7 @@ const ReasonUnpinnedDidKey = "the issuer is a did:key that was not pinned or lis
 // (WithTrustedRoot). Only for a host that decides issuer trust itself, as
 // the guard does. It changes who may be the issuer and nothing about the
 // signatures: the Ed25519 signature is still checked, and so are the
-// ML-DSA-44 and SLH-DSA signatures a credential carries.
+// ML-DSA and SLH-DSA signatures a credential carries.
 func WithoutPinnedDidKey() VerifyOption {
 	return func(c *verifyConfig) { c.noDidKeyPin = true }
 }
@@ -186,7 +187,7 @@ type VerifyOption func(*verifyConfig)
 
 type verifyConfig struct {
 	publicKey         []byte
-	mldsa44           *mldsa44.PublicKey
+	mldsa             sign.PublicKey
 	now               string
 	clock             func() time.Time
 	skew              int64
@@ -194,7 +195,7 @@ type verifyConfig struct {
 	rootsNamed        bool
 	rootKeys          map[string]ed25519.PublicKey
 	keyResolver       KeyResolver
-	mldsaResolver     MLDSA44KeyResolver
+	mldsaResolver     MLDSAKeyResolver
 	slhdsaResolver    SLHDSA128KeyResolver
 	replay            ReplayStore
 	noReplay          bool
@@ -278,13 +279,20 @@ func WithPublicKey(key []byte) VerifyOption {
 	return func(c *verifyConfig) { c.publicKey = key }
 }
 
-// WithMLDSA44PublicKey supplies the credential issuer's ML-DSA-44 key. It
-// means the credential itself must carry a post-quantum proof (a proof set
-// with the ML-DSA-44 proof). It applies to the credential only: a
-// delegation grant's ML-DSA-44 member is checked when that grant issuer's key
-// is known (WithMLDSA44KeyResolver), and required with WithRequirePostQuantum.
-func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
-	return func(c *verifyConfig) { c.mldsa44 = key }
+// WithMLDSAPublicKey supplies the credential issuer's ML-DSA key (of any
+// level: a did:key names only its Ed25519 key, so this is how its ML-DSA key
+// is pinned). It means the credential itself must carry the ML-DSA proof of
+// that key's level, even with WithRequirePostQuantum(false). It applies to
+// the credential only: a delegation grant's ML-DSA member is checked with
+// that grant issuer's key (WithMLDSAKeyResolver, or its DID document).
+func WithMLDSAPublicKey(key sign.PublicKey) VerifyOption {
+	return func(c *verifyConfig) {
+		if isNilValue(key) {
+			c.mldsa = nil
+		} else {
+			c.mldsa = key
+		}
+	}
 }
 
 // WithNow evaluates the validity windows at this protocol time instead of the
@@ -320,8 +328,8 @@ func WithClockSkew(seconds int64) VerifyOption {
 // WithTrustedRootKeys.
 //
 // It names who may start a chain and nothing else. It gives no key, and it
-// does not change which signatures a credential needs (Ed25519 always;
-// ML-DSA-44 and SLH-DSA as the other options ask).
+// does not change which signatures a credential needs (Ed25519 always, and
+// a post-quantum one unless WithRequirePostQuantum(false) is given).
 func WithTrustedRoot(dids ...string) VerifyOption {
 	return func(c *verifyConfig) { c.nameRoots(dids) }
 }
@@ -365,15 +373,16 @@ func WithKeyResolver(resolver KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.keyResolver = resolver }
 }
 
-// WithMLDSA44KeyResolver resolves each delegation grant issuer's ML-DSA-44 key
-// when the post-quantum profile is required.
-func WithMLDSA44KeyResolver(resolver MLDSA44KeyResolver) VerifyOption {
+// WithMLDSAKeyResolver resolves the ML-DSA key of the credential issuer and
+// of each delegation grant issuer: how a verifier pins the ML-DSA keys of
+// did:key issuers it trusts. A key it returns makes that proof required.
+func WithMLDSAKeyResolver(resolver MLDSAKeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.mldsaResolver = resolver }
 }
 
 // WithSLHDSA128KeyResolver resolves the SLH-DSA-SHA2-128s key of the
 // credential issuer and of each delegation grant issuer, as
-// WithMLDSA44KeyResolver does for ML-DSA-44.
+// WithMLDSAKeyResolver does for ML-DSA.
 func WithSLHDSA128KeyResolver(resolver SLHDSA128KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.slhdsaResolver = resolver }
 }
@@ -387,19 +396,24 @@ func WithSLHDSA128PublicKey(key []byte) VerifyOption {
 }
 
 // WithRequireSuites names cryptosuites the credential's proofs must include,
-// from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024. A credential
+// from eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 and
+// slhdsa128-jcs-2024 (mldsa87-jcs-2024 is refused with
+// ReasonSuiteNotDefined). A credential
 // without one of them is refused (ReasonRequiredSuiteMissing). The Ed25519
 // proof is always required.
 func WithRequireSuites(suites ...string) VerifyOption {
 	return func(c *verifyConfig) { c.requireSuites = append([]string{}, suites...) }
 }
 
-// WithRequirePostQuantum requires the post-quantum profile everywhere: the
-// credential must carry a post-quantum proof (so WithMLDSA44PublicKey is
-// needed too) and so must every delegation grant, with its issuer's ML-DSA-44
-// key known.
-func WithRequirePostQuantum() VerifyOption {
-	return func(c *verifyConfig) { c.requirePQ = true }
+// WithRequirePostQuantum says whether a credential, and every delegation
+// grant in its chain, must carry a verified post-quantum proof. It is true by
+// default: a credential signed with Ed25519 alone is refused, because anyone
+// who can forge Ed25519 could otherwise leave the post-quantum proof off.
+// WithRequirePostQuantum(false) accepts Ed25519-only credentials; an issuer
+// whose ML-DSA key the verifier knows (WithMLDSAPublicKey, a resolver, or its
+// DID document) still needs its ML-DSA proof.
+func WithRequirePostQuantum(require bool) VerifyOption {
+	return func(c *verifyConfig) { c.requirePQ = require }
 }
 
 // WithReplayStore sets the store that remembers accepted credentials, for
@@ -470,7 +484,7 @@ func WithStatusFetcher(fetch StatusListFetcher) VerifyOption {
 // the latest state of the DID's verified log (ResolveDIDWebVH, checked against
 // the current time) when no other option supplies it: the key the proof names
 // must be one the document lists in assertionMethod, controlled by the DID.
-// When that document lists an ML-DSA-44 assertion key, the post-quantum proof
+// When that document lists an ML-DSA assertion key, the post-quantum proof
 // is required and checked with that key, so it cannot be dropped. A log that
 // fails to resolve, or a key the document does not list, makes the credential
 // invalid ((false, nil, nil)). The credential's validity window is checked
@@ -492,7 +506,7 @@ func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
 // The credential issuer's key, and each delegation grant issuer's, comes from
 // its document when no other option supplies it: the key the proof names must
 // be one the document lists in assertionMethod, controlled by the DID. When
-// the document lists a post-quantum key there (ML-DSA-44 or
+// the document lists a post-quantum key there (ML-DSA of any level, or
 // SLH-DSA-SHA2-128s), that proof is required and checked too. A document is
 // read even for a DID whose Ed25519 key another option supplies, so the
 // post-quantum key it lists counts there as well.
@@ -502,7 +516,7 @@ func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
 // grant above it has verified, and the credential issuer comes last. Each
 // document is fetched once per verification. When it cannot be fetched, a DID
 // with no key from another option is refused, and one with a key is checked
-// with that key. WithMLDSA44KeyResolver and WithMLDSA44PublicKey ask for the
+// with that key. WithMLDSAKeyResolver and WithMLDSAPublicKey ask for the
 // post-quantum proof whether or not the document can be fetched.
 //
 // A document says whose signature this is. Whether you trust that issuer is
@@ -678,9 +692,10 @@ func WithGrantRole() VerifyOption {
 //
 //	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
 //
-// Signatures: the Ed25519 signature is always needed. A credential that also
-// carries an ML-DSA-44 or an SLH-DSA signature needs the key for it
-// (WithMLDSA44PublicKey, WithSLHDSA128PublicKey, a key resolver, or the
+// Signatures: the Ed25519 signature is always needed, and by default a
+// post-quantum one too (WithRequirePostQuantum(false) accepts Ed25519 alone).
+// A credential that carries an ML-DSA or an SLH-DSA signature needs the key
+// for it (WithMLDSAPublicKey, WithSLHDSA128PublicKey, a key resolver, or the
 // issuer's DID document), and every signature it carries must check out.
 // Giving one of those keys makes that signature required.
 //
@@ -692,7 +707,7 @@ func WithGrantRole() VerifyOption {
 // servers, or WithoutReplayStore to turn it off.
 //
 // err is non-nil for a caller-side problem (no key, no trusted roots for a
-// chain, a missing ML-DSA-44 key, a bad clock skew or now, a replay store
+// chain, a missing ML-DSA key, a bad clock skew or now, a replay store
 // error) and for the replay refusal above; any other invalid or expired
 // credential returns (false, nil, nil). VerifyWithReason returns the refusal
 // text as well.
@@ -711,7 +726,7 @@ func VerifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *C
 }
 
 func verifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, string, error) {
-	cfg := verifyConfig{skew: 30}
+	cfg := verifyConfig{skew: 30, requirePQ: pqdefault.On()}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
@@ -729,13 +744,14 @@ func verifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *C
 // did:key issuer, anything else is refused); nowISO and clockSkewSeconds
 // bound the validity window. Returns (valid, passport, err).
 //
-// Pass the credential's ML-DSA-44 public key as the trailing optional
-// argument to check a post-quantum credential; without it, a credential
-// carrying an ML-DSA-44 proof returns ErrMissingMLDSA44Key rather than
-// passing on the Ed25519 proof alone. So this entry point checks the Ed25519
-// signature, and the ML-DSA-44 signature with that key. It takes no SLH-DSA
-// key: for a credential that carries an SLH-DSA signature, use VerifyWith
-// with WithSLHDSA128PublicKey.
+// Pass the credential's ML-DSA public key as the trailing optional argument
+// to check a post-quantum credential; without it, a credential carrying an
+// ML-DSA proof returns ErrMissingMLDSAKey rather than passing on the Ed25519
+// proof alone. So this entry point checks the Ed25519 signature, and the
+// ML-DSA signature with that key. A credential with no post-quantum proof is
+// refused, as VerifyWith refuses it by default. It takes no SLH-DSA key: for
+// a credential that carries an SLH-DSA signature, use VerifyWith with
+// WithSLHDSA128PublicKey.
 //
 // A credential that carries a delegation chain needs trusted roots, which
 // this entry point cannot take: it returns ErrChainRootsRequired. Use
@@ -745,13 +761,13 @@ func VerifyCredential(
 	publicKey []byte,
 	nowISO string,
 	clockSkewSeconds int64,
-	mldsa44PublicKey ...*mldsa44.PublicKey,
+	mldsaPublicKey ...sign.PublicKey,
 ) (bool, *CredentialPassport, error) {
 	if nowISO == "" {
 		return false, nil, errors.New("parse now: empty timestamp")
 	}
-	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds}
-	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
+	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, requirePQ: pqdefault.On()}
+	WithMLDSAPublicKey(optionalMLDSA(mldsaPublicKey))(&cfg)
 	ok, passport, reason, err := verifyCredentialCfg(credential, cfg)
 	traceVerify(ok, passport, reason, err)
 	return ok, passport, err
@@ -768,8 +784,12 @@ func verifyCredential(
 	clockSkewSeconds int64,
 	chainKeys map[string]ed25519.PublicKey,
 	trustedRoots []string,
+	requirePQ bool,
 ) (bool, *CredentialPassport, error) {
-	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots, chainOutsideRoots: true, noDidKeyPin: true}
+	cfg := verifyConfig{
+		publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots,
+		chainOutsideRoots: true, noDidKeyPin: true, requirePQ: requirePQ,
+	}
 	WithChainKeys(chainKeys)(&cfg)
 	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
 	return ok, passport, err
@@ -781,10 +801,11 @@ func verifyCredential(
 // network resolution in this package); it is refused with
 // ErrNoVerificationKey, so pass the key explicitly for did:web.
 //
-// A did:key encodes one key, so a post-quantum credential's ML-DSA-44 key can
+// A did:key encodes one key, so a post-quantum credential's ML-DSA key can
 // never be resolved from the issuer. Pass it as the trailing optional argument.
-// So Verify checks the Ed25519 signature, and the ML-DSA-44 signature with
-// that key. It takes no SLH-DSA key: for a credential that carries an SLH-DSA
+// So Verify checks the Ed25519 signature, and the ML-DSA signature with that
+// key. A credential with no post-quantum proof is refused, as VerifyWith
+// refuses it by default. It takes no SLH-DSA key: for a credential that carries an SLH-DSA
 // signature, use VerifyWith with WithSLHDSA128PublicKey.
 // A credential that carries a delegation chain needs trusted roots: use
 // VerifyWith with WithTrustedRoot. Verify keeps no replay store; VerifyWith
@@ -793,17 +814,17 @@ func Verify(
 	credential map[string]any,
 	publicKey []byte,
 	clockSkewSeconds int64,
-	mldsa44PublicKey ...*mldsa44.PublicKey,
+	mldsaPublicKey ...sign.PublicKey,
 ) (bool, *CredentialPassport, error) {
-	cfg := verifyConfig{publicKey: publicKey, skew: clockSkewSeconds}
-	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
+	cfg := verifyConfig{publicKey: publicKey, skew: clockSkewSeconds, requirePQ: pqdefault.On()}
+	WithMLDSAPublicKey(optionalMLDSA(mldsaPublicKey))(&cfg)
 	ok, passport, reason, err := verifyCredentialCfg(credential, cfg)
 	traceVerify(ok, passport, reason, err)
 	return ok, passport, err
 }
 
-// optionalMLDSA44 unwraps the trailing optional ML-DSA-44 key argument.
-func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
+// optionalMLDSA unwraps the trailing optional ML-DSA key argument.
+func optionalMLDSA(keys []sign.PublicKey) sign.PublicKey {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -844,7 +865,7 @@ type refusal struct{ reason string }
 func (r *refusal) Error() string { return r.reason }
 
 // ask runs one core entry point on request and decodes the answer into out.
-// A post-quantum credential with no ML-DSA-44 key is ErrMissingMLDSA44Key; a
+// A post-quantum credential with no ML-DSA key is ErrMissingMLDSAKey; a
 // credential the core cannot read is a refusal; any other error is the
 // caller's settings.
 func ask(fn func(any) ([]byte, error), request map[string]any, out any) error {
@@ -854,8 +875,8 @@ func ask(fn func(any) ([]byte, error), request map[string]any, out any) error {
 		if errors.As(err, &ce) {
 			msg := coreText(ce.Msg)
 			switch {
-			case strings.Contains(msg, "missing_mldsa44_key"):
-				return ErrMissingMLDSA44Key
+			case strings.Contains(msg, "missing_mldsa_key"):
+				return ErrMissingMLDSAKey
 			case strings.HasPrefix(ce.Msg, "json:"):
 				return &refusal{reason: "the credential is malformed (Error)"}
 			}
@@ -875,12 +896,15 @@ func keyText(key ed25519.PublicKey) string {
 	return text
 }
 
-func mldsaText(key *mldsa44.PublicKey) string {
-	raw, err := key.MarshalBinary()
-	if err != nil {
-		return ""
+// mldsaText is an ML-DSA key as the core reads it (a Multikey of its
+// level), or "unusable" for a key of no ML-DSA level: the core then keeps
+// the requirement and refuses.
+func mldsaText(key sign.PublicKey) string {
+	raw := mldsaPublicBytes(key)
+	if raw == nil {
+		return unusablePostQuantumKey
 	}
-	text, err := EncodeMLDSA44Public(raw)
+	text, err := EncodeMLDSAPublic(raw)
 	if err != nil {
 		return ""
 	}
@@ -1000,8 +1024,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.maxDepth != nil {
 		request["maxDepth"] = *cfg.maxDepth
 	}
-	if cfg.mldsa44 != nil {
-		request["mldsa44PublicKey"] = mldsaText(cfg.mldsa44)
+	if cfg.mldsa != nil {
+		request["mldsaPublicKey"] = mldsaText(cfg.mldsa)
 	}
 
 	issuer := credentialIssuerDID(credential)
@@ -1070,18 +1094,18 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 					resolved[did] = ""
 				}
 			}
-			if _, done := mldsaKeys[did]; !done && cfg.mldsaResolver != nil && !(issuerOnly && cfg.mldsa44 != nil) {
-				// nil, nil is no answer. A key makes the ML-DSA-44 proof
+			if _, done := mldsaKeys[did]; !done && cfg.mldsaResolver != nil && !(issuerOnly && cfg.mldsa != nil) {
+				// nil, nil is no answer. A key makes the ML-DSA proof
 				// required of that DID; an error is a lookup that failed,
 				// which refuses rather than dropping the requirement.
 				if key, err := cfg.mldsaResolver(did); err != nil {
 					mldsaKeys[did] = unusablePostQuantumKey
-				} else if key != nil {
+				} else if !isNilValue(key) {
 					mldsaKeys[did] = mldsaText(key)
 				}
 			}
 			if _, done := slhdsaKeys[did]; !done && cfg.slhdsaResolver != nil && !(issuerOnly && cfg.slhdsa128 != nil) {
-				// As for ML-DSA-44; a key of the wrong length is an unusable
+				// As for ML-DSA; a key of the wrong length is an unusable
 				// key, so the requirement stands and nothing can meet it.
 				if key, err := cfg.slhdsaResolver(did); err != nil {
 					slhdsaKeys[did] = unusablePostQuantumKey
@@ -1107,7 +1131,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 	}
 	request["resolvedKeys"] = resolved
-	request["mldsa44Keys"] = mldsaKeys
+	request["mldsaKeys"] = mldsaKeys
 	request["slhdsa128Keys"] = slhdsaKeys
 	request["documents"] = docs
 	// Before a grant issuer's keys are asked for or its DID document fetched,

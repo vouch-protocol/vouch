@@ -27,8 +27,9 @@ public class NativeTextTests
         string pub = agent.PublicKeyB64;
         Refused("zero character", () => AgentIdentity.VerifyWith(signed + Tail, pub));
         Refused("zero character", () => AgentIdentity.VerifyWith(signed, pub + Tail));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed, pub, agent.MldsaPublicKeyB64 + Tail));
         Assert.False(agent.Verify(signed + Tail));
-        Assert.True(AgentIdentity.VerifyWith(signed, pub));
+        Assert.True(AgentIdentity.VerifyWith(signed, pub, agent.MldsaPublicKeyB64));
     }
 
     [Fact]

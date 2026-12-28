@@ -27,7 +27,7 @@
 import * as crypto from 'crypto';
 
 import { CRYPTOSUITE_ID as CLASSICAL_CRYPTOSUITE_ID, signerVerificationMethod } from '../data-integrity';
-import { MLDSA44_CRYPTOSUITE_ID, hybridVerificationMethodPair } from '../data-integrity-hybrid';
+import { MLDSA44_CRYPTOSUITE_ID, hybridVerificationMethodPair, mldsaSuiteOfPublic } from '../data-integrity-hybrid';
 import { decode as decodeMultikey } from '../multikey';
 import type { Signer } from '../signer';
 
@@ -61,11 +61,11 @@ function coerceEd25519Public(
 }
 
 /**
- * Coerce an ML-DSA-44 public key into raw bytes. Accepts raw bytes or a Multikey
- * (z-prefixed) string. Throws RoboticsError on a non-ML-DSA multikey or an
+ * Coerce an ML-DSA public key (any level) into raw bytes. Accepts raw bytes or
+ * a Multikey ("u", base64url) string. Throws RoboticsError on a non-ML-DSA multikey or an
  * unsupported input type.
  */
-function coerceMldsa44Public(publicKey: Uint8Array | string): Uint8Array {
+function coerceMldsaPublic(publicKey: Uint8Array | string): Uint8Array {
   if (publicKey instanceof Uint8Array) {
     return publicKey;
   }
@@ -73,15 +73,15 @@ function coerceMldsa44Public(publicKey: Uint8Array | string): Uint8Array {
     const { algorithm, rawKey } = decodeMultikey(publicKey);
     const alg = algorithm.toLowerCase();
     if (!alg.includes('mldsa') && !alg.includes('ml-dsa')) {
-      throw new RoboticsError(`expected an ML-DSA-44 multikey, got ${algorithm}`);
+      throw new RoboticsError(`expected an ML-DSA multikey, got ${algorithm}`);
     }
     return rawKey;
   }
-  throw new RoboticsError('ML-DSA-44 public key must be raw bytes or a Multikey string');
+  throw new RoboticsError('ML-DSA public key must be raw bytes or a Multikey string');
 }
 
 /**
- * The Ed25519 and ML-DSA-44 verification method slots for a robot credential:
+ * The Ed25519 and ML-DSA verification method slots for a robot credential:
  * the issuer's Ed25519 method (`did:key:<mb>#<mb>` for a did:key,
  * `{issuer}#key-1` otherwise) and `{issuer}#key-2`, the convention the core and
  * every SDK derive for the two members of a post-quantum proof set. Falls back
@@ -90,18 +90,19 @@ function coerceMldsa44Public(publicKey: Uint8Array | string): Uint8Array {
 function pqVerificationMethods(
   credential: Record<string, unknown>,
   signer: Signer
-): { ed25519: string; mldsa44: string } {
+): { ed25519: string; mldsa: string } {
   const issuer = credential.issuer;
   if (typeof issuer === 'string' && issuer.length > 0) {
-    return { ed25519: signerVerificationMethod(issuer), mldsa44: `${issuer}#key-2` };
+    return { ed25519: signerVerificationMethod(issuer), mldsa: `${issuer}#key-2` };
   }
   const vm = signer.verificationMethodId();
-  return { ed25519: vm, mldsa44: hybridVerificationMethodPair(vm).mldsa44 };
+  return { ed25519: vm, mldsa: hybridVerificationMethodPair(vm).mldsa };
 }
 
 /**
- * Attach a post-quantum proof SET (an `eddsa-jcs-2022` proof plus an
- * `mldsa44-jcs-2024` proof) to a pre-built robot `credential`. Any existing
+ * Attach a post-quantum proof SET (an `eddsa-jcs-2022` proof plus an ML-DSA
+ * proof of the signer's key level, `mldsa44-jcs-2024` or `mldsa65-jcs-2024`)
+ * to a pre-built robot `credential`. Any existing
  * proof is replaced. It is a different call from `Signer.signPostQuantum`,
  * which makes a new credential.
  */
@@ -114,11 +115,18 @@ export async function signRobotPostQuantum(
     if (k !== 'proof') body[k] = v;
   }
   const vms = pqVerificationMethods(body, signer);
-  // A robot credential's proof set is the Ed25519 and ML-DSA-44 pair.
+  // A robot credential's proof set is the Ed25519 and ML-DSA pair; the
+  // ML-DSA proof's level follows the signer's key.
+  let mldsaSuite: string;
+  try {
+    mldsaSuite = mldsaSuiteOfPublic(signer.publicKeyMLDSA());
+  } catch (e) {
+    throw new RoboticsError(`PQ signing requires a Signer with an ML-DSA key: ${(e as Error).message}`);
+  }
   return signer.attachProofSet(body, {
     ed25519VerificationMethod: vms.ed25519,
-    mldsa44VerificationMethod: vms.mldsa44,
-    suites: [MLDSA44_CRYPTOSUITE_ID],
+    mldsaVerificationMethod: vms.mldsa,
+    suites: [mldsaSuite],
   });
 }
 
@@ -132,31 +140,31 @@ export function isPostQuantum(credential: Record<string, unknown>): boolean {
 }
 
 /**
- * Verify a post-quantum credential under an Ed25519 key and an ML-DSA-44 key:
+ * Verify a post-quantum credential under an Ed25519 key and an ML-DSA key:
  * both proofs of the proof set must verify. One proof object is refused, the
  * earlier composite proof included. The core verifies.
  */
 export function verifyRobotPostQuantum(
   credential: Record<string, unknown>,
   ed25519PublicKey: crypto.KeyObject | Record<string, unknown> | string,
-  mldsa44PublicKey: Uint8Array | string
+  mldsaPublicKey: Uint8Array | string
 ): boolean {
   const resolvedEd = coerceEd25519Public(ed25519PublicKey);
   if (resolvedEd === null) return false;
   let resolvedMl: Uint8Array;
   try {
-    resolvedMl = coerceMldsa44Public(mldsa44PublicKey);
+    resolvedMl = coerceMldsaPublic(mldsaPublicKey);
   } catch {
     return false;
   }
   const raw = rawOf(resolvedEd);
   if (!raw) return false;
-  return rbool('verify_pq', { credential, ed25519Public: b64(raw), mldsa44Public: b64(resolvedMl) });
+  return rbool('verify_pq', { credential, ed25519Public: b64(raw), mldsaPublic: b64(resolvedMl) });
 }
 
 export interface VerifyRobotCredentialOptions {
   /** Raw bytes, a Multikey string, or a `{did: key}` map whose issuer entry is used. */
-  mldsa44PublicKey?: Uint8Array | string | Record<string, Uint8Array | string>;
+  mldsaPublicKey?: Uint8Array | string | Record<string, Uint8Array | string>;
   /** When given, it must be listed in the credential's type. */
   expectedType?: string;
   now?: Date | string;
@@ -165,7 +173,7 @@ export interface VerifyRobotCredentialOptions {
 /**
  * The backward-compatible robot credential check a fleet uses while migrating
  * to post-quantum: a classical credential verifies under its issuer's Ed25519
- * key (and is refused when an ML-DSA-44 key is supplied), a post-quantum one
+ * key (and is refused when an ML-DSA key is supplied), a post-quantum one
  * needs both keys. Every proof is bound to the issuer and present bounds hold
  * at `now`. The rules run in the core.
  */
@@ -179,7 +187,7 @@ export function verifyRobotCredential(
   const k = keyArgs(credential, edKeys);
   if (!k) return false;
   let ml: Uint8Array | undefined;
-  const source = opts.mldsa44PublicKey;
+  const source = opts.mldsaPublicKey;
   if (source !== undefined) {
     let picked: Uint8Array | string | undefined;
     if (source instanceof Uint8Array || typeof source === 'string') picked = source;
@@ -189,7 +197,7 @@ export function verifyRobotCredential(
     }
     if (picked === undefined) return false;
     try {
-      ml = coerceMldsa44Public(picked);
+      ml = coerceMldsaPublic(picked);
     } catch {
       return false;
     }
@@ -202,7 +210,7 @@ export function verifyRobotCredential(
   return rbool('verify_robot_credential', {
     credential,
     ed25519Public: k.publicKey,
-    mldsa44Public: ml !== undefined ? b64(ml) : undefined,
+    mldsaPublic: ml !== undefined ? b64(ml) : undefined,
     issuerDid: k.issuerDid,
     now: nowArg(opts.now),
   });

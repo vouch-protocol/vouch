@@ -362,7 +362,7 @@ func vectorSigner(t *testing.T, name string) *Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: did, Ed25519Seed: seed[:], DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed[:], DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

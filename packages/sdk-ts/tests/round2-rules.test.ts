@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 
 import { validateChainJson } from '../src/attenuation';
 import { buildProof } from '../src/data-integrity';
-import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildDualProof, generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { buildCompositeProof } from './composite-helper';
 import { encodeEd25519Public } from '../src/multikey';
 import { buildStatusListCredential, buildStatusListEntry, checkCredentialStatus, StatusList, verifyStatus } from '../src/status-list';
@@ -274,13 +274,13 @@ describe('D31 a supplied key must be the did:key issuer\'s key', () => {
 describe('D32 grant proofs', () => {
   const root = newKey();
   const leaf = newKey();
-  const ml = generateMLDSA44KeyPair();
+  const ml = generateMLDSAKeyPair();
   const grantDoc = unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: leaf.didKey });
   const dual = {
     ...grantDoc,
     proof: buildDualProof(grantDoc, {
       ed25519PrivateKey: root.priv,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: `${root.didKey}#key-1`,
       created: new Date(FROM),
     }),
@@ -290,7 +290,7 @@ describe('D32 grant proofs', () => {
   const opts = { ...base, trustedRoot: [root.didKey] };
 
   it('the ML-DSA member is checked with its key, and refuses the grant without one', async () => {
-    const known = { ...opts, mldsa44KeyResolver: (d: string) => (d === root.didKey ? ml.publicKey : null) };
+    const known = { ...opts, mldsaKeyResolver: (d: string) => (d === root.didKey ? ml.publicKey : null) };
     expect((await verify(chain(root, leaf, dual), undefined, known)).valid).toBe(true);
     expect((await verify(chain(root, leaf, badMl), undefined, known)).reason).toBe('delegation_signature_invalid');
     // Every proof on a grant verifies with a key the verifier knows, so an
@@ -308,12 +308,12 @@ describe('D32 grant proofs', () => {
       ...grantDoc,
       proof: buildCompositeProof(grantDoc, {
         ed25519PrivateKey: root.priv,
-        mldsa44SecretKey: ml.secretKey,
+        mldsaSecretKey: ml.secretKey,
         verificationMethod: `${root.didKey}#key-1`,
         created: new Date(FROM),
       }),
     };
-    const known = { ...opts, mldsa44KeyResolver: () => ml.publicKey };
+    const known = { ...opts, mldsaKeyResolver: () => ml.publicKey };
     expect((await verify(chain(root, leaf, composite), undefined, known)).reason).toBe('delegation_signature_invalid');
     expect((await verify(chain(root, leaf, composite), undefined, opts)).reason).toBe('delegation_signature_invalid');
   });

@@ -167,7 +167,7 @@ inline detail::Json proof_ask(const detail::Json& request) { return ask<VouchErr
 namespace multikey {
 
 struct Decoded {
-  std::string algorithm;  // "Ed25519", "ML-DSA-44" or "SLH-DSA-SHA2-128s"
+  std::string algorithm;  // "Ed25519", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" or "SLH-DSA-SHA2-128s"
   std::vector<uint8_t> public_key;
 };
 
@@ -178,7 +178,12 @@ inline std::string encode(const std::string& algorithm, const std::vector<uint8_
   return detail::proof_ask(request).at("multikey").as_text();
 }
 inline std::string encode_ed25519_public(const std::vector<uint8_t>& key) { return encode("Ed25519", key); }
-inline std::string encode_mldsa44_public(const std::vector<uint8_t>& key) { return encode("ML-DSA-44", key); }
+// An ML-DSA public key of any level: its length says which (1312 bytes for
+// ML-DSA-44, 1952 for ML-DSA-65, 2592 for ML-DSA-87).
+inline std::string encode_mldsa_public(const std::vector<uint8_t>& key) {
+  const char* level = key.size() == 1952 ? "ML-DSA-65" : key.size() == 2592 ? "ML-DSA-87" : "ML-DSA-44";
+  return encode(level, key);
+}
 inline std::string encode_slhdsa128_public(const std::vector<uint8_t>& key) {
   return encode("SLH-DSA-SHA2-128s", key);
 }

@@ -50,7 +50,7 @@ import {
   Log,
   makeProof,
   mk,
-  mldsa44Multikey,
+  mldsaMultikey,
   multi,
   multihash,
   NOW,
@@ -715,7 +715,7 @@ describe('parameters', () => {
     identity[0] = 1; // the identity point: small order
     expect(isWeakEd25519Point(identity)).toBe(true);
     const weak = 'z' + b58encode(Uint8Array.from([...ED25519_PUB_PREFIX, ...identity]));
-    for (const key of [mldsa44Multikey(), weak]) {
+    for (const key of [mldsaMultikey(), weak]) {
       const log = new Log().create([1], at(0), genesis([1], { updateKeys: [mk(1), key] }));
       refused('invalidDid', 'an updateKeys entry is not an Ed25519 Multikey', log.did, log.bytes(), 1);
     }
@@ -937,7 +937,7 @@ describe('proofs', () => {
     [{ vm: `did:key:${mk(1)}#${mk(1)}#x` }, "a log entry proof's verificationMethod must be did:key:<key>#<key>"],
     [{ vm: mk(1) }, "a log entry proof's verificationMethod must be did:key:<key>#<key>"],
     [{ vm: 'did:key:z6Mk#z6Mk' }, "a log entry proof's key is not an Ed25519 Multikey"],
-    [{ vm: `did:key:${mldsa44Multikey()}#${mldsa44Multikey()}` }, "a log entry proof's key is not an Ed25519 Multikey"],
+    [{ vm: `did:key:${mldsaMultikey()}#${mldsaMultikey()}` }, "a log entry proof's key is not an Ed25519 Multikey"],
     [{ vm: didKeyVm(2), signWith: 2 }, 'a log entry proof is not made by an authorized update key'],
     [{ signWith: 2 }, 'a log entry proof does not verify'],
   ];

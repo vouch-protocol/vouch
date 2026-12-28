@@ -19,7 +19,8 @@ public class VouchFleetTests
     private static string SignDeviceAction(AgentIdentity device, string grant, string resource)
     {
         var grantView = new VouchCredentials.Credential(grant);
-        return device.Sign(grantView.Action!, grantView.Target!, resource);
+        // A fleet chain is checked with the Ed25519 keys alone.
+        return device.Sign(grantView.Action!, grantView.Target!, resource, new SignOptions { PostQuantum = false });
     }
 
     [Fact]

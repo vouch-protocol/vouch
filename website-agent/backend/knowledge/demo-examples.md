@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 import vouch
 
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 now = datetime.now(timezone.utc)
 intent = {"action": "pay", "target": "billing-api", "resource": "invoices/42"}
 
@@ -31,7 +32,12 @@ def check(label, credential, minutes_later=0, policy=None, expect=True):
     a fresh look, so we turn off the memory that refuses a second use."""
     at = now + timedelta(minutes=minutes_later)
     result = vouch.verify(
-        credential, agent.public_key_jwk, now=at, policy=policy, replay_store=False
+        credential,
+        agent.public_key_jwk,
+        mldsa_public_key=mldsa_key,  # for the second, post-quantum proof
+        now=at,
+        policy=policy,
+        replay_store=False,
     )
     assert result.valid == expect, result.reason
     print(f"{label}: {'accepted' if result.valid else 'refused (' + result.reason + ')'}")
@@ -390,12 +396,19 @@ copies = [
 ]
 assert len({copy.did for copy, _ in copies}) == 3  # three different identities
 
+# Each one also signs with a post-quantum key. A did:key names only its Ed25519
+# key, so the verifier is given the others.
+mldsa_keys = {agent.did: agent.signer.public_key_mldsa_multikey()}
+mldsa_keys.update({copy.did: copy.public_key_mldsa_multikey() for copy, _ in copies})
+
 
 def read(n, revoked=None):
     """Copy n signs a call, and a verifier that trusts the agent checks it."""
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    return vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
+    return vouch.verify(
+        call, trusted_root=[agent.did], revoked_list=revoked, mldsa_key_resolver=mldsa_keys.get
+    )
 
 
 for n in (1, 2, 3):
@@ -869,6 +882,7 @@ def digest(text):
 # 1. The agent writes a reply and signs a disclosure over the text's digest:
 #    "this content is AI generated, and I made it".
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 reply = "Your refund of $42.18 was approved this morning and should reach your account within three business days."
 disclosure = vouch.sign(
     agent, action="disclose", target="ai-generated-content", resource=digest(reply)
@@ -879,7 +893,9 @@ def check(label, text, credential, expect):
     """A reader checks the signature, then checks that the disclosure covers
     this exact text. A disclosure can be checked again and again, so the
     memory that refuses a second use is turned off."""
-    result = vouch.verify(credential, agent.public_key_jwk, replay_store=False)
+    result = vouch.verify(
+        credential, agent.public_key_jwk, mldsa_public_key=mldsa_key, replay_store=False
+    )
     if not result.valid:
         verdict = f"refused ({result.reason})"
     elif result.passport.resource != digest(text):

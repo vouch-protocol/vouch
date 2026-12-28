@@ -134,7 +134,7 @@ char *vouch_verify_with_roots(const char *credential_json,
  */
 char *vouch_verify_with_keys(const char *credential_json,
                              const char *ed25519_public_b64,
-                             const char *mldsa44_public_b64,
+                             const char *mldsa_public_b64,
                              const char *slhdsa128_public_b64,
                              const char *now_iso,
                              int64_t clock_skew_seconds,
@@ -268,7 +268,7 @@ char *vouch_create_did_webvh_log(const char *request_json, char **err_out);
  * request_json is {"credential", "issuerLog" or "issuerLogB64",
  * "seenVersionId"} plus the members of vouch_verify_credential_request
  * ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
- * "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+ * "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
  * "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
  * the system clock (or logNow), never against the credential's now. Returns
  * JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -283,12 +283,12 @@ char *vouch_verify_with_did_webvh_log(const char *request_json, char **err_out);
  * Verify a credential with the issuer's keys the caller holds, as one JSON
  * request that keeps a delegation chain's grant keys apart from its trusted
  * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
- * "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+ * "mldsaPublicKey" and "slhdsa128PublicKey" (optional, base64; giving
  * one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
  * "trustedRoots" (the DIDs a chain must start from; without it a chain is
  * refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
  * resolves a grant signature, never makes its DID a trusted root),
- * "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+ * "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
  * grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
  * (DID to the versionId seen before), "limits", "logNow" (a fixed log
  * clock for tests; the system clock otherwise)}. Returns JSON
@@ -378,7 +378,7 @@ char *vouch_verify_status(const char *credential_status_json,
  * The full status check a verifier must run for a credential that carries
  * credentialStatus. status_lists_json is a JSON object mapping each
  * statusListCredential URL to the list fetched from it. issuer_public_b64 and
- * issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+ * issuer_mldsa_public_b64 are optional (NULL): with no Ed25519 key a did:key
  * issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
  * list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
  * status_ok, no_status, revoked, suspended or status_unavailable.
@@ -386,7 +386,7 @@ char *vouch_verify_status(const char *credential_status_json,
 char *vouch_check_credential_status(const char *credential_json,
                                     const char *status_lists_json,
                                     const char *issuer_public_b64,
-                                    const char *issuer_mldsa44_public_b64,
+                                    const char *issuer_mldsa_public_b64,
                                     const char *now_iso,
                                     int64_t clock_skew_seconds,
                                     char **err_out);
@@ -604,7 +604,7 @@ char *vouch_robotics_sign_pq(const char *credential_json,
  */
 char *vouch_robotics_verify_robot_credential(const char *credential_json,
                                              const char *ed25519_public_b64,
-                                             const char *mldsa44_public_b64,
+                                             const char *mldsa_public_b64,
                                              const char *issuer_did,
                                              const char *now_iso,
                                              char **err_out);
@@ -1339,7 +1339,7 @@ char *vouch_robotics_is_pq(const char *credential_json,
  */
 char *vouch_robotics_verify_pq(const char *credential_json,
                                const char *ed25519_public_b64,
-                               const char *mldsa44_public_b64,
+                               const char *mldsa_public_b64,
                                char **err_out);
 
 /**
@@ -1998,14 +1998,14 @@ char *vouch_robotics_validate_safety_summary(const char *params_json,
 /**
  * Decide whether to accept a credential, as the reference verifier decides
  * it, with everything the caller fetched in one JSON request:
- * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
- * "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
+ * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsaPublicKey",
+ * "trustedKeys", "resolvedKeys", "mldsaKeys", "documents", "didLogs",
  * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
  * "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
  * "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
  * {"valid", "reason", "passport", "replay": {"key", "expiresAt",
  * "singleUse"}, "didLogVersions", "didLogErrors"}. NULL (with *err_out set)
- * on a malformed request; an error starting "missing_mldsa44_key" when the
+ * on a malformed request; an error starting "missing_mldsa_key" when the
  * caller handed over the issuer's Ed25519 key for a post-quantum proof and
  * no ML-DSA-44 key is known. did:webvh logs are checked against the system
  * clock unless the request gives logNow.
@@ -2038,7 +2038,7 @@ char *vouch_replay_identity(const char *request_json, char **err_out);
  * "intent", "now", "validFrom", "validSeconds", "reputationScore",
  * "delegationChain", "parentCredential", "credentialId",
  * "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
- * "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+ * "postQuantum", "mldsaSecretKey", "mldsaPublicKey",
  * "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
  * proof set: the Ed25519 proof and one proof per post-quantum key. Returns
  * the signed credential (JSON). With "prepare": true and no key, returns
@@ -2134,7 +2134,7 @@ char *vouch_delegation_links(const char *request_json, char **err_out);
 /**
  * Check the proofs of a parent grant or grant chain with the keys at hand,
  * as signing under it does: {"parentCredential", "now", "documents"?,
- * "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+ * "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
  * "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
  */
 char *vouch_check_parent_grants(const char *request_json, char **err_out);
@@ -2159,28 +2159,29 @@ char *vouch_attenuation_rules(const char *request_json, char **err_out);
 char *vouch_validate_delegation_chain(const char *request_json, char **err_out);
 
 /**
- * Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+ * Generate an ML-DSA key pair of a level: "ML-DSA-44", "ML-DSA-65" or
+ * "ML-DSA-87" (NULL is ML-DSA-44). Returns JSON {secret_b64, public_b64,
  * multikey}.
  */
-char *vouch_generate_mldsa44(char **err_out);
+char *vouch_generate_mldsa(const char *level, char **err_out);
 
 /**
- * Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
- * returns the signature, base64.
+ * Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
+ * level). Every argument is base64; returns the signature, base64.
  */
-char *vouch_mldsa44_sign(const char *secret_b64,
-                         const char *public_b64,
+char *vouch_mldsa_sign(const char *secret_b64,
+                       const char *public_b64,
+                       const char *message_b64,
+                       char **err_out);
+
+/**
+ * Verify an ML-DSA signature (the key's length says its level). Every
+ * argument is base64; returns "true"/"false".
+ */
+char *vouch_mldsa_verify(const char *public_b64,
                          const char *message_b64,
+                         const char *signature_b64,
                          char **err_out);
-
-/**
- * Verify an ML-DSA-44 signature. Every argument is base64; returns
- * "true"/"false".
- */
-char *vouch_mldsa44_verify(const char *public_b64,
-                           const char *message_b64,
-                           const char *signature_b64,
-                           char **err_out);
 
 /**
  * Attach the post-quantum proof set to a credential: an eddsa-jcs-2022 proof
@@ -2260,8 +2261,8 @@ char *vouch_status_list_rules(const char *request_json, char **err_out);
  * {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
  * | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
  * "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
- * "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
- * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+ * "ed25519SignatureProblem" | "ed25519Verify" | "mldsaKeysMatch" |
+ * "mldsaPublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
  * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
  * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
  * or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,

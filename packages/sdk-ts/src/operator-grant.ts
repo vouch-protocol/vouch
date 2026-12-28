@@ -258,7 +258,7 @@ export function sameValue(made: unknown, meant: unknown): boolean {
 interface Keys {
   did?: string;
   ed25519?: crypto.KeyObject;
-  mldsa44?: Uint8Array;
+  mldsa?: Uint8Array;
   slhdsa128?: Uint8Array;
 }
 
@@ -283,7 +283,7 @@ async function keysOf(signer: unknown): Promise<Keys> {
   const held = ((signer as { signer?: unknown } | null | undefined)?.signer ?? signer) as
     | {
         getPublicKeyMultikey?: () => unknown;
-        mldsa44PublicKey?: unknown;
+        mldsaPublicKey?: unknown;
         slhdsa128PublicKeyBytes?: unknown;
       }
     | null
@@ -299,7 +299,7 @@ async function keysOf(signer: unknown): Promise<Keys> {
     }
   }
   const bytes = (value: unknown): Uint8Array | undefined => (value instanceof Uint8Array ? value : undefined);
-  return { did, ed25519, mldsa44: bytes(held?.mldsa44PublicKey), slhdsa128: bytes(held?.slhdsa128PublicKeyBytes) };
+  return { did, ed25519, mldsa: bytes(held?.mldsaPublicKey), slhdsa128: bytes(held?.slhdsa128PublicKeyBytes) };
 }
 
 /** Whether a proof is one a verifier could check: a Data Integrity proof of a known suite whose proofValue is one signature of that suite. */
@@ -308,7 +308,7 @@ function wellFormed(proof: Record<string, unknown>): boolean {
   const suite = proof.cryptosuite;
   try {
     if (suite === CRYPTOSUITE_ID) decodeEd25519ProofValue(proof.proofValue);
-    else if (isMlDsaCryptosuite(suite)) decodeMlDsaProofValue(proof.proofValue);
+    else if (isMlDsaCryptosuite(suite)) decodeMlDsaProofValue(proof.proofValue, suite as string);
     else if (suite === SLHDSA128_CRYPTOSUITE_ID) decodeSlhDsaProofValue(proof.proofValue);
     else return false;
     return true;
@@ -331,9 +331,9 @@ function signedBy(made: Record<string, unknown>, keys: Keys): boolean {
     if (!Array.isArray(proof)) return verifyProof(made, keys.ed25519);
     const needsMl = proofs.some((p) => isMlDsaCryptosuite(p.cryptosuite));
     const needsSlh = proofs.some((p) => p.cryptosuite === SLHDSA128_CRYPTOSUITE_ID);
-    if ((keys.mldsa44 || !needsMl) && (keys.slhdsa128 || !needsSlh)) {
+    if ((keys.mldsa || !needsMl) && (keys.slhdsa128 || !needsSlh)) {
       return verifyProofSet(made, keys.ed25519, {
-        mldsa44PublicKey: needsMl ? keys.mldsa44 : undefined,
+        mldsaPublicKey: needsMl ? keys.mldsa : undefined,
         slhdsa128PublicKey: needsSlh ? keys.slhdsa128 : undefined,
       });
     }

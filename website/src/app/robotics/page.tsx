@@ -161,8 +161,8 @@ const CAPABILITIES = [
     },
     {
         num: 'xv.',
-        title: 'Post-quantum by default',
-        body: 'A robot fielded today runs for decades, longer than classical signatures are expected to stay safe. Robot credentials carry a post-quantum proof set, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof over the same document, and verification accepts a classical credential or a proof set so a fleet moves to post-quantum without breaking the credentials already in the field.',
+        title: 'Post-quantum ready',
+        body: 'A robot fielded today runs for decades, longer than classical signatures are expected to stay safe. One call gives a robot credential a post-quantum proof set, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof over the same document. Verification accepts a classical credential or a proof set, so a fleet moves to post-quantum without breaking the credentials already in the field.',
         module: 'vouch.profiles.robotics.pq',
     },
     {

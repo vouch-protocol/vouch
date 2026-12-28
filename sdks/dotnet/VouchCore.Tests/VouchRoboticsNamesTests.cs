@@ -299,8 +299,8 @@ public class VouchRoboticsNamesTests
     [Fact]
     public void PostQuantumCalls()
     {
-        using var keys = JsonDocument.Parse(Vouch.GenerateMldsa44());
-        using var otherKeys = JsonDocument.Parse(Vouch.GenerateMldsa44());
+        using var keys = JsonDocument.Parse(Vouch.GenerateMldsa());
+        using var otherKeys = JsonDocument.Parse(Vouch.GenerateMldsa());
         string secret = keys.RootElement.GetProperty("secret_b64").GetString()!;
         string pub = keys.RootElement.GetProperty("public_b64").GetString()!;
         string otherPub = otherKeys.RootElement.GetProperty("public_b64").GetString()!;

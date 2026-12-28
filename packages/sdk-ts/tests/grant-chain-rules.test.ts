@@ -35,6 +35,7 @@ import {
 } from '../src';
 import type { VouchCredential } from '../src';
 import { PyFloat, pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyReprStr } from '../src/pycompat';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ function party(): Party {
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   const did = `did:key:${multikey}`;
-  return { did, multikey, signer: new Signer({ privateKey: jwk as never, did }) };
+  return { did, multikey, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };
 }
 
 function gi(delegatee: string, extra: Obj = {}): Obj {
@@ -670,12 +671,12 @@ describe('fleet chains: the issuer and the keys', () => {
   test('a proof set from an issuer with a pinned key needs an ML-DSA-44 key', async () => {
     const trusted = roots(p.root, p.a);
     const pqRoot = (await p.root.signer.signPostQuantum({ intent: gi(p.a.did) as never })) as unknown as Obj;
-    expect((await fleet([pqRoot], trusted)).reason).toBe('credential 0 needs an ML-DSA-44 key');
+    expect((await fleet([pqRoot], trusted)).reason).toBe('credential 0 needs an ML-DSA key');
     const pqSub = (await p.a.signer.signPostQuantum({
       intent: gi(p.b.did) as never,
       parentCredential: g1,
     })) as unknown as Obj;
-    expect((await fleet([g1, pqSub], trusted)).reason).toBe('credential 1 needs an ML-DSA-44 key');
+    expect((await fleet([g1, pqSub], trusted)).reason).toBe('credential 1 needs an ML-DSA key');
     // An issuer resolved by its did:key (not pinned) has no ML-DSA-44 key
     // either, and its proof set simply fails.
     expect((await fleet([g1, pqSub], roots(p.root))).reason).toBe('credential 1 failed verification');

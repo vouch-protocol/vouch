@@ -19,9 +19,9 @@ and .NET SDKs. Apache-2.0.
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum: ML-DSA-44, SLH-DSA-SHA2-128s and proof sets (Ed25519 with ML-DSA-44, SLH-DSA, or both). The earlier composite proof is refused
+- Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. SLH-DSA-SHA2-128s and proof sets with it too. The earlier composite proof is refused
 - BitstringStatusList revocation checks
-- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did:publicKey:)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did:publicKey:mldsaPublicKey:)`; a did:key is accepted only once named, and a short-lived credential is accepted once
 - `AgentIdentity` holds an identity and signs with it.
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from `vouch-policy.json` or from rules written in Swift
@@ -179,7 +179,7 @@ try Guard(policy, audit: .required)                                // the usual 
 
 The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-- `Vouch.verifyWithKeys(_:publicKey:...)` verifies a credential with the keys you hold. Its options are `publicKey` (required), `mldsa44PublicKey`, `slhdsa128PublicKey`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Java use the same option names, with `B64` on the keys because they take base64 text.
+- `Vouch.verifyWithKeys(_:publicKey:...)` verifies a credential with the keys you hold. Its options are `publicKey` (required), `mldsaPublicKey`, `slhdsa128PublicKey`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Java use the same option names, with `B64` on the keys because they take base64 text.
 - `trustedRoot:` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. `Vouch.verify` and `VouchFleet.verifyDelegatedChain` take it too. With an empty list, nobody is trusted.
 - `Vouch.attachProof` adds one signature (Ed25519) to a finished credential.
 - `VouchError` is the error the core throws.
@@ -189,7 +189,7 @@ let answer = try Vouch.verifyWithKeys(credentialJson, publicKey: key, trustedRoo
 let chain = VouchFleet.verifyDelegatedChain(credentials, trustedRoot: [root.did: root.publicKey])
 ```
 
-There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `requirePostQuantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
 
 ## Help for errors
 
@@ -201,7 +201,8 @@ When a chain of grants is refused, or a credential was already used, there is al
 
 ```swift
 let agent = try AgentIdentity.create(domain: "agent.example")
-agent.trust(did: "did:web:partner.example", publicKey: partnerPublicKey)   // an issuer you accept
+agent.trust(did: "did:web:partner.example", publicKey: partnerPublicKey,   // an issuer you accept
+            mldsaPublicKey: partnerMldsaPublicKey)
 
 if try agent.verify(credentialJson) {
     let asked = VouchCredentials.Credential(credentialJson)
@@ -214,7 +215,7 @@ if try agent.verify(credentialJson) {
 `verify` says yes only when all of this is true:
 
 - The issuer is this agent, or one you named with `trust`. A did:key counts only once you have named it.
-- The signature is good, and that issuer's key made it.
+- The signatures are good, and that issuer's keys made them: the Ed25519 one, and the post-quantum one under the ML-DSA key you gave to trust.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
@@ -224,10 +225,9 @@ if try agent.verify(credentialJson) {
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
-- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.verifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`AgentIdentity.verifyWith(_:publicKey:)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.verifyWith(_:publicKey:mldsaPublicKey:)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
@@ -246,6 +246,21 @@ if !outcome.valid { print(outcome.reason ?? "") }
 Fetch a list over https, and only from the website of an issuer you trust. `verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `AgentIdentity.load(did:seed:publicKey:)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, every `sign` and `verify` of that agent throws. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's.
+
+## Post-quantum by default
+
+`sign`, `delegate` and `issueReplica` put two proofs on each credential: one made with the Ed25519 key and one made with the ML-DSA key. `verify` asks for both.
+
+A DID holds only the Ed25519 key. So when you trust an issuer, give its ML-DSA key too. The issuer reads it from `mldsaPublicKey`.
+
+```swift
+server.trust(did: partnerDid, publicKey: partnerPublicKey, mldsaPublicKey: partnerMldsaPublicKey)
+```
+
+- `AgentIdentity.create()` makes an ML-DSA-44 key. `AgentIdentity.create(postQuantumSuite: "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.generateMldsa(level: "ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
+- To sign with the Ed25519 key alone, pass `postQuantum: false` to `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
+- To accept a credential with the Ed25519 proof alone, pass `requirePostQuantum: false` to `AgentVerifyOptions`, to `verify(_:status:requirePostQuantum:)` or to `Vouch.verifyWithKeys`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait
 
@@ -284,7 +299,9 @@ let remote = try AgentIdentity.fromBackend(
     did: "did:web:shop.example.com",
     publicKey: String(service.didKey.dropFirst("did:key:".count)),
     sign: { bytes in try Vouch.sign(seed: service.seed, message: bytes) })
-let paid = try remote.sign(action: "pay", target: "bank", resource: "accounts/7")
+// The ML-DSA key is not here, so it signs with the Ed25519 key alone.
+let paid = try remote.sign(
+    action: "pay", target: "bank", resource: "accounts/7", options: SignOptions(postQuantum: false))
 ```
 
 ### Say how much, and hand on a smaller permission (new in the next release)
@@ -303,7 +320,8 @@ let credential = try helper.sign(
 
 // A third party accepts the helper because its permission starts at the boss.
 let server = try AgentIdentity.create()
-server.trust(did: helper.did, publicKey: helper.publicKey)
+server.trust(did: boss.did, publicKey: boss.publicKey, mldsaPublicKey: boss.mldsaPublicKey)
+server.trust(did: helper.did, publicKey: helper.publicKey, mldsaPublicKey: helper.mldsaPublicKey)
 let outcome = try server.verify(credential, options: AgentVerifyOptions(trustedRoot: [boss.did]))
 print(outcome.valid, outcome.reason ?? "")
 ```
@@ -543,7 +561,7 @@ The group and recovery functions take and give JSON text.
 let key = try Vouch.generateEd25519()
 
 // An ML-DSA-44 signature next to the Ed25519 one.
-let mldsa = try Vouch.generateMldsa44()
+let mldsa = try Vouch.generateMldsa()
 let dual = try signDual(
     credentialJson: #"{"issuer":""# + key.didKey + #""}"#, ed25519Seed: key.seed,
     mldsaSecret: mldsa.secretKey, mldsaPublic: mldsa.publicKey,

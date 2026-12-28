@@ -40,7 +40,7 @@ from vouch.profiles.reasoning.caveats import (
 
 def did_web(domain: str):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 ```
 
 **1. Give the AI assistant a budget.** `check_and_record` refuses a payment over any limit, or for a use the budget does not list, and records the ones it allows, atomically. Every reason is returned.
@@ -122,12 +122,14 @@ request = assistant.sign(
         "arrivalEta": "2026-12-06T18:40:00Z",
     }
 )
-ok, passport = vouch.verify(request, public_key=car_kp.public_key_jwk)
+# The network holds both of the assistant's public keys.
+ml_key = assistant.public_key_mldsa()
+ok, passport = vouch.verify(request, public_key=car_kp.public_key_jwk, mldsa_public_key=ml_key)
 print("3. charging network verifies the request:", ok, "| action:", passport.intent["action"])
 request["credentialSubject"]["intent"]["resource"] = (
     "https://charging-network.example/sites/hub-12/bay/1"
 )
-ok, _ = vouch.verify(request, public_key=car_kp.public_key_jwk)
+ok, _ = vouch.verify(request, public_key=car_kp.public_key_jwk, mldsa_public_key=ml_key)
 print("   request with the bay changed in transit:", ok)
 ```
 

@@ -4,7 +4,7 @@ package main
 //
 // A locked file keeps its Ed25519 private key (a JWK) encrypted with
 // ChaCha20-Poly1305 under a key that scrypt derives from the passphrase. Every
-// further private key, such as the ML-DSA-44 key in "#key-2", is encrypted
+// further private key, such as the ML-DSA key in "#key-2", is encrypted
 // under the same derived key with its own nonce, and bound to the DID, the
 // slot, the algorithm and the stated public key. This file mirrors the
 // reference reader, KeyManager.load_identity in vouch/keys.py.

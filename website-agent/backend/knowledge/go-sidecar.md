@@ -172,7 +172,7 @@ Response (`200 OK`):
 }
 ```
 
-With `signing.hybrid` set (or on `/sign/hybrid`), `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
+By default, since `signing.hybrid` is on, `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
 
 The sidecar signs exactly what was sent. So it refuses, with a 400, a request that holds any of these:
 
@@ -190,7 +190,7 @@ Rules for the request itself:
 - It sends its body with a Content-Length header. A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length.
 - A Content-Length above the 1 MiB limit gets 413 before anything is read.
 
-`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, `/sign/hybrid` answers 409 with the advice to run `vouch init --did <did> --add-post-quantum-key` (then set `signing.hybrid`).
+`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`, or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 ### Other endpoints
 
@@ -295,7 +295,7 @@ How it behaves:
 
 - It uses the usual AWS credential chain, or Google application default credentials.
 - Without `--did`, it signs as a `did:key` of the key's public half. A `--did` that's the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
 
 AWS setup:
 

@@ -94,7 +94,7 @@ func TestEveryGoSigningPathWritesTheRequiredFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := New(Config{
-		DID: did, Ed25519Seed: seed, MLDSA44PrivateKey: mlPriv, SLHDSA128SecretKey: slhSecret,
+		DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mlPriv, SLHDSA128SecretKey: slhSecret,
 		DefaultExpirySeconds: 300,
 	})
 	if err != nil {
@@ -181,7 +181,7 @@ func TestEveryGoSigningPathRefusesAMalformedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: did, Ed25519Seed: seed, MLDSA44PrivateKey: mlPriv, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mlPriv, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

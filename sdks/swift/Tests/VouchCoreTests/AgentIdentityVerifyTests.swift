@@ -35,14 +35,20 @@ final class AgentIdentityVerifyTests: XCTestCase {
                 publicKey: publicKey)
             if try XCTUnwrap(c["loads"] as? Bool) {
                 // The core does not take every DID as a trusted name, so the
-                // credential is checked under the agent's own key.
-                let signed = try agent.sign(action: "read", target: "t", resource: "r")
-                XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey), name)
+                // credential is checked under the agent's own key, and it signs
+                // nothing for a DID no verifier takes.
+                do {
+                    let signed = try agent.sign(
+                        action: "read", target: "t", resource: "r", options: SignOptions(postQuantum: false))
+                    XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey), name)
+                } catch {
+                    XCTAssertTrue("\(error)".contains("is not one a verifier takes"), "\(name): \(error)")
+                }
                 continue
             }
             // load itself does not throw, so nothing it gives back signs or verifies.
             let good = try AgentIdentity.create()
-            agent.trust(did: good.did, publicKey: good.publicKey)
+            agent.trust(did: good.did, publicKey: good.publicKey, mldsaPublicKey: good.mldsaPublicKey)
             let credential = try good.sign(action: "read", target: "t", resource: "r")
             let attempts: [() throws -> Any] = [
                 { try agent.sign(action: "read", target: "t", resource: "r") },
@@ -94,12 +100,15 @@ final class AgentIdentityVerifyTests: XCTestCase {
             let check = try text(c, "check")
             let status: StatusCheck =
                 check == "byCaller" ? .byCaller : .lists(c["statusLists"] as? [String: String] ?? [:])
-            let outcome = try agent.verify(credential, status: status)
+            // The credentials carry the Ed25519 proof alone; each case says
+            // whether the post-quantum proof is required (left out: it is).
+            let requirePq = (c["requirePostQuantum"] as? Bool) ?? true
+            let outcome = try agent.verify(credential, status: status, requirePostQuantum: requirePq)
             let expect = try XCTUnwrap(c["expect"] as? [String: Any])
             XCTAssertEqual(outcome.valid, expect["valid"] as? Bool, "\(name): \(outcome.reason ?? "")")
             XCTAssertEqual(outcome.reason, expect["reason"] as? String, name)
             if check == "none" {
-                XCTAssertEqual(try agent.verify(credential), expect["valid"] as? Bool, name)
+                XCTAssertEqual(try agent.verify(credential), (expect["valid"] as? Bool ?? false) && requirePq, name)
             }
         }
     }
@@ -128,10 +137,12 @@ final class AgentIdentityVerifyTests: XCTestCase {
             "credentialStatus":{"id":"https://a.example/1#7","type":"BitstringStatusListEntry",\
             "statusPurpose":"revocation","statusListIndex":"7","statusListCredential":"https://a.example/1"}}
             """)
-        XCTAssertFalse(try agent.verify(credential))
-        XCTAssertTrue(try agent.verify(credential, status: .byCaller).valid)
+        // It carries the Ed25519 proof alone, so these opt out.
+        XCTAssertFalse(try agent.verify(credential, status: .lists([:]), requirePostQuantum: false).valid)
+        XCTAssertFalse(try agent.verify(credential, status: .byCaller).valid)
+        XCTAssertTrue(try agent.verify(credential, status: .byCaller, requirePostQuantum: false).valid)
         let copy = agent
-        let again = try copy.verify(credential, status: .byCaller)
+        let again = try copy.verify(credential, status: .byCaller, requirePostQuantum: false)
         XCTAssertFalse(again.valid)
         XCTAssertEqual(again.reason, "this credential was already used")
     }

@@ -557,10 +557,10 @@ static void bundle_cases() {
 }
 
 static void post_quantum_cases() {
-  const std::string keys = vouch::generate_mldsa44();
+  const std::string keys = vouch::generate_mldsa();
   const std::string secret = vouch::detail::json_string(keys, "secret_b64");
   const std::string pub = vouch::detail::json_string(keys, "public_b64");
-  const std::string other_keys = vouch::generate_mldsa44();
+  const std::string other_keys = vouch::generate_mldsa();
   const std::string other_pub = vouch::detail::json_string(other_keys, "public_b64");
   const std::string cred = rb::build_physical_scope_credential(kSeed, kScopeParams);
 

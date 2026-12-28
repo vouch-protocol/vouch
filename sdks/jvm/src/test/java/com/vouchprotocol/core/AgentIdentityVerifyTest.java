@@ -37,6 +37,9 @@ class AgentIdentityVerifyTest {
         return (List<Map<String, Object>>) VECTOR.get(name);
     }
 
+    // Signs with the Ed25519 key alone.
+    private static final AgentIdentity.SignOptions CLASSICAL = new AgentIdentity.SignOptions().postQuantum(false);
+
     @Test
     void whichKeysMakeAnIdentity() {
         for (Map<String, Object> c : cases("load")) {
@@ -47,8 +50,16 @@ class AgentIdentityVerifyTest {
             if (Boolean.TRUE.equals(c.get("loads"))) {
                 AgentIdentity agent = AgentIdentity.load(did, seed, pub);
                 // The core does not take every DID as a trusted name, so the
-                // credential is checked under the agent's own key.
-                assertTrue(AgentIdentity.verifyWith(agent.sign("read", "t", "r"), agent.publicKeyB64()), name);
+                // credential is checked under the agent's own key, and it signs
+                // nothing for a DID no verifier takes.
+                String made = null;
+                try {
+                    made = agent.sign("read", "t", "r", CLASSICAL);
+                } catch (AgentIdentity.AgentIdentityException e) {
+                    assertTrue(e.getMessage().contains("the identity's DID is not one a verifier takes"),
+                            name + ": " + e.getMessage());
+                }
+                if (made != null) assertTrue(AgentIdentity.verifyWith(made, agent.publicKeyB64()), name);
             } else {
                 assertEquals(NOT_TOGETHER, assertThrows(AgentIdentity.AgentIdentityException.class,
                         () -> AgentIdentity.load(did, seed, pub), name).getMessage(), name);
@@ -69,15 +80,18 @@ class AgentIdentityVerifyTest {
             String credential = (String) c.get("credential");
             Map<String, String> lists = "lists".equals(c.get("check"))
                     ? (Map<String, String>) c.get("statusLists") : Map.of();
+            // The credentials carry the Ed25519 proof alone; each case says
+            // whether the post-quantum proof is required (left out: it is).
+            boolean requirePq = !Boolean.FALSE.equals(c.get("requirePostQuantum"));
             VerifyOutcome outcome = agent.verify(credential,
-                    "byCaller".equals(c.get("check")) ? StatusCheck.byCaller() : StatusCheck.lists(lists));
+                    "byCaller".equals(c.get("check")) ? StatusCheck.byCaller() : StatusCheck.lists(lists), requirePq);
             Map<String, Object> expect = (Map<String, Object>) c.get("expect");
             assertEquals(expect.get("valid"), outcome.valid(), name + ": " + outcome.reason());
             assertEquals(expect.get("reason"), outcome.reason(), name);
             if ("none".equals(c.get("check"))) {
-                assertEquals(expect.get("valid"), agent.verify(credential), name);
+                assertEquals(Boolean.TRUE.equals(expect.get("valid")) && requirePq, agent.verify(credential), name);
                 // No StatusCheck at all never means that the status is skipped.
-                assertEquals(expect.get("valid"), agent.verify(credential, null).valid(), name);
+                assertEquals(expect.get("valid"), agent.verify(credential, null, requirePq).valid(), name);
             }
         }
     }
@@ -107,11 +121,15 @@ class AgentIdentityVerifyTest {
 
     @Test
     void aRefusalOverTheStatusDoesNotUseUpTheCredential() {
-        AgentIdentity agent = AgentIdentity.create(null);
+        // Loaded from its Ed25519 key alone, so no ML-DSA key of its own is known.
+        AgentIdentity own = AgentIdentity.create(null);
+        AgentIdentity agent = AgentIdentity.load(own.did(), own.seedB64(), own.publicKeyB64());
         String credential = namesAList(agent);
-        assertFalse(agent.verify(credential));
-        assertTrue(agent.verify(credential, StatusCheck.byCaller()).valid());
-        VerifyOutcome again = agent.verify(credential, StatusCheck.byCaller());
+        // It carries the Ed25519 proof alone, so these opt out.
+        assertFalse(agent.verify(credential, StatusCheck.NO_LISTS, false).valid());
+        assertFalse(agent.verify(credential, StatusCheck.byCaller()).valid());
+        assertTrue(agent.verify(credential, StatusCheck.byCaller(), false).valid());
+        VerifyOutcome again = agent.verify(credential, StatusCheck.byCaller(), false);
         assertFalse(again.valid());
         assertEquals("this credential was already used", again.reason());
     }
@@ -129,7 +147,7 @@ class AgentIdentityVerifyTest {
         String url = own.publicKeyB64().replace('+', '-').replace('/', '_').replace("=", "");
         AgentIdentity agent = AgentIdentity.load(own.did(), own.seedB64(), url);
         assertEquals(url, agent.publicKeyB64());
-        assertTrue(agent.verify(agent.sign("read", "t", "r")));
+        assertTrue(agent.verify(agent.sign("read", "t", "r", CLASSICAL), StatusCheck.NO_LISTS, false).valid());
     }
 
     @Test
@@ -160,7 +178,10 @@ class AgentIdentityVerifyTest {
     void anIdentityThatOnlySignsIsMadeAsBefore() {
         // create takes any domain: the keys are its own.
         assertEquals("did:web:agent.example/x", AgentIdentity.create("agent.example/x").did());
-        assertFalse(AgentIdentity.create("a.example", 0).sign("read", "t", "r").isEmpty());
+        assertFalse(AgentIdentity.create("a.example").sign("read", "t", "r").isEmpty());
+        // A credential must last at least a second.
+        assertThrows(AgentIdentity.AgentIdentityException.class,
+                () -> AgentIdentity.create("a.example", 0).sign("read", "t", "r"));
     }
 
     @Test

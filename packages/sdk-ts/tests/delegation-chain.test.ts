@@ -104,7 +104,7 @@ describe('delegation-chain vector', () => {
       name: string;
       now: string;
       trustedRoots: string[];
-      mldsa44Keys: Record<string, string>;
+      mldsaKeys: Record<string, string>;
       requirePostQuantum: boolean;
       credential: Record<string, unknown>;
       expected: string | null;
@@ -117,7 +117,7 @@ describe('delegation-chain vector', () => {
           now: new Date(c.now),
           trustedRoot: c.trustedRoots,
           requirePostQuantum: c.requirePostQuantum,
-          mldsa44KeyResolver: (did: string) => c.mldsa44Keys[did] ?? null,
+          mldsaKeyResolver: (did: string) => c.mldsaKeys[did] ?? null,
         })
       ).toBe(c.expected);
     });
@@ -244,7 +244,7 @@ describe('grant issuers are looked up from the trusted root down', () => {
         asked.push(did);
         return null;
       },
-      mldsa44KeyResolver: (did: string) => {
+      mldsaKeyResolver: (did: string) => {
         asked.push(`ml:${did}`);
         return null;
       },

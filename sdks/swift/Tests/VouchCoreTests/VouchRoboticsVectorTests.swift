@@ -129,7 +129,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             let (did, x) = c["edKeys"]!.object.first!
             let ml = c["mldsaKeys"]!.string ?? c["mldsaKeys"]!.text
             let ok = try VouchRobotics.verifyRobotCredential(c["credential"]!.text, ed25519Public: b64url(x.string!),
-                mldsa44Public: Data(ml.utf8), issuerDid: did)
+                mldsaPublic: Data(ml.utf8), issuerDid: did)
             return .obj(["ok": .bool(ok)])
         case "passport_issuer":
             let r = try VJ.parse(VouchRobotics.verifyPassportSummary(paramsJson: p(["passport": c["credential"], "publicKeys": c["keys"], "now": now])))

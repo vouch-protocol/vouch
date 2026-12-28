@@ -213,7 +213,7 @@ identity = mint_robot_identity(
     serial="VIN-EXAMPLE-0001",
 )
 pq_identity = sign_robot_post_quantum(copy.deepcopy(identity), car)
-ml_key = car.public_key_mldsa44()
+ml_key = car.public_key_mldsa()
 print(
     "5. carries a post-quantum proof:",
     is_post_quantum(pq_identity),

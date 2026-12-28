@@ -14,7 +14,7 @@ func (p *Policy) PinnedKeys() map[string]signer.GuardKey {
 		return keys
 	}
 	for did, k := range p.Keys {
-		keys[did] = signer.GuardKey{Ed25519: k.Ed25519, MLDSA44: k.MLDSA44, SLHDSA128: k.SLHDSA128}
+		keys[did] = signer.GuardKey{Ed25519: k.Ed25519, MLDSA: k.MLDSA, SLHDSA128: k.SLHDSA128}
 	}
 	return keys
 }
@@ -56,7 +56,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		MaxPresentationLifetime: p.MaxPresentationLifetime,
 		MaxGrantLifetime:        p.MaxGrantLifetime,
 		ClockSkew:               signer.Seconds(p.ClockSkew),
-		RequirePostQuantum:      p.RequirePostQuantum,
+		RequirePostQuantum:      signer.Bool(p.RequirePostQuantum),
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
 		FetchHosts:              append([]string(nil), p.Network.FetchHosts...),
 		NoDIDResolution:         !p.Network.DIDResolution,

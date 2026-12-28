@@ -126,7 +126,7 @@ public enum Accountability {
         try VouchCore.accountabilityRules(requestJson: ruleRequest("accountabilityPointer", paramsJson))
     }
 
-    /// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
+    /// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.
     public static func buildHistory(_ paramsJson: String) throws -> String {
         try VouchCore.trailFile(requestJson: ruleRequest("history", paramsJson))
     }

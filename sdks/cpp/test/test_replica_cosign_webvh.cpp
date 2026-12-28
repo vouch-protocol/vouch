@@ -82,7 +82,7 @@ static void replica_vector() {
 
 static void replica_api() {
   using vouch::AgentIdentity;
-  const AgentIdentity parent = AgentIdentity::create();
+  AgentIdentity parent = AgentIdentity::create();
   const vouch::ReplicaIdentity made = parent.issue_replica("read", "crm", "customers");
   const AgentIdentity& copy = made.replica;
   CHECK(copy.did() != parent.did());
@@ -90,13 +90,18 @@ static void replica_api() {
   const Json& intent = grant.at("credentialSubject").at("intent");
   CHECK(intent.at("replicaOf").as_text() == parent.did());
   CHECK(intent.at("delegatee").as_text() == copy.did());
-  CHECK(vouch::AgentIdentity::verify_with(made.grant, parent.public_key_b64()));
+  // The grant carries both proofs, Ed25519 and ML-DSA.
+  CHECK(!vouch::AgentIdentity::verify_with(made.grant, parent.public_key_b64()));
+  CHECK(vouch::AgentIdentity::verify_with(made.grant, parent.public_key_b64(), parent.mldsa_public_key_b64()));
 
   vouch::SignOptions under;
   under.parent_credential = made.grant;
   const std::string action = copy.sign("read", "crm", "customers/7", under);
   vouch::AgentVerifyOptions roots;
   roots.trusted_root = {parent.did()};
+  // The copy's DID names only its Ed25519 key: its ML-DSA key is pinned.
+  CHECK(!parent.verify(action, roots).valid);
+  parent.trust(copy.did(), copy.public_key_b64(), copy.mldsa_public_key_b64());
   const vouch::VerifyOutcome outcome = parent.verify(action, roots);
   CHECK(outcome.valid);
   if (!outcome.valid) std::printf("  replica action: %s\n", outcome.reason.c_str());
@@ -119,8 +124,9 @@ static void replica_api() {
   wider.set("resource", Json::text("salaries"));
   subject.set("intent", wider);
   changed.set("credentialSubject", subject);
-  CHECK(!vouch::AgentIdentity::verify_with(changed.dump(), parent.public_key_b64()));
-  CHECK(!vouch::AgentIdentity::verify_with(made.grant, copy.public_key_b64()));
+  CHECK(!vouch::AgentIdentity::verify_with(changed.dump(), parent.public_key_b64(), parent.mldsa_public_key_b64()));
+  CHECK(!vouch::AgentIdentity::verify_with(made.grant, copy.public_key_b64(), parent.mldsa_public_key_b64()));
+  CHECK(!vouch::AgentIdentity::verify_with(made.grant, parent.public_key_b64(), copy.mldsa_public_key_b64()));
   // The parent's own DID.
   vouch::ReplicaOptions self;
   self.replica = std::make_shared<AgentIdentity>(parent);
@@ -134,6 +140,12 @@ static void replica_api() {
       "\"revocation\",\"statusListIndex\":\"1\",\"statusListCredential\":\"https://s.example.com/l\"}";
   const Json with = Json::parse(parent.issue_replica("read", "crm", "customers", status).grant);
   CHECK(with.at("credentialStatus").at("statusListIndex").as_text() == "1");
+  CHECK(with.at("proof").as_list().size() == 2);
+  // post_quantum false: the Ed25519 proof alone.
+  vouch::ReplicaOptions classical;
+  classical.post_quantum = false;
+  const Json one = Json::parse(parent.issue_replica("read", "crm", "customers", classical).grant);
+  CHECK(one.at("proof").at("cryptosuite").as_text() == "eddsa-jcs-2022");
   status.credential_status = "{not json";
   CHECK(refusal([&] { parent.issue_replica("read", "crm", "customers", status); }) != "(no refusal)");
 }

@@ -477,8 +477,7 @@ func TestIdentityFilesAreReadAsStrictlyAsPython(t *testing.T) {
 }
 
 func TestScryptSettingsTexts(t *testing.T) {
-	fixtures, _ := loadFixtures(t)
-	want := fixtures["locked-identity.json"]
+	want := lockedBoth(t)
 	for name, c := range map[string]struct {
 		n, r, p any
 		text    string
@@ -494,7 +493,7 @@ func TestScryptSettingsTexts(t *testing.T) {
 		"n 2^40, r 8":          {json.Number("1099511627776"), 8, 1, "too much memory or time"},
 		"n huge digits":        {json.Number("1" + strings.Repeat("0", 40)), 8, 1, "malformed"},
 	} {
-		dir := keystoreWith(t, "locked-identity.json", want.DID, func(d map[string]any) {
+		dir := keystoreWith(t, want.Text, want.DID, func(d map[string]any) {
 			p := d["kdf"].(map[string]any)["params"].(map[string]any)
 			p["n"], p["r"], p["p"] = c.n, c.r, c.p
 		})
@@ -505,7 +504,7 @@ func TestScryptSettingsTexts(t *testing.T) {
 		}
 	}
 	// The saved settings still open the file.
-	dir := keystoreWith(t, "locked-identity.json", want.DID, nil)
+	dir := keystoreWith(t, want.Text, want.DID, nil)
 	if _, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: fixturePassphrase}); err != nil {
 		t.Fatal(err)
 	}

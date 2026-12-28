@@ -34,7 +34,7 @@ func TestFreshMLDSA44KeysMatch(t *testing.T) {
 	}
 	for i := 0; i < 10; i++ {
 		public, secret := freshMLDSA44(t)
-		if !MLDSA44KeysMatch(public, secret) {
+		if !MLDSAKeysMatch(public, secret) {
 			t.Fatal("a fresh key pair was refused")
 		}
 	}
@@ -49,14 +49,14 @@ func TestHybridVectorMLDSA44KeyMatches(t *testing.T) {
 		MLDSA44 struct {
 			Public string `json:"public_key_b64"`
 			Secret string `json:"secret_key_b64"`
-		} `json:"mldsa44"`
+		} `json:"mldsa"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
 	public, _ := base64.StdEncoding.DecodeString(v.MLDSA44.Public)
 	secret, _ := base64.StdEncoding.DecodeString(v.MLDSA44.Secret)
-	if !MLDSA44KeysMatch(public, secret) {
+	if !MLDSAKeysMatch(public, secret) {
 		t.Fatal("the vector key was refused")
 	}
 }
@@ -64,7 +64,7 @@ func TestHybridVectorMLDSA44KeyMatches(t *testing.T) {
 func TestAnotherKeysHalfIsRefused(t *testing.T) {
 	public, secret := freshMLDSA44(t)
 	otherPublic, otherSecret := freshMLDSA44(t)
-	if MLDSA44KeysMatch(public, otherSecret) || MLDSA44KeysMatch(otherPublic, secret) {
+	if MLDSAKeysMatch(public, otherSecret) || MLDSAKeysMatch(otherPublic, secret) {
 		t.Fatal("halves of two different keys were accepted")
 	}
 }
@@ -76,7 +76,7 @@ func TestDamageAnywhereButKIsRefusedEveryTime(t *testing.T) {
 		for bit := 0; bit < 8; bit++ {
 			damaged := flipped(secret, at, 1<<bit)
 			for try := 0; try < 3; try++ {
-				if MLDSA44KeysMatch(public, damaged) {
+				if MLDSAKeysMatch(public, damaged) {
 					t.Fatalf("byte %d bit %d: accepted", at, bit)
 				}
 			}
@@ -84,7 +84,7 @@ func TestDamageAnywhereButKIsRefusedEveryTime(t *testing.T) {
 	}
 	// Every byte of t0, the part a signing probe could miss.
 	for at := 896; at < MLDSA44SecretKeyBytes; at++ {
-		if MLDSA44KeysMatch(public, flipped(secret, at, 0x10)) {
+		if MLDSAKeysMatch(public, flipped(secret, at, 0x10)) {
 			t.Fatalf("t0 byte %d: accepted", at)
 		}
 	}
@@ -92,7 +92,7 @@ func TestDamageAnywhereButKIsRefusedEveryTime(t *testing.T) {
 
 func TestKIsTheSigningSeedAndAnyKIsAWorkingKey(t *testing.T) {
 	public, secret := freshMLDSA44(t)
-	if !MLDSA44KeysMatch(public, flipped(secret, 40, 0xFF)) {
+	if !MLDSAKeysMatch(public, flipped(secret, 40, 0xFF)) {
 		t.Fatal("a different K was refused")
 	}
 }
@@ -100,7 +100,7 @@ func TestKIsTheSigningSeedAndAnyKIsAWorkingKey(t *testing.T) {
 func TestPublicKeyDamageIsRefused(t *testing.T) {
 	public, secret := freshMLDSA44(t)
 	for _, at := range []int{0, 31, 32, 700, MLDSA44PublicKeyBytes - 1} {
-		if MLDSA44KeysMatch(flipped(public, at, 1), secret) {
+		if MLDSAKeysMatch(flipped(public, at, 1), secret) {
 			t.Fatalf("public byte %d: accepted", at)
 		}
 	}
@@ -110,18 +110,18 @@ func TestOutOfRangeSecretCoefficientIsRefused(t *testing.T) {
 	public, secret := freshMLDSA44(t)
 	damaged := append([]byte{}, secret...)
 	damaged[512] |= 0x07 // the first s2 field becomes 7, above 2 * eta
-	if MLDSA44KeysMatch(public, damaged) {
+	if MLDSAKeysMatch(public, damaged) {
 		t.Fatal("accepted")
 	}
 }
 
 func TestWrongLengthsAreRefused(t *testing.T) {
 	for _, n := range [][2]int{{0, MLDSA44SecretKeyBytes}, {MLDSA44PublicKeyBytes - 1, MLDSA44SecretKeyBytes}, {MLDSA44PublicKeyBytes, 4032}} {
-		if MLDSA44KeysMatch(make([]byte, n[0]), make([]byte, n[1])) {
+		if MLDSAKeysMatch(make([]byte, n[0]), make([]byte, n[1])) {
 			t.Fatalf("%v: accepted", n)
 		}
 	}
-	if MLDSA44KeysMatch(nil, nil) {
+	if MLDSAKeysMatch(nil, nil) {
 		t.Fatal("nil accepted")
 	}
 }

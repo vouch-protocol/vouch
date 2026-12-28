@@ -185,8 +185,10 @@ public enum Multikey {
         try encode("Ed25519", publicKey)
     }
 
-    public static func encodeMldsa44Public(_ publicKey: Data) throws -> String {
-        try encode("ML-DSA-44", publicKey)
+    /// An ML-DSA public key as a Multikey. The key's length says its level:
+    /// 1312 bytes is ML-DSA-44, 1952 ML-DSA-65 and 2592 ML-DSA-87.
+    public static func encodeMldsaPublic(_ publicKey: Data) throws -> String {
+        try encode(publicKey.count == 1952 ? "ML-DSA-65" : publicKey.count == 2592 ? "ML-DSA-87" : "ML-DSA-44", publicKey)
     }
 
     public static func encodeSlhdsa128Public(_ publicKey: Data) throws -> String {

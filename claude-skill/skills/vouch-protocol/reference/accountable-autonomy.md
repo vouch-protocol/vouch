@@ -38,7 +38,7 @@ from vouch.profiles.reasoning import (
     verify_reasoned_action, verify_justification, LocalEscrow, justification_digest,
 )
 
-k = generate_identity("agent.example.com"); agent = Signer(private_key=k.private_key_jwk, did=k.did)
+k = generate_identity("agent.example.com"); agent = Signer.from_keypair(k)
 intent = {"action": "delete", "target": "/tmp/cache", "resource": "/tmp/cache/*"}
 just = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence={"text": "clean /tmp"})])
 cred = sign_reasoned_action(agent, intent=intent, justification=just)

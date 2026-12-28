@@ -442,7 +442,7 @@ func guardTrusting(t *testing.T, trust map[string]any, options ...signer.GuardOp
 
 func callCredential(t *testing.T, a agent) map[string]any {
 	t.Helper()
-	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,16 +522,16 @@ func TestAnExpiredBindingAndPresentedBindings(t *testing.T) {
 // refusal says so in the words the Python and TypeScript guards use.
 func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	a := newAgent(t)
-	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ed, _ := s.PublicKeyMultikey()
-	ml, err := s.PublicKeyMLDSA44Multikey()
+	ml, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	trust := map[string]any{"keys": map[string]any{a.did: map[string]any{"ed25519": ed, "mldsa44": ml}}}
+	trust := map[string]any{"keys": map[string]any{a.did: map[string]any{"ed25519": ed, "mldsa": ml}}}
 	binding := a.bind(t, peer, time.Now())
 	for _, tc := range []struct {
 		loaded []map[string]any
@@ -566,12 +566,12 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := agent{did: did, vm: did + "#key-1", key: key}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ed, _ := s.PublicKeyMultikey()
-	ml, err := s.PublicKeyMLDSA44Multikey()
+	ml, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,10 +587,10 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		detail string
 	}{
 		"both keys, a binding with the call": {
-			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignPostQuantum, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
+			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
 		},
 		"both keys, a binding the server has": {
-			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignPostQuantum, []map[string]any{binding}, nil, "",
+			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, []map[string]any{binding}, nil, "",
 		},
 		"one key, a binding with the call": {[]any{s.VerificationMethodID()}, s.Sign, nil, roundTrip(binding), ""},
 	} {
@@ -601,7 +601,7 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		g := guardFor(t, did, signer.WithGuardPeerCheck(held), signer.WithGuardDIDDocumentFetcher(func(string) (map[string]any, error) {
 			return map[string]any{
 				"id": did, "assertionMethod": tc.listed,
-				"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSA44VerificationMethodID(), ml)},
+				"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSAVerificationMethodID(), ml)},
 			}, nil
 		}))
 		cred, err := tc.sign(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})

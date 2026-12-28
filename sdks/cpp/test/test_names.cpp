@@ -133,8 +133,8 @@ int main() {
            return shared != nullptr;
          }},
         {"option|vouch::VerifyOptions|public_key_b64", [] { return vouch::VerifyOptions().public_key_b64.empty(); }},
-        {"option|vouch::VerifyOptions|mldsa44_public_key_b64",
-         [] { return vouch::VerifyOptions().mldsa44_public_key_b64.empty(); }},
+        {"option|vouch::VerifyOptions|mldsa_public_key_b64",
+         [] { return vouch::VerifyOptions().mldsa_public_key_b64.empty(); }},
         {"option|vouch::VerifyOptions|slhdsa128_public_key_b64",
          [] { return vouch::VerifyOptions().slhdsa128_public_key_b64.empty(); }},
         {"option|vouch::VerifyOptions|now", [] { return vouch::VerifyOptions().now.empty(); }},
@@ -146,7 +146,7 @@ int main() {
            return !o.trusted_root.has_keys() && o.trusted_root.dids_json() == "[]";
          }},
         {"option|vouch::VerifyOptions|require_post_quantum",
-         [] { return !vouch::VerifyOptions().require_post_quantum; }},
+         [] { return vouch::VerifyOptions().require_post_quantum; }},
         {"call|vouch|generate_slhdsa128", [] { return !vouch::generate_slhdsa128().empty(); }},
         {"call|vouch|attach_proof",
          [] {
@@ -186,14 +186,14 @@ int main() {
     vouch::VerifyOptions fresh;
     check(defaults.size() == 7, "names.json lists seven options");
     check(defaults["publicKeyB64"] == "required" && fresh.public_key_b64.empty(), "public_key_b64 has no default");
-    check(defaults["mldsa44PublicKeyB64"] == "none" && fresh.mldsa44_public_key_b64.empty(),
-          "mldsa44_public_key_b64 defaults to none");
+    check(defaults["mldsaPublicKeyB64"] == "none" && fresh.mldsa_public_key_b64.empty(),
+          "mldsa_public_key_b64 defaults to none");
     check(defaults["slhdsa128PublicKeyB64"] == "none" && fresh.slhdsa128_public_key_b64.empty(),
           "slhdsa128_public_key_b64 defaults to none");
     check(defaults["now"] == "the current time" && fresh.now.empty(), "now defaults to the current time");
     check(defaults["clockSkewSeconds"] == std::to_string(fresh.clock_skew_seconds), "clock_skew_seconds defaults to 30");
     check(defaults["trustedRoot"] == "nobody" && fresh.trusted_root.dids_json() == "[]", "trusted_root defaults to nobody");
-    check(defaults["requirePostQuantum"] == "false" && !fresh.require_post_quantum, "require_post_quantum defaults to false");
+    check(defaults["requirePostQuantum"] == "true" && fresh.require_post_quantum, "require_post_quantum defaults to true");
   }
 
   // verify_with_keys on the shared chain vectors: good chains and refused ones,
@@ -224,6 +224,10 @@ int main() {
       o.public_key_b64 = key;
       o.now = now;
       o.trusted_root = roots;
+      // The chains carry the Ed25519 proof alone; each case says whether the
+      // post-quantum proof is required (left out: it is).
+      const std::string required = member(c, "requirePostQuantum");
+      o.require_post_quantum = required != "false";
       const std::string with_options = answer([&] { return vouch::verify_with_keys(credential, o); });
       bool agree = true;
 
@@ -273,6 +277,9 @@ int main() {
     o.public_key_b64 = good_key;
     o.now = good_now;
     o.trusted_root = good_root;
+    check(member(vouch::verify_with_keys(good_credential, o), "valid") == "false",
+          "a chain with the Ed25519 proof alone is refused by default");
+    o.require_post_quantum = false;
     check(member(vouch::verify_with_keys(good_credential, o), "valid") == "true", "the chain is accepted under its root");
     vouch::VerifyOptions nobody = o;
     nobody.trusted_root = std::vector<std::string>{};
@@ -282,6 +289,7 @@ int main() {
     vouch::VerifyOptions unset;
     unset.public_key_b64 = good_key;
     unset.now = good_now;
+    unset.require_post_quantum = false;
     check(vouch::verify_with_keys(good_credential, unset) == refused, "no trusted root trusts nobody");
     vouch::VerifyOptions no_keys = o;
     no_keys.trusted_root = std::map<std::string, std::string>{};
@@ -302,7 +310,13 @@ int main() {
             std::string("a root that is not the chain's is never accepted: [") + odd + "]");
     }
 
-    // A map of keys cannot be mixed with a post-quantum option.
+    // A map of keys cannot be mixed with a post-quantum option, the default
+    // included.
+    vouch::VerifyOptions by_default = o;
+    by_default.trusted_root = std::map<std::string, std::string>{{good_root, vouch::detail::public_b64_for_did_key(good_root)}};
+    by_default.require_post_quantum = true;
+    check(threw([&] { vouch::verify_with_keys(good_credential, by_default); }, "require_post_quantum = false"),
+          "a map of keys says to set require_post_quantum = false");
     vouch::VerifyOptions mixed = o;
     mixed.trusted_root = std::map<std::string, std::string>{{good_root, vouch::detail::public_b64_for_did_key(good_root)}};
     check(member(vouch::verify_with_keys(good_credential, mixed), "valid") == "true", "a map of keys is accepted on its own");
@@ -311,9 +325,9 @@ int main() {
     check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "grantKeys"),
           "a map of keys with require_post_quantum is refused");
     with_pq = mixed;
-    with_pq.mldsa44_public_key_b64 = "AAAA";
+    with_pq.mldsa_public_key_b64 = "AAAA";
     check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "verify_credential_request"),
-          "a map of keys with an ML-DSA-44 key is refused");
+          "a map of keys with an ML-DSA key is refused");
     with_pq = mixed;
     with_pq.slhdsa128_public_key_b64 = "AAAA";
     check(threw([&] { vouch::verify_with_keys(good_credential, with_pq); }, "grantKeys"),
@@ -373,8 +387,9 @@ int main() {
     const std::string credential = agent.sign("read", "t", "https://x/y");
     vouch::VerifyOptions o;
     o.public_key_b64 = agent.public_key_b64();
+    o.mldsa_public_key_b64 = agent.mldsa_public_key_b64();
     const std::string answer = vouch::verify_with_keys(credential, o);
-    check(member(answer, "valid") == "true", "a fresh credential verifies with only the key given");
+    check(member(answer, "valid") == "true", "a fresh credential verifies with only the keys given");
   }
 
   // The three signatures, by name: Ed25519, ML-DSA-44 and SLH-DSA.
@@ -385,7 +400,7 @@ int main() {
     const std::string credential = member(all, "credential");
     const std::string now = text_of(all, "now");
     const std::string ed = text_of(member(hybrid, "ed25519"), "public_key_b64");
-    const std::string ml = text_of(member(hybrid, "mldsa44"), "public_key_b64");
+    const std::string ml = text_of(member(hybrid, "mldsa"), "public_key_b64");
     const std::string slh_key = text_of(member(slh, "keys"), "publicKey_b64");
     const std::string slh_other = text_of(member(slh, "otherKeys"), "publicKey_b64");
     const std::vector<std::string> suites = suites_of(credential);
@@ -394,7 +409,7 @@ int main() {
 
     vouch::VerifyOptions o;
     o.public_key_b64 = ed;
-    o.mldsa44_public_key_b64 = ml;
+    o.mldsa_public_key_b64 = ml;
     o.slhdsa128_public_key_b64 = slh_key;
     o.now = now;
     const std::string three = vouch::verify_with_keys(credential, o);
@@ -404,9 +419,9 @@ int main() {
     check(member(vouch::verify_with_keys(credential, no_slh), "proofValid") == "false",
           "an SLH-DSA signature with no key to check it is refused");
     vouch::VerifyOptions no_ml = o;
-    no_ml.mldsa44_public_key_b64.clear();
+    no_ml.mldsa_public_key_b64.clear();
     check(member(vouch::verify_with_keys(credential, no_ml), "proofValid") == "false",
-          "an ML-DSA-44 signature with no key to check it is refused");
+          "an ML-DSA signature with no key to check it is refused");
     vouch::VerifyOptions wrong_slh = o;
     wrong_slh.slhdsa128_public_key_b64 = slh_other;
     check(member(vouch::verify_with_keys(credential, wrong_slh), "proofValid") == "false", "another SLH-DSA key is refused");
@@ -450,15 +465,18 @@ int main() {
     vouch::VerifyOptions single;
     single.public_key_b64 = pub;
     single.now = "2026-12-01T10:01:00Z";
+    check(member(vouch::verify_with_keys(one, single), "valid") == "false",
+          "one Ed25519 signature is refused by default");
+    single.require_post_quantum = false;
     check(member(vouch::verify_with_keys(one, single), "valid") == "true", "one Ed25519 signature verifies");
     vouch::VerifyOptions needs_pq = single;
     needs_pq.require_post_quantum = true;
     check(member(vouch::verify_with_keys(one, needs_pq), "proofValid") == "false",
           "require_post_quantum refuses a credential with only an Ed25519 signature");
     vouch::VerifyOptions needs_ml = single;
-    needs_ml.mldsa44_public_key_b64 = ml;
+    needs_ml.mldsa_public_key_b64 = ml;
     check(member(vouch::verify_with_keys(one, needs_ml), "proofValid") == "false",
-          "giving the ML-DSA-44 key makes that signature required");
+          "giving the ML-DSA key makes that signature required");
     vouch::VerifyOptions needs_slh = single;
     needs_slh.slhdsa128_public_key_b64 = slh_key;
     check(member(vouch::verify_with_keys(one, needs_slh), "proofValid") == "false",

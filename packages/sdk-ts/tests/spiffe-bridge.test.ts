@@ -50,6 +50,7 @@ import {
   DETAIL_TRUST_DOMAIN,
 } from '../src/spiffe';
 import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -256,14 +257,14 @@ describe('the guard option', () => {
     // requirePostQuantum off: requireSuites alone asks for the post-quantum proof.
     const did = 'did:web:agent.example';
     const keys = await generateIdentity('agent.example');
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
     const ed25519 = await signer.getPublicKeyMultikey();
     const document = {
       '@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
       id: did,
       verificationMethod: [
         { id: `${did}#key-1`, type: 'Multikey', controller: did, publicKeyMultibase: ed25519 },
-        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: signer.publicKeyMLDSA44Multikey() },
+        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: signer.publicKeyMLDSAMultikey() },
       ],
       assertionMethod: [`${did}#key-1`, `${did}#key-2`],
     };
@@ -708,9 +709,9 @@ describe('files in place of values', () => {
     // Nothing is pinned and the policy asks for nothing: the key is in the agent's DID document.
     const did = 'did:web:agent.example';
     const keys = await generateIdentity('agent.example');
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
-    const [ed25519, mldsa44] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSA44Multikey()];
-    const methods = [ed25519, mldsa44].map((publicKeyMultibase, i) => ({
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
+    const [ed25519, mldsa] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSAMultikey()];
+    const methods = [ed25519, mldsa].map((publicKeyMultibase, i) => ({
       id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
     }));
     const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };

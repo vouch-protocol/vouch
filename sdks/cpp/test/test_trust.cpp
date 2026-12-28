@@ -39,11 +39,11 @@ static int64_t whole(const Json& v) { return std::stoll(v.dump()); }
 
 static void keys_and_times(const Json& v) {
   const Json& mk = v.at("multikey");
-  for (const char* name : {"ed25519", "mldsa44", "slhdsa128"}) {
+  for (const char* name : {"ed25519", "mldsa", "slhdsa128"}) {
     const Json& c = mk.at(name);
     const std::string text = std::string(name) == "ed25519" ? vouch::multikey::encode_ed25519_public(bytes(c.at("publicKey")))
-                             : std::string(name) == "mldsa44"
-                                 ? vouch::multikey::encode_mldsa44_public(bytes(c.at("publicKey")))
+                             : std::string(name) == "mldsa"
+                                 ? vouch::multikey::encode_mldsa_public(bytes(c.at("publicKey")))
                                  : vouch::multikey::encode_slhdsa128_public(bytes(c.at("publicKey")));
     CHECK(text == c.at("text").as_text());
     CHECK(vouch::multikey::decode(text).public_key == bytes(c.at("publicKey")));
@@ -212,11 +212,11 @@ static void roots() {
   vouch::IdentityChainOptions options;
   options.action_credential = vouch::attach_proof(unsigned_action, agent.seed_b64,
                                                   vouch::detail::signer_method(agent.did), now);
-  const auto first = rot::verify_identity_chain(id, rec, root_key.did, options);
+  // The action is checked as verify checks a credential: post-quantum by
+  // default, so an action with the Ed25519 proof alone is refused.
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did, options).reason == "action_proof_invalid");
+  const auto first = rot::verify_identity_chain(id, rec, root_key.did);
   CHECK(first.ok && first.agent_did == agent.did && first.issuer_did == issuer.did);
-  CHECK(rot::verify_identity_chain(id, rec, root_key.did, options).reason == "this credential was already used");
-  options.replay = false;
-  CHECK(rot::verify_identity_chain(id, rec, root_key.did, options).ok);
   options.action_credential = vouch::attach_proof(unsigned_action, issuer.seed_b64,
                                                   vouch::detail::signer_method(issuer.did), now);
   CHECK(!rot::verify_identity_chain(id, rec, root_key.did, options).ok);

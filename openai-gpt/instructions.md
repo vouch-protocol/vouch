@@ -63,10 +63,11 @@ Receiving side:
   `vouch sidecar` and `vouch-sidecar-ts` find and start it.
 - A verifier given no key source accepts a did:key issuer only once it is named: `trusted_root=[did]` (TypeScript `trustedRoot`, Go `WithTrustedRoot`), its key, or a policy that names it. `vouch verify` takes `--trust` or `--key`.
 
-Cryptography: the default is `eddsa-jcs-2022` (Ed25519). The post-quantum
-option is a proof set: separate `eddsa-jcs-2022` and `mldsa44-jcs-2024` proofs
-over the same document, plus an optional `slhdsa128-jcs-2024` (SLH-DSA) proof.
-All must verify. `credential.requireSuites` names the proofs required. A
+Cryptography (5.0): every credential is a proof set by default: separate
+`eddsa-jcs-2022` and `mldsa44-jcs-2024` (ML-DSA, `u` keys) proofs, plus optional
+`slhdsa128-jcs-2024`. Verifiers refuse Ed25519 alone unless `require_post_quantum=False`;
+signers opt out with `post_quantum=False`. `mldsa65-jcs-2024` is an option. Pin a
+did:key's ML-DSA key with its Ed25519 key. All proofs must verify. `credential.requireSuites` names the proofs required. A
 composite proof is refused. Never call the proof set a composite signature.
 
 Frameworks: `sign_tools` from `vouch.integrations.<framework>` for LangChain,
@@ -92,7 +93,6 @@ Gone: `protect` (use `sign_tools`), `AsyncVerifier`, `sign_request`.
 
 ## Quick decisions
 
-- Post-quantum? Yes if the audit horizon is past 2030 or a regulator asks for it. Otherwise Ed25519 is fine.
 - DID method? did:key for quick tests and offline use, did:web for production with a domain, did:webvh when key changes must be provable.
 - Sidecar? Yes when the signing code shares a process with an LLM.
 - Revocation? DID-level for key compromise, BitstringStatusList for one credential.

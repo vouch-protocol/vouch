@@ -106,7 +106,7 @@ func TestSplitAndRecoverIdentitySignsIdentically(t *testing.T) {
 
 	// The recovered key is the original key: sign with it and verify against
 	// the ORIGINAL public key.
-	recoveredSigner, err := New(Config{DID: recovered.DID, Ed25519Seed: recovered.Seed, DefaultExpirySeconds: 300})
+	recoveredSigner, err := New(Config{DID: recovered.DID, Ed25519Seed: recovered.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New (recovered signer): %v", err)
 	}

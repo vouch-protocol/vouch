@@ -710,7 +710,7 @@ static void proof_set_issuer_checks() {
     return quoted.substr(1, quoted.size() - 2);
   };
   const std::string ed = key(member(hybrid, "ed25519"), "public_key_b64");
-  const std::string ml = key(member(hybrid, "mldsa44"), "public_key_b64");
+  const std::string ml = key(member(hybrid, "mldsa"), "public_key_b64");
   const std::string slh = key(member(slh_vector, "keys"), "publicKey_b64");
   auto cases = items_of(member(text, "cases"));
   const int failures_before = failures;
@@ -722,7 +722,7 @@ static void proof_set_issuer_checks() {
   };
   for (auto& c : cases) {
     const std::string credential = member(c, "credential"), keys = member(c, "keys");
-    const std::string ml_key = keys.find("mldsa44") != std::string::npos ? ml : "";
+    const std::string ml_key = keys.find("mldsa") != std::string::npos ? ml : "";
     const std::string slh_key = keys.find("slhdsa128") != std::string::npos ? slh : "";
     same(vouch::verify_proof_set(credential, ed, ml_key, slh_key) == "true", c, "valid");
     same(vouch::verify_dual(credential, ed, ml), c, "dual");

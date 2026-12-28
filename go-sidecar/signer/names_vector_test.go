@@ -657,11 +657,11 @@ func slhSigner(t *testing.T, did string, seedByte byte) *Signer {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(Config{DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, MLDSAPrivateKey: testMLDSAKey(t), DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.HasSLHDSA128Key() || s.PublicKeyMLDSA44() == nil {
+	if !s.HasSLHDSA128Key() || s.PublicKeyMLDSA() == nil {
 		t.Fatal("the signer does not hold all three keys")
 	}
 	return s
@@ -784,7 +784,7 @@ func checkSignPostQuantum(t *testing.T) {
 		for _, suite := range suites {
 			switch suite {
 			case CryptosuiteMLDSA44Jcs2024:
-				opts = append(opts, WithMLDSA44PublicKey(s.PublicKeyMLDSA44()))
+				opts = append(opts, WithMLDSAPublicKey(s.PublicKeyMLDSA()))
 			case CryptosuiteSLHDSA128Jcs2024:
 				opts = append(opts, WithSLHDSA128PublicKey(s.PublicKeySLHDSA128()))
 			}
@@ -876,9 +876,9 @@ func checkSignPostQuantum(t *testing.T) {
 	// The wrong key for each signature in turn.
 	otherThree := slhSigner(t, "", 0x32)
 	wrongKeys := map[string][]VerifyOption{
-		"Ed25519":   {WithPublicKey(other.PublicKeyEd25519()), WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
-		"ML-DSA-44": {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSA44PublicKey(otherThree.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
-		"SLH-DSA":   {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(otherThree.PublicKeySLHDSA128())},
+		"Ed25519":   {WithPublicKey(other.PublicKeyEd25519()), WithMLDSAPublicKey(rich.PublicKeyMLDSA()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
+		"ML-DSA-44": {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSAPublicKey(otherThree.PublicKeyMLDSA()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
+		"SLH-DSA":   {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSAPublicKey(rich.PublicKeyMLDSA()), WithSLHDSA128PublicKey(otherThree.PublicKeySLHDSA128())},
 	}
 	for name, opts := range wrongKeys {
 		if got := verifyAnswerOf(three, append(opts, WithoutReplayStore())...); got.Valid {
@@ -903,18 +903,18 @@ func checkSignPostQuantum(t *testing.T) {
 	}
 	// A key that is not handed over leaves its signature unchecked, so the
 	// credential is refused.
-	if got := verify(rich, three, WithMLDSA44PublicKey(rich.PublicKeyMLDSA44())); got.Valid {
+	if got := verify(rich, three, WithMLDSAPublicKey(rich.PublicKeyMLDSA())); got.Valid {
 		t.Errorf("no SLH-DSA key was needed: %+v", got)
 	}
-	if got := verify(rich, three); got.Valid || got.Err != ErrMissingMLDSA44Key.Error() {
+	if got := verify(rich, three); got.Valid || got.Err != ErrMissingMLDSAKey.Error() {
 		t.Errorf("no post-quantum key was needed: %+v", got)
 	}
 	// Verify and VerifyCredential take no SLH-DSA key, so a credential that
 	// carries that signature does not pass them.
-	if ok, _, _ := Verify(three, rich.PublicKeyEd25519(), 30, rich.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := Verify(three, rich.PublicKeyEd25519(), 30, rich.PublicKeyMLDSA()); ok {
 		t.Error("Verify passed a credential with an SLH-DSA signature it has no key for")
 	}
-	if ok, _, _ := VerifyCredential(three, rich.PublicKeyEd25519(), formatISO8601(time.Now()), 30, rich.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := VerifyCredential(three, rich.PublicKeyEd25519(), formatISO8601(time.Now()), 30, rich.PublicKeyMLDSA()); ok {
 		t.Error("VerifyCredential passed a credential with an SLH-DSA signature it has no key for")
 	}
 	// A key handed over makes its signature required: the credential with
@@ -923,7 +923,7 @@ func checkSignPostQuantum(t *testing.T) {
 		t.Fatalf("the Ed25519 signature alone: %+v", got)
 	}
 	for name, opt := range map[string]VerifyOption{
-		"ML-DSA-44": WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()),
+		"ML-DSA-44": WithMLDSAPublicKey(rich.PublicKeyMLDSA()),
 		"SLH-DSA":   WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128()),
 	} {
 		if got := verify(rich, single, opt); got.Valid {
@@ -960,7 +960,7 @@ func checkBuildProofSetOptions(t *testing.T) {
 			Ed25519PrivateKey: ed, Ed25519VerificationMethod: s.VerificationMethodID(), Created: created,
 		}
 		if ml {
-			opts.MLDSA44PrivateKey = s.mldsa44Private
+			opts.MLDSAPrivateKey = s.mldsaPrivate
 		}
 		if slh {
 			opts.SLHDSA128SecretKey = s.slhdsa128Secret
@@ -985,7 +985,7 @@ func checkBuildProofSetOptions(t *testing.T) {
 		if got := suitesIn(t, cred); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s made %v, want %v", c.name, got, c.want)
 		}
-		var mlKey = s.PublicKeyMLDSA44()
+		var mlKey = s.PublicKeyMLDSA()
 		if !c.ml {
 			mlKey = nil
 		}
@@ -1018,7 +1018,7 @@ func checkBuildProofSetOptions(t *testing.T) {
 	}
 	// A bad request is refused.
 	for name, edit := range map[string]func(*BuildProofSetOptions){
-		"no post-quantum key":              func(o *BuildProofSetOptions) { o.MLDSA44PrivateKey = nil },
+		"no post-quantum key":              func(o *BuildProofSetOptions) { o.MLDSAPrivateKey = nil },
 		"no Ed25519 key":                   func(o *BuildProofSetOptions) { o.Ed25519PrivateKey = nil },
 		"no Ed25519 key name":              func(o *BuildProofSetOptions) { o.Ed25519VerificationMethod = "" },
 		"an SLH-DSA key that is too short": func(o *BuildProofSetOptions) { o.SLHDSA128SecretKey = []byte{1, 2, 3} },

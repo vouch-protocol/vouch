@@ -242,7 +242,7 @@ func TestCloudSignerServesItsPublicEndpoints(t *testing.T) {
 	h := newHandler(s, serverConfig{did: did, postQuantum: pqNone, keySource: keyFromCloud, loopbackOnly: true})
 	for _, path := range []string{"/pubkey", "/.well-known/did.json", "/did", "/health"} {
 		rec := do(t, h, http.MethodGet, path, "")
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "mldsa44") || strings.Contains(rec.Body.String(), "#key-2") {
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "mldsa") || strings.Contains(rec.Body.String(), "#key-2") {
 			t.Fatalf("%s: status %d: %s", path, rec.Code, rec.Body.String())
 		}
 	}

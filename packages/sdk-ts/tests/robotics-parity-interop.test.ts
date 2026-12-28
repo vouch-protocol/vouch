@@ -83,7 +83,7 @@ function run(c: Obj): Obj {
       }
     case 'pq_mldsa_map':
       return {
-        ok: verifyRobotCredential(c.credential, keyMap(c.edKeys), { mldsa44PublicKey: c.mldsaKeys, now }),
+        ok: verifyRobotCredential(c.credential, keyMap(c.edKeys), { mldsaPublicKey: c.mldsaKeys, now }),
       };
     case 'passport_issuer': {
       const r = verifyPassport(c.credential, keys, { now });

@@ -401,7 +401,7 @@ func newWebParty(t *testing.T, did string) webParty {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func newWebParty(t *testing.T, did string) webParty {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ml, err := s.PublicKeyMLDSA44Multikey()
+	ml, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,8 +422,8 @@ func newWebParty(t *testing.T, did string) webParty {
 	}
 	return webParty{seed: seed, sign: s, url: url, document: map[string]any{
 		"id":                 did,
-		"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSA44VerificationMethodID(), ml)},
-		"assertionMethod":    []any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()},
+		"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSAVerificationMethodID(), ml)},
+		"assertionMethod":    []any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()},
 	}}
 }
 
@@ -653,7 +653,7 @@ func TestAGuardRefusesALivePassSignedWithTheAgentsOwnKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sameKey, err := signer.New(signer.Config{DID: own, Ed25519Seed: agent.seed})
+	sameKey, err := signer.New(signer.Config{DID: own, Ed25519Seed: agent.seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

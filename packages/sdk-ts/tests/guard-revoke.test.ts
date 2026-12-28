@@ -140,6 +140,10 @@ function writePolicy(checks?: Obj): void {
     version: 1,
     target: 'files',
     trust: { issuers: [agent.did] },
+    // The agents here sign with the Ed25519 proof alone (see
+    // tests/pq-defaults-helper.ts), so the file opts out of the post-quantum
+    // proof: the core reads the file with its own defaults.
+    credential: { requirePostQuantum: false },
     ...(checks && { checks }),
     rules: [{ did: agent.did, allow: [{ action: 'read', resource: 'reports/**' }] }],
   };

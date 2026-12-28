@@ -49,6 +49,7 @@ vi.mock('../src/verifier', async (importOriginal) => {
 import { AiSdkSigningRefused } from '../src/integrations/ai-sdk';
 import { SidecarError } from '../src/vouch-client';
 import { untrustedRootReason } from '../src/verifier';
+import { withRealDefaults } from './pq-defaults-helper';
 
 type Obj = Record<string, unknown>;
 
@@ -483,7 +484,7 @@ describe('the verifier and the fleet check', () => {
   });
 
   test('a grant with a post-quantum proof and no key for it', async () => {
-    const root = await AgentIdentity.create(undefined, { persist: false });
+    const root = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
     const device = await AgentIdentity.create(undefined, { persist: false });
     const intent = { action: 'read', target: 'files', resource: 'db', delegatee: device.did };
     const grant = await root.signer.signPostQuantum({ intent });
@@ -492,12 +493,12 @@ describe('the verifier and the fleet check', () => {
       trustedRoot: { [root.did]: root.publicKeyJwk },
       replayStore: false,
     });
-    expect([result.reason, result.code]).toEqual(['credential 0 needs an ML-DSA-44 key', 'link_signature_invalid']);
+    expect([result.reason, result.code]).toEqual(['credential 0 needs an ML-DSA key', 'link_signature_invalid']);
     const single = await verifyDelegatedChain([grant], {
       trustedRoot: { [root.did]: root.publicKeyJwk },
       replayStore: false,
     });
-    expect(single.reason).toBe('credential 0 needs an ML-DSA-44 key');
+    expect(single.reason).toBe('credential 0 needs an ML-DSA key');
     expect('code' in single).toBe(false);
   });
 });

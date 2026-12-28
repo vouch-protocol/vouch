@@ -34,7 +34,11 @@ func newParty(t *testing.T) party {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsa, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +497,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +511,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatalf("pinned key: %+v", d)
 	}
 	other := newParty(t)
-	impostor, err := signer.New(signer.Config{DID: did, Ed25519Seed: make([]byte, 32)})
+	impostor, err := signer.New(signer.Config{DID: did, Ed25519Seed: make([]byte, 32), MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,12 +531,12 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:pq-agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	edKey, _ := web.PublicKeyMultikey()
-	mlKey, err := web.PublicKeyMLDSA44Multikey()
+	mlKey, err := web.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +551,7 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 	}
 
 	pinned := newGuard(t, map[string]any{
-		"trust":   map[string]any{"keys": map[string]any{did: map[string]any{"ed25519": edKey, "mldsa44": mlKey}}},
+		"trust":   map[string]any{"keys": map[string]any{did: map[string]any{"ed25519": edKey, "mldsa": mlKey}}},
 		"network": map[string]any{"didResolution": false},
 	}, time.Now())
 	if d := pinned.Check(classical, call("read", "a")); d.Allowed || d.Reason != signer.GuardReasonDidNotVerify {

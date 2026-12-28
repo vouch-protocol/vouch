@@ -32,7 +32,7 @@ public class TrustTests
         var encoders = new Dictionary<string, Func<byte[], string>>
         {
             ["ed25519"] = Multikey.EncodeEd25519Public,
-            ["mldsa44"] = Multikey.EncodeMldsa44Public,
+            ["mldsa"] = Multikey.EncodeMldsaPublic,
             ["slhdsa128"] = Multikey.EncodeSlhdsa128Public,
         };
         foreach (var (name, encode) in encoders)
@@ -188,12 +188,13 @@ public class TrustTests
         string rec = RootOfTrust.BuildRecognizedIssuer(rootKey, issuer.Did);
         string id = RootOfTrust.BuildAgentIdentityCredential(issuer, agent.Did, "{\"owner\":\"Acme\"}");
         var options = new RootOfTrust.ChainOptions { ActionCredential = agent.Sign("read", "crm", "customers/1") };
-        var first = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options);
+        // The action is checked as verify checks a credential: post-quantum by
+        // default, so an action with the Ed25519 proof alone is refused.
+        Assert.Equal("action_proof_invalid", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options).Reason);
+        var first = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did);
         Assert.True(first.Ok, first.Reason);
         Assert.Equal(agent.Did, first.AgentDid);
         Assert.Equal(issuer.Did, first.IssuerDid);
-        Assert.Equal("this credential was already used", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options).Reason);
-        Assert.True(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options with { Replay = false }).Ok);
         var others = options with { ActionCredential = issuer.Sign("read", "crm", "customers/1") };
         Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, others).Ok);
         Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did,

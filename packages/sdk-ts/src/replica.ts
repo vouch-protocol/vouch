@@ -12,13 +12,14 @@
 
 import { REPLICA_OF } from './grant-chain';
 import { Signer, generateIdentity } from './signer';
+import { signsPostQuantum } from './pq-defaults';
 import type { Intent, VouchCredential } from './types';
 
 /** Anything that signs as a DID: a `Signer` or an `AgentIdentity`. */
 export interface ReplicaParent {
   readonly did?: string;
   getDid?(): string;
-  sign(opts: { intent: Intent; validSeconds?: number }): Promise<VouchCredential>;
+  sign(opts: { intent: Intent; validSeconds?: number; postQuantum?: boolean }): Promise<VouchCredential>;
 }
 
 export interface ReplicaOptions {
@@ -30,6 +31,11 @@ export interface ReplicaOptions {
   replica?: Signer;
   /** How long the grant lasts, in seconds (default one day). */
   validSeconds?: number;
+  /**
+   * Sign the grant with both proofs, Ed25519 and ML-DSA (the default).
+   * `false` signs it with the Ed25519 proof alone.
+   */
+  postQuantum?: boolean;
 }
 
 function didOf(signer: ReplicaParent | Signer): string {
@@ -74,6 +80,7 @@ export async function issueReplicaIdentity(
       [REPLICA_OF]: parentDid,
     },
     validSeconds: options.validSeconds ?? 86400,
+    postQuantum: signsPostQuantum(options.postQuantum),
   });
   return { replica, grant };
 }

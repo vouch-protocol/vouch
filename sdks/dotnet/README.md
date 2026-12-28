@@ -10,9 +10,9 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
+- Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. Proof sets with SLH-DSA-SHA2-128s too, and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
-- `AgentIdentity.Verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.Trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity.Verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.Trust(did, publicKeyB64, mldsaPublicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
 - `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in the next release; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.Load()` opens the identity `vouch init` saved. `AgentIdentity.FromBackend` signs with a key held in a key service.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`Call` / `CallLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
@@ -82,7 +82,8 @@ string grant = boss.Delegate(helper.Did, "read", "crm", "customers");
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain
+// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
@@ -171,7 +172,7 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 
 The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
+- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `MldsaPublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
 - `Vouch.AttachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
@@ -187,7 +188,7 @@ string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
 });
 ```
 
-There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `VerifyWithKeys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `RequirePostQuantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
 
 ## Text rules
 
@@ -206,7 +207,7 @@ using System;
 using VouchProtocol.Core;
 
 var agent = AgentIdentity.Create("agent.example");
-agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+agent.Trust("did:web:partner.example", partnerPublicKeyB64, partnerMldsaPublicKeyB64);   // an issuer you accept
 
 if (agent.Verify(credentialJson))
 {
@@ -218,7 +219,7 @@ if (agent.Verify(credentialJson))
 `Verify` says yes only when all of this is true:
 
 - The issuer is this agent, or one you named with `Trust`. A did:key counts only once you have named it.
-- The signature is good, and that issuer's key made it.
+- The signatures are good, and that issuer's keys made them: the Ed25519 one, and the post-quantum one under the ML-DSA key you gave to trust.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
@@ -228,10 +229,9 @@ if (agent.Verify(credentialJson))
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
-- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.VerifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`AgentIdentity.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.VerifyWith(credentialJson, publicKeyB64, mldsaPublicKeyB64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials (new in the next release)
 
@@ -255,6 +255,21 @@ if (!outcome.Valid) Console.WriteLine(outcome.Reason);
 Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `AgentIdentity.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Post-quantum by default
+
+`Sign`, `Delegate` and `IssueReplica` put two proofs on each credential: one made with the Ed25519 key and one made with the ML-DSA key. `Verify` asks for both.
+
+A DID holds only the Ed25519 key. So when you trust an issuer, give its ML-DSA key too. The issuer reads it from `MldsaPublicKeyB64`.
+
+```csharp
+server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
+```
+
+- `AgentIdentity.Create()` makes an ML-DSA-44 key. `AgentIdentity.Create(postQuantumSuite: "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.GenerateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
+- To sign with the Ed25519 key alone, set `PostQuantum = false` in `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
+- To accept a credential with the Ed25519 proof alone, set `RequirePostQuantum = false` in `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait (new in the next release)
 
@@ -288,6 +303,8 @@ var again = AgentIdentity.Load(me.Did);                                // Load()
 
 // A key that stays in a key service. You give the public key (Multikey, JWK or PEM text) and a function that signs bytes.
 var held = AgentIdentity.FromBackend("did:web:held.example", kmsPublic, bytes => kms.Sign(bytes));
+// The ML-DSA key is not here, so it signs with the Ed25519 key alone.
+string paid = held.Sign("pay", "bank", "accounts/7", new SignOptions { PostQuantum = false });
 
 var boss = AgentIdentity.Create();
 var helper = AgentIdentity.Create();
@@ -302,7 +319,8 @@ string grant = boss.Delegate(helper.Did, "read", "crm", "customers",
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain
+// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 
@@ -546,7 +564,7 @@ string signature = Vouch.ThresholdAggregate(message, all, JsonSerializer.Seriali
     group["group_public_key"]!.ToJsonString());                 // one ordinary Ed25519 signature
 
 // post-quantum: Ed25519 and ML-DSA-44 as two separate proofs
-string mldsa = Vouch.GenerateMldsa44();
+string mldsa = Vouch.GenerateMldsa();
 using var keys = JsonDocument.Parse(mldsa);
 string mldsaSecret = keys.RootElement.GetProperty("secret_b64").GetString()!;
 string mldsaPublic = keys.RootElement.GetProperty("public_b64").GetString()!;

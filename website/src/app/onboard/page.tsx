@@ -63,7 +63,7 @@ export default function OnboardPage() {
           <div className="grid md:grid-cols-2 gap-x-12 gap-y-6 max-w-prose-wide">
             <Artifact
               name="did.json"
-              body="Standards-aligned did:web document with an Ed25519 verification method (and the post-quantum key with --post-quantum). Commit to your domain at /.well-known/did.json."
+              body="Standards-aligned did:web document with an Ed25519 verification method and the post-quantum key. Commit to your domain at /.well-known/did.json."
             />
             <Artifact
               name="~/.vouch/onboarding.json"

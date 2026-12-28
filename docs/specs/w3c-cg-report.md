@@ -121,7 +121,7 @@ Existing authentication mechanisms (API keys, Bearer tokens, OAuth 2.0) were des
 The Vouch Protocol is designed with the following goals:
 
 - **Standards-Aligned**: Built on W3C Verifiable Credentials, W3C Data Integrity proofs (`eddsa-jcs-2022`), W3C Decentralized Identifiers, and Multikey verification methods. No new cryptographic primitives are introduced where existing standards suffice.
-- **Crypto-Agile**: The signature algorithm is selected per-deployment via Multikey and the cryptosuite mechanism. Migration to post-quantum signatures (ML-DSA-44) is supported as an optional dual-proof profile in which a credential carries two independent Data Integrity proofs (`eddsa-jcs-2022` and `mldsa44-jcs-2024`) on the same JCS-canonicalized payload bytes, with reference implementations in Python, TypeScript, and Go and published cross-implementation test vectors.
+- **Crypto-Agile**: The signature algorithm is selected per-deployment via Multikey and the cryptosuite mechanism. Post-quantum signatures (ML-DSA-44) are on by default through a dual-proof profile in which a credential carries two independent Data Integrity proofs (`eddsa-jcs-2022` and `mldsa44-jcs-2024`) on the same JCS-canonicalized payload bytes, with reference implementations in Python, TypeScript, and Go and published cross-implementation test vectors.
 - **Framework-Agnostic**: Operates with any AI agent framework, including the Model Context Protocol (MCP), LangChain, CrewAI, AutoGPT, AutoGen, and custom frameworks, by binding identity to credentials rather than to a specific transport.
 - **Fail-Secure**: The default state is untrusted. Identity must be cryptographically proven; there is no fallback to bearer-token or session-cookie authentication.
 - **LLM-Safe**: Private keys are never exposed to the LLM context window. The Identity Sidecar pattern (Section 10) is normative.
@@ -137,7 +137,7 @@ This specification covers:
 - The Identity Sidecar architectural pattern.
 - Credential lifecycle management via the Heartbeat Protocol.
 - Credential and key revocation, including credential-level status via W3C BitstringStatusList (shipped across Python, TypeScript, and Go SDKs with a cross-language test vector) and a complementary DID-level revocation registry (`vouch.status.registry`).
-- An optional dual-proof post-quantum profile in which a credential carries two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) on the same JCS-canonicalized payload bytes, shipped with cross-language reference implementations and test vectors.
+- A dual-proof post-quantum profile, used by default, in which a credential carries two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) on the same JCS-canonicalized payload bytes, shipped with cross-language reference implementations and test vectors.
 - An informative description of the State Verifiability layer.
 
 This specification does NOT cover:
@@ -211,7 +211,7 @@ A conforming **Vouch Signer** implementation:
 - MUST include the REQUIRED claims defined in Section 5.
 - MUST set `proof.type` to `"DataIntegrityProof"` and `proof.cryptosuite` to `"eddsa-jcs-2022"`.
 - MUST canonicalize the credential payload using JSON Canonicalization Scheme (JCS) [RFC 8785] prior to signing.
-- MAY additionally emit a second Data Integrity proof using the post-quantum cryptosuite defined in Section 13 (the dual-proof profile).
+- SHOULD emit a second Data Integrity proof using the post-quantum cryptosuite defined in Section 13 (the dual-proof profile). The reference implementations do so by default.
 
 A conforming **Vouch Verifier** implementation:
 - MUST verify Data Integrity proofs according to [VC-DI-EDDSA].
@@ -220,7 +220,7 @@ A conforming **Vouch Verifier** implementation:
 - MUST resolve the agent's verification method via DID resolution as specified in Section 8.3.
 - SHOULD support DID resolution for `did:web` identifiers.
 - MAY support additional DID methods.
-- MAY additionally verify the second `mldsa44-jcs-2024` proof on credentials that use the dual-proof post-quantum profile defined in Section 13.
+- SHOULD also verify the second `mldsa44-jcs-2024` proof on credentials that use the dual-proof post-quantum profile defined in Section 13.
 
 A conforming **Vouch Agent** implementation:
 - MUST use the Identity Sidecar pattern (Section 10) to isolate private keys from the LLM context window.
@@ -590,7 +590,7 @@ This is the `eddsa-jcs-2022` procedure of [VC-DI-EDDSA]. Verifiers MAY also acce
 
 ### 7.2 Algorithm Restriction
 
-This specification mandates the `eddsa-jcs-2022` cryptosuite for v1.0 conformance. Implementations MAY additionally support the post-quantum `mldsa44-jcs-2024` cryptosuite as a second Data Integrity proof on the same credential (the dual-proof profile of Section 13).
+This specification mandates the `eddsa-jcs-2022` cryptosuite for v1.0 conformance. Implementations SHOULD also support the post-quantum `mldsa44-jcs-2024` cryptosuite as a second Data Integrity proof on the same credential (the dual-proof profile of Section 13).
 
 Algorithm negotiation in the wire format is not supported. The cryptosuite is unambiguously declared by `proof.cryptosuite`.
 
@@ -974,7 +974,7 @@ The sidecar holds one signing key and signs as one DID. It will not start withou
 |---|---|
 | `rules` | What the sidecar may sign for its own DID. `checks.requireResource` refuses a credential with no resource. |
 | `signing.defaultValidity`, `signing.maxValidity` | How long a credential lasts (5 minutes and 1 hour when unset; the limit is 12 hours at most). |
-| `signing.hybrid` | Signs the dual-proof post-quantum profile (Section 13.2). |
+| `signing.hybrid` | Signs the dual-proof post-quantum profile (Section 13.2). On by default. |
 | `signing.consent` | `never`, `first-use` or `always`: whether a person is asked before the sidecar signs content for a page. |
 | `signing.allowGrants` | Lets the sidecar, and the MCP signer's `delegate` tool, sign an intent that names a delegatee, for a resource whose whole subtree the rules allow. Off by default. |
 | `network.allowedOrigins`, `network.allowedHosts` | The browser origins that may call it and the `Host` names it answers. |
@@ -1003,8 +1003,8 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 
 | Section | What it holds |
 |---|---|
-| `trust` | `issuers` (DIDs accepted as issuers), `keys` (DIDs pinned to an Ed25519 Multikey, and optionally ML-DSA-44 and SLH-DSA ones, `mldsa44` and `slhdsa128`, which then make those proofs required from that issuer), `roots` (the starting points of delegation chains), `acceptDelegates`, `allowAnyIssuer` |
-| `credential` | `maxLifetime` (default 1 hour, at most 12 hours), `maxPresentationLifetime` (default 30 days, at most 366 days), `clockSkew` (default 30 seconds), `requirePostQuantum`, `requireSuites` (Section 13.2), `maxBytes` (default 256 KiB), `maxGrantLifetime` (not set by default; from 1 minute to 400 days, below) |
+| `trust` | `issuers` (DIDs accepted as issuers), `keys` (DIDs pinned to an Ed25519 Multikey, and optionally ML-DSA and SLH-DSA ones, `mldsa` and `slhdsa128`, which then make those proofs required from that issuer), `roots` (the starting points of delegation chains), `acceptDelegates`, `allowAnyIssuer` |
+| `credential` | `maxLifetime` (default 1 hour, at most 12 hours), `maxPresentationLifetime` (default 30 days, at most 366 days), `clockSkew` (default 30 seconds), `requirePostQuantum` (default true), `requireSuites` (Section 13.2), `maxBytes` (default 256 KiB), `maxGrantLifetime` (not set by default; from 1 minute to 400 days, below) |
 | `checks` | `revocation` (on by default), `chain` (`auto`, `required` or `optional`), `requireResource` (on by default), `revokedList` (the file with the agents and grants this server has revoked, below) |
 | `rules` | What each issuer DID may do (below) |
 | `freshness` | `defaultTier`, `authorityEpochMaxStep` and the settings of each consequence tier (below) |
@@ -1446,7 +1446,7 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 
 | Threat | Mitigation |
 |---|---|
-| Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3). |
+| Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 key and, under the dual-proof profile, an ML-DSA key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3). |
 | Attacker registers a look-alike domain (e.g. `did:web:agent.acme.exаmple` with Cyrillic "а") and serves a DID Document. | Verifier policy (out of scope of this specification) SHOULD apply IDN-homograph checks before trusting a newly-seen DID. Vouch does not address domain-name infrastructure trust directly. |
 | Prompt-injected LLM impersonates the agent to a downstream API by inventing a token. | The signing key lives in the Identity Sidecar (Section 10), never in the LLM context window. A jailbroken LLM cannot mint a credential because it does not hold the key. |
 
@@ -1457,7 +1457,7 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 | Attacker modifies the `intent` payload of a signed credential in flight. | The Data Integrity proof (`eddsa-jcs-2022`) covers the JCS-canonicalized credential bytes (Section 7). Any modification of a covered field invalidates the proof. |
 | Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed. |
 | Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \|\| 0x00 \|\| SHA-256(proofValue UTF-8)) in hex, and refuses a second presentation, reporting the code `nonce_replay` (Section 9.3.1). An entry MUST be kept until `validUntil` plus the largest clock skew a verifier may allow (120 seconds), whatever skew this verifier uses. In a proof set, `proofValue` is the one of the Ed25519 proof. The key does not use `id`, so a credential without an `id` is covered too. A store that cannot answer refuses the credential. So does a store that has dropped entries and cannot tell what was used before, because the verifier's clock was set back. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers). A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, whatever its `intent` says. No entry is kept past its credential's `validUntil` plus 120 seconds, plus any grace period a shared store is set to add before it deletes an expired entry. A relying party that acts on a credential MUST therefore refuse one whose validity window is longer than its replay window. The reference guards do: `credential.maxLifetime` is at most 12 hours (Section 10.7). The reference fleet chain and identity chain checks (Sections 9.2.1 and 18.2) do not. They accept a last credential whose validity window is longer than the replay window each time it is shown, so a relying party that acts on it refuses such a credential itself. Several verifier instances share one store, which also keeps the guarantee across restarts. Because every entry is kept for the largest clock skew, instances that share one store and the same replay window can each allow a different clock skew, and a credential one of them accepted stays used at all of them. A relying party MAY turn replay protection off explicitly. |
-| Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof. |
+| Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier that requires the post-quantum proof (the default of the reference verifiers, Section 13.2) MUST reject any credential whose `proof` array does not include a valid ML-DSA proof. A verifier that knows the issuer's ML-DSA key MUST reject it even if it has opted out of the requirement. |
 | Agent claims, under an `actionMerkleRoot` it already sent, a list of actions other than the one it committed to. | Leaf hashes and inner nodes are hashed with different prefixes, and an unpaired node is never paired with a copy of itself (Section 11.3). An inner node cannot be passed off as an action, and repeating the last action changes the root. The root commits to what the agent reported: it does not prove that the agent reported every action. |
 
 ### 12.3 Repudiation
@@ -1499,7 +1499,7 @@ The threat model above rests on a small set of primitive choices. Each is summar
 | Component | Algorithm | Rationale |
 |---|---|---|
 | Default signature | Ed25519 [RFC 8032] | Modern, fast, small signatures, no known weaknesses |
-| Dual-proof signature (optional) | Ed25519 + ML-DSA-44 [FIPS 204] | Quantum-safe migration path; see Section 13 |
+| Dual-proof signature (default) | Ed25519 + ML-DSA-44 [FIPS 204] | Quantum-safe migration path; see Section 13 |
 | Cryptosuite | `eddsa-jcs-2022` [VC-DI-EDDSA] | W3C Data Integrity standard with JCS canonicalization |
 | Canonicalization | JCS [RFC 8785] | Deterministic, parser-independent, no JSON-LD overhead |
 | Key encoding | Multikey [W3C Controlled Identifiers] | Algorithm-agnostic, future-compatible |
@@ -1514,9 +1514,9 @@ The threat model above rests on a small set of primitive choices. Each is summar
 
 Several regulatory frameworks, including U.S. National Security Memorandum 10, NIST CNSA 2.0, and CNSSP-15, require migration to quantum-resistant cryptography on defined timelines. The "harvest-now, decrypt-later" threat model is recognized: while Vouch Credentials are short-lived (default 5 minutes), retroactive forgery of historical credentials in a post-quantum era could undermine non-repudiation guarantees relied upon for audit, regulatory submissions, and liability determinations.
 
-### 13.2 Dual-Proof Post-Quantum Profile (Optional)
+### 13.2 Dual-Proof Post-Quantum Profile
 
-Implementations MAY pair a classical signature with a post-quantum signature on the same Vouch Credential by attaching **two independent Data Integrity proofs** to the credential, rather than minting a bespoke composite cryptosuite. Each proof is a standalone, standards-aligned Data Integrity proof; together they provide post-quantum resilience while remaining verifiable by any verifier that understands either cryptosuite.
+Implementations SHOULD pair a classical signature with a post-quantum signature on the same Vouch Credential by attaching **two independent Data Integrity proofs** to the credential, rather than minting a bespoke composite cryptosuite. Each proof is a standalone, standards-aligned Data Integrity proof; together they provide post-quantum resilience while remaining verifiable by any verifier that understands either cryptosuite.
 
 The dual-proof profile is defined as follows:
 
@@ -1532,7 +1532,7 @@ The dual-proof profile is defined as follows:
   - **Mode B (post-quantum-only):** validate the `mldsa44-jcs-2024` proof. Useful for verifiers operating under strict PQ migration mandates.
   - **Mode C (both required, recommended for regulated audit credentials):** validate both proofs. The credential is accepted only if every proof in the array verifies.
 
-The verifier policy is local to the verifier and is not embedded in the credential itself, which keeps the wire format identical regardless of the verifier's posture. The reference verifiers use Mode C whenever the relying party supplies the issuer's ML-DSA-44 key or requires the post-quantum profile, or the issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`; a credential carrying only a classical proof is then refused. A supplied ML-DSA-44 key applies to the credential itself. A delegation grant needs its post-quantum proof when the post-quantum profile is required or the grant issuer's own ML-DSA-44 key is known. Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.
+The verifier policy is local to the verifier and is not embedded in the credential itself, which keeps the wire format identical regardless of the verifier's posture. The reference verifiers require the post-quantum proof by default, so a credential carrying only a classical proof is refused unless the relying party opts out (`requirePostQuantum` false). They use Mode C, even with the opt-out, whenever the relying party supplies the issuer's ML-DSA key or the issuer's DID Document lists one under `assertionMethod`. A supplied ML-DSA-44 key applies to the credential itself. A delegation grant needs its post-quantum proof when the post-quantum profile is required or the grant issuer's own ML-DSA-44 key is known. Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.
 
 **Accepted earlier forms.** Verifiers accept two forms carried by credentials issued under earlier revisions, and implementations do not emit either of them: the identifier `mldsa44-jcs-2026` in place of `mldsa44-jcs-2024`, and a signing input consisting of a single SHA-256 digest over the JCS-canonicalized credential with its unsigned proof attached. An ML-DSA-44 proof value MUST use the `u` (base64url without padding) form of Section 5.5; a verifier MUST refuse a base58btc (`z`) proof value on an ML-DSA-44 proof.
 
@@ -1540,7 +1540,13 @@ The verifier policy is local to the verifier and is not embedded in the credenti
 
 A proof set therefore holds exactly one `eddsa-jcs-2022` proof and one or more post-quantum proofs, with at most one proof per post-quantum cryptosuite. The `eddsa-jcs-2022` proof is always present. The reference verifiers check every proof in the set and accept the credential only when all of them verify, so they need the key for each proof the set carries. An SLH-DSA key supplied by the relying party, or listed under `assertionMethod` in the issuer's DID Document, makes the `slhdsa128-jcs-2024` proof required in the same way an ML-DSA-44 key makes the `mldsa44-jcs-2024` proof required.
 
-**Required cryptosuites.** A verifier MAY name the cryptosuites a credential must carry (`credential.requireSuites` in the policy file of the reference implementations, with the values `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`). A credential whose proofs do not include every named cryptosuite is refused before any signature is checked, with the reason that the credential's proofs do not include a required cryptosuite. The setting is off by default.
+**Higher levels.** A proof set MAY use `mldsa65-jcs-2024` (ML-DSA-65, SHA-384) in place of `mldsa44-jcs-2024`, as the Quantum-Resistant Cryptosuites draft defines it. A key has one level, read from its Multikey header, and a proof whose suite level differs from its key's level MUST be refused. The draft does not yet define an ML-DSA-87 suite, and the reference verifiers refuse `mldsa87-jcs-2024`.
+
+**Key encoding.** ML-DSA public and secret keys are written as base64url Multibase values (`u`) with the draft's multicodec headers (public `0x1210`, `0x1211`, `0x1212`). A verifier MUST refuse an ML-DSA key written in base58btc (`z`).
+
+**Keys for a `did:key` issuer.** A `did:key` names only the Ed25519 key, so a verifier needs the issuer's ML-DSA key from somewhere it trusts, such as a pin next to the Ed25519 key. A post-quantum proof for which the verifier has no key MUST be refused.
+
+**Required cryptosuites.** A verifier MAY name the cryptosuites a credential must carry (`credential.requireSuites` in the policy file of the reference implementations, with the values `eddsa-jcs-2022`, `mldsa44-jcs-2024`, `mldsa65-jcs-2024` and `slhdsa128-jcs-2024`). A credential whose proofs do not include every named cryptosuite is refused before any signature is checked, with the reason that the credential's proofs do not include a required cryptosuite. The setting is off by default. It adds to `requirePostQuantum`, which is on by default.
 
 **Why a proof set rather than a composite cryptosuite.** An earlier revision of this specification defined a single composite cryptosuite (`hybrid-eddsa-mldsa44-jcs-2026`) whose `proofValue` was a concatenation of an Ed25519 signature and an ML-DSA-44 signature. The proof-set formulation is preferred because (a) each proof uses a separately-standardized cryptosuite identifier, avoiding the need to register a Vouch Protocol-specific composite identifier; (b) the Data Integrity `proof` field is already specified as an array, so a proof set is a natural use of existing primitives; (c) future expansion to additional cryptosuites (ML-DSA-65, SLH-DSA, hash-based schemes) becomes additive rather than requiring a new composite identifier; and (d) verifiers that understand only one cryptosuite remain interoperable without needing to parse a bespoke composite proofValue. As of release 4.0, verifiers refuse the composite identifier `hybrid-eddsa-mldsa44-jcs-2026` with the reason that a proof uses an unsupported cryptosuite, and implementations emit proof sets only. A credential issued with the composite proof is issued again as a proof set.
 
@@ -1548,7 +1554,7 @@ A proof set therefore holds exactly one `eddsa-jcs-2022` proof and one or more p
 
 The conformance level of the dual-proof profile is expected to evolve in step with external post-quantum migration milestones (NIST CNSA 2.0 phased adoption, NSM-10 obligations, CNSSP-15 timelines), rather than fixed Vouch-internal dates:
 
-- **This revision:** `eddsa-jcs-2022` is the default conformance cryptosuite. Pairing it with an additional `mldsa44-jcs-2024` Data Integrity proof on the same credential is RECOMMENDED (SHOULD) for deployments in regulated sectors and for credentials whose verification lifetime extends beyond applicable classical-signature deprecation horizons. It remains OPTIONAL (MAY) for other deployments.
+- **This revision:** `eddsa-jcs-2022` is the conformance cryptosuite every implementation supports. Pairing it with an additional `mldsa44-jcs-2024` Data Integrity proof on the same credential is RECOMMENDED (SHOULD) for every deployment, and the reference implementations do it by default.
 - **Basis for the current level:** the external milestones this ladder is indexed to have begun to materialize. United States Executive Order 14412 (June 22, 2026) sets December 31, 2031 as the deadline for post-quantum digital signatures on federal high-impact systems, and its implementing guidance (OMB M-26-15, June 2026) endorses hybrid classical-plus-post-quantum architectures and crypto-agility. The EU coordinated post-quantum roadmap calls for national transition roadmaps and pilots by December 31, 2026. The W3C Verifiable Credentials Working Group published the First Public Working Draft of Quantum-Resistant Cryptosuites v1.0 on June 16, 2026, standardizing ML-DSA-44 Data Integrity cryptosuites compatible with the proof-set approach used here.
 - **As classical-only signatures reach end-of-life under those policies:** a dual-proof or pure-PQ profile is expected to be REQUIRED (MUST) for new deployments.
 
@@ -1556,7 +1562,7 @@ Implementers operating in regulated sectors are advised to align dual-proof adop
 
 ### 13.4 Payload Considerations
 
-ML-DSA-44 produces signatures of approximately 2,420 bytes and public keys of approximately 1,312 bytes. A credential carrying both an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof therefore exceeds typical HTTP header size limits. A credential with a proof set is about 3 KB before any delegation chain, and a chain adds the grants it carries. The reference guards read the credential from the `Vouch-Credential` header (Section 5.6) and accept a header up to the policy's `credential.maxBytes` (256 KiB by default), so a deployment that carries the dual-proof profile sets the header limit of every HTTP server and proxy on the path (many default to 8 KiB or 16 KiB for one header) high enough for the largest credential it accepts. The request-body form of Appendix B.1 is available to a deployment that cannot raise those limits and controls both ends, but the reference guards do not read it. SLH-DSA-SHA2-128s has a 32-byte public key and a 7,856-byte signature, so a proof set that carries it is larger still.
+ML-DSA-44 produces signatures of approximately 2,420 bytes and public keys of approximately 1,312 bytes. A credential carrying both an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof therefore exceeds typical HTTP header size limits. A credential with a proof set is about 4.5 KB before any delegation chain, and a chain adds the grants it carries. The reference guards read the credential from the `Vouch-Credential` header (Section 5.6) and accept a header up to the policy's `credential.maxBytes` (256 KiB by default), so a deployment that carries the dual-proof profile sets the header limit of every HTTP server and proxy on the path (many default to 8 KiB or 16 KiB for one header) high enough for the largest credential it accepts. The request-body form of Appendix B.1 is available to a deployment that cannot raise those limits and controls both ends, but the reference guards do not read it. SLH-DSA-SHA2-128s has a 32-byte public key and a 7,856-byte signature, so a proof set that carries it is larger still.
 
 The defensive disclosure portfolio includes additional optimizations for post-quantum payloads:
 - [[PAD-033](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-033-zk-pq-signature-compression.md)] ZK PQ Signature Compression (zero-knowledge proof compression of post-quantum signatures).
@@ -1793,7 +1799,7 @@ The full protocol. Suitable for long-running agents in regulated or adversarial 
 
 An L3-conforming implementation MUST satisfy all L2 requirements, plus:
 
-- Support the dual-proof post-quantum profile per Section 13: every Vouch Credential MAY carry two independent Data Integrity proofs over the same unsecured document, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`. Verifiers MUST support Mode C, in which both proofs must verify (Section 13.2). Modes A (classical-only) and B (post-quantum-only) are OPTIONAL.
+- Support the dual-proof post-quantum profile per Section 13: every Vouch Credential SHOULD carry two independent Data Integrity proofs over the same unsecured document, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`. Verifiers MUST support Mode C, in which both proofs must verify (Section 13.2). Modes A (classical-only) and B (post-quantum-only) are OPTIONAL.
 - Deploy the Heartbeat Protocol per Section 11.1: long-running agents renew their Session Voucher on a configurable interval (default 60 seconds).
 - Enforce trust entropy decay per Section 11.5 against a deployment-configured threshold for each action class.
 - Generate per-interval behavioural attestation digests and canary commit/reveal chains per Sections 11.3 and 11.7.

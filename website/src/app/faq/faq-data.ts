@@ -1057,7 +1057,7 @@ It also checks each record:
 
 An agent can't vouch for its own audit trail, so give \`--audit-head\` a signed head from a keeper you trust. The command never goes to the network, and it never shows call arguments or keys.
 
-If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key DID=mldsa44:MULTIKEY\`. Then the whole proof set is checked, and a record from that signer with no ML-DSA-44 proof is marked FAILED. Without that key, history has no way to know a post-quantum proof was expected, so a record that lost that proof would still look fine.`,
+If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key DID=mldsa:MULTIKEY\`. Then the whole proof set is checked, and a record from that signer with no ML-DSA-44 proof is marked FAILED. Without that key, history has no way to know a post-quantum proof was expected, so a record that lost that proof would still look fine.`,
         helpLinks: [{ label: 'One agent\'s history', href: '/help/#agent-history' }],
       },
       {
@@ -1377,6 +1377,64 @@ A robot credential signed in one language checks in every other. Status lists, w
     title: 'Signatures that outlast quantum computers',
     items: [
       {
+        q: 'Why does every credential now carry two signatures?',
+        a: `So it stays hard to forge even after quantum computers arrive. From 5.0, every new identity has two keys, and \`sign\` and \`delegate\` use both: Ed25519 (today's signature) and ML-DSA-44 (the post-quantum one). Verifiers expect both.
+
+Think of a door with two locks. If one is ever picked, the other still holds. And a thief can't just remove the second lock, because a credential without it is refused.
+
+\`\`\`python
+agent.sign(action="read", target="crm", resource="customers/7")                      # two signatures
+agent.sign(action="read", target="crm", resource="customers/7", post_quantum=False)  # Ed25519 only
+\`\`\``,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'How do I accept a credential signed with Ed25519 only?',
+        a: `Say so on the verifier. By default it is refused. Here \`public_key\` is the signer's Ed25519 public key.
+
+\`\`\`python
+# A credential signed the old way, with Ed25519 alone.
+credential = agent.sign(action="read", target="crm", resource="customers/7", post_quantum=False)
+ok, passport = vouch.verify(credential, public_key=public_key, require_post_quantum=False)
+\`\`\`
+
+In a policy file it is \`"credential": {"requirePostQuantum": false}\`. This helps with older signers and with keys held in a cloud key service, which sign Ed25519 only. If you already know the signer's ML-DSA key, the second signature is still required.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'How do I trust the post-quantum key of a did:key?',
+        a: `Pin it next to the Ed25519 key. A did:key holds only the Ed25519 key inside its name, so the verifier has to be told the other one.
+
+\`\`\`json
+"trust": {
+  "keys": {
+    "did:key:z6Mk...": { "ed25519": "z6Mk...", "mldsa": "u..." }
+  }
+}
+\`\`\`
+
+In Python you can also pass \`mldsa_public_key=\` to \`vouch.verify\`. An agent checking its own credential needs nothing, because it knows its own keys. A did:web or did:webvh lists both keys for you.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'What are ML-DSA-65 and ML-DSA-87?',
+        a: `Stronger sizes of the same post-quantum signature. ML-DSA-44 is the default. ML-DSA-65 is an option you pick when you make the identity:
+
+\`\`\`
+vouch init --post-quantum-suite mldsa65-jcs-2024
+\`\`\`
+
+ML-DSA-87 is built, but every verifier refuses it for now. The W3C draft does not define it yet, and it is switched on once the draft does. Keys and signatures get bigger as the number goes up.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Why do ML-DSA keys now start with u?',
+        a: `Because that is how the W3C draft writes them: base64url, which starts with \`u\`. Ed25519 keys still start with \`z\`.
+
+A ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again, for example with \`vouch init\`.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
         q: 'Why does Vouch Protocol care about post-quantum?',
         a: `Because a large enough quantum computer will be able to forge today's signatures, Ed25519 included. Nobody knows when. Governments have already set migration deadlines (NIST CNSA 2.0, U.S. NSM-10).
 
@@ -1389,9 +1447,9 @@ Records you sign today may need to hold up for years. So it makes sense to sign 
 - \`eddsa-jcs-2022\`: today's Ed25519 signature
 - \`mldsa44-jcs-2024\`: the post-quantum one. It's the ML-DSA-44 cryptosuite from the W3C Quantum-Resistant Cryptosuites work, the post-quantum signature from NIST FIPS 204.
 
-Each proof checks on its own. A verifier that only knows Ed25519 checks the first and gets a valid classical signature. A Vouch Protocol verifier checks both, and accepts the credential only when both pass.
+Each proof checks on its own. A verifier that only knows Ed25519 checks the first and gets a valid classical signature. A Vouch Protocol verifier checks both, and by default refuses a credential that has only the first.
 
-So you can start signing post-quantum credentials today without waiting for every verifier to upgrade. The proof set uses standard W3C Data Integrity primitives.
+A verifier that only takes Ed25519 has to say so (\`require_post_quantum=False\`). The proof set uses standard W3C Data Integrity primitives.
 
 An issuer can add a third proof, \`slhdsa128-jcs-2024\` (SLH-DSA, the hash-based signature of FIPS 205), or use it in place of the ML-DSA-44 proof. Add the key with \`vouch init --add-post-quantum-key --slh-dsa\`. The Ed25519 proof is always there, and every proof in the set must verify. A verifier can name the suites it requires with \`credential.requireSuites\` in \`vouch-policy.json\`.
 
@@ -1423,21 +1481,21 @@ Its signature is large, so a credential that carries it grows by about 10.5 KB.`
 "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
 \`\`\`
 
-A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and nothing changes.
+A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and the default holds: both signatures are expected.
 
-You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
+You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'How do I turn it on?',
-        a: `In Python, call \`sign_post_quantum\` instead of \`sign\`. There's nothing extra to install.
+        a: `It is already on. \`sign\` makes both signatures, and there's nothing extra to install.
 
 \`\`\`python
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_post_quantum(
+signer = Signer.from_keypair(keys)   # carries both keys
+signed = signer.sign(
   action="submit_claim", target="claim:HC-001",
   resource="https://insurance.example/claims/HC-001",
 )
@@ -1445,26 +1503,28 @@ signed = signer.sign_post_quantum(
 
 It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key.
 
-In TypeScript, call \`signer.signPostQuantum(...)\`. For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
+In TypeScript, call \`signer.sign(...)\`. The sidecar signs both too. To switch a signer back to Ed25519 alone, pass \`post_quantum=False\` (TypeScript \`postQuantum: false\`), or set \`"signing": {"hybrid": false}\` for the sidecar.
 
-An \`AgentIdentity\` signs with the post-quantum key its identity holds, the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds one from the start. An identity without one says so when it signs. In Python, \`agent.add_post_quantum_key()\` adds one, saved where the identity is saved, with the same DID. In TypeScript, run \`vouch init --did <did> --add-post-quantum-key\`, then open the identity again with \`AgentIdentity.fromStore\`.
-
-The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves. An older identity gets the key with \`vouch init --did <did> --add-post-quantum-key\`.`,
+The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa_public_key=\` in Python, \`mldsaPublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'Is it slower, or bigger?',
         a: `A little slower: still well under a millisecond to sign on a laptop.
 
-The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
+The bigger change is size. A credential grows from about 1 KB to about 4.5 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
       },
       {
         q: 'How do I sign post-quantum with an identity I already have?',
-        a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
+        a: `Add the second key once, then sign as usual.
 
-In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start. New in the next release: \`sign_post_quantum\`, \`add_post_quantum_key\`, \`signPostQuantum\` and \`SignPostQuantum\`.`,
+\`\`\`
+vouch init --add-post-quantum-key
+\`\`\`
+
+In Python, \`agent.add_post_quantum_key()\` does the same: it makes the key, saves it where the identity is saved and keeps the same DID. After that, \`agent.sign(...)\` adds both signatures. An identity with no post-quantum key refuses to sign until you add one or pass \`post_quantum=False\`. An identity saved before 5.0 that already holds an ML-DSA key has to be made again, because those keys are now written in another form.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
     ],
@@ -1548,7 +1608,7 @@ vouch-sidecar --key kms:aws:alias/vouch-agent --did did:web:agent.example.com --
 
 Azure Key Vault and Azure Managed HSM don't offer Ed25519 keys. On Azure, use a passphrase-locked identity file, or a key in AWS or Google Cloud.
 
-A cloud key signs the Ed25519 proof. The post-quantum key stays with a saved identity.`,
+A cloud key signs the Ed25519 proof only. So sign with \`post_quantum=False\`, and have the verifier accept that with \`require_post_quantum=False\`. The post-quantum key stays with a saved identity.`,
         helpLinks: [{ label: 'Keys in a cloud KMS', href: '/help/#kms-integration' }],
       },
       {
@@ -1695,7 +1755,7 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 In Python it is \`AgentIdentity.from_backend(did, public_key, sign)\`, and \`Signer.from_backend\` for a bare signer. TypeScript has \`Signer.fromBackend\`, Go \`signer.NewBackend\`, Rust \`sdk::AgentIdentity::from_backend\`, C++ \`vouch::AgentIdentity::from_backend\`, .NET \`AgentIdentity.FromBackend\`, Java and Swift \`AgentIdentity.fromBackend\`.
 
-An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. New in the next release: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
+An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. So pass \`post_quantum=False\` when it signs. New in the next release: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
         helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
       },
       {
@@ -1877,8 +1937,8 @@ Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.jso
         q: 'A grant worked before I upgraded to 4.4 and is refused now. Why?',
         a: `Look at the guard's log line. It ends with the cause:
 
-- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
-- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
+- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign(..., post_quantum=False)\` for a grant, \`sign_status_list(lst, post_quantum=False)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too, which is the default: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
 
 Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
         helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],

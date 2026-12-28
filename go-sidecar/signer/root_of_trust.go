@@ -34,6 +34,7 @@ import (
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // Credential type identifiers (the second entry in each type array).
@@ -188,7 +189,7 @@ type BuildAgentIdentityCredentialOptions struct {
 //
 // The credential has the type AgentIdentityCredential and lasts one year
 // unless opts.ValidSeconds says otherwise. It carries one signature
-// (Ed25519), made with issuerSigner's key. It makes no ML-DSA-44 or SLH-DSA
+// (Ed25519), made with issuerSigner's key. It makes no ML-DSA or SLH-DSA
 // signature, whatever keys the signer holds.
 func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityCredentialOptions) (map[string]any, error) {
 	if opts.SubjectDID == "" {
@@ -347,7 +348,7 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	// to the agent is the core's.
 	var actionPassport *CredentialPassport
 	action := func() (bool, string) {
-		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, verifyConfig{skew: clockSkew, noDidKeyPin: true})
+		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, verifyConfig{skew: clockSkew, noDidKeyPin: true, requirePQ: pqdefault.On()})
 		if err != nil || !ok || passport == nil {
 			return false, ""
 		}

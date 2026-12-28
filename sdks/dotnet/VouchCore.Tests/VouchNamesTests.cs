@@ -94,8 +94,8 @@ public class VouchNamesTests
         var fresh = new VerifyOptions();
         Assert.Equal("required", defaults["publicKeyB64"]);
         Assert.Null(fresh.PublicKeyB64);
-        Assert.Equal("none", defaults["mldsa44PublicKeyB64"]);
-        Assert.Null(fresh.Mldsa44PublicKeyB64);
+        Assert.Equal("none", defaults["mldsaPublicKeyB64"]);
+        Assert.Null(fresh.MldsaPublicKeyB64);
         Assert.Equal("none", defaults["slhdsa128PublicKeyB64"]);
         Assert.Null(fresh.Slhdsa128PublicKeyB64);
         Assert.Equal("the current time", defaults["now"]);
@@ -111,7 +111,9 @@ public class VouchNamesTests
         Assert.True(fleet.CheckStatus);
     }
 
-    private sealed record ChainCase(string Name, string Credential, string Key, string Now, List<string> Roots, bool Expected);
+    // RequirePq: the chains carry the Ed25519 proof alone, and each case says
+    // whether the post-quantum proof is required (left out: it is).
+    private sealed record ChainCase(string Name, string Credential, string Key, string Now, List<string> Roots, bool Expected, bool RequirePq);
 
     private static List<ChainCase> ChainCases(string file = "flat.json")
     {
@@ -124,7 +126,8 @@ public class VouchNamesTests
             cases.Add(new ChainCase(
                 c.GetProperty("name").GetString()!, credential, key!, c.GetProperty("now").GetString()!,
                 c.GetProperty("trustedRoots").EnumerateArray().Select(r => r.GetString()!).ToList(),
-                c.GetProperty("expected").ValueKind == JsonValueKind.Null));
+                c.GetProperty("expected").ValueKind == JsonValueKind.Null,
+                !c.TryGetProperty("requirePostQuantum", out JsonElement pq) || pq.GetBoolean()));
         }
         return cases;
     }
@@ -157,18 +160,18 @@ public class VouchNamesTests
         foreach (ChainCase c in cases)
         {
             string listed = Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots }));
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots }));
             // A list of DIDs, in each form a caller may hold one.
             Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots.ToArray() })));
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots.ToArray() })));
             Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = TrustedRoot.Of(new HashSet<string>(c.Roots)) })));
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = TrustedRoot.Of(new HashSet<string>(c.Roots)) })));
 
             // One DID is a list of one.
             if (c.Roots.Count == 1)
             {
                 Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots[0] })));
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots[0] })));
                 single++;
             }
 
@@ -178,9 +181,9 @@ public class VouchNamesTests
             {
                 var keys = c.Roots.ToDictionary(r => r, r => AgentIdentity.PublicKeyForIssuer(r)!);
                 Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys })));
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys })));
                 Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = TrustedRoot.WithKeys(keys) })));
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = TrustedRoot.WithKeys(keys) })));
             }
 
             // A case the core refuses outright has no JSON answer.
@@ -196,7 +199,7 @@ public class VouchNamesTests
     public void AnEmptyListTrustsNobody()
     {
         ChainCase c = AcceptedChain();
-        VerifyOptions With(TrustedRoot? root) => new() { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = root };
+        VerifyOptions With(TrustedRoot? root) => new() { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = root };
 
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential, With(c.Roots[0])), "valid"));
         string refused = Vouch.VerifyWithKeys(c.Credential, With(Array.Empty<string>()));
@@ -227,7 +230,7 @@ public class VouchNamesTests
     {
         ChainCase c = AcceptedChain();
         var roots = new List<string> { c.Roots[0] };
-        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = roots };
+        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = roots };
         roots.Clear();
         roots.Add("did:web:someone-else.example");
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential, options), "valid"));
@@ -239,18 +242,20 @@ public class VouchNamesTests
         ChainCase c = AcceptedChain();
         var keys = c.Roots.ToDictionary(r => r, r => AgentIdentity.PublicKeyForIssuer(r)!);
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential,
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys }), "valid"));
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys }), "valid"));
 
         var mixes = new[]
         {
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys },
             new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, RequirePostQuantum = true },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, Mldsa44PublicKeyB64 = "AAAA" },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, Slhdsa128PublicKeyB64 = "AAAA" },
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys, MldsaPublicKeyB64 = "AAAA" },
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys, Slhdsa128PublicKeyB64 = "AAAA" },
             new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = new Dictionary<string, string>(), RequirePostQuantum = true },
         };
         foreach (VerifyOptions mix in mixes)
         {
             var refused = Assert.Throws<ArgumentException>(() => Vouch.VerifyWithKeys(c.Credential, mix));
+            Assert.Contains("RequirePostQuantum = false", refused.Message);
             Assert.Contains("VerifyCredentialRequest", refused.Message);
             Assert.Contains("grantKeys", refused.Message);
         }
@@ -275,9 +280,9 @@ public class VouchNamesTests
         string changed = c.Credential.Replace("calendar", "calendaR");
         Assert.NotEqual(c.Credential, changed);
         Assert.False(Flag(Vouch.VerifyWithKeys(changed,
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots }), "proofValid"));
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots }), "proofValid"));
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys("not json",
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now }));
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq }));
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(c.Credential,
             new VerifyOptions { PublicKeyB64 = "not base64!", Now = c.Now }));
     }
@@ -286,7 +291,7 @@ public class VouchNamesTests
     public void TheClockDefaultsToNowAndThirtySeconds()
     {
         ChainCase c = AcceptedChain();
-        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots };
+        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots };
         string answer = Vouch.VerifyWithKeys(c.Credential, options);
         options.ClockSkewSeconds = 30;
         Assert.Equal(answer, Vouch.VerifyWithKeys(c.Credential, options));
@@ -299,9 +304,11 @@ public class VouchNamesTests
         // With no time given, the check runs at the current time.
         AgentIdentity agent = AgentIdentity.Create();
         string fresh = agent.Sign("read", "t", "https://x/y");
-        Assert.True(Flag(Vouch.VerifyWithKeys(fresh, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "valid"));
-        string old = agent.Sign("read", "t", "https://x/y", -600);
-        Assert.False(Flag(Vouch.VerifyWithKeys(old, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "timeValid"));
+        Assert.True(Flag(Vouch.VerifyWithKeys(fresh,
+            new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64, MldsaPublicKeyB64 = agent.MldsaPublicKeyB64 }), "valid"));
+        Assert.False(Flag(Vouch.VerifyWithKeys(fresh, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "valid"));
+        // A lifetime that has already ended is refused when signing.
+        Assert.Throws<VouchException>(() => agent.Sign("read", "t", "https://x/y", -600));
     }
 
     private static List<string> SuitesOf(string credentialJson)
@@ -320,14 +327,14 @@ public class VouchNamesTests
         string credential = all.GetProperty("credential").GetRawText();
         string now = all.GetProperty("now").GetString()!;
         string ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
-        string ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        string ml = hybrid.GetProperty("mldsa").GetProperty("public_key_b64").GetString()!;
         string slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
         string slhOther = slh.GetProperty("otherKeys").GetProperty("publicKey_b64").GetString()!;
         Assert.Equal(new[] { "eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024" }, SuitesOf(credential));
 
         VerifyOptions Keys(string? mldsa, string? slhdsa, bool requirePq = false) => new()
         {
-            PublicKeyB64 = ed, Mldsa44PublicKeyB64 = mldsa, Slhdsa128PublicKeyB64 = slhdsa, Now = now,
+            PublicKeyB64 = ed, MldsaPublicKeyB64 = mldsa, Slhdsa128PublicKeyB64 = slhdsa, Now = now,
             RequirePostQuantum = requirePq,
         };
 
@@ -350,13 +357,14 @@ public class VouchNamesTests
             "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", "urn:uuid:1");
         string one = Vouch.AttachProof(unsigned, seed, "did:web:names.example#key-1", "2026-12-01T10:00:00Z");
         Assert.Equal(new[] { "eddsa-jcs-2022" }, SuitesOf(one));
-        VerifyOptions One() => new() { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z" };
+        VerifyOptions One() => new() { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z", RequirePostQuantum = false };
+        Assert.False(Flag(Vouch.VerifyWithKeys(one, new VerifyOptions { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z" }), "valid"));
         Assert.True(Flag(Vouch.VerifyWithKeys(one, One()), "valid"));
         VerifyOptions needsPq = One();
         needsPq.RequirePostQuantum = true;
         Assert.False(Flag(Vouch.VerifyWithKeys(one, needsPq), "proofValid"));
         VerifyOptions needsMl = One();
-        needsMl.Mldsa44PublicKeyB64 = ml;
+        needsMl.MldsaPublicKeyB64 = ml;
         Assert.False(Flag(Vouch.VerifyWithKeys(one, needsMl), "proofValid"));
         VerifyOptions needsSlh = One();
         needsSlh.Slhdsa128PublicKeyB64 = slhKey;

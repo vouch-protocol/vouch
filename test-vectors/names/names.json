@@ -233,7 +233,7 @@
         {"name": "VerifyOptions", "kind": "type"},
         {"name": "VerifyWithKeys", "kind": "call", "of": "Vouch"},
         {"name": "PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
-        {"name": "Mldsa44PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "MldsaPublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "Slhdsa128PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "Now", "kind": "option", "of": "VerifyOptions"},
         {"name": "ClockSkewSeconds", "kind": "option", "of": "VerifyOptions"},

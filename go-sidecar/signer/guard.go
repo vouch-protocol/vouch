@@ -17,10 +17,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -111,9 +112,11 @@ type ChainRuleCheck func(did string, chain []string, action, target, resource st
 
 // GuardKey is a pinned key: Multikey text. A pinned post-quantum key makes
 // that suite's proof required of the issuer.
+// MLDSA is the issuer's ML-DSA key of any level: a did:key names only its
+// Ed25519 key, so its ML-DSA key is pinned here.
 type GuardKey struct {
 	Ed25519   string
-	MLDSA44   string
+	MLDSA     string
 	SLHDSA128 string
 }
 
@@ -189,10 +192,10 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 // proof of issuer: requirePostQuantum, a pinned post-quantum key, or a
 // requireSuites entry other than eddsa-jcs-2022.
 func (p GuardPolicy) postQuantumRequired(issuer string) bool {
-	if p.RequirePostQuantum {
+	if p.requirePostQuantum() {
 		return true
 	}
-	if pin := p.Keys[issuer]; pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
+	if pin := p.Keys[issuer]; pin.MLDSA != "" || pin.SLHDSA128 != "" {
 		return true
 	}
 	for _, suite := range p.RequireSuites {
@@ -216,6 +219,12 @@ func carriesPostQuantumProof(credential map[string]any) bool {
 	return len(suites) == 0
 }
 
+// requirePostQuantum is credential.requirePostQuantum: true unless the policy
+// says false.
+func (p GuardPolicy) requirePostQuantum() bool {
+	return pqdefault.Resolve(p.RequirePostQuantum)
+}
+
 // GuardPolicy is what a Guard decides by. A loaded policy file gives one
 // (policy.Policy.GuardPolicy), or a caller fills it in.
 type GuardPolicy struct {
@@ -231,9 +240,13 @@ type GuardPolicy struct {
 	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
 	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
-	RequirePostQuantum      bool
-	RequireSuites           []string // credential.requireSuites
-	MaxBytes                int64    // default 256 KiB
+	// RequirePostQuantum is credential.requirePostQuantum: nil, the default,
+	// refuses a credential or grant with no verified post-quantum proof;
+	// Bool(false) accepts Ed25519 alone (a pinned post-quantum key still
+	// requires its proof).
+	RequirePostQuantum *bool
+	RequireSuites      []string // credential.requireSuites
+	MaxBytes           int64    // default 256 KiB
 	// FetchHosts is network.fetchHosts: when it lists any host, a DID
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port
@@ -615,11 +628,13 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		if alg, raw, err := MultikeyDecode(key.Ed25519); err != nil || alg != "Ed25519" || len(raw) != ed25519.PublicKeySize {
 			return nil, fmt.Errorf("%w: the pinned ed25519 key of %s is not an Ed25519 Multikey", ErrGuardPolicy, did)
 		}
-		if key.MLDSA44 != "" {
-			alg, raw, err := MultikeyDecode(key.MLDSA44)
-			var pk mldsa44.PublicKey
-			if err != nil || alg != "ML-DSA-44" || pk.UnmarshalBinary(raw) != nil {
-				return nil, fmt.Errorf("%w: the pinned mldsa44 key of %s is not an ML-DSA-44 Multikey", ErrGuardPolicy, did)
+		if key.MLDSA != "" {
+			alg, raw, err := MultikeyDecode(key.MLDSA)
+			if err != nil || !isMLDSALevel(alg) {
+				return nil, fmt.Errorf("%w: the pinned mldsa key of %s is not an ML-DSA Multikey", ErrGuardPolicy, did)
+			}
+			if _, err := ParseMLDSAPublicKey(raw); err != nil {
+				return nil, fmt.Errorf("%w: the pinned mldsa key of %s is not an ML-DSA Multikey", ErrGuardPolicy, did)
 			}
 		}
 		if key.SLHDSA128 != "" {
@@ -1126,17 +1141,16 @@ func (g *Guard) pinnedKey(did string) (ed25519.PublicKey, bool) {
 	return ed25519.PublicKey(raw), true
 }
 
-// pinnedPostQuantum reads the pinned ML-DSA-44 and SLH-DSA-SHA2-128s keys,
-// by DID. A key that does not decode is left out.
-func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][]byte) {
-	ml := map[string]*mldsa44.PublicKey{}
+// pinnedPostQuantum reads the pinned ML-DSA (any level) and
+// SLH-DSA-SHA2-128s keys, by DID. A key that does not decode is left out.
+func (g *Guard) pinnedPostQuantum() (map[string]sign.PublicKey, map[string][]byte) {
+	ml := map[string]sign.PublicKey{}
 	slh := map[string][]byte{}
 	for did, key := range g.policy.Keys {
-		if key.MLDSA44 != "" {
-			if alg, raw, err := MultikeyDecode(key.MLDSA44); err == nil && alg == "ML-DSA-44" {
-				var pk mldsa44.PublicKey
-				if pk.UnmarshalBinary(raw) == nil {
-					ml[did] = &pk
+		if key.MLDSA != "" {
+			if alg, raw, err := MultikeyDecode(key.MLDSA); err == nil && isMLDSALevel(alg) {
+				if pk, err := ParseMLDSAPublicKey(raw); err == nil {
+					ml[did] = pk
 				}
 			}
 		}
@@ -1221,18 +1235,16 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	ml, slh := g.pinnedPostQuantum()
 	opts = append(opts,
-		WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) { return ml[did], nil }),
+		WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) { return ml[did], nil }),
 		WithSLHDSA128KeyResolver(func(did string) ([]byte, error) { return slh[did], nil }),
 	)
 	if key := ml[claimed]; key != nil {
-		opts = append(opts, WithMLDSA44PublicKey(key))
+		opts = append(opts, WithMLDSAPublicKey(key))
 	}
 	if key := slh[claimed]; key != nil {
 		opts = append(opts, WithSLHDSA128PublicKey(key))
 	}
-	if p.RequirePostQuantum {
-		opts = append(opts, WithRequirePostQuantum())
-	}
+	opts = append(opts, WithRequirePostQuantum(p.requirePostQuantum()))
 	if len(p.RequireSuites) > 0 {
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
@@ -1307,7 +1319,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// A post-quantum proof of a pinned issuer with no key to check it is a
 		// credential that did not verify, as it is for an issuer that is not
 		// pinned. Anything else is a fault of the check itself.
-		if !errors.Is(err, ErrMissingMLDSA44Key) {
+		if !errors.Is(err, ErrMissingMLDSAKey) {
 			d.Note = "error"
 		}
 		return &d, nil, nil

@@ -73,7 +73,7 @@ describe('valid files', () => {
 
   it('reads worked example B with its meaning', () => {
     const p = loadPolicy(EXAMPLE_B, { env: {} });
-    expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa44).toBeDefined();
+    expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa).toBeDefined();
     expect(p.heartbeat.vitalsService?.interval).toBe(30);
     expect(p.heartbeat.vitalsService?.livePassValidity).toBe(45);
     expect(p.heartbeat.vitalsService?.requireAudience).toBe(true);
@@ -82,7 +82,7 @@ describe('valid files', () => {
 
   it('fills defaults for the smallest policy', () => {
     const p = policyFromObject({ version: 1 }, { env: {} });
-    expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: false, consent: 'never', allowAnyAction: false, allowGrants: false });
+    expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: true, consent: 'never', allowAnyAction: false, allowGrants: false });
     expect(p.heartbeat.vitalsService).toBeUndefined();
     expect(Object.isFrozen(p)).toBe(true);
   });

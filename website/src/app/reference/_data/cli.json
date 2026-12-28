@@ -3474,6 +3474,19 @@
           "useWhen": "Leave it off. This release refuses to start with it and prints why."
         },
         {
+          "name": "-hybrid",
+          "flags": [
+            "-hybrid"
+          ],
+          "positional": false,
+          "help": "Sign with both proofs, Ed25519 and ML-DSA (the default). -hybrid=false signs Ed25519 only, whatever the policy's signing.hybrid says",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "default": "true",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "-policy file",
           "flags": [
             "-policy"

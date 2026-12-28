@@ -1526,13 +1526,13 @@ public func checkAttachedAuthorityState(stateJson: String?, requestJson: String)
     )
 })
 }
-public func checkCredentialStatus(credentialJson: String, statusListsJson: String, issuerPublicKey: Data?, issuerMldsa44PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64)throws  -> String {
+public func checkCredentialStatus(credentialJson: String, statusListsJson: String, issuerPublicKey: Data?, issuerMldsaPublicKey: Data?, nowIso: String, clockSkewSeconds: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_credential_status(
         FfiConverterString.lower(credentialJson),
         FfiConverterString.lower(statusListsJson),
         FfiConverterOptionData.lower(issuerPublicKey),
-        FfiConverterOptionData.lower(issuerMldsa44PublicKey),
+        FfiConverterOptionData.lower(issuerMldsaPublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),$0
     )
@@ -1659,9 +1659,10 @@ public func generateEd25519()throws  -> Ed25519KeyPair {
     )
 })
 }
-public func generateMldsa44()throws  -> MlDsaKeyPair {
+public func generateMldsa(level: String?)throws  -> MlDsaKeyPair {
     return try  FfiConverterTypeMlDsaKeyPair.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
-    uniffi_vouch_core_uniffi_fn_func_generate_mldsa44($0
+    uniffi_vouch_core_uniffi_fn_func_generate_mldsa(
+        FfiConverterOptionString.lower(level),$0
     )
 })
 }
@@ -1800,18 +1801,18 @@ public func mediaRules(requestJson: String)throws  -> String {
     )
 })
 }
-public func mldsa44Sign(secret: Data, publicKey: Data, message: Data)throws  -> Data {
+public func mldsaSign(secret: Data, publicKey: Data, message: Data)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
-    uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(
+    uniffi_vouch_core_uniffi_fn_func_mldsa_sign(
         FfiConverterData.lower(secret),
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),$0
     )
 })
 }
-public func mldsa44Verify(publicKey: Data, message: Data, signature: Data)throws  -> Bool {
+public func mldsaVerify(publicKey: Data, message: Data, signature: Data)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
-    uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(
+    uniffi_vouch_core_uniffi_fn_func_mldsa_verify(
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),
         FfiConverterData.lower(signature),$0
@@ -3404,12 +3405,12 @@ public func roboticsVerifyPerceptionSegment(paramsJson: String, publicKey: Data,
     )
 })
 }
-public func roboticsVerifyPq(credentialJson: String, ed25519Public: Data, mldsa44Public: Data)throws  -> Bool {
+public func roboticsVerifyPq(credentialJson: String, ed25519Public: Data, mldsaPublic: Data)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_pq(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
-        FfiConverterData.lower(mldsa44Public),$0
+        FfiConverterData.lower(mldsaPublic),$0
     )
 })
 }
@@ -3445,12 +3446,12 @@ public func roboticsVerifyRangeObservation(paramsJson: String)throws  -> String 
     )
 })
 }
-public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public: Data, mldsa44Public: Data?, issuerDid: String?, nowIso: String?)throws  -> Bool {
+public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public: Data, mldsaPublic: Data?, issuerDid: String?, nowIso: String?)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
-        FfiConverterOptionData.lower(mldsa44Public),
+        FfiConverterOptionData.lower(mldsaPublic),
         FfiConverterOptionString.lower(issuerDid),
         FfiConverterOptionString.lower(nowIso),$0
     )
@@ -3811,12 +3812,12 @@ public func verifyWithDidWebvhLog(requestJson: String)throws  -> String {
     )
 })
 }
-public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data?, slhdsa128PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String], requirePostQuantum: Bool)throws  -> VerifyResult {
+public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsaPublicKey: Data?, slhdsa128PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String], requirePostQuantum: Bool)throws  -> VerifyResult {
     return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519PublicKey),
-        FfiConverterOptionData.lower(mldsa44PublicKey),
+        FfiConverterOptionData.lower(mldsaPublicKey),
         FfiConverterOptionData.lower(slhdsa128PublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),
@@ -3899,7 +3900,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_check_attached_authority_state() != 27605) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 16727) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 55905) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_check_json_no_duplicates() != 12868) {
@@ -3953,7 +3954,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 59430) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 54513) {
+    if (uniffi_vouch_core_uniffi_checksum_func_generate_mldsa() != 33060) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128() != 4621) {
@@ -4013,10 +4014,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_media_rules() != 15450) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 3237) {
+    if (uniffi_vouch_core_uniffi_checksum_func_mldsa_sign() != 44100) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 13517) {
+    if (uniffi_vouch_core_uniffi_checksum_func_mldsa_verify() != 64823) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_normalize_trusted_root() != 9751) {
@@ -4622,7 +4623,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_segment() != 22094) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 39365) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 1924) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_presence_attestation() != 9035) {
@@ -4637,7 +4638,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 35090) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 34982) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 48884) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 54366) {
@@ -4772,7 +4773,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 11734) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 12514) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 62892) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 17566) {

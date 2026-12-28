@@ -19,6 +19,7 @@ import {
   signAiSdkTools,
 } from '../src';
 import { Under, sameValue } from '../src/operator-grant';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -476,11 +477,13 @@ describe('what the signer gives back', () => {
 
   test('an AgentIdentity, an adapter around one, and a proof set each run, with one count per credential', async () => {
     const agent = await AgentIdentity.create(undefined, { persist: false });
+    // An identity made with its ML-DSA key, as a new identity is by default.
+    const pq = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
     const signers = {
       agent,
       'an adapter that calls AgentIdentity.sign': giving(agent, async (request) => agent.sign(request as never)),
-      'a proof set': { did: agent.did, signer: agent.signer, sign: (o: never) => agent.signer.signPostQuantum(o) },
-      'a proof set, the key read from the DID': giving(agent, async (request) => agent.signer.signPostQuantum(request as never)),
+      'a proof set': { did: pq.did, signer: pq.signer, sign: (o: never) => pq.signer.signPostQuantum(o) },
+      'a proof set, the key read from the DID': giving(pq, async (request) => pq.signer.signPostQuantum(request as never)),
     } as Record<string, never>;
     for (const [kind, signer] of Object.entries(signers)) {
       const ran: string[] = [];

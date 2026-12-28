@@ -646,7 +646,7 @@ func callSecret(f C.vouch_fn1, request map[string]any, secrets map[string][]byte
 
 // ProofRules runs one Data Integrity proof or key-format rule
 // (vouch_proof_rules): {"op": "hashData" | "prepare" | "attach" | "verify" |
-// "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA-44 "secretKey")
+// "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA "secretKey")
 // are spliced into the request and wiped after the call. A refusal of a key
 // or signature by the strict Ed25519 rules starts "crypto error: ".
 func ProofRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {

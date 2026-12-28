@@ -216,15 +216,19 @@ credential = issuer.sign(
 hosted = {}   # stands in for the web server that serves the list
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 # A did:key is trusted only when you name it: list the issuer.
+# A did:key names only the Ed25519 key, so hand over the ML-DSA one too.
+mldsa = {issuer.did: issuer.public_key_mldsa()}
 ok, _ = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(ok)   # True
 
 status_list.revoke(index)
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 outcome = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(outcome[0], outcome.reason)   # False revoked
 ```
@@ -321,7 +325,7 @@ except FileNotFoundError:
     status_list = StatusList(status_list_id="https://issuer.example/status/1")
 
 issuer_keys = generate_identity("issuer.example")
-signer = Signer(private_key=issuer_keys.private_key_jwk, did=issuer_keys.did)
+signer = Signer.from_keypair(issuer_keys)
 ```
 
 #### Issue a credential with a status entry
@@ -358,12 +362,11 @@ published = signer.sign_status_list(status_list)
 - `valid_seconds` (30 days by default),
 - `valid_from`,
 - `credential_id` (the list's URL by default), and
-- `post_quantum=True` for an issuer that publishes a post-quantum key (the list
-  then gets one proof for each post-quantum key the signer holds, or the ones
-  `suites=` names).
+- `post_quantum`, on by default (the list gets one proof for each post-quantum
+  key the signer holds, or the ones `suites=` names). Pass `post_quantum=False`
+  for an Ed25519-only issuer.
 
-Leave `post_quantum` out for a did:key, and for a did:web whose document lists
-the Ed25519 key only. The list and the grants of one issuer always use the same
+The list and the grants of one issuer always use the same
 form of proof.
 
 `vouch.verify` and `check_credential_status` accept the result.

@@ -106,7 +106,7 @@ func TestIssuanceVectorThroughSign(t *testing.T) {
 		ran++
 		t.Run(c.Name, func(t *testing.T) {
 			timeNow = func() time.Time { return now }
-			s, err := New(Config{DID: issuer, Ed25519Seed: seed})
+			s, err := New(Config{DID: issuer, Ed25519Seed: seed, MLDSAPrivateKey: testMLDSAKey(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,13 +140,13 @@ func TestIssuanceVectorThroughSign(t *testing.T) {
 func knownInRequest(r map[string]any) GrantKeys {
 	known := GrantKeys{Keys: map[string]GuardKey{}, Documents: map[string]map[string]any{}}
 	ed, _ := r["resolvedKeys"].(map[string]any)
-	ml, _ := r["mldsa44Keys"].(map[string]any)
+	ml, _ := r["mldsaKeys"].(map[string]any)
 	for did, key := range ed {
 		known.Keys[did] = GuardKey{Ed25519: asString(key)}
 	}
 	for did, key := range ml {
 		pinned := known.Keys[did]
-		pinned.MLDSA44 = asString(key)
+		pinned.MLDSA = asString(key)
 		known.Keys[did] = pinned
 	}
 	documents, _ := r["documents"].(map[string]any)

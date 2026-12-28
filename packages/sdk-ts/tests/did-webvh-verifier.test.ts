@@ -195,14 +195,14 @@ describe('credentials from a did:webvh issuer', () => {
     const s = served();
     const state = documentFor(TEMPLATE, { mldsa: true });
     const pqVm = (state.verificationMethod as Obj[])[1];
-    pqVm.id = hybridVerificationMethodPair(TEMPLATE + '#key-1').mldsa44;
+    pqVm.id = hybridVerificationMethodPair(TEMPLATE + '#key-1').mldsa;
     (state.assertionMethod as string[])[1] = pqVm.id as string;
     const log = s.publish(new Log().create([1], at(0), genesis([1]), state));
     const sig = signer(log.did);
     // The ML-DSA-44 key pair of the shared hybrid vector, which the state publishes.
     Object.assign(sig as unknown as Obj, {
-      mldsa44PublicKey: new Uint8Array(Buffer.from(vector.mldsa44.public_key_b64, 'base64')),
-      mldsa44SecretKey: new Uint8Array(Buffer.from(vector.mldsa44.secret_key_b64, 'base64')),
+      mldsaPublicKey: new Uint8Array(Buffer.from(vector.mldsa.public_key_b64, 'base64')),
+      mldsaSecretKey: new Uint8Array(Buffer.from(vector.mldsa.secret_key_b64, 'base64')),
     });
     const verifier = new Verifier();
     const classical = await verifier.checkVouchCredential(await sig.sign({ intent: INTENT }), {

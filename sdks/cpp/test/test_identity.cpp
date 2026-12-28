@@ -119,29 +119,40 @@ static void key_held_elsewhere() {
     return vouch::detail::take(vouch_ed25519_sign(seed.c_str(), input_b64.c_str(), &err), err);
   };
   const AgentIdentity held = AgentIdentity::from_backend(did, multikey, sign);
-  const std::string credential = held.sign("read", "files", "a");
-  check(held.verify(credential), "what it signs verifies");
+  // Post-quantum by default: a key held elsewhere signs with post_quantum false.
+  check(throws([&] { held.sign("read", "files", "a"); }), "no post-quantum, so the default is refused");
+  vouch::SignOptions classical;
+  classical.post_quantum = false;
+  const std::string credential = held.sign("read", "files", "a", classical);
+  check(!held.verify(credential), "the Ed25519 proof alone is refused by default");
+  check(held.verify(credential, vouch::StatusCheck::lists({}), false).valid, "what it signs verifies, with the opt-out");
   check(throws([&] { held.save(); }), "it cannot be saved");
   vouch::SignOptions pq;
   pq.post_quantum = true;
   check(throws([&] { held.sign("read", "files", "a", pq); }), "no post-quantum");
   const AgentIdentity helper = AgentIdentity::create();
-  check(!held.delegate(helper.did(), "read", "files", "reports").empty(), "it delegates");
+  check(throws([&] { held.delegate(helper.did(), "read", "files", "reports"); }), "no post-quantum grant");
+  vouch::DelegateOptions classical_grant;
+  classical_grant.post_quantum = false;
+  check(!held.delegate(helper.did(), "read", "files", "reports", classical_grant).empty(), "it delegates");
 
   const AgentIdentity other = AgentIdentity::create();
   const AgentIdentity wrong = AgentIdentity::from_backend(
       "did:web:a.example", other.did().substr(8), sign);
-  check(throws([&] { wrong.sign("read", "files", "a"); }), "another key's signature is refused");
+  check(throws([&] { wrong.sign("read", "files", "a", classical); }), "another key's signature is refused");
   const AgentIdentity broken = AgentIdentity::from_backend(
       did, multikey, [](const std::string&) -> std::string { throw vouch::VouchError("down"); });
-  check(throws([&] { broken.sign("read", "files", "a"); }), "a signer that fails");
+  check(throws([&] { broken.sign("read", "files", "a", classical); }), "a signer that fails");
   check(throws([&] { AgentIdentity::from_backend("did:web:a.example", "nonsense", sign); }), "no key");
 }
 
 static void chains() {
   const AgentIdentity boss = AgentIdentity::create();
   const AgentIdentity helper = AgentIdentity::create();
-  const AgentIdentity checker = AgentIdentity::create();
+  AgentIdentity checker = AgentIdentity::create();
+  // A did:key names only its Ed25519 key: the checker pins each ML-DSA key.
+  checker.trust(boss.did(), boss.public_key_b64(), boss.mldsa_public_key_b64());
+  checker.trust(helper.did(), helper.public_key_b64(), helper.mldsa_public_key_b64());
   vouch::DelegateOptions cap;
   cap.max_spend = 50;
   const std::string grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7", cap);
@@ -159,8 +170,11 @@ static void chains() {
   check(!checker.verify(swapped(credential, "accounts/7", "accounts/8"), from).valid, "tampered");
   check(checker.verify(credential, from).valid, "from the root");
   check(checker.verify(credential, from).reason == "this credential was already used", "once");
-  from.require_post_quantum = true;
-  check(!checker.verify(helper.sign("pay", "bank", "accounts/7", pay), from).valid, "no post-quantum proof");
+  pay.post_quantum = false;
+  const std::string classical_pay = helper.sign("pay", "bank", "accounts/7", pay);
+  check(!checker.verify(classical_pay, from).valid, "no post-quantum proof");
+  from.require_post_quantum = false;
+  check(!checker.verify(classical_pay, from).valid, "no post-quantum proof, and the ML-DSA key is known");
   check(!checker.verify("not json", from).valid, "not a credential");
 }
 

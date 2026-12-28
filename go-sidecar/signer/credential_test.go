@@ -32,6 +32,7 @@ func newTestSigner(t *testing.T, did string) *Signer {
 	s, err := New(Config{
 		DID:                  did,
 		Ed25519Seed:          seed,
+		MLDSAPrivateKey:      testMLDSAKey(t),
 		DefaultExpirySeconds: 300,
 	})
 	if err != nil {

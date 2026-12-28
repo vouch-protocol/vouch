@@ -263,7 +263,7 @@ from vouch.profiles.robotics import (
 )
 
 authority = generate_identity(domain="plant-ops.example.com")
-authority_signer = Signer(private_key=authority.private_key_jwk, did=authority.did)
+authority_signer = Signer.from_keypair(authority)
 authority_keys = {authority.did: authority.public_key_jwk}   # pre-distributed to the robot
 robot = "did:web:robot-7.example.com"
 
@@ -347,7 +347,7 @@ from vouch.profiles.robotics import sign_robot_post_quantum, verify_robot_creden
 
 identity = sign_robot_post_quantum(mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-1"), robot)
 ok = verify_robot_credential(identity, robot_ed25519_public_key,
-                             mldsa44_public_key=robot.public_key_mldsa44_multikey())
+                             mldsa_public_key=robot.public_key_mldsa_multikey())
 ```
 
 A hybrid credential passes only when both signatures validate, so it is at least as

@@ -17,9 +17,9 @@ Two entry points over the same native core:
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
+- Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. Proof sets with SLH-DSA-SHA2-128s too, and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
-- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64, mldsaPublicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
 - `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in the next release; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
@@ -94,7 +94,8 @@ public class Delegate {
         String underGrant = helper.sign("read", "crm", "customers/7",
             new AgentIdentity.SignOptions().parentCredential(grant));
 
-        // check it, naming who may start the chain
+        // check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+        boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
         VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
             new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
         System.out.println(outcome.valid() ? "yes" : outcome.reason());
@@ -184,7 +185,7 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 import com.vouchprotocol.core.*;
 
 AgentIdentity agent = AgentIdentity.create("agent.example");
-agent.trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+agent.trust("did:web:partner.example", partnerPublicKeyB64, partnerMldsaPublicKeyB64);   // an issuer you accept
 
 if (agent.verify(credentialJson)) {
     VouchCredentials.Credential asked = new VouchCredentials.Credential(credentialJson);
@@ -195,7 +196,7 @@ if (agent.verify(credentialJson)) {
 `verify` says yes only when all of this is true:
 
 - The issuer is this agent, or one you named with `trust`. A did:key counts only once you have named it.
-- The signature is good, and that issuer's key made it.
+- The signatures are good, and that issuer's keys made them: the Ed25519 one, and the post-quantum one under the ML-DSA key you gave to trust.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
@@ -205,10 +206,9 @@ if (agent.verify(credentialJson)) {
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
-- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.verifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`AgentIdentity.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.verifyWith(credentialJson, publicKeyB64, mldsaPublicKeyB64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials (new in the next release)
 
@@ -230,6 +230,21 @@ if (!outcome.valid()) System.out.println(outcome.reason());
 Fetch a list over https, and only from the website of an issuer you trust. `verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `AgentIdentity.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `AgentIdentityException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Post-quantum by default
+
+`sign`, `delegate` and `issueReplica` put two proofs on each credential: one made with the Ed25519 key and one made with the ML-DSA key. `verify` asks for both.
+
+A DID holds only the Ed25519 key. So when you trust an issuer, give its ML-DSA key too. The issuer reads it with `mldsaPublicKeyB64()`.
+
+```java
+server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
+```
+
+- `AgentIdentity.create(null)` makes an ML-DSA-44 key. `AgentIdentity.create(null, 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.generateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
+- To sign with the Ed25519 key alone, use `postQuantum(false)` on `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
+- To accept a credential with the Ed25519 proof alone, use `requirePostQuantum(false)` on `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait (new in the next release)
 
@@ -263,7 +278,7 @@ val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 
 The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
+- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsaPublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
 - `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
@@ -274,7 +289,7 @@ String answer = Vouch.verifyWithKeys(credentialJson,
     new VerifyOptions().publicKeyB64(publicB64).trustedRoot("did:web:yourcompany.com"));
 ```
 
-There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `requirePostQuantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
 
 ## Text rules
 
@@ -301,6 +316,8 @@ AgentIdentity again = AgentIdentity.load(me.did());      // load(): the key VOUC
 
 // A key that stays in a key service. You give the public key (Multikey, JWK or PEM text) and a function that signs bytes.
 AgentIdentity held = AgentIdentity.fromBackend("did:web:held.example", kmsPublic, keyService);
+// The ML-DSA key is not here, so it signs with the Ed25519 key alone.
+String paid = held.sign("pay", "bank", "accounts/7", new AgentIdentity.SignOptions().postQuantum(false));
 
 AgentIdentity boss = AgentIdentity.create((String) null);
 AgentIdentity helper = AgentIdentity.create((String) null);
@@ -315,7 +332,8 @@ String grant = boss.delegate(helper.did(), "read", "crm", "customers",
 String underGrant = helper.sign("read", "crm", "customers/7",
     new AgentIdentity.SignOptions().parentCredential(grant));
 
-// check it, naming who may start the chain
+// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
 VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
     new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
 
@@ -547,7 +565,7 @@ String signature = Vouch.thresholdAggregate(message, json(commitments), json(par
     json(group.get("group_public_key")));                       // one ordinary Ed25519 signature
 
 // post-quantum: Ed25519 and ML-DSA-44 as two separate proofs
-String mldsa = Vouch.generateMldsa44();
+String mldsa = Vouch.generateMldsa();
 String dual = Vouch.signDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}", seed,
     field(mldsa, "secret_b64"), field(mldsa, "public_b64"), didKey + "#key-1", didKey + "#key-2",
     "2026-04-26T10:00:00Z");

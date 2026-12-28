@@ -311,8 +311,8 @@ class VouchRoboticsNamesTest {
 
     @Test
     void postQuantumCalls() {
-        Map<String, Object> keys = Json.parseObject(Vouch.generateMldsa44());
-        Map<String, Object> otherKeys = Json.parseObject(Vouch.generateMldsa44());
+        Map<String, Object> keys = Json.parseObject(Vouch.generateMldsa());
+        Map<String, Object> otherKeys = Json.parseObject(Vouch.generateMldsa());
         String secret = (String) keys.get("secret_b64");
         String pub = (String) keys.get("public_b64");
         String otherPub = (String) otherKeys.get("public_b64");

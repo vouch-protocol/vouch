@@ -14,7 +14,7 @@ import {
   buildStatusListEntry,
   buildVouchCredential,
   encodeEd25519Public,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
 } from '../src';
 
 type Obj = Record<string, unknown>;
@@ -24,8 +24,8 @@ const ROOT = 'did:web:root.example';
 
 async function setup() {
   const rootKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
-  const ml = generateMLDSA44KeyPair();
-  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsa44Key: ml });
+  const ml = generateMLDSAKeyPair();
+  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsaKey: ml });
   const agentKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
   const agentDid = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(agentKey.x, 'base64url')))}`;
   const agent = new Signer({ privateKey: agentKey as never, did: agentDid });
@@ -33,7 +33,7 @@ async function setup() {
     id: ROOT,
     verificationMethod: [
       { id: `${ROOT}#key-1`, type: 'Multikey', controller: ROOT, publicKeyMultibase: await root.getPublicKeyMultikey() },
-      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSA44Multikey() },
+      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSAMultikey() },
     ],
     assertionMethod: [`${ROOT}#key-1`, `${ROOT}#key-2`],
   };

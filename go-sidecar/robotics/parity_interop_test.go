@@ -108,7 +108,7 @@ func runParityCase(t *testing.T, c map[string]any) map[string]any {
 		return map[string]any{"result": res, "error": false}
 	case "pq_mldsa_map":
 		ok := VerifyRobotCredential(parityMap(c["credential"]), KeyMap(bindingKeyMap(t, c["edKeys"])),
-			VerifyRobotCredentialOptions{Mldsa44PublicKey: c["mldsaKeys"], Now: now})
+			VerifyRobotCredentialOptions{MldsaPublicKey: c["mldsaKeys"], Now: now})
 		return map[string]any{"ok": ok}
 	case "passport_issuer":
 		ok, s := VerifyPassport(parityMap(c["credential"]), keys(), VerifyPassportOptions{Now: now})

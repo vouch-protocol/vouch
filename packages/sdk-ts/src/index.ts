@@ -8,8 +8,8 @@
  *
  * 1. Cryptographic SDK (v1.0+): Verifiable Credentials issuance
  *  and verification with Data Integrity proofs (`eddsa-jcs-2022`),
- *  Multikey verification methods, optional post-quantum profile (a proof
- *  set of `eddsa-jcs-2022` and `mldsa44-jcs-2024`). Use for issuing and
+ *  Multikey verification methods, post-quantum by default (a proof set of
+ *  `eddsa-jcs-2022` and `mldsa44-jcs-2024` or `mldsa65-jcs-2024`). Use for issuing and
  *  verifying Vouch credentials directly.
  *
  * 2. Daemon Client: A client library for communicating with the Vouch
@@ -104,8 +104,8 @@ export {
   resolveDidWebDocument,
   ed25519KeyFromDidKey,
   ed25519KeyFromDocument,
-  mldsa44KeyFromDocument,
-  publishesMlDsa44Key,
+  mldsaKeyFromDocument,
+  publishesMlDsaKey,
   assertionKey,
   DidResolutionError,
 } from './did-resolve';
@@ -353,12 +353,13 @@ export {
 } from './jcs';
 export {
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   encodeSLHDSA128Public,
   decode as decodeMultikey,
   algorithmOf as multikeyAlgorithm,
   multicodecVarint,
   MAX_BASE58_LEN,
+  REASON_PQ_KEY_NOT_BASE64URL,
 } from './multikey';
 export {
   buildProof,
@@ -380,7 +381,7 @@ export {
   signProofSet,
   verifyProofSet,
   proofSuites,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   generateSLHDSA128KeyPair,
   slhdsa128PublicKey,
   slhdsa128Sign,
@@ -389,8 +390,12 @@ export {
   slhdsa128VerificationMethodFor,
   MLDSA44_CRYPTOSUITE_ID,
   MLDSA44_LEGACY_CRYPTOSUITE_ID,
+  MLDSA65_CRYPTOSUITE_ID,
+  MLDSA87_CRYPTOSUITE_ID,
+  mldsaSuiteOfPublic,
   SLHDSA128_CRYPTOSUITE_ID,
   PROOF_SET_SUITES,
+  REASON_SUITE_NOT_DEFINED,
   REASON_UNSUPPORTED_CRYPTOSUITE,
   REASON_REQUIRED_SUITE_MISSING,
 } from './data-integrity-hybrid';
@@ -719,7 +724,7 @@ export type {
   BuildConsentEvidenceOptions,
 } from './robotics/consent';
 
-// Robot post-quantum signing (Ed25519 + ML-DSA-44 proof set, Specification §13.2)
+// Robot post-quantum signing (Ed25519 + ML-DSA proof set, Specification §13.2)
 export {
   CLASSICAL_CRYPTOSUITE,
   PQ_CRYPTOSUITE,

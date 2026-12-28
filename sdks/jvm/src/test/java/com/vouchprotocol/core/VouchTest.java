@@ -269,7 +269,7 @@ class VouchTest {
         String now = "2026-04-26T10:02:00Z";
         // No chain: no roots needed.
         String plain = Vouch.attachProof(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        String r = Vouch.verifyWithKeys(plain, new VerifyOptions().publicKeyB64(pub).now(now));
+        String r = Vouch.verifyWithKeys(plain, new VerifyOptions().publicKeyB64(pub).now(now).requirePostQuantum(false));
         assertTrue(r.contains("\"valid\":true") && r.contains("\"chainValid\":true"), r);
         // A chain with no roots named, an untrusted start, then a trusted one
         // whose link carries no signed grant.
@@ -343,7 +343,7 @@ class VouchTest {
         String hybrid = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
         Map<String, Object> vec = Json.parseObject(Files.readString(Path.of("../../test-vectors/proof-set/issuer.json")));
         String ed = field(extractObject(hybrid, hybrid.indexOf("\"ed25519\"")), "public_key_b64");
-        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa44\"")), "public_key_b64");
+        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa\"")), "public_key_b64");
         String slhKey = (String) ((Map<String, Object>) slh.get("keys")).get("publicKey_b64");
 
         List<Object> cases = (List<Object>) vec.get("cases");
@@ -376,7 +376,7 @@ class VouchTest {
         // The credential is the vector's last top-level object before "cases".
         String credential = extractObject(all, all.indexOf("\"credential\": {"));
         String ed = field(extractObject(hybrid, hybrid.indexOf("\"ed25519\"")), "public_key_b64");
-        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa44\"")), "public_key_b64");
+        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa\"")), "public_key_b64");
         String slhKey = (String) ((Map<String, Object>) slh.get("keys")).get("publicKey_b64");
         String other = (String) ((Map<String, Object>) slh.get("otherKeys")).get("publicKey_b64");
 
@@ -390,10 +390,10 @@ class VouchTest {
         // The positional verifier takes the SLH-DSA key too. A set member with
         // no key is refused, and so is another key.
         String now = field(all, "now");
-        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now)).contains("\"valid\":true"));
-        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
-        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(other).now(now)).contains("\"proofValid\":false"));
-        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(ml).now(now)));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now)).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(other).now(now)).contains("\"proofValid\":false"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(ml).now(now)));
 
         // The set cases: an array that is not a proof set is refused, whatever
         // its good members say (a member of another suite, the composite
@@ -431,14 +431,14 @@ class VouchTest {
     void verifyWithKeysCoversEveryProofShape() throws Exception {
         String vec = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
         String ed = field(extractObject(vec, vec.indexOf("\"ed25519\"")), "public_key_b64");
-        String ml = field(extractObject(vec, vec.indexOf("\"mldsa44\"")), "public_key_b64");
+        String ml = field(extractObject(vec, vec.indexOf("\"mldsa\"")), "public_key_b64");
         String composite = extractObject(vec, vec.indexOf("\"signed_credential\""));
         // The refusal vector: a composite credential whose two signatures are
         // valid is refused in 4.0, with the ML-DSA-44 key or without it. One
         // proof object is an eddsa-jcs-2022 proof or it is refused.
         String now = field(vec, "now");
         assertTrue(extractObject(vec, vec.indexOf("\"expected\"")).contains("a proof uses an unsupported cryptosuite"));
-        String withBoth = Vouch.verifyWithKeys(composite, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now));
+        String withBoth = Vouch.verifyWithKeys(composite, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).now(now));
         assertTrue(withBoth.contains("\"proofValid\":false"), withBoth);
         assertTrue(withBoth.contains("\"timeValid\":true"), withBoth);
         assertTrue(withBoth.contains("\"valid\":false"), withBoth);
@@ -446,16 +446,17 @@ class VouchTest {
         // The proof set calls read arrays only.
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDual(composite, ed, ml));
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyProofSet(composite, ed, ml, null));
-        // A single classical proof: fine alone, refused once post-quantum is required.
+        // A single classical proof: fine under the opt-out, refused by default.
         String kp = Vouch.generateEd25519();
         String signed = Vouch.attachProof(CRED, field(kp, "seed_b64"), "did:web:a#key-1", "2026-04-26T10:00:00Z");
         String pub = field(kp, "public_b64");
-        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now)).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now).requirePostQuantum(false)).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now)).contains("\"proofValid\":false"));
         assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now).requirePostQuantum(true)).contains("\"proofValid\":false"));
-        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsa44PublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsaPublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
         // An ML-DSA-44 key that is not 1312 bytes is refused.
         assertThrows(Vouch.VouchException.class,
-                () -> Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsa44PublicKeyB64(pub).now(now)));
+                () -> Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsaPublicKeyB64(pub).now(now)));
     }
 
     @Test
@@ -544,7 +545,7 @@ class VouchTest {
                 + "\"parentCredential\":" + grant + "}]}}",
                 field(leaf, "seed_b64"), leafDid + "#" + leafDid.substring("did:key:".length()), "2026-04-26T10:00:00Z");
         String base = "{\"credential\":" + cred + ",\"publicKey\":\"" + field(leaf, "public_b64")
-                + "\",\"now\":\"2026-04-26T10:01:00Z\",\"clockSkewSeconds\":30";
+                + "\",\"now\":\"2026-04-26T10:01:00Z\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false";
 
         // The root's key comes from its verified log, and its version is reported.
         String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"

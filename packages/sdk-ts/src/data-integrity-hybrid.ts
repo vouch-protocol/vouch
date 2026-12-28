@@ -3,8 +3,11 @@
  *
  * The credential carries a `proof` ARRAY of independent proofs: exactly one
  * `eddsa-jcs-2022` proof, and one proof for each post-quantum suite the
- * issuer signs with, `mldsa44-jcs-2024` (ML-DSA-44, FIPS 204) and/or
- * `slhdsa128-jcs-2024` (SLH-DSA-SHA2-128s, FIPS 205). Each proof is computed
+ * issuer signs with: one ML-DSA proof (FIPS 204) of the key's level,
+ * `mldsa44-jcs-2024` (the default) or `mldsa65-jcs-2024`, and/or
+ * `slhdsa128-jcs-2024` (SLH-DSA-SHA2-128s, FIPS 205). `mldsa87-jcs-2024` is
+ * built but switched off: the W3C draft does not define it yet, so it is
+ * refused with {@link REASON_SUITE_NOT_DEFINED}. Each proof is computed
  * over the same unsecured document with only its own proof configuration,
  * and each verifies on its own, so a verifier that understands only some of
  * the cryptosuites can still check those proofs. The Ed25519 proof is always
@@ -18,8 +21,11 @@
  *
  * The proof set's rules (signing inputs, proof shapes, proofValue encodings,
  * verification of every member, the suite count) run in the Rust core
- * (`proofRules`), the reference's rules. ML-DSA-44 signing and key generation
- * use `@noble/post-quantum`; SLH-DSA signing runs on the core.
+ * (`proofRules`), the reference's rules. The core also picks each suite's
+ * hash, in one place: SHA-256 for `mldsa44-jcs-2024`, SHA-384 for
+ * `mldsa65-jcs-2024` (as the W3C draft says), SHA-512 for `mldsa87-jcs-2024`.
+ * ML-DSA signing and key generation use `@noble/post-quantum` at the key's
+ * level; SLH-DSA signing runs on the core.
  */
 
 import * as crypto from 'crypto';
@@ -34,6 +40,7 @@ import {
   CRYPTOSUITE_ID as EDDSA_CRYPTOSUITE_ID,
 } from './data-integrity';
 import { proofCall, proofVerdict } from './proof-rules';
+import { MLDSA_RENAMED, refuseRenamed } from './renamed';
 import type { DataIntegrityProof } from './data-integrity';
 
 // @noble/post-quantum is a dependency of this package. It is loaded lazily on
@@ -45,46 +52,50 @@ import type { DataIntegrityProof } from './data-integrity';
 // `verify(publicKey, msg, sig)`. The 0.6.x line moved to `sign(msg, secretKey)`
 // and `verify(sig, msg, publicKey)`. We follow 0.4.x here. Wire format
 // (raw signature bytes) is identical across versions.
-export interface MlDsa44 {
+export interface MlDsa {
   keygen(seed?: Uint8Array): { secretKey: Uint8Array; publicKey: Uint8Array };
   sign(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
   verify(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean;
 }
 
-let _mlDsa44: MlDsa44 | undefined;
+/** An ML-DSA level (FIPS 204): 44 is the default, 65 an option, 87 switched off. */
+export type MlDsaLevel = 44 | 65 | 87;
+
+const mlDsaByLevel = new Map<MlDsaLevel, MlDsa>();
 
 /**
- * Lazily resolve the ML-DSA-44 implementation from the optional
- * `@noble/post-quantum` peer dependency, with the package's own require
+ * Lazily resolve the ML-DSA implementation of `level` from the
+ * `@noble/post-quantum` dependency, with the package's own require
  * (`packageRequire`), so it loads the same way in the CJS and ESM builds.
- * Throws a clear, actionable error if the optional dependency is not
- * installed.
+ * Throws a clear, actionable error if the package is not installed.
  */
-export function getMlDsa44(): MlDsa44 {
-  if (_mlDsa44) return _mlDsa44;
-  let mod: { ml_dsa44?: MlDsa44; default?: { ml_dsa44?: MlDsa44 } };
+export function getMlDsa(level: MlDsaLevel = 44): MlDsa {
+  const cached = mlDsaByLevel.get(level);
+  if (cached) return cached;
+  type Exports = Partial<Record<string, MlDsa>>;
+  let mod: Exports & { default?: Exports };
   try {
     mod = packageRequire()('@noble/post-quantum/ml-dsa');
   } catch (err) {
     throw new Error(
-      'The hybrid post-quantum profile requires the optional peer dependency ' +
-      '"@noble/post-quantum" (^0.4). Install it with `npm install @noble/post-quantum` ' +
-      'to use hybrid Ed25519 + ML-DSA-44 proofs. Original error: ' +
+      'Post-quantum signing needs the package "@noble/post-quantum" (^0.4). ' +
+      'Install it with `npm install @noble/post-quantum`. Original error: ' +
       (err instanceof Error ? err.message : String(err))
     );
   }
-  const impl = mod.ml_dsa44 ?? mod.default?.ml_dsa44;
+  const name = `ml_dsa${level}`;
+  const impl = mod[name] ?? mod.default?.[name];
   if (!impl) {
-    throw new Error('@noble/post-quantum/ml-dsa did not export `ml_dsa44`.');
+    throw new Error(`@noble/post-quantum/ml-dsa did not export \`${name}\`.`);
   }
-  _mlDsa44 = impl;
-  return _mlDsa44;
+  mlDsaByLevel.set(level, impl);
+  return impl;
 }
 
-/** True when the optional `@noble/post-quantum` package can be loaded. */
+/** True when the `@noble/post-quantum` package can be loaded. */
 export function postQuantumAvailable(): boolean {
   try {
-    getMlDsa44();
+    getMlDsa(44);
     return true;
   } catch {
     return false;
@@ -95,6 +106,13 @@ export function postQuantumAvailable(): boolean {
 export const MLDSA44_CRYPTOSUITE_ID = 'mldsa44-jcs-2024';
 /** Pre-alignment ML-DSA identifier, accepted on verification only. */
 export const MLDSA44_LEGACY_CRYPTOSUITE_ID = 'mldsa44-jcs-2026';
+/** ML-DSA-65 over JCS, with SHA-384, as the W3C draft defines it. */
+export const MLDSA65_CRYPTOSUITE_ID = 'mldsa65-jcs-2024';
+/**
+ * ML-DSA-87 over JCS, with SHA-512. Built, but switched off until the W3C
+ * draft defines it: the core refuses it with {@link REASON_SUITE_NOT_DEFINED}.
+ */
+export const MLDSA87_CRYPTOSUITE_ID = 'mldsa87-jcs-2024';
 /**
  * The W3C Quantum-Resistant Cryptosuites identifier for SLH-DSA-SHA2-128s
  * (FIPS 205) over JCS.
@@ -102,10 +120,28 @@ export const MLDSA44_LEGACY_CRYPTOSUITE_ID = 'mldsa44-jcs-2026';
 export const SLHDSA128_CRYPTOSUITE_ID = 'slhdsa128-jcs-2024';
 export { EDDSA_CRYPTOSUITE_ID };
 
+/** The ML-DSA suite of each level. */
+export const MLDSA_SUITE_OF_LEVEL: Readonly<Record<MlDsaLevel, string>> = {
+  44: MLDSA44_CRYPTOSUITE_ID,
+  65: MLDSA65_CRYPTOSUITE_ID,
+  87: MLDSA87_CRYPTOSUITE_ID,
+};
+
+/** The public key, secret key and signature sizes of each ML-DSA level, in bytes (FIPS 204). */
+export const MLDSA_SIZES: Readonly<Record<MlDsaLevel, { publicKey: number; secretKey: number; signature: number }>> = {
+  44: { publicKey: 1312, secretKey: 2560, signature: 2420 },
+  65: { publicKey: 1952, secretKey: 4032, signature: 3309 },
+  87: { publicKey: 2592, secretKey: 4896, signature: 4627 },
+};
+
+const MLDSA_LEVELS: readonly MlDsaLevel[] = [44, 65, 87];
+
 /** The cryptosuites a proof set can carry, in the order they are written. */
 export const PROOF_SET_SUITES = [
   EDDSA_CRYPTOSUITE_ID,
   MLDSA44_CRYPTOSUITE_ID,
+  MLDSA65_CRYPTOSUITE_ID,
+  MLDSA87_CRYPTOSUITE_ID,
   SLHDSA128_CRYPTOSUITE_ID,
 ] as const;
 
@@ -120,7 +156,83 @@ export const REASON_UNSUPPORTED_CRYPTOSUITE = 'a proof uses an unsupported crypt
  */
 export const REASON_REQUIRED_SUITE_MISSING =
   "the credential's proofs do not include a required cryptosuite";
+/**
+ * Why ML-DSA-87 is refused while it is switched off (the Rust core's
+ * `hybrid::REASON_SUITE_NOT_DEFINED`).
+ */
+export const REASON_SUITE_NOT_DEFINED =
+  'a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet';
+/** Why an ML-DSA public key of no level's length is refused. */
+export const REASON_NOT_MLDSA_PUBLIC_KEY =
+  'the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key';
 
+let mldsa87Switch: boolean | undefined;
+
+/**
+ * Whether this build of the Rust core makes and checks ML-DSA-87 proofs. A
+ * release build does not: the W3C draft does not define `mldsa87-jcs-2024`
+ * yet. The core decides, in one place.
+ */
+export function mldsa87On(): boolean {
+  if (mldsa87Switch === undefined) {
+    try {
+      proofCall({ op: 'decodeProofValue', cryptosuite: MLDSA87_CRYPTOSUITE_ID, proofValue: 'u' });
+      mldsa87Switch = true;
+    } catch (error) {
+      mldsa87Switch = (error instanceof Error ? error.message : String(error)) !== REASON_SUITE_NOT_DEFINED;
+    }
+  }
+  return mldsa87Switch;
+}
+
+/**
+ * The ML-DSA level a suite names: 44 (`mldsa44-jcs-2024`), 65
+ * (`mldsa65-jcs-2024`) or 87 (`mldsa87-jcs-2024`, while it is switched on).
+ *
+ * @throws Error `suite` is not an ML-DSA suite, or it is `mldsa87-jcs-2024`
+ *   while switched off ({@link REASON_SUITE_NOT_DEFINED}).
+ */
+export function mldsaLevelOfSuite(suite: unknown): MlDsaLevel {
+  const level = MLDSA_LEVELS.find((l) => MLDSA_SUITE_OF_LEVEL[l] === suite);
+  if (level === undefined) {
+    throw new Error(`the ML-DSA suite is ${MLDSA44_CRYPTOSUITE_ID} (the default) or ${MLDSA65_CRYPTOSUITE_ID}`);
+  }
+  if (level === 87 && !mldsa87On()) throw new Error(REASON_SUITE_NOT_DEFINED);
+  return level;
+}
+
+/** The ML-DSA level of a raw public key, by its length, or undefined. */
+export function mldsaLevelOfPublic(publicKey: unknown): MlDsaLevel | undefined {
+  if (!(publicKey instanceof Uint8Array)) return undefined;
+  return MLDSA_LEVELS.find((l) => MLDSA_SIZES[l].publicKey === publicKey.length);
+}
+
+/**
+ * The ML-DSA level of a raw secret key, by its length.
+ *
+ * @throws Error the length is no level's.
+ */
+export function mldsaLevelOfSecret(secretKey: unknown): MlDsaLevel {
+  const level =
+    secretKey instanceof Uint8Array
+      ? MLDSA_LEVELS.find((l) => MLDSA_SIZES[l].secretKey === secretKey.length)
+      : undefined;
+  if (level === undefined) {
+    throw new Error('the ML-DSA secret key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key');
+  }
+  return level;
+}
+
+/**
+ * The ML-DSA suite a raw public key signs with, by its length.
+ *
+ * @throws Error the length is no level's.
+ */
+export function mldsaSuiteOfPublic(publicKey: unknown): string {
+  const level = mldsaLevelOfPublic(publicKey);
+  if (level === undefined) throw new Error(REASON_NOT_MLDSA_PUBLIC_KEY);
+  return MLDSA_SUITE_OF_LEVEL[level];
+}
 
 export interface HybridKeyPair {
   secretKey: Uint8Array;
@@ -128,11 +240,23 @@ export interface HybridKeyPair {
 }
 
 /**
- * Generate a fresh ML-DSA-44 keypair via @noble/post-quantum.
+ * Generate a fresh ML-DSA keypair of `level` via @noble/post-quantum: 44 (the
+ * default, a 1312-byte public key and a 2560-byte secret key) or 65 (1952 and
+ * 4032 bytes). 87 is refused while it is switched off, with
+ * {@link REASON_SUITE_NOT_DEFINED}.
+ *
+ * @example
+ * ```ts
+ * import { generateMLDSAKeyPair } from '@vouch-protocol-official/sdk';
+ *
+ * const { publicKey } = generateMLDSAKeyPair(65);
+ * console.log(publicKey.length); // 1952
+ * ```
  */
-export function generateMLDSA44KeyPair(seed?: Uint8Array): HybridKeyPair {
-  const ml_dsa44 = getMlDsa44();
-  const { secretKey, publicKey } = ml_dsa44.keygen(seed);
+export function generateMLDSAKeyPair(level: MlDsaLevel = 44, seed?: Uint8Array): HybridKeyPair {
+  if (!MLDSA_LEVELS.includes(level)) throw new Error('the ML-DSA level is 44 (the default) or 65');
+  mldsaLevelOfSuite(MLDSA_SUITE_OF_LEVEL[level]);
+  const { secretKey, publicKey } = getMlDsa(level).keygen(seed);
   return { secretKey, publicKey };
 }
 
@@ -278,27 +402,35 @@ export function decodeSlhDsaProofValue(proofValue: unknown): Uint8Array {
 }
 
 /**
- * Decode an ML-DSA-44 proofValue to exactly 2420 bytes: multibase base64url
- * without padding ("u"), read strictly (in the core).
+ * Decode an ML-DSA proofValue of `cryptosuite` (default `mldsa44-jcs-2024`)
+ * to exactly that level's signature length (2420 bytes for ML-DSA-44, 3309
+ * for ML-DSA-65): multibase base64url without padding ("u"), read strictly
+ * (in the core).
  */
-export function decodeMlDsaProofValue(proofValue: unknown): Uint8Array {
-  return decodeProofValue(MLDSA44_CRYPTOSUITE_ID, proofValue);
+export function decodeMlDsaProofValue(
+  proofValue: unknown,
+  cryptosuite: string = MLDSA44_CRYPTOSUITE_ID,
+): Uint8Array {
+  return decodeProofValue(cryptosuite, proofValue);
 }
 
 export interface BuildProofSetOptions {
   ed25519PrivateKey: crypto.KeyObject;
   /** verificationMethod for the Ed25519 proof (conventionally #key-1). */
   ed25519VerificationMethod: string;
-  /** The ML-DSA-44 secret key: adds an `mldsa44-jcs-2024` proof. */
-  mldsa44SecretKey?: Uint8Array;
+  /**
+   * The ML-DSA secret key: adds an ML-DSA proof of the key's level
+   * (`mldsa44-jcs-2024` or `mldsa65-jcs-2024`).
+   */
+  mldsaSecretKey?: Uint8Array;
   /** The SLH-DSA-SHA2-128s secret key: adds an `slhdsa128-jcs-2024` proof. */
   slhdsa128SecretKey?: Uint8Array;
   /**
-   * verificationMethod for the ML-DSA-44 proof. When omitted it is derived
+   * verificationMethod for the ML-DSA proof. When omitted it is derived
    * from the Ed25519 identifier by {@link hybridVerificationMethodPair} (the
    * #key-2 slot on the same DID).
    */
-  mldsa44VerificationMethod?: string;
+  mldsaVerificationMethod?: string;
   /**
    * verificationMethod for the SLH-DSA proof. When omitted it is the #key-3
    * slot on the same DID ({@link slhdsa128VerificationMethodFor}).
@@ -309,13 +441,13 @@ export interface BuildProofSetOptions {
 }
 
 export interface BuildDualProofOptions extends BuildProofSetOptions {
-  mldsa44SecretKey: Uint8Array;
+  mldsaSecretKey: Uint8Array;
 }
 
 /**
  * Build a proof set: an ARRAY of independent Data Integrity proofs over the
  * same unsecured document, the `eddsa-jcs-2022` proof first, then an
- * `mldsa44-jcs-2024` proof and an `slhdsa128-jcs-2024` proof for each
+ * ML-DSA proof of the key's level and an `slhdsa128-jcs-2024` proof for each
  * post-quantum key given. Each proof stands alone and every one must verify.
  * A post-quantum proofValue is the multibase base64url-nopad ("u") encoding
  * specified by the Quantum-Resistant Cryptosuites; the classical suite keeps
@@ -345,7 +477,8 @@ export function buildProofSet(
   credential: Record<string, unknown>,
   opts: BuildProofSetOptions
 ): DataIntegrityProof[] {
-  if (!opts.mldsa44SecretKey && !opts.slhdsa128SecretKey) {
+  refuseRenamed(opts, MLDSA_RENAMED);
+  if (!opts.mldsaSecretKey && !opts.slhdsa128SecretKey) {
     throw new Error('a proof set needs at least one post-quantum key');
   }
   const base = stripProof(credential);
@@ -361,14 +494,21 @@ export function buildProofSet(
       created,
     }),
   ];
-  if (opts.mldsa44SecretKey) {
+  if (opts.mldsaSecretKey) {
+    // The level comes from the key; the core makes the signing input with
+    // the suite's own hash (SHA-256 for 44, SHA-384 for 65, SHA-512 for 87).
+    const level = mldsaLevelOfSecret(opts.mldsaSecretKey);
     const { proof, signingInput } = prepareProof(base, {
-      cryptosuite: MLDSA44_CRYPTOSUITE_ID,
-      verificationMethod: opts.mldsa44VerificationMethod ?? paired.mldsa44,
+      cryptosuite: MLDSA_SUITE_OF_LEVEL[level],
+      verificationMethod: opts.mldsaVerificationMethod ?? paired.mldsa,
       proofPurpose,
       created,
     });
-    proofs.push(attachSignature(proof, getMlDsa44().sign(opts.mldsa44SecretKey, signingInput)));
+    const signature = getMlDsa(level).sign(opts.mldsaSecretKey, signingInput);
+    if (signature.length !== MLDSA_SIZES[level].signature) {
+      throw new Error(`unexpected ML-DSA-${level} signature size ${signature.length}`);
+    }
+    proofs.push(attachSignature(proof, signature));
   }
   if (opts.slhdsa128SecretKey) {
     const { proof, signingInput } = prepareProof(base, {
@@ -415,7 +555,7 @@ export function signProofSet(
 
 /**
  * Build a dual proof: an ARRAY of two independent Data Integrity proofs,
- * `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over the same unsecured document.
+ * `eddsa-jcs-2022` and an ML-DSA proof of the key's level, over the same unsecured document.
  * Each proof stands alone and both must verify. A signer that also passes an
  * SLH-DSA key gets a third proof ({@link buildProofSet}).
  */
@@ -423,8 +563,8 @@ export function buildDualProof(
   credential: Record<string, unknown>,
   opts: BuildDualProofOptions
 ): DataIntegrityProof[] {
-  if (!opts.mldsa44SecretKey) {
-    throw new Error('a dual proof needs the ML-DSA-44 secret key');
+  if (!opts.mldsaSecretKey) {
+    throw new Error('a dual proof needs the ML-DSA secret key');
   }
   return buildProofSet(credential, opts);
 }
@@ -441,12 +581,16 @@ export function signDual(
 }
 
 /**
- * True if `proof` is a proof set carrying an ML-DSA-44 proof (either the
- * specified `mldsa44-jcs-2024` identifier or the pre-alignment one).
+ * True if `cryptosuite` names an ML-DSA proof of any level
+ * (`mldsa44-jcs-2024`, `mldsa65-jcs-2024`, `mldsa87-jcs-2024`) or the
+ * pre-alignment `mldsa44-jcs-2026`. Whether a verifier accepts the level is
+ * the core's decision.
  */
 export function isMlDsaCryptosuite(cryptosuite: unknown): boolean {
   return (
     cryptosuite === MLDSA44_CRYPTOSUITE_ID ||
+    cryptosuite === MLDSA65_CRYPTOSUITE_ID ||
+    cryptosuite === MLDSA87_CRYPTOSUITE_ID ||
     cryptosuite === MLDSA44_LEGACY_CRYPTOSUITE_ID
   );
 }
@@ -464,7 +608,7 @@ function edB64(key: crypto.KeyObject): string {
 }
 
 export interface ProofSetKeys {
-  mldsa44PublicKey?: Uint8Array;
+  mldsaPublicKey?: Uint8Array;
   slhdsa128PublicKey?: Uint8Array;
 }
 
@@ -483,8 +627,9 @@ export interface ProofSetKeys {
  *   included), a missing or second `eddsa-jcs-2022` proof, or two proofs of
  *   one post-quantum suite makes the answer false.
  * - The `eddsa-jcs-2022` member must verify with the Ed25519 key, the
- *   ML-DSA-44 member (exact `DataIntegrityProof` type, exact cryptosuite,
- *   proofValue of exactly 2420 bytes) with the ML-DSA-44 key, and the
+ *   ML-DSA member (exact `DataIntegrityProof` type, exact cryptosuite,
+ *   proofValue of exactly the level's signature length) with the ML-DSA key
+ *   of the same level, and the
  *   SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
  *   One failing member fails the whole set; a malformed member throws.
  *
@@ -520,17 +665,18 @@ export function verifyProofSet(
   ed25519PublicKey: crypto.KeyObject,
   keys: ProofSetKeys
 ): boolean {
+  refuseRenamed(keys, MLDSA_RENAMED);
   return proofVerdict({
     op: 'verifySet',
     document: credential,
     ed25519Key: edB64(ed25519PublicKey),
-    mldsa44Key: keyB64(keys.mldsa44PublicKey),
+    mldsaKey: keyB64(keys.mldsaPublicKey),
     slhdsa128Key: keyB64(keys.slhdsa128PublicKey),
   });
 }
 
 /**
- * Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
+ * Verify a dual proof: both the Ed25519 and the ML-DSA proof in the array
  * MUST validate, and both name a key of the credential's issuer. Returns true
  * only if the array is a proof set of those two proofs and both validate. Accepts the pre-alignment
  * `mldsa44-jcs-2026` identifier and the pre-alignment signing input; the
@@ -542,14 +688,14 @@ export function verifyProofSet(
 export function verifyDualProof(
   credential: Record<string, unknown>,
   ed25519PublicKey: crypto.KeyObject,
-  mldsa44PublicKey: Uint8Array
+  mldsaPublicKey: Uint8Array
 ): boolean {
   return proofVerdict({
     op: 'verifySet',
     dual: true,
     document: credential,
     ed25519Key: edB64(ed25519PublicKey),
-    mldsa44Key: keyB64(mldsa44PublicKey),
+    mldsaKey: keyB64(mldsaPublicKey),
   });
 }
 
@@ -583,9 +729,9 @@ export function proofSuites(credential: Record<string, unknown>): string[] {
   return proofCall<{ suites: string[] }>({ op: 'proofSuites', document: credential }).suites;
 }
 
-/** The ML-DSA-44 and SLH-DSA verificationMethods paired with an Ed25519 one. */
-function pairedMethods(verificationMethod: string): { mldsa44: string; slhdsa128: string } {
-  return proofCall<{ mldsa44: string; slhdsa128: string }>({ op: 'pairedMethods', verificationMethod });
+/** The ML-DSA and SLH-DSA verificationMethods paired with an Ed25519 one. */
+function pairedMethods(verificationMethod: string): { mldsa: string; slhdsa128: string } {
+  return proofCall<{ mldsa: string; slhdsa128: string }>({ op: 'pairedMethods', verificationMethod });
 }
 
 /**
@@ -607,10 +753,10 @@ export function slhdsa128VerificationMethodFor(verificationMethod: string): stri
  * Derive the (#key-1, #key-2) verificationMethod pair from a single
  * verificationMethod identifier. The convention is that the proof's
  * verificationMethod points at the Ed25519 key (#key-1) and the
- * ML-DSA-44 key sits at the parallel slot (#key-2) on the same DID.
+ * ML-DSA key (of any level) sits at the parallel slot (#key-2) on the same DID.
  */
 export function hybridVerificationMethodPair(
   verificationMethod: string
-): { ed25519: string; mldsa44: string } {
-  return { ed25519: verificationMethod, mldsa44: pairedMethods(verificationMethod).mldsa44 };
+): { ed25519: string; mldsa: string } {
+  return { ed25519: verificationMethod, mldsa: pairedMethods(verificationMethod).mldsa };
 }

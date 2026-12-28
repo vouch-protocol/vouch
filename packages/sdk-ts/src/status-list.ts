@@ -14,17 +14,23 @@ import * as crypto from 'crypto';
 
 import { core, coreMessage, toJsonText, wideNumbersAsZero } from './core';
 import { ed25519RawPublicKey, proofNamesIssuer } from './data-integrity';
-import { MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
+import {
+  isMlDsaCryptosuite,
+  MLDSA44_CRYPTOSUITE_ID,
+  mldsaSuiteOfPublic,
+  SLHDSA128_CRYPTOSUITE_ID,
+} from './data-integrity-hybrid';
+import { requiresPostQuantum } from './pq-defaults';
 import { proofCall } from './proof-rules';
 import {
   assertionKey,
   ed25519KeyFromDidKey,
   ed25519KeyFromDocument,
-  mldsa44KeyFromDocument,
+  mldsaKeyFromDocument,
   resolveDidWebDocument,
 } from './did-resolve';
 import { DEFAULT_WEBVH_RECORD, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher } from './did-webvh';
-import { decode as decodeMultikey } from './multikey';
+import { decode as decodeMultikey, MLDSA_ALGORITHMS, mldsaAlgorithmOfLength } from './multikey';
 import { MAX_LIST_VALUES, safeFetchJson, type JsonFetcher } from './safe-fetch';
 import { checkClockSkew, resolveNowNs, ProtocolTimeError } from './timefmt';
 import { VC_CONTEXT_V2, VC_TYPE } from './vc';
@@ -534,7 +540,7 @@ export interface StatusCheckResult {
 /**
  * `(issuer DID, verificationMethod id) -> key` for a status list proof: a
  * KeyObject, a Multikey string or an Ed25519 JWK for the Ed25519 proof, raw
- * 1312 bytes or a Multikey for an ML-DSA-44 proof. Return null (or throw) when
+ * bytes or a "u" Multikey for an ML-DSA proof (any level). Return null (or throw) when
  * the method is not one of the issuer's assertionMethod keys.
  */
 export type StatusKeyResolver = (
@@ -558,7 +564,11 @@ export interface CheckCredentialStatusOptions {
   now?: Date | string;
   /** Tolerance on the list's validity window, 0 to 120 (default 30). */
   clockSkewSeconds?: number;
-  /** Refuse a list without a verified ML-DSA-44 proof (default false). */
+  /**
+   * Refuse a list without a verified post-quantum proof (default true).
+   * `false` accepts a list with the Ed25519 proof alone, unless the issuer's
+   * DID document publishes a post-quantum key.
+   */
   requirePostQuantum?: boolean;
   /**
    * Cryptosuites every list must carry a verified proof of, for example
@@ -631,9 +641,9 @@ function keyResolverOver(documents: IssuerDocuments): StatusKeyResolver {
       // not an Ed25519 key: try the post-quantum kinds below
     }
     try {
-      return mldsa44KeyFromDocument(d, issuer, vm);
+      return mldsaKeyFromDocument(d, issuer, vm);
     } catch {
-      // not an ML-DSA-44 key either
+      // not an ML-DSA key either
     }
     return assertionKey(d, issuer, vm, 'SLH-DSA-SHA2-128s');
   };
@@ -660,12 +670,13 @@ function coerceEd25519(key: unknown): crypto.KeyObject | null {
   return null;
 }
 
-function coerceMlDsa44(key: unknown): Uint8Array | null {
-  if (key instanceof Uint8Array) return key.length === 1312 ? key : null;
-  if (typeof key === 'string' && key.startsWith('z')) {
+/** An ML-DSA public key of any level: raw bytes or a "u" Multikey. */
+function coerceMlDsa(key: unknown): Uint8Array | null {
+  if (key instanceof Uint8Array) return mldsaAlgorithmOfLength(key.length) !== undefined ? key : null;
+  if (typeof key === 'string' && key.startsWith('u')) {
     try {
       const { algorithm, rawKey } = decodeMultikey(key);
-      return algorithm === 'ML-DSA-44' ? rawKey : null;
+      return (MLDSA_ALGORITHMS as readonly string[]).includes(algorithm) ? rawKey : null;
     } catch {
       return null;
     }
@@ -686,15 +697,27 @@ function coerceSlhDsa128(key: unknown): Uint8Array | null {
   return null;
 }
 
+/**
+ * The ML-DSA suite of the key `doc` publishes for `did` in its `#key-2`
+ * slot, by the key's level: `mldsa44-jcs-2024` when it cannot be read.
+ */
+function publishedMlDsaSuite(doc: Record<string, unknown>, did: string): string {
+  try {
+    return mldsaSuiteOfPublic(mldsaKeyFromDocument(doc, did, `${did}#key-2`));
+  } catch {
+    return MLDSA44_CRYPTOSUITE_ID;
+  }
+}
+
 /** Which post-quantum assertion keys `doc` lists for `did` (the core's rule; closed when unreadable). */
-function publishedSuites(doc: Record<string, unknown>, did: string): { mldsa44: boolean; slhdsa128: boolean } {
+function publishedSuites(doc: Record<string, unknown>, did: string): { mldsa: boolean; slhdsa128: boolean } {
   try {
     // The rules read no number, so one past 64 bits goes over as 0.
     const document = wideNumbersAsZero(doc);
-    const r = proofCall<{ mldsa44: boolean; slhdsa128: boolean }>({ op: 'documentPublishes', document, did });
-    return { mldsa44: r.mldsa44 === true, slhdsa128: r.slhdsa128 === true };
+    const r = proofCall<{ mldsa: boolean; slhdsa128: boolean }>({ op: 'documentPublishes', document, did });
+    return { mldsa: r.mldsa === true, slhdsa128: r.slhdsa128 === true };
   } catch {
-    return { mldsa44: true, slhdsa128: true };
+    return { mldsa: true, slhdsa128: true };
   }
 }
 
@@ -740,8 +763,8 @@ async function checkList(
         const k = coerceEd25519(await resolveKey(resolver, issuer, p.verificationMethod));
         if (k === null) missing = true;
         else ed ??= ed25519RawPublicKey(k);
-      } else if (p.cryptosuite === MLDSA44_CRYPTOSUITE_ID || p.cryptosuite === MLDSA44_LEGACY_CRYPTOSUITE_ID) {
-        const k = coerceMlDsa44(await resolveKey(resolver, issuer, p.verificationMethod));
+      } else if (isMlDsaCryptosuite(p.cryptosuite)) {
+        const k = coerceMlDsa(await resolveKey(resolver, issuer, p.verificationMethod));
         if (k === null) missing = true;
         else ml ??= k;
       } else if (p.cryptosuite === SLHDSA128_CRYPTOSUITE_ID) {
@@ -759,7 +782,7 @@ async function checkList(
       list: lst,
       issuer,
       ed25519Key: ed ? Buffer.from(ed).toString('base64') : undefined,
-      mldsa44Key: ml ? Buffer.from(ml).toString('base64') : undefined,
+      mldsaKey: ml ? Buffer.from(ml).toString('base64') : undefined,
       slhdsa128Key: slh ? Buffer.from(slh).toString('base64') : undefined,
       requirePostQuantum: required.requirePostQuantum,
       requireSuites: required.requireSuites,
@@ -804,9 +827,7 @@ export async function checkCredentialStatus(
   resolveNowNs(opts.now);
   const now = opts.now === undefined || opts.now === null ? new Date().toISOString() : opts.now instanceof Date ? opts.now.toISOString() : opts.now;
   const skew = checkClockSkew(opts.clockSkewSeconds ?? 30);
-  if (opts.requirePostQuantum !== undefined && typeof opts.requirePostQuantum !== 'boolean') {
-    throw new TypeError('requirePostQuantum must be true or false');
-  }
+  const requirePostQuantum = requiresPostQuantum(opts.requirePostQuantum);
   if (
     opts.requireSuites !== undefined &&
     (!Array.isArray(opts.requireSuites) || !opts.requireSuites.every((s) => typeof s === 'string'))
@@ -814,7 +835,7 @@ export async function checkCredentialStatus(
     throw new TypeError('requireSuites must be a list of cryptosuite names');
   }
   const required = {
-    requirePostQuantum: opts.requirePostQuantum === true,
+    requirePostQuantum,
     requireSuites: opts.requireSuites === undefined ? undefined : [...opts.requireSuites],
   };
   const cred = asObj(credential);
@@ -843,16 +864,20 @@ export async function checkCredentialStatus(
     resolver = keyResolverOver(documents);
     const doc = documents(issuer);
     if (doc !== null) {
-      let published: { mldsa44: boolean; slhdsa128: boolean } | null = null;
+      let published: { mldsa: boolean; slhdsa128: boolean } | null = null;
+      let mlSuite = MLDSA44_CRYPTOSUITE_ID;
       try {
-        published = publishedSuites(await doc, issuer);
+        const d = await doc;
+        published = publishedSuites(d, issuer);
+        mlSuite = publishedMlDsaSuite(d, issuer);
       } catch {
         // An unreadable document leaves every proof without a key: refused below.
       }
       // Each published key asks for its own proof, by name: a proof of the
-      // other suite does not stand in for it.
+      // other suite does not stand in for it. The ML-DSA proof is the one of
+      // the published key's level.
       for (const [listed, suite] of [
-        [published?.mldsa44, MLDSA44_CRYPTOSUITE_ID],
+        [published?.mldsa, mlSuite],
         [published?.slhdsa128, SLHDSA128_CRYPTOSUITE_ID],
       ] as const) {
         if (!listed) continue;

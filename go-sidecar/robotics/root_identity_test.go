@@ -27,7 +27,7 @@ func didKeySigner(t *testing.T, seedByte byte) *signer.Signer {
 	if err != nil {
 		t.Fatalf("DIDKeyFromEd25519: %v", err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatalf("signer.New: %v", err)
 	}
