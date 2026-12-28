@@ -19,6 +19,7 @@ use vouch_core::help::help_for as _;
 use vouch_core::hybrid::sign_dual as _;
 use vouch_core::issuance::issue_credential as _;
 use vouch_core::jcs::canonicalize as _;
+use vouch_core::job::issue as _;
 use vouch_core::keys::ed25519_to_did_key as _;
 use vouch_core::lineage::verify_equivocation_proof as _;
 use vouch_core::live_pass::verify_live_pass as _;

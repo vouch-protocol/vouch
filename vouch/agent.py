@@ -32,7 +32,7 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from vouch._names import one_of
 from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
@@ -590,9 +590,9 @@ class Agent:
     def delegate(
         self,
         *,
-        action: str,
-        target: str,
-        resource: str,
+        action: Union[str, Sequence[str]],
+        target: Optional[str] = None,
+        resource: Optional[str] = None,
         to: Optional[str] = None,
         max_spend: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
@@ -616,15 +616,27 @@ class Agent:
         When the environment variable ``VOUCH_GRANT`` names the grant this
         agent holds, leave ``parent_credential`` out: what comes back is then
         the whole chain (a list), ready to hand to the delegatee.
+
+        ``action`` may be a list of actions. ``target`` and ``resource`` left
+        out are the ones of the grant this agent holds, so a helper under a
+        job card needs only ``to`` and ``action``::
+
+            helper = AgentIdentity(persist=False)
+            grant = agent.delegate(to=helper.did, action=["crm_lookup"])
         """
-        intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
+        under = signer_grant(self._signer, parent_credential)
+        intent: Dict[str, Any] = {
+            "action": _action_value(action),
+            "target": _inherited(target, "target", under.parent),
+            "resource": _inherited(resource, "resource", under.parent),
+        }
         if to:
             intent["delegatee"] = to
         if max_spend is not None:
             from vouch.autosign import check_amount
 
             intent["policy"] = {"maxSpend": check_amount(max_spend, "max_spend")}
-        return signer_grant(self._signer, parent_credential).grant(
+        return under.grant(
             self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
 
@@ -1193,6 +1205,31 @@ class Agent:
 
     def __repr__(self) -> str:
         return f"Agent(did={self.did!r})"
+
+
+def _action_value(action: Union[str, Sequence[str]]) -> Union[str, List[str]]:
+    """One action, or a list of actions (sorted, each once)."""
+    if isinstance(action, str):
+        return action
+    actions = list(action)
+    if not actions or not all(isinstance(a, str) and a for a in actions):
+        raise ValueError("action must be an action name, or a list of action names")
+    return sorted(set(actions))
+
+
+def _inherited(value: Optional[str], name: str, parent: Any) -> str:
+    """``value``, else the same field of the grant held (``parent``)."""
+    if value is not None:
+        return value
+    from vouch.autosign import _parent_intent
+
+    held = _parent_intent(parent).get(name)
+    if isinstance(held, str) and held:
+        return held
+    raise ValueError(
+        f"give {name}=, or delegate under a grant you hold (parent_credential= or "
+        f"VOUCH_GRANT), whose {name} is used"
+    )
 
 
 def _file_store_after_keyring_failure(

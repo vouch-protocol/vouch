@@ -1010,6 +1010,58 @@ def _sign_under(
     return credential
 
 
+def _job_card_id(parent: Optional[ParentCredential]) -> Optional[str]:
+    """The card id when the grant a call is signed under is a job card or a
+    grant under one (its resource is ``job:<card id>``), else None."""
+    from vouch.job._rules import card_id_of
+
+    granted = _parent_intent(parent).get("resource")
+    if not isinstance(granted, str) or "/" in granted:
+        return None
+    return card_id_of(granted)
+
+
+def _job_call(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> str:
+    """The resource of a call under a job card. When the whole chain is at
+    hand, the core's job step runs first, so a call the card does not allow
+    is never signed.
+
+    Raises:
+      ValueError: the call is off the card, or its arguments cannot be hashed.
+    """
+    from vouch.job import _rules as job_rules
+
+    resource = job_rules.call_resource(card_id, arguments)
+    chain = list(parent) if isinstance(parent, (list, tuple)) else [parent]
+    if chain and job_rules.job_of(chain[0]) is not None:
+        made = {
+            "issuer": "did:example:signer",
+            "credentialSubject": {
+                "intent": {"action": action, "target": target, "resource": resource},
+                "delegationChain": [{"parentCredential": g} for g in chain],
+            },
+        }
+        checked = job_rules.check(
+            made,
+            action=action,
+            target=target,
+            resource=resource,
+            arguments=arguments,
+            store_id=None,
+            chain=chain,
+        )
+        if checked.get("kind") == "refused":
+            refusal = checked.get("refusal") or {}
+            raise ValueError(f"{refusal.get('reason')}: {refusal.get('detail')}")
+    return resource
+
+
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     """The granted intent inside a delegation grant credential (the last
     grant of a grant chain), or {} (also for something that is not shaped like a
@@ -1800,6 +1852,11 @@ def sign_function(
                 or default_target(arguments)
             )
             eff_resource = _intent_field(resource, filled) or default_resource(arguments)
+            card_id = _job_card_id(parent)
+            if card_id is not None:
+                # Under a job card a call signs the hash of its own arguments,
+                # and a call off the card is refused before it is signed.
+                eff_resource = _job_call(card_id, parent, resolved_action, eff_target, arguments)
             spend = call_amount(amount, filled, parent)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(

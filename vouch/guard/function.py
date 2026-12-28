@@ -227,6 +227,7 @@ def require(
                     log_args=digest,
                     resource_as_sent=call_resource(passed) if resource is None else None,
                     amount=call_spend(bound, amount),
+                    arguments={k: v for k, v in passed.items() if k != CREDENTIAL_ARG},
                 )
             except Exception as exc:  # noqa: BLE001 - refused as not canonical
                 call = Call(

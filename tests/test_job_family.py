@@ -1,0 +1,158 @@
+"""One family limit: 100 helpers, 1 to 10 deep, all calling at once against
+one line of ``max: 20``. Exactly 20 are allowed and 80 are full, with no
+"busy" and no "unavailable", on a memory store with 100 threads, on a file
+store with 100 threads, and on a file store with 100 processes.
+"""
+
+from __future__ import annotations
+
+import multiprocessing
+import threading
+import time
+from typing import Any, Dict, List, Tuple
+
+import pytest
+
+from vouch import AgentIdentity, Call, Guard
+from vouch.delegation.grants import grant_chain
+from vouch.job import FileJobStore, MemoryJobStore, call_resource, issue_card, rule
+from vouch.policy import Rules
+
+TARGET = "acme-dev"
+BODY = {
+    "title": "Look up customers",
+    "endsIn": 3600,
+    "lines": [{"action": "crm_lookup", "different": "customer_id", "max": 20}],
+}
+
+
+@pytest.fixture(autouse=True)
+def _own_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / ".vouch"))
+    monkeypatch.delenv("VOUCH_GRANT", raising=False)
+
+
+def _family(store_id: str) -> Tuple[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]]:
+    """The owner's DID, and 100 signed calls: ten branches of helpers, each
+    ten deep, every helper its own DID, every grant made with ``delegate``."""
+    owner = AgentIdentity(persist=False)
+    lead = AgentIdentity(persist=False)
+    card = issue_card(owner, lead.did, BODY, store_id=store_id, target=TARGET)
+    card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+    calls = []
+    for branch in range(10):
+        chain: Any = [card]
+        parent = lead
+        for depth in range(10):
+            helper = AgentIdentity(persist=False)
+            grant = parent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=chain)
+            chain = grant_chain(chain, grant)
+            arguments = {"customer_id": f"cust-{branch}-{depth}"}
+            credential = helper.sign(
+                action="crm_lookup",
+                target=TARGET,
+                resource=call_resource(card_id, arguments),
+                parent_credential=chain,
+            )
+            calls.append((credential, arguments))
+            parent = helper
+    return owner.did, calls
+
+
+def _guard(owner_did: str, store: Any) -> Guard:
+    rules = Rules(target=TARGET, roots=[owner_did]).allow("crm_lookup", resource="job:*/*")
+    return Guard(rules, job_store=store)
+
+
+def _decide(guard: Guard, credential: Dict[str, Any], arguments: Dict[str, Any]) -> Any:
+    resource = credential["credentialSubject"]["intent"]["resource"]
+    return guard.check(credential, Call("crm_lookup", resource, arguments=arguments))
+
+
+def _tally(results: List[Tuple[Any, float]], what: str) -> None:
+    allowed = sum(1 for d, _ in results if d.allowed)
+    full = sum(1 for d, _ in results if d.code == "job_full")
+    other = [(d.reason, d.detail) for d, _ in results if not d.allowed and d.code != "job_full"]
+    times = sorted(t for _, t in results)
+    p50, p99 = times[len(times) // 2], times[len(times) * 99 // 100]
+    print(
+        f"{what}: allowed {allowed}, full {full}, p50 {p50 * 1000:.1f} ms, p99 {p99 * 1000:.1f} ms"
+    )
+    assert other == []
+    assert (allowed, full) == (20, 80)
+
+
+def _threads(guards: List[Guard], calls: List[Tuple[Dict[str, Any], Dict[str, Any]]]) -> List:
+    barrier = threading.Barrier(len(calls))
+    results: List[Tuple[Any, float]] = [None] * len(calls)  # type: ignore[list-item]
+
+    def run(i: int) -> None:
+        credential, arguments = calls[i]
+        barrier.wait()
+        started = time.perf_counter()
+        decision = _decide(guards[i % len(guards)], credential, arguments)
+        results[i] = (decision, time.perf_counter() - started)
+
+    workers = [threading.Thread(target=run, args=(i,)) for i in range(len(calls))]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    return results
+
+
+def test_a_hundred_helpers_on_a_memory_store():
+    store = MemoryJobStore()
+    owner, calls = _family(store.store_id)
+    _tally(_threads([_guard(owner, store)], calls), "memory store, 100 threads")
+    assert store.read()["lines"][0]["n"] == 20
+
+
+def test_a_hundred_helpers_on_a_file_store(tmp_path):
+    store = FileJobStore(rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True)
+    owner, calls = _family(store.store_id)
+    # Four guards on the one folder, as four servers on one computer.
+    guards = [_guard(owner, FileJobStore(store.store_id, folder=store.folder)) for _ in range(4)]
+    _tally(_threads(guards, calls), "file store, 100 threads")
+    assert store.read()["lines"][0]["n"] == 20
+
+
+def _one_process(args: Tuple[Any, ...]) -> Tuple[bool, Any, Any, float]:
+    owner, store_id, folder, credential, arguments, barrier = args
+    guard = _guard(owner, FileJobStore(store_id, folder=folder))
+    barrier.wait()
+    started = time.perf_counter()
+    decision = _decide(guard, credential, arguments)
+    return decision.allowed, decision.code, decision.detail, time.perf_counter() - started
+
+
+def _process_main(args: Tuple[Any, ...], out: Any) -> None:
+    out.put(_one_process(args))
+
+
+class _Seen:
+    def __init__(self, allowed: bool, code: Any, detail: Any) -> None:
+        self.allowed, self.code, self.detail, self.reason = allowed, code, detail, code
+
+
+def test_a_hundred_helpers_in_a_hundred_processes_on_a_file_store(tmp_path):
+    store = FileJobStore(rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True)
+    owner, calls = _family(store.store_id)
+    context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(len(calls))
+    out = context.Queue()
+    workers = [
+        context.Process(
+            target=_process_main,
+            args=((owner, store.store_id, store.folder, cred, arguments, barrier), out),
+        )
+        for cred, arguments in calls
+    ]
+    for w in workers:
+        w.start()
+    results = [out.get(timeout=300) for _ in workers]
+    for w in workers:
+        w.join(timeout=60)
+    _tally([(_Seen(a, c, d), t) for a, c, d, t in results], "file store, 100 processes")
+    assert store.read()["lines"][0]["n"] == 20
