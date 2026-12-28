@@ -1612,7 +1612,7 @@
       },
       "also": [
         "vouch.job.*", "vouch.job.store.*", "job::*", "job_rules", "job::rules_json",
-        "job::rules_json_text"
+        "job::rules_json_text", "Agent.job_card", "AgentIdentity.job_card"
       ]
     },
     {
