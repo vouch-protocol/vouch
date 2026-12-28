@@ -15,8 +15,10 @@
 //! every link on the way, the file's folder and each folder above it, and the
 //! file itself once it is open. A program that has used a file keeps to it: a
 //! file that went away, or a folder put in its folder's place, is refused.
-//! Systems that are not POSIX (Windows among them) cannot be checked this way,
-//! so the file store does not open there.
+//! On Windows the same is read from the owner and the access list of each
+//! (see [`crate::windows_acl`]), and a new file's access list names the
+//! current user alone. On any other system who may change the file cannot be
+//! checked, so the file store does not open there.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -61,7 +63,7 @@ fn path_of(members: &Map<String, Value>) -> Result<PathBuf> {
 }
 
 /// The file store on a system that cannot be checked.
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 mod place {
     use super::*;
 
@@ -71,9 +73,9 @@ mod place {
 
     pub(super) fn checked(path: &Path) -> Result<Place> {
         Err(error(format!(
-            "cannot use the limit file {}: the file store works on Linux and macOS only, \
+            "cannot use the limit file {}: the file store works on Linux, macOS and Windows only, \
              because on this system it cannot check who else may change the file. Use a \
-             MemoryLimitStore here, or keep the file on Linux or macOS",
+             MemoryLimitStore here",
             path.display()
         )))
     }
@@ -88,26 +90,32 @@ mod place {
         Err(ErrorKind::Unsupported.into())
     }
 
-    pub(super) fn check_file(_info: &fs::Metadata) -> Result<()> {
+    pub(super) fn check_file(_path: &Path, _file: &File, _info: &fs::Metadata) -> Result<()> {
         Ok(())
+    }
+
+    pub(super) fn create(_path: &Path) -> std::io::Result<File> {
+        Err(ErrorKind::Unsupported.into())
+    }
+
+    pub(super) fn replace(_from: &Path, _to: &Path) -> std::io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
     }
 }
 
-/// Who may change the file, on Linux, macOS and other POSIX systems.
-#[cfg(unix)]
+/// Who may change the file: what every checked system shares.
+#[cfg(any(unix, windows))]
 mod place {
     use std::collections::{HashMap, VecDeque};
     use std::ffi::OsString;
-    use std::fs::Metadata;
-    use std::os::unix::fs::MetadataExt;
     use std::path::Component;
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     use super::*;
-    use crate::revoked_file::owned_by_another;
+    pub(super) use system::{check_file, create, open, replace};
+    use system::{check_above, check_folder};
 
     const MAX_LINKS: u32 = 40;
-    const ELSEWHERE: &str = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder";
 
     /// The file a path leads to, and the folder that holds it.
     #[derive(Clone, PartialEq)]
@@ -124,49 +132,6 @@ mod place {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn look(path: &Path) -> Result<Metadata> {
-        fs::metadata(path).map_err(|e| {
-            error(format!(
-                "cannot look at the limit file's folder: {}",
-                e.kind()
-            ))
-        })
-    }
-
-    /// The file's folder belongs to this user (or to root), and no other user
-    /// can add a file to it.
-    fn check_folder(folder: &Path) -> Result<Metadata> {
-        let info = look(folder)?;
-        if !info.is_dir() {
-            return Err(error("the limit file's folder is not a folder"));
-        }
-        if owned_by_another(&info) || info.mode() & 0o022 != 0 {
-            return Err(error(format!(
-                "other users may change the folder of the limit file ({}). {ELSEWHERE}",
-                folder.display()
-            )));
-        }
-        Ok(info)
-    }
-
-    /// Every folder above the file's belongs to this user or to root, and no
-    /// other user can rename what is in it. A shared folder with the sticky
-    /// bit, such as /tmp, passes: only the owner of a folder in it may rename
-    /// that folder.
-    fn check_above(folder: &Path) -> Result<()> {
-        for above in folder.ancestors().skip(1) {
-            let info = look(above)?;
-            let shared = info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0;
-            if owned_by_another(&info) || shared {
-                return Err(error(format!(
-                    "other users may rename folders in {}, above the limit file. {ELSEWHERE}",
-                    above.display()
-                )));
-            }
-        }
-        Ok(())
-    }
-
     /// The names of a path, after its root.
     fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
         path.components().filter_map(|part| match part {
@@ -176,12 +141,19 @@ mod place {
         })
     }
 
+    /// `/`, or on Windows the drive or share a full path starts with.
+    fn root_of(path: &Path) -> PathBuf {
+        path.components()
+            .take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+            .collect()
+    }
+
     /// Every link on the way to the file sits in a folder that passes
     /// [`check_folder`], with folders above it that pass [`check_above`], so
     /// nobody else can point it at another file or put another folder with
     /// another link in its place.
     fn check_links(path: &Path) -> Result<()> {
-        let mut at = PathBuf::from("/");
+        let mut at = root_of(path);
         let mut left: VecDeque<OsString> = names(path).collect();
         let mut links = 0;
         while let Some(part) = left.pop_front() {
@@ -200,8 +172,11 @@ mod place {
             }
             check_folder(&at)?;
             check_above(&at)?;
+            // A target such as `\\folder` on Windows keeps the drive it is on.
             if target.is_absolute() {
-                at = PathBuf::from("/");
+                at = root_of(&target);
+            } else if target.has_root() {
+                at = root_of(&at).join(std::path::MAIN_SEPARATOR_STR);
             }
             for name in names(&target).rev() {
                 left.push_front(name);
@@ -217,10 +192,10 @@ mod place {
         check_folder(path.parent().unwrap_or(Path::new("/")))?;
         let real = crate::revoked_file::real_path(path);
         let folder = real.parent().unwrap_or(Path::new("/"));
-        let info = check_folder(folder)?;
+        let id = check_folder(folder)?;
         check_above(folder)?;
         let place = Place {
-            folder: (info.dev(), info.ino()),
+            folder: id,
             real,
         };
         if kept().get(path).is_some_and(|before| *before != place) {
@@ -248,6 +223,63 @@ mod place {
     pub(super) fn used(path: &Path, place: &Place) {
         kept().insert(path.to_path_buf(), place.clone());
     }
+}
+
+/// Who may change the file, on Linux, macOS and other POSIX systems.
+#[cfg(unix)]
+mod system {
+    use std::fs::Metadata;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    use super::*;
+    use crate::revoked_file::owned_by_another;
+
+    const ELSEWHERE: &str = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder";
+
+    fn look(path: &Path) -> Result<Metadata> {
+        fs::metadata(path).map_err(|e| {
+            error(format!(
+                "cannot look at the limit file's folder: {}",
+                e.kind()
+            ))
+        })
+    }
+
+    /// The file's folder belongs to this user (or to root), and no other user
+    /// can add a file to it.
+    ///
+    /// Answers which folder it is, so a program can tell it was not replaced.
+    pub(super) fn check_folder(folder: &Path) -> Result<(u64, u64)> {
+        let info = look(folder)?;
+        if !info.is_dir() {
+            return Err(error("the limit file's folder is not a folder"));
+        }
+        if owned_by_another(&info) || info.mode() & 0o022 != 0 {
+            return Err(error(format!(
+                "other users may change the folder of the limit file ({}). {ELSEWHERE}",
+                folder.display()
+            )));
+        }
+        Ok((info.dev(), info.ino()))
+    }
+
+    /// Every folder above the file's belongs to this user or to root, and no
+    /// other user can rename what is in it. A shared folder with the sticky
+    /// bit, such as /tmp, passes: only the owner of a folder in it may rename
+    /// that folder.
+    pub(super) fn check_above(folder: &Path) -> Result<()> {
+        for above in folder.ancestors().skip(1) {
+            let info = look(above)?;
+            let shared = info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0;
+            if owned_by_another(&info) || shared {
+                return Err(error(format!(
+                    "other users may rename folders in {}, above the limit file. {ELSEWHERE}",
+                    above.display()
+                )));
+            }
+        }
+        Ok(())
+    }
 
     /// Open without following a link and without waiting on a pipe.
     pub(super) fn open(path: &Path) -> std::io::Result<File> {
@@ -258,7 +290,7 @@ mod place {
     }
 
     /// The file that was opened is this user's alone.
-    pub(super) fn check_file(info: &Metadata) -> Result<()> {
+    pub(super) fn check_file(_path: &Path, _file: &File, info: &Metadata) -> Result<()> {
         extern "C" {
             fn geteuid() -> u32;
         }
@@ -271,6 +303,166 @@ mod place {
             return Err(error("other users may change the limit file"));
         }
         Ok(())
+    }
+
+    /// A new file for this user alone. It fails when one is there.
+    pub(super) fn create(path: &Path) -> std::io::Result<File> {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    }
+
+    /// `from` in place of `to`, in one step, on the disk.
+    pub(super) fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+        fs::rename(from, to)?;
+        if let Some(folder) = to.parent() {
+            File::open(folder)?.sync_all()?;
+        }
+        Ok(())
+    }
+}
+
+/// Who may change the file, on Windows: the owner and the access list.
+#[cfg(windows)]
+mod system {
+    use std::fs::Metadata;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use super::*;
+    use crate::windows_acl::{self as acl, Rights};
+
+    const ELSEWHERE: &str = "In Command Prompt run: mkdir \"%LOCALAPPDATA%\\limits\", and keep \
+                             the limit file in that folder";
+
+    /// A path as a person would type it, without the `\\?\` Windows adds.
+    fn shown(path: &Path) -> String {
+        let text = path.display().to_string();
+        match text.strip_prefix(r"\\?\") {
+            Some(rest) if !rest.starts_with("UNC") => rest.to_owned(),
+            _ => text,
+        }
+    }
+
+    fn unreadable(what: &str, path: &Path, e: std::io::Error) -> CoreError {
+        error(format!(
+            "cannot look at {what} ({}): {}",
+            shown(path),
+            e.kind()
+        ))
+    }
+
+    /// Why someone else could use `rights` on `file`, and what puts it right.
+    fn problem(file: &File, path: &Path, rights: Rights) -> std::io::Result<Option<String>> {
+        let user = acl::current_user()?;
+        let (owner, list) = acl::owner_and_list(file)?;
+        Ok(acl::judge(&owner, list.as_deref(), &user, rights).map(|why| {
+            let fix = acl::fix(&shown(path), &user, &owner, list.as_deref(), rights);
+            format!("{why}. To fix it, run: {fix}")
+        }))
+    }
+
+    fn folder(path: &Path) -> std::io::Result<(File, Metadata)> {
+        let file = acl::open_folder(path)?;
+        let info = file.metadata()?;
+        Ok((file, info))
+    }
+
+    /// The file's folder belongs to this user (or to the system or the
+    /// Administrators), and no other user can add or delete a file in it.
+    ///
+    /// Answers which folder it is, so a program can tell it was not replaced.
+    pub(super) fn check_folder(path: &Path) -> Result<(u64, u64)> {
+        let what = "the limit file's folder";
+        let (file, info) = folder(path).map_err(|e| unreadable(what, path, e))?;
+        if !info.is_dir() {
+            return Err(error("the limit file's folder is not a folder"));
+        }
+        if let Some(why) =
+            problem(&file, path, Rights::Folder).map_err(|e| unreadable(what, path, e))?
+        {
+            return Err(error(format!(
+                "other users may change the folder of the limit file ({}): {why}. Or: {ELSEWHERE}",
+                shown(path)
+            )));
+        }
+        acl::identity(&file).map_err(|e| unreadable(what, path, e))
+    }
+
+    /// Nobody else can rename a folder above the file's, or what is in one.
+    /// Adding to such a folder is allowed, as in the root of a drive.
+    pub(super) fn check_above(path: &Path) -> Result<()> {
+        for above in path.ancestors().skip(1) {
+            let what = "a folder above the limit file";
+            let (file, _) = folder(above).map_err(|e| unreadable(what, above, e))?;
+            // The root of a drive cannot be renamed.
+            let rights = match above.parent() {
+                Some(_) => Rights::Above,
+                None => Rights::Root,
+            };
+            if let Some(why) =
+                problem(&file, above, rights).map_err(|e| unreadable(what, above, e))?
+            {
+                return Err(error(format!(
+                    "other users may rename folders in {}, above the limit file: {why}. Or: \
+                     {ELSEWHERE}",
+                    shown(above)
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Open a link as itself, never what it leads to.
+    pub(super) fn open(path: &Path) -> std::io::Result<File> {
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+
+    /// The file that was opened can be changed by this user alone.
+    pub(super) fn check_file(path: &Path, file: &File, _info: &Metadata) -> Result<()> {
+        match problem(file, path, Rights::File)
+            .map_err(|e| unreadable("the limit file", path, e))?
+        {
+            Some(why) => Err(error(format!(
+                "other users may change the limit file ({}): {why}",
+                shown(path)
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// A new file whose access list names this user alone. It is checked once
+    /// made: a disk with no access lists (FAT) would let anyone change it.
+    pub(super) fn create(path: &Path) -> std::io::Result<File> {
+        let file = acl::create_owner_only(path)?;
+        let checked = match problem(&file, path, Rights::File) {
+            Ok(None) => return Ok(file),
+            Ok(Some(_)) => Err(ErrorKind::PermissionDenied.into()),
+            Err(e) => Err(e),
+        };
+        drop(file);
+        let _ = fs::remove_file(path);
+        checked
+    }
+
+    /// `from` in place of `to`, on the disk. Windows refuses for a moment
+    /// while a reader or a virus scanner has `to` open, so that is waited out.
+    pub(super) fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+        let mut tries = 0;
+        loop {
+            match acl::replace(from, to) {
+                Err(e) if e.kind() == ErrorKind::PermissionDenied && tries < 40 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                done => return done,
+            }
+        }
     }
 }
 
@@ -292,7 +484,7 @@ fn load(path: &Path, place: &place::Place) -> Result<Option<Map<String, Value>>>
     if !info.is_file() {
         return Err(error("the limit file is not a file"));
     }
-    place::check_file(&info)?;
+    place::check_file(&place.real, &file, &info)?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -356,27 +548,17 @@ fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(format!(".{suffix}.new"));
     let aside = path.with_file_name(name);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let written = options.open(&aside).and_then(|mut file| {
+    // Closed before it is moved, which Windows needs.
+    let written = place::create(&aside).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&aside, path)
+        drop(file);
+        place::replace(&aside, path)
     });
     if written.is_err() {
         let _ = fs::remove_file(&aside);
     }
-    written?;
-    #[cfg(unix)]
-    if let Some(folder) = path.parent() {
-        File::open(folder)?.sync_all()?;
-    }
-    Ok(())
+    written
 }
 
 #[cfg(test)]
@@ -410,7 +592,7 @@ mod tests {
         folder
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn a_swap_needs_the_old_text_and_survives() {
         let folder = own_folder();
@@ -593,7 +775,90 @@ mod tests {
         fs::remove_dir_all(&top).unwrap();
     }
 
-    #[cfg(not(unix))]
+    /// Change who may use `path`, with the `icacls` that comes with Windows.
+    #[cfg(windows)]
+    fn icacls(path: &Path, args: &[&str]) {
+        let done = std::process::Command::new("icacls")
+            .arg(path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    }
+
+    /// The SID of Everyone, the same on every Windows in every language.
+    #[cfg(windows)]
+    const EVERYONE: &str = "*S-1-1-0";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_file_is_for_its_owner_alone() {
+        use crate::windows_acl as acl;
+        let folder = own_folder();
+        // The folder hands this entry down to new files, unless they refuse it.
+        icacls(&folder, &["/grant", &format!("{EVERYONE}:(OI)(IO)R")]);
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        let (_, list) = acl::owner_and_list(&File::open(&path).unwrap()).unwrap();
+        assert_eq!(
+            acl::allowed(&list.unwrap()),
+            vec![acl::current_user().unwrap()]
+        );
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_everyone_may_write_is_refused() {
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        icacls(&path, &["/grant", &format!("{EVERYONE}:W")]);
+        let why = stored(&path).unwrap_err().to_string();
+        assert!(why.contains("S-1-1-0") && why.contains("icacls"), "{why}");
+        assert!(swapped(&path).is_err());
+        // The fix the refusal names.
+        icacls(&path, &["/remove:g", EVERYONE]);
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_everyone_may_change_is_refused() {
+        let top = own_folder();
+        let folder = top.join("mine");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        for changed in [&folder, &top] {
+            icacls(changed, &["/grant", &format!("{EVERYONE}:F")]);
+            assert!(stored(&path).is_err(), "{changed:?}");
+            assert!(swapped(&path).is_err(), "{changed:?}");
+            icacls(changed, &["/remove:g", EVERYONE]);
+            assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        }
+        fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// Windows' own files belong to TrustedInstaller, so one of them stands
+    /// for a file another user made: giving a file away takes rights a test
+    /// does not have.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_owned_by_someone_else_is_refused() {
+        let root = std::env::var_os("SystemRoot").unwrap();
+        let path = Path::new(&root).join("System32").join("kernel32.dll");
+        let file = place::open(&path).unwrap();
+        let info = file.metadata().unwrap();
+        let why = place::check_file(&path, &file, &info)
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("it is owned by S-1-5-80-"), "{why}");
+    }
+
+    #[cfg(not(any(unix, windows)))]
     #[test]
     fn the_file_store_does_not_open_here() {
         let path = own_folder().join("limits.json");
