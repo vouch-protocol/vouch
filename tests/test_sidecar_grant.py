@@ -144,18 +144,16 @@ def _raw(url, body):
         return e.code, e.read().decode().strip()
 
 
-def test_parent_credential_under_the_python_name(sidecar, root):
+def test_parent_credential_under_the_python_name_is_refused(sidecar, root):
     url, _ = sidecar
     _, root_signer = root
     grant = _grant(root_signer, AGENT)
-    status, credential = _raw(url, {"intent": _intent(), "parent_credential": grant})
+    status, text = _raw(url, {"intent": _intent(), "parent_credential": grant})
+    assert status == 400 and "parentCredential" in text
+    status, credential = _raw(url, {"intent": _intent(), "parentCredential": grant})
     assert status == 200 and credential["credentialSubject"]["delegationChain"]
-    status, text = _raw(url, {"intent": _intent("update"), "parent_credential": grant})
+    status, text = _raw(url, {"intent": _intent("update"), "parentCredential": grant})
     assert status == 403 and "non-expansion rule" in text
-    status, text = _raw(
-        url, {"intent": _intent(), "parent_credential": grant, "parentCredential": grant}
-    )
-    assert status == 400 and "not both" in text
 
 
 def test_unknown_fields_and_hand_built_chains_are_refused(sidecar, root):

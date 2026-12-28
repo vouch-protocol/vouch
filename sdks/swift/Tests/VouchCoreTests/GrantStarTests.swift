@@ -25,7 +25,7 @@ final class GrantStarTests: XCTestCase {
                 XCTAssertThrowsError(
                     try agent.delegate(to: to, action: "read", target: "files", resource: resource), resource
                 ) { thrown in
-                    guard case CoreError.Core(let message) = thrown else {
+                    guard case VouchError.Core(let message) = thrown else {
                         return XCTFail("\(resource): \(thrown)")
                     }
                     // The binding puts the core's error kind, "json error: ", in front.

@@ -850,7 +850,7 @@ def build_cases():
             suspended, valid_from=_start(-3600), post_quantum=True
         )
         signed_by_other = other.signer().sign_status_list(
-            lst, valid_from=_start(-3600), post_quantum=True
+            lst, valid_from=_start(-3600), post_quantum=False
         )
     with_status = sign(agent, credential_status=entry)
     add("status active", with_status, statusLists={url: signed_active})
@@ -909,12 +909,12 @@ def build_cases():
         root_list_c = root.signer().sign_status_list(
             status_list.StatusList(status_list_id=rurl),
             valid_from=_start(-3600),
-            post_quantum=True,
+            post_quantum=False,
         )
         revoked_root = status_list.StatusList(status_list_id=rurl)
         revoked_root.revoke(3)
         root_list_revoked = root.signer().sign_status_list(
-            revoked_root, valid_from=_start(-3600), post_quantum=True
+            revoked_root, valid_from=_start(-3600), post_quantum=False
         )
     grant_with_status = sign(
         root,
