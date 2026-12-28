@@ -154,7 +154,11 @@ def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Opt
             note=unreadable.place,
         )
     trust = guard.policy.trust
-    if passport.issuer in trust.issuers or passport.issuer in trust.keys or passport.issuer in trust.roots:
+    if (
+        passport.issuer in trust.issuers
+        or passport.issuer in trust.keys
+        or passport.issuer in trust.roots
+    ):
         return None
     grants = _grants_of_a_root(passport, trust)
     foreign = foreign_address(addresses, passport.issuer, grants)

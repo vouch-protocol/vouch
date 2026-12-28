@@ -612,7 +612,9 @@ def test_hasura_org_roles_are_exact_dids_and_prefixes_whole_labels():
     )
 
     def role(iss):
-        return webhook._role(SimpleNamespace(issuer=iss, delegation_chain=[], reputation_score=None))
+        return webhook._role(
+            SimpleNamespace(issuer=iss, delegation_chain=[], reputation_score=None)
+        )
 
     assert role("did:web:acme.com") == "acme_admin"
     assert role("did:web:acme.com:u:mallory") != "acme_admin"

@@ -353,7 +353,7 @@ def test_hasura_maps_a_did_webvh_issuer_by_its_exact_did():
     did = gen.basic("agents.acme.com").did
 
     class Passport:
-        iss = did
+        issuer = did
         delegation_chain = []
         reputation_score = None
 

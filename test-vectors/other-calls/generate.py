@@ -114,7 +114,9 @@ def session(case: Dict[str, Any]) -> Dict[str, str]:
 
     given = json.loads(case["passport"])
     links = [SimpleNamespace(issuer=link["issuer"]) for link in given["delegationChain"]]
-    passport = SimpleNamespace(issuer=given["issuer"], intent=given["intent"], delegation_chain=links)
+    passport = SimpleNamespace(
+        issuer=given["issuer"], intent=given["intent"], delegation_chain=links
+    )
     webhook = SimpleNamespace(roles=roles_of(case["roles"]) or RoleMapping())
     webhook._role = lambda p: HasuraWebhook._role(webhook, p)
     return HasuraWebhook._session_vars(webhook, passport)
