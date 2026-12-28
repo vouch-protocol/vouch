@@ -2184,7 +2184,8 @@ def test_only_a_yes_becomes_a_no_when_the_user_stops_another_call(asking, monkey
         await post(id=next(iter(client._questions)), result=words)
         await anyio.sleep(0.2)
         await post(method="notifications/cancelled", params={"requestId": 2})
-        await anyio.sleep(3.5)
+        await until(lambda: len(asking.said) >= 3)
+        await anyio.sleep(0.5)
 
     directly(asking, work)
     assert asking.said == ["yes"] * 3
@@ -2224,6 +2225,7 @@ def test_a_yes_is_sent_again_without_a_session_while_the_call_is_open(asking):
         while not client._questions:
             await anyio.sleep(0.01)
         await post(id=next(iter(client._questions)), result={"action": "accept"})
+        await until(lambda: answers_heard(asking) >= 2)
         await anyio.sleep(1.5)
 
     directly(asking, work)
@@ -2445,9 +2447,18 @@ def opened(site):
     return [last for what, _, last in (one for one in site.heard if one[0] == "GET")]
 
 
-def listening(site, seconds, *calls):
+async def until(done, seconds=30):
+    """Wait until ``done()``, for ``seconds`` at most: a busy machine is slow.
+    The test then says what is missing."""
+    with anyio.move_on_after(seconds):
+        while not done():
+            await anyio.sleep(0.01)
+
+
+def listening(site, seconds, *calls, opens=0):
     """Listen for some seconds, with a call at each of ``calls``. How long
-    each call took."""
+    each call took. With ``opens``, listen until the server's own stream was
+    asked for that often and the calls are done, and ``seconds`` more."""
 
     async def work(post, client, group):
         took = []
@@ -2466,6 +2477,8 @@ def listening(site, seconds, *calls):
         group.start_soon(listen)
         for number, after in enumerate(calls, 2):
             group.start_soon(call, number, after)
+        if opens:
+            await until(lambda: len(opened(site)) >= opens and len(took) == len(calls))
         await anyio.sleep(seconds)
         return took
 
@@ -2626,7 +2639,7 @@ def test_a_stream_that_is_cut_early_is_still_worth_waiting_for(asking, monkeypat
     """After a call waited for it in vain, too."""
     monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.7)
     asking.own = [(0.3, b""), 409, 409, (0.4, b""), 409, question(6, "two")]
-    listening(asking, 4, 0.35, 2.5)
+    listening(asking, 0, 0.35, 2.5, opens=6)
     names = [one[0] for one in asking.heard]
     assert names[-8:] == [*["GET"] * 3, "tools/call", *["GET"] * 3, "tools/call"]
 
@@ -2634,17 +2647,17 @@ def test_a_stream_that_is_cut_early_is_still_worth_waiting_for(asking, monkeypat
 def test_something_in_front_of_the_server_says_no_for_a_while(asking):
     """The server has a stream of its own, and it comes back by itself."""
     asking.own = [question(5, "one"), 404, 403, question(6, "two")]
-    (took,) = listening(asking, 4.5, 1.5)
+    (took,) = listening(asking, 0, 1.5, opens=4)
     assert len(opened(asking)) == 4 and took < 0.5
     asking.heard.clear()
     asking.own = [question(5, "one"), 405, question(6, "two")]
-    listening(asking, 2)
+    listening(asking, 3, opens=2)  # one more would come 2 seconds after the 405
     assert len(opened(asking)) == 2  # it has none any more
 
 
 def test_a_call_waits_while_the_server_is_not_ready_for_its_own_stream(asking):
     asking.own = [question(5, "one"), *[409] * 7, question(6, "two")]
-    (took,) = listening(asking, 5, 0.3)
+    (took,) = listening(asking, 0, 0.3, opens=9)
     names = [one[0] for one in asking.heard]
     assert names[-10:] == ["GET"] * 9 + ["tools/call"] and took < 5
 
@@ -2653,7 +2666,7 @@ def test_the_last_event_is_kept_when_the_server_held_the_stream_open(asking, mon
     """What it asked in between comes after that one."""
     monkeypatch.setattr(_connect_http, "AT_ONCE", 0.1)
     asking.own = [question(5, "one", "id: 5\nretry: 500\n"), *[(0.2, b"")] * 5, question(6, "two")]
-    listening(asking, 5)
+    listening(asking, 0, opens=7)
     assert opened(asking) == [None, *["5"] * 6]
 
 
