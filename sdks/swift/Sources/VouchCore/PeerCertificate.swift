@@ -39,7 +39,8 @@ public struct PeerCertificateError: Error, Equatable, Sendable {
 /// authority of the trust domain its own ID names.
 ///
 /// Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384
-/// bits with SHA-256, SHA-384 or SHA-512. Anything else is refused by name.
+/// bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (checked in the
+/// core). Anything else is refused by name.
 ///
 /// The certificate comes from your TLS layer, which checked that the client holds its
 /// key, never from a header. Give it to a guard as

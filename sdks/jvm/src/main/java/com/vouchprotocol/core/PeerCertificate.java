@@ -41,8 +41,9 @@ public final class PeerCertificate {
 
     /**
      * Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048
-     * to 16384 bits with SHA-256, SHA-384 or SHA-512. Signatures are checked
-     * with Java's own cryptography.
+     * to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and
+     * -87. Signatures are checked with Java's own cryptography, and ML-DSA ones
+     * in the core.
      *
      * @param bundles for each trust domain you accept, the PEM text of its
      *     certificate authorities

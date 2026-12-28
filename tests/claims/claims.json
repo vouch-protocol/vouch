@@ -13125,6 +13125,20 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-workload-certificate-keys-and-signatures",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "Refused: everything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, and the refusal names what it found.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
     }
   ]
 }

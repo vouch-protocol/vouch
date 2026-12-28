@@ -16,7 +16,8 @@ use crate::guard::rules_json;
 pub struct SignatureCheck<'a> {
     /// `"ecdsa-sha256"`, `"ecdsa-sha384"`, `"rsa-sha256"`, `"rsa-sha384"`,
     /// `"rsa-sha512"`, `"rsa-pss-sha256"`, `"rsa-pss-sha384"` or
-    /// `"rsa-pss-sha512"`. No other algorithm is ever asked about.
+    /// `"rsa-pss-sha512"`. No other algorithm is ever asked about: ML-DSA is
+    /// checked here.
     pub algorithm: &'a str,
     /// The signer's public key, as a DER `SubjectPublicKeyInfo`.
     pub public_key: &'a [u8],
@@ -73,8 +74,8 @@ type Verify = Box<dyn Fn(&SignatureCheck<'_>) -> bool + Send + Sync>;
 /// Signatures are checked here. Every certificate on the way has an ECDSA
 /// P-256 or P-384 key or an RSA key of 2048 to 16384 bits, and is signed with
 /// ECDSA and SHA-256 or SHA-384, or with RSA (PKCS #1 v1.5 or PSS) and
-/// SHA-256, SHA-384 or SHA-512. Anything else is refused, and the refusal
-/// names it.
+/// SHA-256, SHA-384 or SHA-512. ML-DSA-44, ML-DSA-65 and ML-DSA-87 are
+/// accepted too. Anything else is refused, and the refusal names it.
 ///
 /// Give the reader to a guard with
 /// [`GuardOptions::peer_certificate`](super::GuardOptions::peer_certificate),

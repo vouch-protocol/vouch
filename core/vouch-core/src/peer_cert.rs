@@ -14,12 +14,13 @@
 //! - Every certificate on the way, the leaf and the authorities alike, has an
 //!   ECDSA P-256 or P-384 key or an RSA key of 2048 to 16384 bits, and is
 //!   signed with ECDSA and SHA-256 or SHA-384, or with RSA (PKCS #1 v1.5 or
-//!   PSS) and SHA-256, SHA-384 or SHA-512. Anything else is named and refused.
+//!   PSS) and SHA-256, SHA-384 or SHA-512. ML-DSA-44, -65 and -87 count too, as
+//!   RFC 9881 writes them in a certificate. Anything else is named and refused.
 //!
 //! This module reads no file, clock or network. The host hands over the time
 //! and answers "did this key sign these bytes". A host with no crypto library
 //! of its own asks for the built-in check instead, and is then asked nothing.
-//! Every round starts again from the certificates
+//! ML-DSA signatures are always checked here, since few hosts can. Every round starts again from the certificates
 //! with all the answers so far, so the last round decides alone. Each answer
 //! names the question it answers, so an answer that lands on another question
 //! refuses the certificate.
@@ -63,6 +64,9 @@ const OID_ED25519: &[u8] = &[0x2b, 0x65, 0x70];
 const OID_ED448: &[u8] = &[0x2b, 0x65, 0x71];
 const OID_ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04];
 const OID_PKCS1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+/// id-ml-dsa-44, -65 and -87 and their pre-hashed (HashML-DSA) forms are
+/// numbers 17 to 19 and 32 to 34 under NIST's sigAlgs, 2.16.840.1.101.3.4.3.
+const OID_NIST_SIG: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03];
 /// The smallest and largest RSA keys accepted, in bits.
 const RSA_BITS: core::ops::RangeInclusive<usize> = 2048..=16384;
 
@@ -208,6 +212,16 @@ fn algorithm_name(algorithm: &Tlv<'_>) -> Option<core::result::Result<&'static s
         return None;
     }
     let oid = oid.content;
+    if let Some(&[number @ (17..=19 | 32..=34)]) = oid.strip_prefix(OID_NIST_SIG) {
+        // RFC 9881: pure ML-DSA only, with no parameters.
+        return Some(match number {
+            _ if number > 19 => Err("a pre-hashed ML-DSA (HashML-DSA) signature".to_string()),
+            _ if items.len() != 1 => Err("an ML-DSA signature with parameters".to_string()),
+            17 => Ok("ml-dsa-44"),
+            18 => Ok("ml-dsa-65"),
+            _ => Ok("ml-dsa-87"),
+        });
+    }
     if oid == OID_ED25519 {
         return Some(Err("an Ed25519 signature".to_string()));
     }
@@ -337,7 +351,9 @@ fn key_usage(value: &[u8]) -> Option<u16> {
 fn parse(raw: &[u8]) -> Option<Cert> {
     // The strict reader checks every part of the form first. Which signature
     // algorithms count is decided here, so that a refusal can name one.
-    der::certificate_any_signature(raw)?;
+    if !der::well_formed(raw) {
+        return None;
+    }
     let outer = only(raw, SEQUENCE)?;
     let top = parts(outer.content)?;
     let [(tbs_raw, tbs), (_, algorithm), (_, signature)] = top.as_slice() else {
@@ -592,7 +608,12 @@ enum Stop {
 enum Key<'a> {
     P256(&'a [u8]),
     P384(&'a [u8]),
-    Rsa { n: &'a [u8], e: &'a [u8] },
+    Rsa {
+        n: &'a [u8],
+        e: &'a [u8],
+    },
+    /// The algorithm it signs with, and its bytes.
+    MlDsa(&'static str, &'a [u8]),
 }
 
 /// The bits of an unsigned big-endian number.
@@ -624,6 +645,24 @@ fn key_of(spki: &[u8]) -> core::result::Result<Key<'_>, String> {
             Some(curve) if curve == OID_P384 => Ok(Key::P384(data)),
             Some(curve) if curve == OID_P521 => Err("a P-521 key".to_string()),
             _ => Err("a key on a curve other than P-256 and P-384".to_string()),
+        };
+    }
+    if let Some(&[number @ (17..=19 | 32..=34)]) = kind.strip_prefix(OID_NIST_SIG) {
+        if number > 19 {
+            return Err("a pre-hashed ML-DSA (HashML-DSA) key".to_string());
+        }
+        if algorithm.len() != 1 {
+            return Err("an ML-DSA key with parameters".to_string());
+        }
+        let (name, size) = match number {
+            17 => ("ml-dsa-44", fips204::ml_dsa_44::PK_LEN),
+            18 => ("ml-dsa-65", fips204::ml_dsa_65::PK_LEN),
+            _ => ("ml-dsa-87", fips204::ml_dsa_87::PK_LEN),
+        };
+        return if data.len() == size {
+            Ok(Key::MlDsa(name, data))
+        } else {
+            Err("an ML-DSA key of the wrong length".to_string())
         };
     }
     match kind.strip_prefix(OID_PKCS1) {
@@ -664,6 +703,27 @@ fn built_in_check(algorithm: &str, spki: &[u8], message: &[u8], signature: &[u8]
         _ => None,
     };
     match key {
+        // Pure ML-DSA with the empty context string (RFC 9881).
+        Key::MlDsa(name, public) => {
+            macro_rules! ml_dsa {
+                ($set:ident) => {
+                    match (public.try_into(), signature.try_into()) {
+                        (Ok(public), Ok(signature)) => {
+                            fips204::$set::PublicKey::try_from_bytes(public)
+                                .is_ok_and(|key| key.verify(message, &signature, &[]))
+                        }
+                        _ => false,
+                    }
+                };
+            }
+            use fips204::traits::{SerDes, Verifier as _};
+            match algorithm {
+                _ if algorithm != name => false,
+                "ml-dsa-44" => ml_dsa!(ml_dsa_44),
+                "ml-dsa-65" => ml_dsa!(ml_dsa_65),
+                _ => ml_dsa!(ml_dsa_87),
+            }
+        }
         Key::P256(point) => {
             use p256::ecdsa::{Signature, VerifyingKey};
             match (
@@ -762,7 +822,7 @@ impl<'a> Search<'a> {
                 return Ok(false);
             }
         };
-        let yes = if self.built_in {
+        let yes = if self.built_in || algorithm.starts_with("ml-dsa-") {
             built_in_check(algorithm, &signer.spki, &below.tbs, &below.signature)
         } else {
             let ask = Ask {
@@ -855,7 +915,7 @@ impl<'a> Search<'a> {
 /// certificate in base64.
 fn certificates_in(text: &str) -> Option<Vec<Vec<u8>>> {
     if text.trim_start().starts_with("-----BEGIN") {
-        let found = der::pem_certificates(text.as_bytes()).ok()?;
+        let found = der::pem_certificates_any_kind(text.as_bytes()).ok()?;
         return (!found.is_empty()).then_some(found);
     }
     Some(vec![STANDARD.decode(text.trim()).ok()?])
@@ -915,7 +975,8 @@ fn refused(reason: &str) -> Value {
 fn not_accepted_detail(what: &str) -> String {
     format!(
         "a certificate uses {what}, which is not accepted. Use ECDSA P-256 or P-384 with \
-         SHA-256 or SHA-384, or RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512"
+         SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or \
+         ML-DSA-44, ML-DSA-65 or ML-DSA-87"
     )
 }
 
@@ -923,6 +984,64 @@ fn refused_over(what: &str) -> Value {
     let mut reply = refused(REASON_UNTRUSTED);
     reply["detail"] = json!(not_accepted_detail(what));
     reply
+}
+
+/// `{"fn": "certificateUse", "certificate": base64 DER, "issuer"?: base64
+/// DER}`: what one certificate is signed with and what key it holds, for a host
+/// that builds the chain itself (the Python reference).
+///
+/// To `{"key": null | words, "signature": null | words}`, the plain words for
+/// one that is not accepted. With `"issuer"`, and an ML-DSA signature, also
+/// `"signed"`: whether the issuer's key signed the certificate.
+pub(crate) fn certificate_use_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "certificate", "issuer"])?;
+    // The outer three parts and the fields up to the key. The host's own reader
+    // judges the rest of the form.
+    type Read = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>);
+    fn read(der: &[u8]) -> Option<Read> {
+        let outer = only(der, SEQUENCE)?;
+        let top = parts(outer.content)?;
+        let [(tbs_raw, tbs), (algorithm_raw, _), (_, signature)] = top.as_slice() else {
+            return None;
+        };
+        let mut fields = parts(tbs.content)?.into_iter().peekable();
+        fields.next_if(|f| f.1.tag == 0xa0);
+        // serial, signature algorithm, issuer, validity, subject, key
+        let spki = fields.nth(5)?.0.to_vec();
+        Some((
+            tbs_raw.to_vec(),
+            algorithm_raw.to_vec(),
+            signature.content.get(1..)?.to_vec(),
+            spki,
+        ))
+    }
+    let certificate = |name: &str| {
+        members
+            .get(name)
+            .and_then(Value::as_str)
+            .and_then(|text| STANDARD.decode(text).ok())
+            .and_then(|der| read(&der))
+    };
+    let unreadable = json!({"key": "a certificate that cannot be read", "signature": null});
+    let Some((tbs, algorithm, signature, spki)) = certificate("certificate") else {
+        return Ok(unreadable);
+    };
+    let name = only(&algorithm, SEQUENCE).and_then(|a| algorithm_name(&a));
+    let mut reply = json!({
+        "key": key_of(&spki).err(),
+        "signature": match &name {
+            Some(Ok(_)) => None,
+            Some(Err(what)) => Some(what.clone()),
+            None => Some("a signature that cannot be read".to_string()),
+        },
+    });
+    if let (Some(Ok(name)), true) = (name, members.contains_key("issuer")) {
+        if name.starts_with("ml-dsa-") {
+            reply["signed"] = json!(certificate("issuer")
+                .is_some_and(|issuer| built_in_check(name, &issuer.3, &tbs, &signature)));
+        }
+    }
+    Ok(reply)
 }
 
 /// `{"fn": "peerId", "chain": the client's certificates, leaf first,

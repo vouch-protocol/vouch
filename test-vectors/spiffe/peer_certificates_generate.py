@@ -199,7 +199,10 @@ def judge(bundles, chain, now):
     try:
         return {"spiffeId": reader.read(scope, now=now)}
     except sp.SpiffeError as error:
-        return {"spiffeId": None, "reason": error.reason}
+        out = {"spiffeId": None, "reason": error.reason}
+        if error.detail is not None:
+            out["detail"] = error.detail
+        return out
 
 
 def main() -> None:

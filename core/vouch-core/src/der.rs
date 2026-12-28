@@ -141,18 +141,17 @@ const OCTET_STRING: u8 = 0x04;
 /// dates, the extensions and the signature algorithm. A certificate that a
 /// careful reader would refuse is refused here too.
 pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
-    certificate_with(der, signature_algorithm_ok)
+    certificate_with(der, false)
 }
 
-/// [`certificate`], but signed with any well-formed algorithm, so that a
-/// caller with its own list of accepted ones can name the one it refuses.
-pub(crate) fn certificate_any_signature(der: &[u8]) -> Option<Certificate> {
-    certificate_with(der, |algorithm| {
-        algorithm_identifier(algorithm).is_some_and(|(oid, _)| oid_ok(oid))
-    })
+/// Whether `der` is a certificate in strict DER, signed with any well-formed
+/// algorithm and holding a key of any kind, for a caller that has its own list
+/// of accepted ones and names what it refuses.
+pub(crate) fn well_formed(der: &[u8]) -> bool {
+    certificate_with(der, true).is_some()
 }
 
-fn certificate_with(der: &[u8], accepts: fn(&Tlv<'_>) -> bool) -> Option<Certificate> {
+fn certificate_with(der: &[u8], any_kind: bool) -> Option<Certificate> {
     let outer = only(der, SEQUENCE)?;
     let parts = elements(outer.content)?;
     let [tbs, algorithm, signature] = parts.as_slice() else {
@@ -161,7 +160,12 @@ fn certificate_with(der: &[u8], accepts: fn(&Tlv<'_>) -> bool) -> Option<Certifi
     if tbs.tag != SEQUENCE || algorithm.tag != SEQUENCE || signature.tag != BIT_STRING {
         return None;
     }
-    if !accepts(algorithm) {
+    let accepted = if any_kind {
+        algorithm_identifier(algorithm).is_some_and(|(oid, _)| oid_ok(oid))
+    } else {
+        signature_algorithm_ok(algorithm)
+    };
+    if !accepted {
         return None;
     }
     bit_string(signature)?;
@@ -214,7 +218,12 @@ fn certificate_with(der: &[u8], accepts: fn(&Tlv<'_>) -> bool) -> Option<Certifi
     }
     Some(Certificate {
         serial: decimal(serial.content),
-        key: public_key(key_info)?,
+        key: match public_key(key_info) {
+            Some(key) => key,
+            // Only `well_formed` gets here, and it gives no key to anyone.
+            None if any_kind && any_key_info(key_info) => PublicKey::Rsa { bits: 0 },
+            None => return None,
+        },
     })
 }
 
@@ -489,6 +498,15 @@ fn bit_string<'a>(tlv: &Tlv<'a>) -> Option<&'a [u8]> {
     }
 }
 
+/// A SubjectPublicKeyInfo of any kind: an algorithm and a whole number of bytes.
+fn any_key_info(info: &Tlv<'_>) -> bool {
+    info.tag == SEQUENCE
+        && matches!(elements(info.content).as_deref(), Some([algorithm, key])
+            if algorithm.tag == SEQUENCE
+                && algorithm_identifier(algorithm).is_some()
+                && bit_string(key).is_some())
+}
+
 fn public_key(info: &Tlv<'_>) -> Option<PublicKey> {
     if info.tag != SEQUENCE {
         return None;
@@ -580,6 +598,19 @@ pub(crate) fn fingerprint(der: &[u8]) -> String {
 ///
 /// Errors: the reason, in plain words.
 pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>, String> {
+    pem_certificates_with(text, |der| certificate(der).is_some())
+}
+
+/// [`pem_certificates`] for a caller with its own list of accepted algorithms:
+/// each certificate only has to be [`well_formed`].
+pub(crate) fn pem_certificates_any_kind(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>, String> {
+    pem_certificates_with(text, well_formed)
+}
+
+fn pem_certificates_with(
+    text: &[u8],
+    reads: fn(&[u8]) -> bool,
+) -> core::result::Result<Vec<Vec<u8>>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     const BEGIN: &[u8] = b"-----BEGIN ";
@@ -625,7 +656,7 @@ pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>
         let der = STANDARD
             .decode(&body)
             .map_err(|_| String::from("a PEM block is not base64"))?;
-        if certificate(&der).is_none() {
+        if !reads(&der) {
             return Err("a PEM certificate cannot be read".into());
         }
         out.push(der);

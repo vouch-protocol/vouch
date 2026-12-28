@@ -55,7 +55,8 @@ public sealed class PeerCertificate
     /// <summary>
     /// <paramref name="bundles"/> holds, for each trust domain you accept, the PEM text of its
     /// certificate authorities. Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of
-    /// 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512; anything else is refused by name.
+    /// 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (checked in the core);
+    /// anything else is refused by name.
     /// Signatures are checked with .NET's own cryptography; give <paramref name="verify"/> to check them yourself.
     /// </summary>
     /// <exception cref="VouchException">A bundle cannot be used.</exception>

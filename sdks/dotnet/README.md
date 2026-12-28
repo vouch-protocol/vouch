@@ -175,7 +175,7 @@ var gate = new Guard(policy, new GuardOptions {
 gate.Check(credential, new Call("read", resource) { PeerCertificate = chain });  // DER, leaf first
 ```
 
-Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 
 `Guard.CallResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
 

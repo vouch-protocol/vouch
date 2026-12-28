@@ -598,7 +598,7 @@
     },
     {
       "id": "guard.workspace_identity",
-      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to. Python, Rust, C++, .NET, Java and Swift accept certificates with ECDSA P-256 or P-384, or RSA of 2048 bits and more, and refuse other keys and signatures by name.",
+      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to. Python, Rust, C++, .NET, Java and Swift accept certificates with ECDSA P-256 or P-384, RSA of 2048 bits and more, or ML-DSA-44, -65 or -87, and refuse other keys and signatures by name.",
       "names": {
         "python": "vouch.identity.spiffe.SpiffeBindings",
         "typescript": "SpiffeBindings",

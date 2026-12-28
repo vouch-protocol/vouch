@@ -1,13 +1,16 @@
 """Make svid-certificates.json: which keys and signatures a workload certificate may use.
 
-Every SDK accepts ECDSA P-256 and P-384 with SHA-256 or SHA-384, and RSA
+Every SDK accepts ECDSA P-256 and P-384 with SHA-256 or SHA-384, RSA
 (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512,
-for leaf and authority certificates alike. Anything else is refused by name.
+and pure ML-DSA-44, -65 and -87 (RFC 9881), for leaf and authority certificates
+alike. Anything else is refused by name.
 Each case is judged by ``vouch.identity.spiffe.PeerCertificate``, the Python
 reference, and every SDK reads the same answers.
 
 The certificates use fresh keys on each run, so the file is written once. Run it
-again only to add or change cases.
+again only to add or change cases. The ML-DSA certificates are made with the
+openssl command, release 3.5 or later: name it in OPENSSL when the one on your
+path is older.
 
     PYTHONPATH=. python test-vectors/spiffe/svid_certificates_generate.py
     PYTHONPATH=. python test-vectors/spiffe/svid_certificates_generate.py --check
@@ -15,7 +18,9 @@ again only to add or change cases.
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -161,6 +166,106 @@ def with_sha1(cert, key):
     return pem_of(element(0x30, tbs + algorithm + element(0x03, b"\x00" + signature)))
 
 
+def openssl(*args):
+    subprocess.run([os.environ.get("OPENSSL", "openssl"), *args], check=True, capture_output=True)
+
+
+class MlDsa:
+    """ML-DSA certificates, made by the openssl command."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.count = 0
+
+    def _path(self):
+        self.count += 1
+        return os.path.join(self.folder, str(self.count))
+
+    def key(self, level):
+        path = self._path()
+        openssl("genpkey", "-algorithm", f"ML-DSA-{level}", "-out", path)
+        return path
+
+    def certificate(self, subject, key, *, signer=None, ca=False, long=False):
+        """PEM. ``signer`` is (its certificate, its key); none signs itself."""
+        uri = "spiffe://example.org" if ca else AGENT
+        usage = "keyCertSign,cRLSign" if ca else "digitalSignature"
+        config, out = self._path(), self._path()
+        with open(config, "w", encoding="ascii") as handle:
+            handle.write(
+                "[req]\ndistinguished_name=name\nx509_extensions=ext\nprompt=no\n"
+                f"[name]\nCN={subject}\n[ext]\nbasicConstraints=critical,CA:{'TRUE' if ca else 'FALSE'}\n"
+                f"keyUsage=critical,{usage}\nsubjectAltName=URI:{uri}\n"
+            )
+        start = LONG_START if long else NOW - timedelta(hours=1)
+        end = LONG_END if long else NOW + timedelta(hours=1)
+        args = ["req", "-x509", "-new", "-config", config, "-key", key, "-out", out]
+        args += ["-not_before", start.strftime("%Y%m%d%H%M%SZ")]
+        args += ["-not_after", end.strftime("%Y%m%d%H%M%SZ")]
+        if signer is not None:
+            authority = self._path()
+            with open(authority, "w", encoding="ascii") as handle:
+                handle.write(signer[0])
+            args += ["-CA", authority, "-CAkey", signer[1]]
+        openssl(*args)
+        with open(out, encoding="ascii") as handle:
+            return handle.read()
+
+
+def as_hash_ml_dsa(text):
+    """``text``, an ML-DSA-44 signed certificate, named HashML-DSA-44 instead."""
+    pure, hashed = bytes.fromhex("0609608648016503040311"), bytes.fromhex("0609608648016503040320")
+    der = der_of(x509.load_pem_x509_certificate(text.encode("ascii")))
+    # Inside what is signed and outside it. The key of this leaf is not ML-DSA.
+    assert der.count(pure) == 2
+    return pem_of(der.replace(pure, hashed))
+
+
+def ml_dsa_cases(folder, p384_key):
+    """(the ML-DSA roots, the cases)."""
+    maker = MlDsa(folder)
+    roots, cases = [], []
+    for level in (44, 65, 87):
+        label = f"ML-DSA-{level}"
+        root_key, mid_key, leaf_key = maker.key(level), maker.key(level), maker.key(level)
+        top = maker.certificate(f"{label} root", root_key, ca=True, long=True)
+        roots.append(top)
+        mid = maker.certificate(f"{label} mid", mid_key, signer=(top, root_key), ca=True)
+        below = maker.certificate("workload", leaf_key, signer=(mid, mid_key))
+        cert = x509.load_pem_x509_certificate(below.encode("ascii"))
+        cases.append((f"an {label} chain", [below, mid]))
+        cases.append((f"an {label} chain with one signature bit changed", [flipped(cert), mid]))
+        other_key = maker.key(level)
+        other = maker.certificate(f"{label} root", other_key, ca=True, long=True)
+        wrong = maker.certificate("workload", leaf_key, signer=(other, other_key))
+        cases.append((f"another {label} key signed it", [wrong]))
+        if level == 44:
+            top44, top44_key = top, root_key
+
+    # A key of one kind under an authority of another.
+    cases.append(("an ML-DSA leaf under a P-384 authority", [ml_leaf_under(maker, p384_key)]))
+    ec_leaf = os.path.join(folder, "ec.key")
+    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", ec_leaf)
+    under = maker.certificate("workload", ec_leaf, signer=(top44, top44_key))
+    cases.append(("a P-256 leaf under an ML-DSA authority", [under]))
+    cases.append(("a HashML-DSA signature", [as_hash_ml_dsa(under)]))
+    return roots, cases
+
+
+def ml_leaf_under(maker, p384_key):
+    signer_key = maker._path()
+    with open(signer_key, "wb") as handle:
+        handle.write(
+            p384_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+    authority = pem(root("P-384 root", p384_key, digest=hashes.SHA384))
+    return maker.certificate("workload", maker.key(65), signer=(authority, signer_key))
+
+
 def build():
     hour = timedelta(hours=1)
     authorities = {
@@ -241,6 +346,10 @@ def build():
         ("an ECDSA signature with SHA-512", [pem(leaf("P-256", digest=hashes.SHA512))]),
         ("a SHA-1 signature", [with_sha1(leaf("RSA-2048"), authorities["RSA-2048"][0])]),
     ]
+    with tempfile.TemporaryDirectory() as folder:
+        ml_roots, ml_cases = ml_dsa_cases(folder, authorities["P-384"][0])
+    bundles["example.org"] += ml_roots
+    cases += ml_cases
     return bundles, cases
 
 

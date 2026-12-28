@@ -46,7 +46,8 @@
         "-----BEGIN CERTIFICATE-----\nMIIBUDCB96ADAgECAhR7iTZG2+tfF3aa8gpgO5C56YqfaTAKBggqhkjOPQQDAjAZ\nMRcwFQYDVQQDDA5leGFtcGxlLm9yZyBDQTAeFw0yNjEyMDExMTAwMDBaFw0yNjEy\nMDExMzAwMDBaMBMxETAPBgNVBAMMCHdvcmtsb2FkMCowBQYDK2VwAyEAN3JqOMZM\n9pYJXNIo89tf+ksyI2wfOuLgAyjF+SCp2/ujUjBQMDAGA1UdEQQpMCeGJXNwaWZm\nZTovL2V4YW1wbGUub3JnL25zL3Byb2Qvc2EvYWdlbnQwDAYDVR0TAQH/BAIwADAO\nBgNVHQ8BAf8EBAMCB4AwCgYIKoZIzj0EAwIDSAAwRQIhALmesYJxGqil+xxU41EC\nUClWHHsRn98Z013hP1klev/dAiAvswk08aEsMuKEESGkxiCg9/g5SDQsGN2K4OC7\nbWz1ug==\n-----END CERTIFICATE-----\n"
       ],
       "spiffeId": null,
-      "reason": "svid_untrusted"
+      "reason": "svid_untrusted",
+      "detail": "a certificate uses an Ed25519 key, which is not accepted. Use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, ML-DSA-65 or ML-DSA-87"
     },
     {
       "name": "an ECDSA workload",

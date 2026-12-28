@@ -1286,7 +1286,8 @@ inline std::string from_base64(const std::string& text) {
 // The certificate comes from your TLS layer, which checked that the client
 // holds its key, never from a header. The core checks the signatures: ECDSA
 // P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with
-// SHA-256, SHA-384 or SHA-512. Anything else is refused, and what() names it.
+// SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (which verify is
+// never asked about). Anything else is refused, and what() names it.
 // Give verify to check signatures with your own TLS library instead. Give the
 // reader to a guard as GuardOptions::peer_certificate, and set
 // Call::peer_certificate.

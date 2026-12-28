@@ -33,6 +33,7 @@ be logged and traced without echoing what the caller sent.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -295,78 +296,43 @@ def _der_chain(data: bytes) -> List[Any]:
 
 
 # The keys and signature algorithms a certificate in an X.509-SVID chain may
-# use, the same in every Vouch Protocol SDK: ECDSA P-256 or P-384 with SHA-256
-# or SHA-384, and RSA (PKCS #1 v1.5 or PSS) with SHA-256, SHA-384 or SHA-512.
-_RSA_BITS = range(2048, 16384 + 1)
-_ECDSA = "1.2.840.10045.4."
-_RSA = "1.2.840.113549.1.1."
-_ACCEPTED_SIGNATURES = {_ECDSA + "3.2", _ECDSA + "3.3", _RSA + "11", _RSA + "12", _RSA + "13"}
-_REFUSED_SIGNATURES = {
-    "1.3.101.112": "an Ed25519 signature",
-    "1.3.101.113": "an Ed448 signature",
-    _ECDSA + "1": "a SHA-1 signature",
-    _ECDSA + "3.1": "a SHA-224 signature",
-    _ECDSA + "3.4": "an ECDSA signature with SHA-512",
-    _RSA + "4": "an MD5 signature",
-    _RSA + "5": "a SHA-1 signature",
-    _RSA + "14": "a SHA-224 signature",
-}
-_KEY_KINDS = {
-    "1.2.840.113549.1.1.10": "an RSA-PSS key",
-    "1.3.101.112": "an Ed25519 key",
-    "1.3.101.113": "an Ed448 key",
-}
+# use are the core's list, the same in every Vouch Protocol SDK: ECDSA P-256 or
+# P-384, RSA of 2048 bits and more, and ML-DSA (RFC 9881). The core also checks
+# the ML-DSA signatures.
+_ML_DSA = "2.16.840.1.101.3.4.3."
+
+
+def _certificate_use(cert: Any, issuer: Any = None) -> Dict[str, Any]:
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    from vouch import _corecall
+
+    request = {
+        "fn": "certificateUse",
+        "certificate": base64.b64encode(cert.public_bytes(Encoding.DER)).decode("ascii"),
+    }
+    if issuer is not None:
+        der = issuer.public_bytes(Encoding.DER)
+        request["issuer"] = base64.b64encode(der).decode("ascii")
+    return _corecall.call("guard_rules", request)
 
 
 def _refused_signature(cert: Any) -> Optional[str]:
     """What ``cert`` is signed with, in plain words, when that is not accepted."""
-    oid = cert.signature_algorithm_oid.dotted_string
-    if oid == _RSA + "10":
-        try:
-            name = cert.signature_hash_algorithm.name
-        except Exception:  # noqa: BLE001 - a hash this library does not know
-            name = None
-        if name in ("sha256", "sha384", "sha512"):
-            return None
-        return "an RSA-PSS signature without SHA-256, SHA-384 or SHA-512"
-    if oid in _ACCEPTED_SIGNATURES:
-        return None
-    return _REFUSED_SIGNATURES.get(oid, f"a signature of type {oid}")
+    return _certificate_use(cert)["signature"]
 
 
 def _refused_key(cert: Any) -> Optional[str]:
     """``cert``'s own key, in plain words, when that is not accepted."""
-    from cryptography.hazmat.primitives.asymmetric import ec, rsa
-
-    # Newer releases of `cryptography` say which kind of key was written, which
-    # tells an RSA-PSS key from an RSA one.
-    kind = getattr(cert, "public_key_algorithm_oid", None)
-    if kind is not None and kind.dotted_string in _KEY_KINDS:
-        return _KEY_KINDS[kind.dotted_string]
-    try:
-        key = cert.public_key()
-    except Exception:  # noqa: BLE001 - a key this library cannot load
-        return "a key that cannot be read"
-    if isinstance(key, ec.EllipticCurvePublicKey):
-        if key.curve.name in ("secp256r1", "secp384r1"):
-            return None
-        if key.curve.name == "secp521r1":
-            return "a P-521 key"
-        return "a key on a curve other than P-256 and P-384"
-    if isinstance(key, rsa.RSAPublicKey):
-        return None if key.key_size in _RSA_BITS else f"a {key.key_size}-bit RSA key"
-    name = type(key).__name__
-    for known in ("Ed25519", "Ed448"):
-        if name.startswith(known):
-            return f"an {known} key"
-    return f"a key of type {name}"
+    return _certificate_use(cert)["key"]
 
 
 def _not_accepted(what: str) -> SpiffeError:
     return SpiffeError(
         REASON_SVID_UNTRUSTED,
         detail=f"a certificate uses {what}, which is not accepted. Use ECDSA P-256 or P-384 with "
-        "SHA-256 or SHA-384, or RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512",
+        "SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or "
+        "ML-DSA-44, ML-DSA-65 or ML-DSA-87",
     )
 
 
@@ -698,6 +664,8 @@ def _leaf_has(san: Any, kind: Any) -> bool:
 
 
 def _issued_by(cert: Any, issuer: Any) -> bool:
+    if cert.signature_algorithm_oid.dotted_string.startswith(_ML_DSA):
+        return _certificate_use(cert, issuer).get("signed") is True
     try:
         cert.verify_directly_issued_by(issuer)
     except Exception:  # noqa: BLE001 - any failure means "not issued by"

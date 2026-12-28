@@ -94,10 +94,11 @@ fn a_host_that_says_yes_cannot_let_a_refused_one_in() {
         if case.get("detail").is_none() {
             continue;
         }
-        let (answer, _) = peer_id(
+        let (answer, asked) = peer_id(
             json!({ "chain": case["chain"], "bundles": vector["bundles"], "nowMs": now }),
             true,
         );
+        assert_eq!(asked, 0, "{}", case["name"]);
         assert_eq!(answer["detail"], case["detail"], "{}", case["name"]);
         refused += 1;
     }
