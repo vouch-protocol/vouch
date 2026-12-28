@@ -1337,7 +1337,7 @@ Trust Entropy is described as a defensive disclosure in [[PAD-030](https://githu
 Renewal requires independent M-of-N approval from Validators evaluating different safety dimensions:
 
 - **Policy Validator**: Governance rules, regulatory compliance, kill switches.
-- **Behavioral Validator**: Intent drift detection, anomaly detection.
+- **Behavioral Validator**: Checks what guards and audit trails recorded about the agent's calls. A drift score in a heartbeat is the agent's own word about itself, and a validator does not use it to decide.
 - **Budget Validator**: Resource consumption limits, cost ceilings.
 
 Each Validator signs independently with its own key. A verifier that expects several Validators counts a Validator only when a proof by that Validator's own DID verifies under that Validator's key, and requires at least M of the N it trusts. A voucher signed by fewer than M expected Validators is refused, and one key counts for one Validator. The federation pattern is described in [[PAD-037](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-037-credential-federation.md)] (Credential Federation).
@@ -1713,7 +1713,7 @@ Agent identity in 2026 is addressed by multiple specifications, including but no
 
 The State Verifiability layer answers operational questions that arise *after* an agent has been identified and authorized:
 
-1. **Continuous attestation**: Is the agent's runtime state still aligned with its authorization, or has it drifted?
+1. **Continuous attestation**: Is the agent still running, and still allowed to act? A heartbeat answers that. It does not show the agent is behaving: guards decide that, one call at a time.
 2. **Cryptographic continuity**: Is the session's heartbeat sequence and canary chain unbroken since its last verification?
 3. **Behavioral provenance**: Can we cryptographically reconstruct what the agent did, in what order, with what resources?
 4. **Quantum-safe non-repudiation**: Will the cryptographic proofs we accept today still bind the agent in 2030 and beyond?

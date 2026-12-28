@@ -385,8 +385,11 @@ digest = collector.digest()
 collector.reset()  # start fresh for next interval
 ```
 
-Three ready-made drift scorers (drift is how far the agent wandered from what it
-said it would do):
+`intentDriftScore` is the agent's own word about itself. A vitals service checks
+its shape and does not use it to decide anything. A heartbeat shows the agent is
+alive and still allowed, never that it behaves: guards decide what it may do, one
+call at a time. Three ready-made scorers fill it in (drift is how far the agent
+says it wandered from what it said it would do):
 
 - `mean_drift_scorer` (default): arithmetic mean of samples
 - `max_drift_scorer`: most cautious, highest sample wins

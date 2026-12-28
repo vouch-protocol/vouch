@@ -2448,6 +2448,171 @@ The [one agent, many copies demo](/demos/replicas/) shows this step by step in y
 `,
       },
       {
+        id: 'job-cards',
+        title: 'Job cards for swarms of agents',
+        summary:
+          'Approve the job once. Your agent and every helper it makes share one set of limits.',
+        body: `
+This guide helps you give an agent one job and keep it, and every helper it makes, inside that job. Use it when an agent works on its own for a while and may start helpers.
+
+Approve the job once. Every helper stays inside it. One prompt becomes a job card you can read in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
+
+The [job card demo](/demos/job-card/) runs the whole story in your browser. For the ideas, see [Swarms of agents](/concepts/swarms/).
+
+## The three groups
+
+- **Free to do:** allowed, and not counted. For example, run the tests.
+- **Limited:** allowed up to a number, for the whole family of agents. For example, 20 different customers, or 1 email, only to asha@acme.com.
+- **Ask me first:** each call waits for your yes. For example, deploy, delete or pay.
+
+Anything that is not on the card is refused.
+
+## Start a job from your terminal
+
+Write down the tools your agent has, and the people the job may name:
+
+\`\`\`bash
+echo '[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"send_email","arguments":["to","body"]},{"name":"deploy","arguments":["env"]}]' > tools.json
+echo '[{"name":"Asha","values":{"email":"asha@acme.com"}}]' > contacts.json
+\`\`\`
+
+Then start the job. Everything after \`--\` is the command that runs your agent:
+
+\`\`\`bash
+vouch job "Look up 20 customers and email Asha when done" --tools tools.json --contacts contacts.json --target acme-dev -- python agent.py
+\`\`\`
+
+\`vouch job\` turns your prompt and the tools into a card. No AI model is used, so the same prompt gives the same card every time. It shows you the card, and waits:
+
+\`\`\`text
+JOB CARD    ends in 1 hour
+"Look up 20 customers and email Asha when done"
+
+For:        this agent (did:key:z6Mk...ktH)
+Shared by:  this agent and every helper it creates
+
+LIMITED
+  crm lookup           crm_lookup       20 different customers
+  send email           send_email       1, only to asha@acme.com
+
+ASK ME FIRST
+  deploy               deploy
+
+Everything else is refused.
+Counted at: this computer
+Fence: on (Linux)
+Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, not that code.
+\`\`\`
+
+Say Yes, Change or No. Change opens the card's text in your editor. Only a yes signs the card, with your key. Then \`vouch job\` makes a fresh identity for the agent and starts your command with it and the card, in \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_GRANT\`.
+
+The agent's code stays as it is. \`sign_tools\` signs each call under the card by itself.
+
+## Your key is never the agent's key
+
+You and the agent are two programs, so the agent can never sign as you.
+
+- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts.
+- **On other systems**, your key needs a passphrase. A key saved without one is refused, unless you pass \`--unlocked-owner-key\`. The card then says so in plain words.
+
+## The tool side
+
+Each tool sits behind a guard that trusts you and takes calls under a job card:
+
+\`\`\`python
+from vouch import Guard
+from vouch.guard import require
+from vouch.policy import Rules
+
+rules = Rules(target="acme-dev", roots=[owner.did])  # owner.did is your DID
+for action in ("crm_lookup", "send_email", "deploy"):
+    rules = rules.allow(action, resource="job:*/*")
+guard = Guard(rules)
+
+
+@require(guard, action="crm_lookup")
+def crm_lookup(customer_id: str) -> str:
+    ...
+\`\`\`
+
+The guard's own rules still come first. The card can only narrow what they allow. The guard then counts each call at the job's counter on this computer, one folder under \`~/.vouch/jobs/\` that every guard on the computer shares. A call refused for any other reason uses no slot.
+
+## Helpers
+
+A helper is two lines the agent already has: a fresh identity, and a grant with fewer actions.
+
+\`\`\`python
+helper = AgentIdentity(persist=False)
+grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+\`\`\`
+
+The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each. There is no cap on how many helpers an agent makes.
+
+## When a limit is reached
+
+That one line stops, and the agent is told what to do next:
+
+\`\`\`text
+Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner.
+\`\`\`
+
+Everything else carries on. Looking up a customer the family already looked up takes no new slot.
+
+## Say yes to one thing
+
+See the job, its counts and the requests waiting for you:
+
+\`\`\`bash
+vouch job
+\`\`\`
+
+Say yes to one request:
+
+\`\`\`bash
+vouch job approve 3
+\`\`\`
+
+It shows you the exact call first, and always asks. Your yes covers that one call, by the agent that asked, and lasts at most 15 minutes. The counter checks it again when it is used, so a yes that ran out is no yes.
+
+## Stop the job
+
+\`\`\`bash
+vouch revoke ~/.vouch/jobs/<job>/card.json
+\`\`\`
+
+Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list. Work done before the stop stays done.
+
+## If you run a service
+
+When the person taps Yes on your own page, sign the card in your code. In Python:
+
+\`\`\`python
+card = owner.job_card(
+    "Look up 20 customers and email Asha",
+    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    approve=lambda screen, body: show_and_ask(screen),
+)
+\`\`\`
+
+In TypeScript, \`AgentIdentity.jobCard\` does the same, with a \`MemoryJobStore\`. Only \`approve\` returning true signs the card. With no terminal and no \`approve\`, nothing is signed, and the message says to run \`vouch job\`.
+
+## Which languages
+
+Owners sign cards from Python, TypeScript and the \`vouch job\` command. The Python guard checks and counts job calls. Guards in the other languages refuse every call under a job card until they count them too. The rules themselves live in the Rust core, so every language reads a card the same way.
+
+## What this does not cover
+
+- Bad or unwise work inside the limits. Tests and people must catch it.
+- Anything that skips a guard, such as a password the agent found.
+- Files on the agent's own computer, unless its folder is fenced off.
+- Harm built from small allowed steps. Limits make it smaller. They do not stop it.
+- Whatever happened before the stop.
+- A checker or guard you trusted by mistake.
+- Code the agent writes and runs, such as tests. It runs as you.
+- An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.
+`,
+      },
+      {
         id: 'grant-checks',
         title: 'Check grants',
         summary:
@@ -6820,7 +6985,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 - The heartbeat data formats are the same in every language. The scheduler and vitals service shown here run in Python.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
-- Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
+- A heartbeat can carry a drift score from \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. It is what the agent says about itself, and a vitals service does not use it to decide anything. A heartbeat shows the agent is alive and still allowed, never that it behaves. Guards decide what it may do, one call at a time.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
 - The \`heartbeat\` section of the policy file also sets how a client sends heartbeats (\`heartbeat.client.vitals\`, \`interval\`).
 

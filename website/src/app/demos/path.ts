@@ -67,6 +67,11 @@ export const PATH: Part[] = [
         href: '/demos/replicas/',
       },
       {
+        title: 'Approve the job once for a family of agents',
+        line: 'Your prompt becomes a job card. Your agent and its helpers share one limit of 20 customers, other work carries on, and a deploy waits for your yes.',
+        href: '/demos/job-card/',
+      },
+      {
         title: 'Make every action say why',
         line: 'The agent states its reason before it acts, and can’t change it afterwards.',
         href: '/demos/reasoned-action/',
