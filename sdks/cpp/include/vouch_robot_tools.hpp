@@ -992,7 +992,11 @@ class RobotTools {
     } catch (...) {
       return {Json(), refusal(name, "approval_not_valid", cid, args), false};
     }
-    if (!rd::is_true(verdict, "ok")) return {Json(), rd::get(verdict, "decision"), false};
+    if (!rd::is_true(verdict, "ok")) {
+      const Json decision = rd::get(verdict, "decision");
+      if (decision.is_object()) return {Json(), decision, false};
+      return {Json(), refusal(name, "approval_not_valid", cid, args), false};
+    }
     used_actions_.insert(asked.action_id);
     return {rd::get(verdict, "approvers"), Json(), true};
   }

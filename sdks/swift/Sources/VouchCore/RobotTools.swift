@@ -738,7 +738,12 @@ public final class RobotTools: @unchecked Sendable {
         guard let verdict = try? robotRules(.object(verdictRequest)) else {
             return .failure(Refused(decision: refusal(name, "approval_not_valid", cid, args)))
         }
-        guard isTrue(verdict, "ok") else { return .failure(Refused(decision: get(verdict, "decision"))) }
+        guard isTrue(verdict, "ok") else {
+            if case .object = get(verdict, "decision") {
+                return .failure(Refused(decision: get(verdict, "decision")))
+            }
+            return .failure(Refused(decision: refusal(name, "approval_not_valid", cid, args)))
+        }
         usedActions.insert(asked.actionId)
         return .success(get(verdict, "approvers"))
     }
