@@ -835,6 +835,14 @@ plain sentences from the help table for <code><a href="#VerifyOutcome.reason">re
 <p>It is fixed text, so it never repeats anything from the credential.
 None when the credential was accepted, or when the table has no help
 for the reason.</p>
+
+<p>Example::</p>
+
+<pre><code>from <a href="">vouch.verifier</a> import Verifier
+
+outcome = <a href="#Verifier.check_structure_only">Verifier.check_structure_only</a>("not a credential")
+print(outcome.help)
+</code></pre>
 </div>
 
 
@@ -853,6 +861,14 @@ same in every language, for example <code>scope_exceeds_parent</code>.</p>
 <p>It never holds anything from the credential. It is for showing,
 logging and testing: read <code><a href="#VerifyOutcome.valid">valid</a></code> to decide. None when the
 credential was accepted, or when the refusal has no code.</p>
+
+<p>Example::</p>
+
+<pre><code>from <a href="">vouch.verifier</a> import Verifier
+
+outcome = <a href="#Verifier.check_structure_only">Verifier.check_structure_only</a>("not a credential")
+print(outcome.valid, outcome.code)  # False, and the code when there is one
+</code></pre>
 </div>
 
 

@@ -536,6 +536,15 @@ one <code>suites</code> names. It is a ValueError.</li>
 <li><strong>ValueError:</strong>  <code>suites</code> names something else; the key is held
 elsewhere; or what <code><a href="#Agent.sign">sign()</a></code> refuses.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+agent = AgentIdentity(persist=False)
+credential = agent.sign_post_quantum(action="read", target="crm", resource="customers/1")
+print(len(credential["proof"]))  # 2
+</code></pre>
 </div>
 
 
@@ -579,6 +588,15 @@ the key is held elsewhere.</li>
 cannot be read (locked, damaged).</li>
 <li><strong>OSError:</strong>  the store cannot be written.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+agent = AgentIdentity(persist=False)
+public_multikey = agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second key, next to ML-DSA-44
+print(public_multikey)
+</code></pre>
 </div>
 
 
@@ -816,6 +834,15 @@ arguments do not fit it, or the call is outside the grant. Or a
 later round was not sent, because the server asked for more
 rounds than one call may take.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+async def read_one(session):
+    agent = AgentIdentity(persist=False)
+    return await agent.call(session, "read_customer", id=1, target="crm")
+</code></pre>
 </div>
 
 
