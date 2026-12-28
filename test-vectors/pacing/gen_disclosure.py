@@ -21,7 +21,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from generate import SIGNED_AT, _Signer, _sign, _sign_large_float
+from generate import OTHER_DIGITS, SIGNED_AT, _Signer, _sign, _sign_large_float
 
 from vouch.accountability import transparency
 from vouch.crypto import data_integrity
@@ -143,6 +143,10 @@ def _builders() -> None:
         ("ordinal with no reference", {"mode": "ordinal-difference"}),
         ("a schema that is text", {"schema": "x"}),
         ("an index that is text", {"closingIndex": "10"}),
+        *(
+            (f"a reference in {label}", {"mode": "ordinal-difference", "referenceValue": text})
+            for label, text in OTHER_DIGITS
+        ),
     ):
         args = {**base, **change}
         case(
@@ -233,6 +237,8 @@ def _builders() -> None:
         ("open", ROUND, 10),
         ("closed", ROUND, 11),
         ("a size with a fraction", ROUND, 11.9),
+        ("a size that is text", ROUND, " 1_1 "),
+        *((f"a size in {label}", ROUND, text) for label, text in OTHER_DIGITS),
         ("no closing index", {"credentialSubject": {}}, 1),
         ("a closing index that is null", {"credentialSubject": {"closingIndex": None}}, 1),
         ("no subject", {}, 1),
@@ -324,6 +330,7 @@ def _rounds() -> None:
     collect("one never opened", [a, b], [ra])
     collect("nobody", [], [])
     collect("committed twice", [a, commitment(ALICE, 4.0, 3, number=4), b], [ra, rb])
+
     # A float RFC 8785 writes in full digits still gives each commitment its own key.
     def wide(value, index, number):
         made = commitment(ALICE, value, index, number=number)

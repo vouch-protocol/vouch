@@ -14,6 +14,7 @@ import base64
 import hashlib
 import hmac
 import math
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -55,6 +56,59 @@ class LockedState:
 def now_utc() -> datetime:
     """Current time in UTC. Isolated so tests can reason about a single source."""
     return datetime.now(timezone.utc)
+
+
+# The white space the core cuts from both ends of number text: Unicode's
+# White_Space set, which is what Rust's char::is_whitespace reads.
+_NUMBER_SPACE = (
+    "\t\n\x0b\x0c\r \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+# ASCII digits, with single underscores only between two of them.
+_DIGITS = r"[0-9](?:_?[0-9])*"
+_INT_TEXT = re.compile(r"[+-]?" + _DIGITS, re.ASCII)
+_FLOAT_TEXT = re.compile(
+    r"[+-]?(?:(?:{d}(?:\.(?:{d})?)?|\.{d})(?:[eE][+-]?{d})?|inf|infinity|nan)".format(d=_DIGITS),
+    re.ASCII | re.IGNORECASE,
+)
+# The longest digit text (after any sign, underscores counted) the core reads.
+_MAX_INT_TEXT = 4300
+
+
+def strict_int(value: Any) -> int:
+    """
+    ``int()`` of a figure from a record or its parameters, read the way the
+    core reads it. Text must be ASCII digits, with an optional sign and single
+    underscores between digits, padded only by white space. Python's ``int()``
+    also takes other scripts' digits (``"١٠"``, ``"１０"``), which the core
+    refuses, so two machines could decide differently on one record. Those
+    raise ValueError here. Anything that is not text goes to ``int()`` as is.
+    """
+    if isinstance(value, str):
+        text = value.strip(_NUMBER_SPACE)
+        digits = text[1:] if text[:1] in ("+", "-") else text
+        if len(digits) > _MAX_INT_TEXT or not _INT_TEXT.fullmatch(text):
+            raise ValueError("not a whole number")
+        return int(text)
+    return int(value)
+
+
+def strict_float(value: Any) -> float:
+    """
+    ``float()`` of a figure from a record or its parameters, read the way the
+    core reads it. Text must be an ASCII decimal number (digits, an optional
+    point and exponent, single underscores between digits) or ``inf``,
+    ``infinity`` or ``nan`` with an optional sign, padded only by white space.
+    Text in other scripts' digits raises ValueError. Anything that is not text
+    goes to ``float()`` as is; a caller that needs a finite number checks.
+    """
+    if isinstance(value, str):
+        text = value.strip(_NUMBER_SPACE)
+        if not _FLOAT_TEXT.fullmatch(text):
+            raise ValueError("not a number")
+        return float(text)
+    return float(value)
 
 
 def finite_non_negative(value: Any) -> Optional[float]:

@@ -71,7 +71,14 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tupl
 from vouch.accountability import transparency
 from vouch.crypto.jcs import canonicalize
 from vouch._limits import too_deep
-from vouch.profiles.pacing._common import PacingError, content_digest_of, mb64, parse_iso, unmb64
+from vouch.profiles.pacing._common import (
+    PacingError,
+    content_digest_of,
+    mb64,
+    parse_iso,
+    strict_int,
+    unmb64,
+)
 
 ORDERING_PROVEN = "proven"
 """Ordering established by inclusion proofs against the verifier's trusted log."""
@@ -163,7 +170,7 @@ class TrustedLog:
     def current_size(self) -> Optional[int]:
         """The log size the verifier's own trusted head proves, or None."""
         subject = self.verified_head(self.head)
-        return None if subject is None else int(subject["treeSize"])
+        return None if subject is None else strict_int(subject["treeSize"])
 
     def head_failure(self) -> Optional[str]:
         """
@@ -177,7 +184,7 @@ class TrustedLog:
         subject = self.verified_head(self.head)
         if subject is None:
             return REASON_TRUSTED_HEAD_MISSING
-        if int(subject["treeSize"]) == 0:
+        if strict_int(subject["treeSize"]) == 0:
             return REASON_TRUSTED_HEAD_EMPTY
         return None
 
@@ -197,9 +204,9 @@ class TrustedLog:
         theirs = self.verified_head(tree_head)
         if mine is None or theirs is None:
             return False
-        if int(theirs["treeSize"]) > int(mine["treeSize"]):
+        if strict_int(theirs["treeSize"]) > strict_int(mine["treeSize"]):
             return False
-        if int(mine["treeSize"]) == int(theirs["treeSize"]):
+        if strict_int(mine["treeSize"]) == strict_int(theirs["treeSize"]):
             return mine["rootHash"] == theirs["rootHash"]
         if not isinstance(proof, list) or not all(isinstance(step, str) for step in proof):
             return False
@@ -250,7 +257,7 @@ def log_evidence(
     if not isinstance(size, int) or not 0 <= index < size:
         raise PacingError("index is not inside the tree head")
     evidence: Dict[str, Any] = {
-        "index": int(index),
+        "index": strict_int(index),
         "treeHead": tree_head,
         "inclusionProof": log.inclusion_proof(index, tree_size=size),
     }
@@ -484,7 +491,7 @@ def _prove_one(entry: Any, evidence: Dict[str, Any], log: TrustedLog) -> Optiona
         return None
     if failure is not None:
         return None
-    return LogPosition(index=index, tree_size=int(subject["treeSize"]), logged_by=logged_by)
+    return LogPosition(index=index, tree_size=strict_int(subject["treeSize"]), logged_by=logged_by)
 
 
 def proven_positions(entry: Any, evidence: Any, log: TrustedLog) -> List[LogPosition]:
@@ -614,7 +621,7 @@ class LogScan:
         subject = log.verified_head(log.head)
         if subject is None:
             raise LogScanError(REASON_TRUSTED_HEAD_MISSING)
-        size = int(subject["treeSize"])
+        size = strict_int(subject["treeSize"])
         if isinstance(entries, (str, bytes, dict)) or not isinstance(entries, Sequence):
             raise LogScanError(REASON_LOG_SCAN_MISMATCH)
         if len(entries) < size:

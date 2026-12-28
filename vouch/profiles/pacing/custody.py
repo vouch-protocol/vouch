@@ -36,6 +36,7 @@ from vouch.profiles.pacing._common import (
     LockedState,
     PacingError,
     base_credential,
+    strict_int,
     subject_of,
     verify_credential,
 )
@@ -85,23 +86,25 @@ def compute_mandate(
     """
     if envelope < 0:
         raise PacingError("envelope must be non-negative")
-    if per_workload_ceiling is not None and int(per_workload_ceiling) < 0:
+    if per_workload_ceiling is not None and strict_int(per_workload_ceiling) < 0:
         raise PacingError("per_workload_ceiling must be non-negative")
     if provider_envelopes:
-        if any(int(value) < 0 for value in provider_envelopes.values()):
+        if any(strict_int(value) < 0 for value in provider_envelopes.values()):
             raise PacingError("provider envelopes must be non-negative")
-        if sum(int(value) for value in provider_envelopes.values()) > envelope:
+        if sum(strict_int(value) for value in provider_envelopes.values()) > envelope:
             raise PacingError("provider envelopes must not sum to more than the envelope")
     subject: Dict[str, Any] = {
         "id": operator_did,
         "period": period,
-        "envelope": int(envelope),
+        "envelope": strict_int(envelope),
         "issuedBy": signer.get_did(),
     }
     if per_workload_ceiling is not None:
-        subject["perWorkloadCeiling"] = int(per_workload_ceiling)
+        subject["perWorkloadCeiling"] = strict_int(per_workload_ceiling)
     if provider_envelopes:
-        subject["providerEnvelopes"] = {str(k): int(v) for k, v in provider_envelopes.items()}
+        subject["providerEnvelopes"] = {
+            str(k): strict_int(v) for k, v in provider_envelopes.items()
+        }
     return base_credential(signer, MANDATE_TYPE, subject)
 
 
@@ -133,7 +136,7 @@ def allocation_receipt(
         "operator": subject_of(mandate).get("id"),
         "provider": provider_signer.get_did(),
         "period": period,
-        "magnitude": int(magnitude),
+        "magnitude": strict_int(magnitude),
     }
     if magnitude_commitment:
         subject["magnitudeCommitment"] = magnitude_commitment
@@ -310,7 +313,7 @@ def declared_ledger(
         magnitude = entry.get("magnitude")
         if not isinstance(workload_id, str) or not isinstance(magnitude, int):
             raise PacingError("each ledger entry needs a workload string and an int magnitude")
-        item: Dict[str, Any] = {"workload": workload_id, "magnitude": int(magnitude)}
+        item: Dict[str, Any] = {"workload": workload_id, "magnitude": strict_int(magnitude)}
         if entry.get("provider"):
             item["provider"] = str(entry["provider"])
         normalized.append(item)
@@ -498,7 +501,7 @@ def reconcile(
             )
 
     if mandate is not None:
-        envelope = int(mandate_subject.get("envelope", 0))
+        envelope = strict_int(mandate_subject.get("envelope", 0))
         total = max(sum(declared.values()), sum(allocated.values()))
         if total > envelope:
             divergences.append(
@@ -552,8 +555,8 @@ def provider_aggregate(
         "id": counterparty_did,
         "provider": provider_signer.get_did(),
         "period": period,
-        "totalMagnitude": int(total_magnitude),
+        "totalMagnitude": strict_int(total_magnitude),
     }
     if workload_count is not None:
-        subject["workloadCount"] = int(workload_count)
+        subject["workloadCount"] = strict_int(workload_count)
     return base_credential(provider_signer, AGGREGATE_TYPE, subject)

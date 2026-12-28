@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from generate import _Signer, _sign
+from generate import OTHER_DIGITS, _Signer, _sign
 
 from vouch.profiles.pacing import _common, recursion
 
@@ -308,6 +308,8 @@ def _graphs():
     )
     step("a bound that is a float", chain, [A], 2.9)
     step("a bound that is text", chain, [A], " 1_0 ")
+    for label, text in OTHER_DIGITS:
+        step(f"a bound in {label}", chain, [A], text)
     step("a bound that is not a number", chain, [A], "two")
     step("a bound that is null", chain, [A], None)
     step("a step with no inputs", chain, [], 3)

@@ -92,6 +92,7 @@ from vouch.profiles.pacing._common import (
     content_digest_bytes,
     mb64,
     merkle_root,
+    strict_int,
     subject_of,
     type_list,
     verify_credential,
@@ -229,7 +230,7 @@ def work_record(
         raise PacingError("magnitude must be an int")
     if not 0 <= magnitude < pedersen.MAX_MAGNITUDE:
         raise PacingError("magnitude must be non-negative and below the per-record cap")
-    scalar = pedersen.random_blinding() if blinding is None else int(blinding)
+    scalar = pedersen.random_blinding() if blinding is None else strict_int(blinding)
     commitment = pedersen.commit(magnitude, scalar)
     subject: Dict[str, Any] = {
         "id": device_signer.get_did(),
@@ -913,8 +914,8 @@ def attest_restraint(
         "periodRoot": accounting.period_root(),
         "recordCount": len(accounting.records),
         "absenceCount": len(accounting.absences),
-        "ceiling": int(ceiling),
-        "quota": int(quota),
+        "ceiling": strict_int(ceiling),
+        "quota": strict_int(quota),
         "disclosureMode": mode,
     }
 
@@ -934,7 +935,7 @@ def attest_restraint(
         if missing:
             raise PacingError(f"sampled mode is missing openings for {missing}")
         subject["seedRoot"] = seed_root
-        subject["sampleSize"] = int(sample_size)
+        subject["sampleSize"] = strict_int(sample_size)
         subject["openings"] = _encode_openings(
             {handle: (openings or {})[handle] for handle in selected}
         )
@@ -951,13 +952,13 @@ def attest_restraint(
                     "a total_opening is required when openings do not cover every workload"
                 )
             total_opening = (
-                sum(int(openings[handle][0]) for handle in handles),
-                pedersen.aggregate_blindings(int(openings[handle][1]) for handle in handles),
+                sum(strict_int(openings[handle][0]) for handle in handles),
+                pedersen.aggregate_blindings(strict_int(openings[handle][1]) for handle in handles),
             )
         magnitude, blinding = total_opening
         subject["totalOpening"] = {
-            "magnitude": int(magnitude),
-            "blinding": pedersen.encode(int(blinding)),
+            "magnitude": strict_int(magnitude),
+            "blinding": pedersen.encode(strict_int(blinding)),
         }
 
     return base_credential(operator_signer, RESTRAINT_TYPE, subject)
@@ -986,8 +987,8 @@ def build_openings(
         if not isinstance(handle, str):
             raise PacingError("record has no workload handle")
         magnitude, blinding = per_record[device_did]
-        magnitudes[handle] = magnitudes.get(handle, 0) + int(magnitude)
-        blindings.setdefault(handle, []).append(int(blinding))
+        magnitudes[handle] = magnitudes.get(handle, 0) + strict_int(magnitude)
+        blindings.setdefault(handle, []).append(strict_int(blinding))
     return {
         handle: (magnitudes[handle], pedersen.aggregate_blindings(blindings[handle]))
         for handle in magnitudes
@@ -1002,8 +1003,8 @@ def _encode_openings(openings: Dict[str, Tuple[int, int]]) -> List[Dict[str, Any
         encoded.append(
             {
                 "workload": handle,
-                "magnitude": int(magnitude),
-                "blinding": pedersen.encode(int(blinding)),
+                "magnitude": strict_int(magnitude),
+                "blinding": pedersen.encode(strict_int(blinding)),
             }
         )
     return encoded

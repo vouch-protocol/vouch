@@ -53,6 +53,8 @@ from vouch.profiles.pacing._common import (
     constant_time_eq,
     mb64,
     merkle_root,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
     verify_credential,
@@ -106,20 +108,20 @@ class Threshold:
             "name": self.name,
             "measurement": self.measurement,
             "comparison": self.comparison,
-            "value": float(self.value),
+            "value": strict_float(self.value),
             "consequence": self.consequence,
         }
 
     def crossed(self, measured: float) -> bool:
         """True if a measurement crosses this red line."""
-        value = float(self.value)
+        value = strict_float(self.value)
         if self.comparison == OP_AT_LEAST:
-            return float(measured) >= value
+            return strict_float(measured) >= value
         if self.comparison == OP_AT_MOST:
-            return float(measured) <= value
+            return strict_float(measured) <= value
         if self.comparison == OP_ABOVE:
-            return float(measured) > value
-        return float(measured) < value
+            return strict_float(measured) > value
+        return strict_float(measured) < value
 
 
 @dataclass
@@ -213,11 +215,11 @@ def publish_policy(
         "cardinality": commitment.cardinality,
     }
     if log_index is not None:
-        subject["logIndex"] = int(log_index)
+        subject["logIndex"] = strict_int(log_index)
     if supersedes:
         subject["supersedes"] = supersedes
         if supersedes_index is not None:
-            subject["supersedesLogIndex"] = int(supersedes_index)
+            subject["supersedesLogIndex"] = strict_int(supersedes_index)
     return base_credential(signer, POLICY_TYPE, subject)
 
 
@@ -234,10 +236,10 @@ def measurement_record(
         "id": subject_of_measurement,
         "evaluator": signer.get_did(),
         "measurement": measurement,
-        "value": float(value),
+        "value": strict_float(value),
     }
     if log_index is not None:
-        subject["logIndex"] = int(log_index)
+        subject["logIndex"] = strict_int(log_index)
     return base_credential(signer, MEASUREMENT_TYPE, subject)
 
 
@@ -618,7 +620,7 @@ def threshold_from_dict(value: Dict[str, Any]) -> Threshold:
             name=str(value["name"]),
             measurement=str(value["measurement"]),
             comparison=str(value["comparison"]),
-            value=float(value["value"]),
+            value=strict_float(value["value"]),
             consequence=str(value["consequence"]),
         )
     except (KeyError, TypeError, ValueError) as exc:

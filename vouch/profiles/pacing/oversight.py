@@ -36,10 +36,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.pacing._common import (
-    finite_non_negative,
     LockedState,
     PacingError,
     base_credential,
+    finite_non_negative,
+    strict_float,
     subject_of,
     verify_credential,
 )
@@ -127,7 +128,7 @@ def oversight_receipt(
             "performedBy": signer.get_did(),
             "workClass": work_class,
             "independence": independence,
-            "measure": float(measure),
+            "measure": strict_float(measure),
             "unit": unit,
             "period": period,
             "artifacts": sorted(str(digest) for digest in artifact_digests),
@@ -188,7 +189,7 @@ class NonceLedger(LockedState):
         An amount the ledger holds already stays, cut down to the measure when
         it is larger: a receipt never backs more than it states.
         """
-        full = float(measure)
+        full = strict_float(measure)
         with self._lock:
             self.remaining[nonce] = min(float(self.remaining.get(nonce, full)), full)
 
@@ -323,12 +324,14 @@ def accumulate(
         if independence not in independence_table:
             skipped.append(REASON_UNKNOWN_INDEPENDENCE)
             continue
-        book.register(key, float(raw))
+        book.register(key, strict_float(raw))
         spendable = book.available(key, float(raw))
         if spendable <= 0:
             skipped.append(REASON_RECEIPT_CONSUMED)
             continue
-        weight = float(class_table[work_class]) * float(independence_table[independence])
+        weight = strict_float(class_table[work_class]) * strict_float(
+            independence_table[independence]
+        )
         if not math.isfinite(weight) or weight <= 0:
             skipped.append(REASON_UNKNOWN_CLASS)
             continue
@@ -375,7 +378,7 @@ def check_ratio(
     if accumulation.total + 1e-9 < required:
         reasons.append(REASON_RATIO_NOT_MET)
     for work_class, floor in (class_floors or {}).items():
-        if accumulation.by_class.get(work_class, 0.0) + 1e-9 < float(floor):
+        if accumulation.by_class.get(work_class, 0.0) + 1e-9 < strict_float(floor):
             reasons.append(REASON_FLOOR_NOT_MET)
     return reasons
 
@@ -440,16 +443,16 @@ def authorize_step(
     subject: Dict[str, Any] = {
         "id": step_id,
         "operator": signer.get_did(),
-        "computeMeasure": float(compute_measure),
+        "computeMeasure": strict_float(compute_measure),
         "oversightMeasure": float(live.total),
-        "requiredRatio": float(ratio),
+        "requiredRatio": strict_float(ratio),
         "receipts": list(live.receipts_used),
         "oversightByClass": dict(live.by_class),
     }
     if policy_reference:
         subject["policyReference"] = policy_reference
     if class_floors:
-        subject["classFloors"] = {str(k): float(v) for k, v in class_floors.items()}
+        subject["classFloors"] = {str(k): strict_float(v) for k, v in class_floors.items()}
     return base_credential(signer, AUTHORIZATION_TYPE, subject)
 
 

@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from generate import _Signer, _sign
+from generate import OTHER_DIGITS, _Signer, _sign
 
 from vouch.profiles.pacing import _common, fuse
 
@@ -179,6 +179,9 @@ def _steps():
         ("a power too large", 1e300),
     ):
         steps(name, increment)
+    for label, text in OTHER_DIGITS:
+        steps(f"an increment in {label}", text)
+        steps(f"a base in {label}", 1, parameters={"baseSteps": text})
     steps("smaller parameters", 9, parameters=SMALL)
     steps(
         "parameters as text",

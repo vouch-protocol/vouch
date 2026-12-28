@@ -38,6 +38,15 @@ from vouch.profiles.pacing import _common, _pedersen, census
 OUT = Path(__file__).resolve().parent / "vector.json"
 SIGNED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 OPERATOR = "did:web:operator.example"
+# Number text in digits other than ASCII. Python's int() and float() read
+# these; the core does not, so the pacing readers refuse them everywhere.
+OTHER_DIGITS = (
+    ("Arabic-Indic digits", "\u0660.\u0665"),
+    ("full-width digits", "\uff11\uff10"),
+    ("a mathematical bold digit", "\U0001d7d3"),
+    ("an ASCII digit then an Arabic-Indic one", "1\u0665"),
+    ("digits from two scripts", "+\uff11_\u0665"),
+)
 STRANGER = "did:web:stranger.example"
 
 

@@ -2834,6 +2834,856 @@
   },
   {
    "error": true,
+   "name": "a bound in Arabic-Indic digits",
+   "request": {
+    "bound": "\u0660.\u0665",
+    "fn": "pacing.recursion.stepCredential",
+    "graph": [
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "id": "uArtifactA"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006c",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z61uy8V7XXRkutwPpeXuRF5v9A1LgpHaH8ah7QpVbkxtyLB3bbWov3keDaRgm212TQX6Jj9MeVhu4eQoHVZA9o51d",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "derivedFrom": [
+         "uArtifactA"
+        ],
+        "id": "uArtifactB"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006d",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2oPxP1yU6fha7gSnhuMKshAzrx1xa2ivN7yrkGaBGVZurXW1kXeRSDa7kfmaBQnxRbpw5LtoKZxdRWwM7xMuZ5EC",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "weights",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "authorizedBy": "uArtifactB",
+        "custodyClass": "software-held",
+        "id": "uArtifactC"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006e",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5MUMaQMxL9vwkbm1wc6f3GyaVcNp7YH72dSreRaWW8jfnRTXZExsiKwr5Gh8RBcbijBciYhLEbVoRiwEzb7q9UdD",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "review",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "custodyClass": "human-presence-authenticator",
+        "id": "uArtifactA",
+        "reviewer": "did:web:person.example"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006f",
+       "issuer": "did:web:person.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5WiYJYffZCsLaaxth3PPNFdp1a16eyGWRwhsVvfZcdqmBqkdD1yWFykZJtz6id5wwam5qaZ5LjfXPczVi8AKdevo",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:person.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchHumanReviewCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+     }
+    ],
+    "inputs": [
+     "uArtifactA"
+    ],
+    "operator": "did:web:operator.example",
+    "stepId": "step-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a bound in full-width digits",
+   "request": {
+    "bound": "\uff11\uff10",
+    "fn": "pacing.recursion.stepCredential",
+    "graph": [
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "id": "uArtifactA"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006c",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z61uy8V7XXRkutwPpeXuRF5v9A1LgpHaH8ah7QpVbkxtyLB3bbWov3keDaRgm212TQX6Jj9MeVhu4eQoHVZA9o51d",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "derivedFrom": [
+         "uArtifactA"
+        ],
+        "id": "uArtifactB"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006d",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2oPxP1yU6fha7gSnhuMKshAzrx1xa2ivN7yrkGaBGVZurXW1kXeRSDa7kfmaBQnxRbpw5LtoKZxdRWwM7xMuZ5EC",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "weights",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "authorizedBy": "uArtifactB",
+        "custodyClass": "software-held",
+        "id": "uArtifactC"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006e",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5MUMaQMxL9vwkbm1wc6f3GyaVcNp7YH72dSreRaWW8jfnRTXZExsiKwr5Gh8RBcbijBciYhLEbVoRiwEzb7q9UdD",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "review",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "custodyClass": "human-presence-authenticator",
+        "id": "uArtifactA",
+        "reviewer": "did:web:person.example"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006f",
+       "issuer": "did:web:person.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5WiYJYffZCsLaaxth3PPNFdp1a16eyGWRwhsVvfZcdqmBqkdD1yWFykZJtz6id5wwam5qaZ5LjfXPczVi8AKdevo",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:person.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchHumanReviewCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+     }
+    ],
+    "inputs": [
+     "uArtifactA"
+    ],
+    "operator": "did:web:operator.example",
+    "stepId": "step-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a bound in a mathematical bold digit",
+   "request": {
+    "bound": "\ud835\udfd3",
+    "fn": "pacing.recursion.stepCredential",
+    "graph": [
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "id": "uArtifactA"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006c",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z61uy8V7XXRkutwPpeXuRF5v9A1LgpHaH8ah7QpVbkxtyLB3bbWov3keDaRgm212TQX6Jj9MeVhu4eQoHVZA9o51d",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "derivedFrom": [
+         "uArtifactA"
+        ],
+        "id": "uArtifactB"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006d",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2oPxP1yU6fha7gSnhuMKshAzrx1xa2ivN7yrkGaBGVZurXW1kXeRSDa7kfmaBQnxRbpw5LtoKZxdRWwM7xMuZ5EC",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "weights",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "authorizedBy": "uArtifactB",
+        "custodyClass": "software-held",
+        "id": "uArtifactC"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006e",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5MUMaQMxL9vwkbm1wc6f3GyaVcNp7YH72dSreRaWW8jfnRTXZExsiKwr5Gh8RBcbijBciYhLEbVoRiwEzb7q9UdD",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "review",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "custodyClass": "human-presence-authenticator",
+        "id": "uArtifactA",
+        "reviewer": "did:web:person.example"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006f",
+       "issuer": "did:web:person.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5WiYJYffZCsLaaxth3PPNFdp1a16eyGWRwhsVvfZcdqmBqkdD1yWFykZJtz6id5wwam5qaZ5LjfXPczVi8AKdevo",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:person.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchHumanReviewCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+     }
+    ],
+    "inputs": [
+     "uArtifactA"
+    ],
+    "operator": "did:web:operator.example",
+    "stepId": "step-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a bound in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "bound": "1\u0665",
+    "fn": "pacing.recursion.stepCredential",
+    "graph": [
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "id": "uArtifactA"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006c",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z61uy8V7XXRkutwPpeXuRF5v9A1LgpHaH8ah7QpVbkxtyLB3bbWov3keDaRgm212TQX6Jj9MeVhu4eQoHVZA9o51d",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "derivedFrom": [
+         "uArtifactA"
+        ],
+        "id": "uArtifactB"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006d",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2oPxP1yU6fha7gSnhuMKshAzrx1xa2ivN7yrkGaBGVZurXW1kXeRSDa7kfmaBQnxRbpw5LtoKZxdRWwM7xMuZ5EC",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "weights",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "authorizedBy": "uArtifactB",
+        "custodyClass": "software-held",
+        "id": "uArtifactC"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006e",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5MUMaQMxL9vwkbm1wc6f3GyaVcNp7YH72dSreRaWW8jfnRTXZExsiKwr5Gh8RBcbijBciYhLEbVoRiwEzb7q9UdD",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "review",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "custodyClass": "human-presence-authenticator",
+        "id": "uArtifactA",
+        "reviewer": "did:web:person.example"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006f",
+       "issuer": "did:web:person.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5WiYJYffZCsLaaxth3PPNFdp1a16eyGWRwhsVvfZcdqmBqkdD1yWFykZJtz6id5wwam5qaZ5LjfXPczVi8AKdevo",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:person.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchHumanReviewCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+     }
+    ],
+    "inputs": [
+     "uArtifactA"
+    ],
+    "operator": "did:web:operator.example",
+    "stepId": "step-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a bound in digits from two scripts",
+   "request": {
+    "bound": "+\uff11_\u0665",
+    "fn": "pacing.recursion.stepCredential",
+    "graph": [
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "id": "uArtifactA"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006c",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z61uy8V7XXRkutwPpeXuRF5v9A1LgpHaH8ah7QpVbkxtyLB3bbWov3keDaRgm212TQX6Jj9MeVhu4eQoHVZA9o51d",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "source",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "custodyClass": "software-held",
+        "derivedFrom": [
+         "uArtifactA"
+        ],
+        "id": "uArtifactB"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006d",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2oPxP1yU6fha7gSnhuMKshAzrx1xa2ivN7yrkGaBGVZurXW1kXeRSDa7kfmaBQnxRbpw5LtoKZxdRWwM7xMuZ5EC",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "authorship",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "artifactClass": "weights",
+        "author": "did:web:agent.example",
+        "authorClass": "autonomous",
+        "authorizedBy": "uArtifactB",
+        "custodyClass": "software-held",
+        "id": "uArtifactC"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006e",
+       "issuer": "did:web:agent.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5MUMaQMxL9vwkbm1wc6f3GyaVcNp7YH72dSreRaWW8jfnRTXZExsiKwr5Gh8RBcbijBciYhLEbVoRiwEzb7q9UdD",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:agent.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchAuthorshipCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}"
+     },
+     {
+      "add": "review",
+      "credential": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "credentialSubject": {
+        "custodyClass": "human-presence-authenticator",
+        "id": "uArtifactA",
+        "reviewer": "did:web:person.example"
+       },
+       "id": "urn:uuid:00000000-0000-0000-0000-00000000006f",
+       "issuer": "did:web:person.example",
+       "proof": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2",
+         "https://vouch-protocol.com/contexts/v1",
+         "https://vouch-protocol.com/pacing/v1"
+        ],
+        "created": "2026-01-01T00:00:00Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5WiYJYffZCsLaaxth3PPNFdp1a16eyGWRwhsVvfZcdqmBqkdD1yWFykZJtz6id5wwam5qaZ5LjfXPczVi8AKdevo",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:web:person.example#key-1"
+       },
+       "type": [
+        "VerifiableCredential",
+        "VouchHumanReviewCredential"
+       ],
+       "validFrom": "2026-01-01T00:00:00Z"
+      },
+      "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+     }
+    ],
+    "inputs": [
+     "uArtifactA"
+    ],
+    "operator": "did:web:operator.example",
+    "stepId": "step-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
    "name": "a bound that is not a number",
    "request": {
     "bound": "two",

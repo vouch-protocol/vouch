@@ -34,6 +34,8 @@ from vouch.profiles.pacing._common import (
     PacingError,
     base_credential,
     mb64,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
     verify_credential,
@@ -71,13 +73,13 @@ def required_steps(increment: float, parameters: Optional[Dict[str, Any]] = None
     """
     params = dict(DEFAULT_PARAMETERS)
     params.update(parameters or {})
-    base = int(params["baseSteps"])
-    per_unit = float(params["stepsPerUnit"])
-    exponent = float(params["exponent"])
-    ceiling = int(params["maxSteps"])
+    base = strict_int(params["baseSteps"])
+    per_unit = strict_float(params["stepsPerUnit"])
+    exponent = strict_float(params["exponent"])
+    ceiling = strict_int(params["maxSteps"])
     if base < 0 or per_unit < 0 or exponent < 0 or ceiling < base:
         raise PacingError("delay parameters must be non-negative with maxSteps >= baseSteps")
-    delta = max(0.0, float(increment))
+    delta = max(0.0, strict_float(increment))
     steps = base + int(per_unit * (delta**exponent))
     return min(steps, ceiling)
 
@@ -140,7 +142,7 @@ class CheckpointedHashChain(SequentialFunction):
         """Run the chain and record its checkpoints."""
         if steps < 0:
             raise PacingError("steps must be non-negative")
-        interval = max(1, int(self.checkpoint_interval))
+        interval = max(1, strict_int(self.checkpoint_interval))
         state = bytes(seed)
         checkpoints: List[str] = []
         for index in range(1, steps + 1):
@@ -159,9 +161,9 @@ class CheckpointedHashChain(SequentialFunction):
         """Recompute each segment between checkpoints and compare the output."""
         if not isinstance(proof, dict) or proof.get("function") != self.name:
             return False
-        if int(proof.get("steps", -1)) != int(steps) or steps < 0:
+        if strict_int(proof.get("steps", -1)) != strict_int(steps) or steps < 0:
             return False
-        interval = int(proof.get("checkpointInterval", 0))
+        interval = strict_int(proof.get("checkpointInterval", 0))
         if interval < 1:
             return False
         checkpoints = proof.get("checkpoints")
@@ -220,9 +222,9 @@ def advancement_credential(
     subject: Dict[str, Any] = {
         "id": step_id,
         "operator": signer.get_did(),
-        "referencePoint": float(reference_point),
-        "measurement": float(measurement),
-        "increment": float(increment),
+        "referencePoint": strict_float(reference_point),
+        "measurement": strict_float(measurement),
+        "increment": strict_float(increment),
         "delayParameters": params,
         "requiredSteps": int(steps),
         "logRoot": log_root,
@@ -306,7 +308,7 @@ def check_advancement(
         if not isinstance(declared_params, dict):
             raise ValueError("delayParameters is not an object")
         params_match = all(
-            _finite(declared_params.get(key)) and float(declared_params[key]) == float(value)
+            _finite(declared_params.get(key)) and float(declared_params[key]) == strict_float(value)
             for key, value in committed.items()
         )
     except (ValueError, TypeError, OverflowError):
@@ -318,7 +320,7 @@ def check_advancement(
         return reasons
     try:
         needed = required_steps(float(declared_increment), committed)
-        max_steps = int(committed["maxSteps"])
+        max_steps = strict_int(committed["maxSteps"])
     except (PacingError, ValueError, TypeError, OverflowError, KeyError):
         return reasons + [REASON_PARAMS_MISMATCH]
 

@@ -41,6 +41,7 @@ from vouch.profiles.pacing._common import (
     digest_of,
     iso,
     parse_iso,
+    strict_int,
     subject_of,
     verify_credential,
 )
@@ -131,7 +132,7 @@ def register_step(
             "digest": evaluation_plan_digest(evaluation_plan),
         },
         "challengeWindow": {
-            "minSeconds": int(min_seconds),
+            "minSeconds": strict_int(min_seconds),
             "opensAt": iso(opened),
             "objectionAuthorities": list(objection_authorities),
         },
@@ -201,9 +202,9 @@ def issue_execution(
         "evaluationPlanDigest": dict(reg_subject.get("evaluationPlanDigest") or {}),
     }
     if log_index is not None:
-        subject["registrationLogIndex"] = int(log_index)
+        subject["registrationLogIndex"] = strict_int(log_index)
     if log_tree_size is not None:
-        subject["registrationLogTreeSize"] = int(log_tree_size)
+        subject["registrationLogTreeSize"] = strict_int(log_tree_size)
     if inclusion_proof is not None:
         subject["registrationInclusionProof"] = list(inclusion_proof)
     return base_credential(signer, EXECUTION_TYPE, subject, valid_from=issued_at)
@@ -219,7 +220,7 @@ def window_closes_at(registration: Dict[str, Any]) -> datetime:
     """
     window = subject_of(registration).get("challengeWindow") or {}
     opened = parse_iso(str(window.get("opensAt")))
-    return opened + timedelta(seconds=int(window.get("minSeconds", 0)))
+    return opened + timedelta(seconds=strict_int(window.get("minSeconds", 0)))
 
 
 @dataclass(frozen=True)

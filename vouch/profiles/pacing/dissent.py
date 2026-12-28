@@ -53,6 +53,7 @@ from vouch.profiles.pacing._common import (
     mb64,
     now_utc,
     parse_iso,
+    strict_int,
     unmb64,
 )
 
@@ -128,9 +129,9 @@ def concern_object(
     if time_lock is not None:
         concern["timeLock"] = iso(time_lock)
     if corroboration_threshold is not None:
-        concern["corroborationThreshold"] = int(corroboration_threshold)
+        concern["corroborationThreshold"] = strict_int(corroboration_threshold)
     if max_gap_seconds is not None:
-        concern["maxGapSeconds"] = int(max_gap_seconds)
+        concern["maxGapSeconds"] = strict_int(max_gap_seconds)
     return concern
 
 

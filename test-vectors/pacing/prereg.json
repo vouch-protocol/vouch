@@ -1762,6 +1762,98 @@
    }
   },
   {
+   "name": "window closes: a minimum that is text",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": " 1_0 "
+      }
+     }
+    }
+   },
+   "answer": {
+    "closesAt": "2026-01-01T00:00:10Z"
+   }
+  },
+  {
+   "name": "window closes: a minimum in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": "\u0660.\u0665"
+      }
+     }
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "window closes: a minimum in full-width digits",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": "\uff11\uff10"
+      }
+     }
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "window closes: a minimum in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": "\ud835\udfd3"
+      }
+     }
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "window closes: a minimum in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": "1\u0665"
+      }
+     }
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "window closes: a minimum in digits from two scripts",
+   "request": {
+    "fn": "pacing.prereg.windowClosesAt",
+    "registration": {
+     "credentialSubject": {
+      "challengeWindow": {
+       "opensAt": "2026-01-01T00:00:00Z",
+       "minSeconds": "+\uff11_\u0665"
+      }
+     }
+    }
+   },
+   "error": ""
+  },
+  {
    "name": "window closes: a minimum that is null",
    "request": {
     "fn": "pacing.prereg.windowClosesAt",

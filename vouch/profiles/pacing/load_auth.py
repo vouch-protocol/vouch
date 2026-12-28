@@ -30,15 +30,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import timefmt
 from vouch.profiles.pacing._common import (
-    finite_non_negative,
     PacingError,
     base_credential,
     content_digest_of,
     digest_of,
+    finite_non_negative,
     iso,
     mb64,
     now_utc,
     parse_iso,
+    strict_float,
     subject_of,
     verify_credential,
 )
@@ -143,9 +144,9 @@ def load_authorization(
         "type": "VouchLoadAuthorization",
         "weightIdentifier": weight_identifier,
         "envelope": dict(envelope),
-        "decayLambda": float(decay_lambda),
+        "decayLambda": strict_float(decay_lambda),
         "anchoredAt": iso(anchor),
-        "initialStanding": float(initial_standing),
+        "initialStanding": strict_float(initial_standing),
     }
     if conditions:
         record["conditions"] = {str(k): str(v) for k, v in conditions.items()}

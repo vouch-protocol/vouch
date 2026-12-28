@@ -30,6 +30,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from vouch.profiles.pacing._common import (
     PacingError,
     base_credential,
+    strict_int,
     subject_of,
     verify_credential,
 )
@@ -272,11 +273,11 @@ def step_credential(
         "inputs": list(inputs),
         "humanDistanceWitness": witness,
         "maxHumanDistance": None if maximum == UNBOUNDED else int(maximum),
-        "declaredBound": int(bound),
+        "declaredBound": strict_int(bound),
         "finiteInputCount": len(finite),
     }
     if class_bounds:
-        subject["classBounds"] = {str(k): int(v) for k, v in class_bounds.items()}
+        subject["classBounds"] = {str(k): strict_int(v) for k, v in class_bounds.items()}
     if policy_reference:
         subject["policyReference"] = policy_reference
     return base_credential(signer, STEP_TYPE, subject)
@@ -305,10 +306,10 @@ def check_step(
     if not isinstance(inputs, list) or not inputs:
         return [REASON_UNKNOWN_ARTIFACT]
 
-    effective_bound = int(bound if bound is not None else subject.get("declaredBound", 0))
+    effective_bound = strict_int(bound if bound is not None else subject.get("declaredBound", 0))
     declared_witness = subject.get("humanDistanceWitness") or {}
     effective_class_bounds = class_bounds or {
-        str(k): int(v) for k, v in (subject.get("classBounds") or {}).items()
+        str(k): strict_int(v) for k, v in (subject.get("classBounds") or {}).items()
     }
 
     for artifact in inputs:

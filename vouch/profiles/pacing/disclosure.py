@@ -56,6 +56,8 @@ from vouch.profiles.pacing._common import (
     constant_time_eq,
     content_digest_of,
     mb64,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
     verify_credential,
@@ -135,13 +137,13 @@ def open_round(
         "convenor": signer.get_did(),
         "participants": sorted(participants),
         "schema": dict(schema),
-        "closingIndex": int(closing_index),
-        "revealIndex": int(reveal_index),
+        "closingIndex": strict_int(closing_index),
+        "revealIndex": strict_int(reveal_index),
         "predicate": predicate,
         "mode": mode,
     }
     if reference_value is not None:
-        subject["referenceValue"] = float(reference_value)
+        subject["referenceValue"] = strict_float(reference_value)
     return base_credential(signer, DESCRIPTOR_TYPE, subject)
 
 
@@ -170,7 +172,7 @@ def commitment_payload(
         "round": round_id,
         "participant": participant,
         "descriptor": descriptor,
-        "value": float(value),
+        "value": strict_float(value),
     }
 
 
@@ -205,7 +207,7 @@ def commit_measurement(
         "commitment": blinded_commitment(payload, blinding, new=True),
     }
     if log_index is not None:
-        body["logIndex"] = int(log_index)
+        body["logIndex"] = strict_int(log_index)
     return base_credential(signer, COMMITMENT_TYPE, body)
 
 
@@ -224,17 +226,17 @@ def reveal_measurement(
         "round": subject_descriptor.get("id"),
         "descriptor": descriptor_digest(descriptor),
         "participant": signer.get_did(),
-        "value": float(value),
+        "value": strict_float(value),
         "blinding": mb64(bytes(blinding)),
     }
     if log_index is not None:
-        body["logIndex"] = int(log_index)
+        body["logIndex"] = strict_int(log_index)
     return base_credential(signer, REVEAL_TYPE, body)
 
 
 def is_closed(descriptor: Dict[str, Any], log_size: int) -> bool:
     """True once the log has passed the descriptor's closing index."""
-    return int(log_size) > int(subject_of(descriptor).get("closingIndex", 0))
+    return strict_int(log_size) > strict_int(subject_of(descriptor).get("closingIndex", 0))
 
 
 @dataclass
@@ -463,7 +465,7 @@ def collect_round(
         if not constant_time_eq(recomputed, str(expected)):
             state.reasons.append(REASON_REVEAL_MISMATCH)
             continue
-        state.revealed[participant] = float(value)
+        state.revealed[participant] = strict_float(value)
 
     # A shared commitment value belongs to the participant that opened it. Every
     # other holder copied it, and a copy is no commitment at all.
@@ -511,7 +513,7 @@ def closure_record(
         {
             "id": state.round_id,
             "descriptor": descriptor_digest(descriptor),
-            "logSize": int(log_size),
+            "logSize": strict_int(log_size),
             "committed": sorted(state.committed),
             "nonCommitters": state.non_committers,
             "unrevealed": state.unrevealed,
@@ -567,9 +569,9 @@ def evaluate_predicate(
     if predicate == PREDICATE_THRESHOLD:
         if threshold is None:
             raise PacingError("threshold-crossing requires a threshold")
-        line = _place(float(threshold))
+        line = _place(strict_float(threshold))
         crossed = sorted(name for name, value in values.items() if _place(value) >= line)
-        return {"predicate": predicate, "result": crossed, "threshold": float(threshold)}
+        return {"predicate": predicate, "result": crossed, "threshold": strict_float(threshold)}
     if predicate == PREDICATE_EQUALITY:
         distinct = set(_place(value) for value in values.values())
         return {"predicate": predicate, "result": len(distinct) == 1}
@@ -594,4 +596,4 @@ def absolute_from_ordinal(descriptor: Dict[str, Any], difference: float) -> floa
     reference = subject_of(descriptor).get("referenceValue")
     if reference is None:
         raise PacingError("descriptor carries no reference value")
-    return float(reference) + float(difference)
+    return strict_float(reference) + strict_float(difference)

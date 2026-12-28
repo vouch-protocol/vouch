@@ -30,12 +30,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import timefmt
 from vouch.profiles.pacing._common import (
-    finite_non_negative,
     PacingError,
     base_credential,
     content_digest_of,
+    finite_non_negative,
     iso,
     parse_iso,
+    strict_float,
+    strict_int,
     subject_of,
     verify_credential,
 )
@@ -98,13 +100,13 @@ def pace_epoch(
     effective = timefmt.resolve_now(effective_from, "effective_from")
     record: Dict[str, Any] = {
         "type": "VouchPaceEpoch",
-        "epoch": int(epoch),
-        "paceLambda": float(pace_lambda),
+        "epoch": strict_int(epoch),
+        "paceLambda": strict_float(pace_lambda),
         "effectiveFrom": iso(effective),
         "scope": list(scope or []),
     }
     if class_overrides:
-        record["classOverrides"] = {str(k): float(v) for k, v in class_overrides.items()}
+        record["classOverrides"] = {str(k): strict_float(v) for k, v in class_overrides.items()}
     if statement:
         record["statement"] = statement
     return record
@@ -128,7 +130,7 @@ def endorse_epoch(holder_signer: Any, record: Dict[str, Any]) -> Dict[str, Any]:
         {
             "id": epoch_digest(record),
             "holder": holder_signer.get_did(),
-            "epoch": int(record.get("epoch", -1)),
+            "epoch": strict_int(record.get("epoch", -1)),
         },
     )
 
@@ -358,9 +360,9 @@ def effective_lambda(
     if record is None:
         if default_lambda is None and stale_lambda is None:
             raise PacingError("no pace epoch in force and no default or stale rate given")
-        base = float(default_lambda) if default_lambda is not None else 0.0
+        base = strict_float(default_lambda) if default_lambda is not None else 0.0
         if stale_lambda is not None:
-            base = max(base, float(stale_lambda))
+            base = max(base, strict_float(stale_lambda))
     else:
         value = record.get("paceLambda", default_lambda)
         overrides = record.get("classOverrides") or {}
@@ -407,8 +409,8 @@ def effective_standing(
     if elapsed < 0:
         return 0.0
     if elapsed == 0:
-        return float(initial_standing)
-    return float(initial_standing) * math.exp(-float(pace_lambda) * elapsed)
+        return strict_float(initial_standing)
+    return strict_float(initial_standing) * math.exp(-strict_float(pace_lambda) * elapsed)
 
 
 def permitted_classes(standing: float, thresholds: Optional[Dict[str, float]] = None) -> List[str]:
