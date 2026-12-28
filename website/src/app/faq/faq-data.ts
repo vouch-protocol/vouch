@@ -1106,7 +1106,7 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 
 Every record is an ordinary signed credential, so it checks like any other.
 
-The pace records, load permission, the device census and sealed amounts are in every language from the next release.`,
+The pace records, load permission and the device census are in every language from the next release.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {

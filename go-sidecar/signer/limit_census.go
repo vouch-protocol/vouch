@@ -2,9 +2,9 @@ package signer
 
 import "slices"
 
-// The operator's device census and sealed amounts (new in the next release),
-// as vouch.profiles.pacing.census and _pedersen do them in Python. The rules,
-// and every reason, are the Rust core's.
+// The operator's device census (new in the next release), as
+// vouch.profiles.pacing.census does it in Python. The rules, and every
+// reason, are the Rust core's.
 
 // Census is an operator's enrolled devices for one period.
 type Census struct {
@@ -122,44 +122,4 @@ func CensusDeviceDIDs(enrollments []map[string]any) ([]string, error) {
 	var dids []string
 	err := pacingAsk("census.censusDeviceDids", map[string]any{"enrollments": listOf(enrollments)}, "deviceDids", &dids)
 	return dids, err
-}
-
-// MagnitudeCommitment is a sealed amount (a Pedersen commitment) and the secret
-// that opens it.
-type MagnitudeCommitment struct {
-	Commitment string `json:"commitment"`
-	Blinding   string `json:"blinding"`
-}
-
-// CommitMagnitude seals magnitude units, below 2^53. With an empty blinding a
-// fresh one is drawn. Keep the blinding secret: it opens the commitment.
-func CommitMagnitude(magnitude uint64, blinding string) (MagnitudeCommitment, error) {
-	request := map[string]any{"fn": "pacing.commit.commit", "magnitude": magnitude}
-	optional(request, "blinding", blinding)
-	var sealed MagnitudeCommitment
-	err := limitsCall(request, &sealed)
-	return sealed, err
-}
-
-// AggregateCommitments is one commitment to the sum of the sealed amounts.
-func AggregateCommitments(commitments []string) (string, error) {
-	return pacingText("commit.aggregate", map[string]any{"commitments": listOf(commitments)}, "commitment")
-}
-
-// AggregateBlindings is the blinding that opens AggregateCommitments of the
-// same records.
-func AggregateBlindings(blindings []string) (string, error) {
-	return pacingText("commit.aggregateBlindings", map[string]any{"blindings": listOf(blindings)}, "blinding")
-}
-
-// VerifyOpening says whether magnitude and blinding open commitment.
-// recordCount is how many records were added up to make it, 1 for a single
-// record.
-func VerifyOpening(commitment string, magnitude uint64, blinding string, recordCount uint64) (bool, error) {
-	var valid bool
-	err := pacingAsk("commit.verifyOpening", map[string]any{
-		"commitment": commitment, "magnitude": magnitude, "blinding": blinding,
-		"recordCount": recordCount,
-	}, "valid", &valid)
-	return valid, err
 }

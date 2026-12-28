@@ -1,12 +1,12 @@
 /**
  * Graduated pace control and weight-bound load authorization (new in the next
- * release), as `vouch.profiles.pacing.pace`, `load_auth`, `census` and
- * `_pedersen` do them in Python.
+ * release), as `vouch.profiles.pacing.pace`, `load_auth` and `census` do them
+ * in Python.
  * The rules, and every reason, are the Rust core's. Records are JSON objects.
  * An error is a refusal.
  */
 
-import { b64, ruleCallText, toJsonText } from '../core';
+import { b64 } from '../core';
 import type { Signer } from '../signer';
 import { BudgetPublicKey, publicKeyMember } from './budgets';
 import { LimitStore, limitStoreOrDefault, limitsCall, protocolNow, runLimit } from './store';
@@ -819,90 +819,4 @@ export function chainCensus(
  */
 export function censusDeviceDids(enrollments: readonly Json[]): string[] {
   return ask('census.censusDeviceDids', { enrollments }, 'deviceDids');
-}
-
-// Sealed amounts.
-
-/**
- * A rule that takes a sealed number, written digit for digit so a `bigint`
- * total past 2^53 stays exact. A `number` that is not a safe integer may
- * already be rounded, so it is refused.
- */
-function sealedCall<T = MagnitudeCommitment>(request: Json, magnitude: number | bigint): T {
-  if (typeof magnitude !== 'bigint' && !Number.isSafeInteger(magnitude)) {
-    throw new RangeError('magnitude must be a whole number, given as a bigint above 2^53');
-  }
-  return ruleCallText<T>('limitsRules', `{"magnitude":${magnitude.toString()},${toJsonText(request).slice(1)}`);
-}
-
-/** A sealed amount (a Pedersen commitment) and the secret that opens it. */
-export interface MagnitudeCommitment {
-  commitment: string;
-  blinding: string;
-}
-
-/**
- * Seal a number of units, below 2^53. With no `blinding`, a fresh one is
- * drawn. Keep the blinding secret: it opens the commitment.
- *
- * @example
- * ```ts
- * import { commitMagnitude, verifyOpening } from '@vouch-protocol-official/sdk';
- *
- * const { commitment, blinding } = commitMagnitude(1000);
- * console.log(verifyOpening(commitment, 1000, blinding)); // true
- * ```
- */
-export function commitMagnitude(magnitude: number | bigint, blinding?: string): MagnitudeCommitment {
-  return sealedCall({ fn: 'pacing.commit.commit', blinding }, magnitude);
-}
-
-/**
- * One commitment to the sum of the sealed amounts.
- *
- * @example
- * ```ts
- * import { aggregateCommitments, commitMagnitude } from '@vouch-protocol-official/sdk';
- *
- * console.log(aggregateCommitments([commitMagnitude(1).commitment, commitMagnitude(2).commitment]));
- * ```
- */
-export function aggregateCommitments(commitments: readonly string[]): string {
-  return ask('commit.aggregate', { commitments }, 'commitment');
-}
-
-/**
- * The blinding that opens `aggregateCommitments` of the same records.
- *
- * @example
- * ```ts
- * import { aggregateBlindings, commitMagnitude } from '@vouch-protocol-official/sdk';
- *
- * console.log(aggregateBlindings([commitMagnitude(1).blinding, commitMagnitude(2).blinding]));
- * ```
- */
-export function aggregateBlindings(blindings: readonly string[]): string {
-  return ask('commit.aggregateBlindings', { blindings }, 'blinding');
-}
-
-/**
- * Whether `magnitude` and `blinding` open `commitment`. `recordCount` is how
- * many records were added up to make it, 1 for a single record.
- *
- * @example
- * ```ts
- * import { commitMagnitude, verifyOpening } from '@vouch-protocol-official/sdk';
- *
- * const sealed = commitMagnitude(5);
- * console.log(verifyOpening(sealed.commitment, 6, sealed.blinding)); // false
- * ```
- */
-export function verifyOpening(
-  commitment: string,
-  magnitude: number | bigint,
-  blinding: string,
-  recordCount = 1
-): boolean {
-  const request = { fn: 'pacing.commit.verifyOpening', commitment, blinding, recordCount };
-  return sealedCall<{ valid: unknown }>(request, magnitude).valid === true;
 }

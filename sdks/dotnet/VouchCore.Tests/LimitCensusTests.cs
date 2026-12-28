@@ -66,27 +66,4 @@ public class LimitCensusTests
         Assert.Empty(next.Reasons);
         Assert.Equal(0, next.Census!.Cardinality);
     }
-
-    [Fact]
-    public void SealedAmountsMatchTheSharedCases()
-    {
-        JsonElement commit = Vector("commit");
-        foreach (JsonElement one in commit.GetProperty("commit").EnumerateArray())
-        {
-            MagnitudeCommitment made = Pacing.CommitMagnitude(one.GetProperty("magnitude").GetInt64(), one.GetProperty("blinding").GetString());
-            Assert.Equal(one.GetProperty("commitment").GetString(), made.Commitment);
-            Assert.Equal(one.GetProperty("blinding").GetString(), made.Blinding);
-        }
-        foreach (JsonElement one in commit.GetProperty("refused").EnumerateArray())
-            Assert.ThrowsAny<System.Exception>(() => Pacing.CommitMagnitude(one.GetProperty("magnitude").GetInt64(), one.GetProperty("blinding").GetString()));
-        JsonElement sum = commit.GetProperty("aggregate");
-        Assert.Equal(sum.GetProperty("commitment").GetString(), Pacing.AggregateCommitments(Texts(sum.GetProperty("commitments"))));
-        Assert.Equal(sum.GetProperty("blinding").GetString(), Pacing.AggregateBlindings(Texts(sum.GetProperty("blindings"))));
-        foreach (JsonElement one in commit.GetProperty("openings").EnumerateArray())
-            Assert.Equal(one.GetProperty("valid").GetBoolean(), Pacing.VerifyOpening(one.GetProperty("commitment").GetString()!,
-                one.GetProperty("magnitude").GetInt64(), one.GetProperty("blinding").GetString()!, one.GetProperty("recordCount").GetInt64()));
-        MagnitudeCommitment fresh = Pacing.CommitMagnitude(7);
-        Assert.True(Pacing.VerifyOpening(fresh.Commitment, 7, fresh.Blinding));
-        Assert.False(Pacing.VerifyOpening(fresh.Commitment, 8, fresh.Blinding));
-    }
 }

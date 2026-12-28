@@ -5,7 +5,7 @@
 // weights may be loaded, and how far. PaceKeeper keeps the pace in force in a
 // LimitStore, so an older or slower pace never comes back after a restart.
 //
-// The operator's device census and sealed amounts are here too.
+// The operator's device census is here too.
 //
 // Records are JSON text. The names are those of the Python SDK. A thrown
 // VouchError is a refusal.
@@ -507,58 +507,6 @@ inline std::vector<std::string> census_device_dids(const std::vector<std::string
   Json request = object();
   request.set("enrollments", list_of(enrollments_json));
   return limits_detail::strings_of(ask("census.censusDeviceDids", std::move(request), "deviceDids"));
-}
-
-// -- sealed amounts ------------------------------------------------------------------
-
-// A sealed amount (a Pedersen commitment) and the secret that opens it.
-struct MagnitudeCommitment {
-  std::string commitment;
-  std::string blinding;
-};
-
-// Seals `magnitude` units, below 2^53. With no blinding a fresh one is drawn.
-// Keep the blinding secret: it opens the commitment.
-inline MagnitudeCommitment commit_magnitude(uint64_t magnitude, const std::string& blinding = "") {
-  using namespace pacing_detail;
-  Json request = object();
-  request.set("magnitude", Json::integer(static_cast<int64_t>(
-                               std::min<uint64_t>(magnitude, std::numeric_limits<int64_t>::max()))));
-  if (!blinding.empty()) request.set("blinding", limits_detail::text(blinding));
-  const Json answer = limits_detail::rule("pacing.commit.commit", std::move(request));
-  return {limits_detail::member_text(answer, "commitment"), limits_detail::member_text(answer, "blinding")};
-}
-
-// One commitment to the sum of the sealed amounts.
-inline std::string aggregate_commitments(const std::vector<std::string>& commitments) {
-  using namespace pacing_detail;
-  Json request = object();
-  request.set("commitments", limits_detail::strings(commitments));
-  return text_of(ask("commit.aggregate", std::move(request), "commitment"));
-}
-
-// The blinding that opens aggregate_commitments of the same records.
-inline std::string aggregate_blindings(const std::vector<std::string>& blindings) {
-  using namespace pacing_detail;
-  Json request = object();
-  request.set("blindings", limits_detail::strings(blindings));
-  return text_of(ask("commit.aggregateBlindings", std::move(request), "blinding"));
-}
-
-// Whether `magnitude` and `blinding` open `commitment`. `record_count` is how
-// many records were added up to make it, 1 for a single record.
-inline bool verify_opening(const std::string& commitment, uint64_t magnitude, const std::string& blinding,
-                           uint64_t record_count = 1) {
-  using namespace pacing_detail;
-  // A number this large opens nothing a record can seal.
-  constexpr uint64_t kWidest = std::numeric_limits<int64_t>::max();
-  if (magnitude > kWidest || record_count > kWidest) return false;
-  Json request = object();
-  request.set("commitment", limits_detail::text(commitment));
-  request.set("magnitude", Json::integer(static_cast<int64_t>(magnitude)));
-  request.set("blinding", limits_detail::text(blinding));
-  request.set("recordCount", Json::integer(static_cast<int64_t>(record_count)));
-  return yes_of(ask("commit.verifyOpening", std::move(request), "valid"));
 }
 
 }  // namespace pacing

@@ -916,30 +916,6 @@ static void the_shared_census_vectors_hold() {
   CHECK(next.census.has_value() && next.census->cardinality == 0);
 }
 
-static void the_shared_commitment_vectors_hold() {
-  const Json file = vector_of("pacing/vector.json");
-  const Json& vector = file.at("commit");
-  for (const Json& one : vector.at("commit").as_list()) {
-    const auto made = vouch::pacing::commit_magnitude(uint_of(one.at("magnitude")), one.at("blinding").as_text());
-    CHECK(made.commitment == one.at("commitment").as_text());
-    CHECK(made.blinding == one.at("blinding").as_text());
-  }
-  for (const Json& one : vector.at("refused").as_list()) {
-    CHECK_THROWS(vouch::pacing::commit_magnitude(uint_of(one.at("magnitude")), one.at("blinding").as_text()));
-  }
-  const Json& sum = vector.at("aggregate");
-  CHECK(vouch::pacing::aggregate_commitments(texts_of(sum.at("commitments"))) == sum.at("commitment").as_text());
-  CHECK(vouch::pacing::aggregate_blindings(texts_of(sum.at("blindings"))) == sum.at("blinding").as_text());
-  for (const Json& one : vector.at("openings").as_list()) {
-    CHECK(vouch::pacing::verify_opening(one.at("commitment").as_text(), uint_of(one.at("magnitude")),
-                                        one.at("blinding").as_text(), uint_of(one.at("recordCount"))) ==
-          one.at("valid").as_boolean());
-  }
-  const auto fresh = vouch::pacing::commit_magnitude(7);
-  CHECK(vouch::pacing::verify_opening(fresh.commitment, 7, fresh.blinding));
-  CHECK(!vouch::pacing::verify_opening(fresh.commitment, 8, fresh.blinding));
-}
-
 int main(int, char** argv) {
   std::error_code problem;
   const fs::path here = fs::canonical(argv[0], problem).parent_path();
@@ -965,7 +941,6 @@ int main(int, char** argv) {
       {"a_stricter_pace_stays_after_a_restart", a_stricter_pace_stays_after_a_restart},
       {"the_pacing_sums_come_from_the_core", the_pacing_sums_come_from_the_core},
       {"the_shared_census_vectors_hold", the_shared_census_vectors_hold},
-      {"the_shared_commitment_vectors_hold", the_shared_commitment_vectors_hold},
       {"the_shared_reputation_vectors_hold", the_shared_reputation_vectors_hold},
       {"a_score_and_a_ledger_work", a_score_and_a_ledger_work},
       {"the_task_cases_of_the_shared_vector_hold", the_task_cases_of_the_shared_vector_hold},
