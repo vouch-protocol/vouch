@@ -2320,7 +2320,7 @@
             },
             {
               "signature": "public TimeSpan ApprovalTimeout",
-              "summary": "How long to wait for a person (zero means 60 seconds)."
+              "summary": "How long to wait for a person (zero means 60 seconds; at most 300 seconds, how long the robot's signed call holds)."
             },
             {
               "signature": "public Func<JsonNode?>? Stops",
@@ -7309,7 +7309,7 @@
         {
           "name": "RobotTools",
           "kind": "class",
-          "summary": "The guard for a robot's tools (Gemini Robotics-ER 2 function calls).\n\n<p>Gemini Robotics-ER 2 plans a task and asks for robot tools with function calls. RobotTools sits between that call and the hardware. It checks each call in the Vouch Protocol core (no emergency stop, a fresh heartbeat, a grant that covers the tool and still holds, the point inside the signed work area, force and speed inside the signed limits, the call rate, a person's signed approval when the tool needs one) and runs the tool only when every check passes. A refused call never reaches the hardware: the model gets the refusal in plain words, so it can plan another step. Every decision goes into a hash-chained audit trail.\n\n<p>Vouch Protocol is the permission and record layer. It is not collision avoidance and not a safety-rated controller: keep the robot's own emergency stop, limits and safety controller in place.\n\n<p>The guard holds a copy of the robot's seed. `#close()` wipes it.",
+          "summary": "The guard for a robot's tools (Gemini Robotics-ER 2 function calls).\n\n<p>Gemini Robotics-ER 2 plans a task and asks for robot tools with function calls. RobotTools sits between that call and the hardware. It checks each call in the Vouch Protocol core (no emergency stop, a fresh heartbeat, a grant that covers the tool and still holds, the point inside the signed work area, force and speed inside the signed limits, the call rate, a person's signed approval when the tool needs one) and runs the tool only when every check passes. A refused call never reaches the hardware: the model gets the refusal in plain words, so it can plan another step. Every decision goes into a hash-chained audit trail.\n\n<p>Vouch Protocol is the permission and record layer. It is not collision avoidance and not a safety-rated controller: keep the robot's own emergency stop, limits and safety controller in place.\n\n<p>The guard holds a copy of the robot's seed. `#close()` wipes it. A call that signs takes a second copy for that call only and wipes it after.",
           "members": [
             {
               "signature": "public RobotTools(List<RobotTool> tools, String robotDid, byte[] robotSeed, Map<String, ?> grant, Map<String, ?> trust, RobotToolsOptions options)",
@@ -7430,7 +7430,7 @@
             },
             {
               "signature": "public RobotToolsOptions approvalTimeout(Duration value)",
-              "summary": "How long to wait for a person. Left out, 60 seconds."
+              "summary": "How long to wait for a person. Left out, 60 seconds. At most 300 seconds: how long the robot's signed call holds."
             },
             {
               "signature": "public RobotToolsOptions stops(Callable<?> value)",
@@ -11805,7 +11805,7 @@
             },
             {
               "signature": "public var approvalTimeout: TimeInterval?",
-              "summary": "How long to wait for a person, in seconds (60 when not given)."
+              "summary": "How long to wait for a person, in seconds (60 when not given, at most 300: how long the robot's signed call holds)."
             },
             {
               "signature": "public var stops: (() throws -> String)?",
