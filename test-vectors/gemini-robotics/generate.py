@@ -498,7 +498,7 @@ CASES: List[Dict[str, Any]] = [
     },
     {
         "name": "a resolver speed past the limit is refused",
-        "resolve": {"point": [0.4, 0.5, 0.1], "speed_mps": 0.9},
+        "resolve": {"point": [0.4, 0.5, 0.1], "speedMps": 0.9},
         "steps": [step("pick_at", PICK)],
     },
     {
@@ -629,7 +629,7 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         resolved = {"point": [float("nan"), 0.5, 0.5]} if said == "nan" else said
         options["resolve"] = lambda tool, args: copy.deepcopy(resolved)
     if "repeatWindow" in case:
-        options["repeat_window"] = case["repeatWindow"]
+        options["repeat_window_seconds"] = case["repeatWindow"]
     rt = guard_robot_tools(
         tools,
         robot=parties["robot"].signer,
@@ -639,7 +639,7 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         near_humans=lambda: near,
         approve=approve,
         approvers={person.did: person.public_jwk},
-        approval_timeout=10,
+        approval_timeout_seconds=10,
         **options,
     )
     out = []

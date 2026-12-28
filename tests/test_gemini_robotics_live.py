@@ -33,7 +33,6 @@ from vouch.profiles.robotics import (
 from vouch.profiles.robotics.blackbox import build_killswitch_credential
 from vouch.status.list import StatusList
 
-logging.getLogger("vouch").setLevel(logging.ERROR)
 
 AREA = {"type": "box", "minM": [0.0, 0.0, 0.0], "maxM": [1.0, 1.0, 1.0]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
@@ -152,7 +151,7 @@ def refused_for(rt, code):
 
 def test_an_approval_names_the_call_its_grant_and_a_short_life(world):
     hw, seen = Hardware(), []
-    rt = guard(world, hw, approve=approve_as(world["person"], seen), approval_timeout=30)
+    rt = guard(world, hw, approve=approve_as(world["person"], seen), approval_timeout_seconds=30)
     assert rt.call("grip", {"force_n": 10}, call_id="c-1") == {"output": "gripped"}
     assert rt.call("grip", {"force_n": 10}, call_id="c-1") == {"output": "gripped"}
     first, second = seen
@@ -214,7 +213,7 @@ def _waiting_grip(world, hw, rt_options=None):
         answer_now.wait(5)
         return approve_as(world["person"])(request)
 
-    rt = guard(world, hw, approve=approve, approval_timeout=10, **(rt_options or {}))
+    rt = guard(world, hw, approve=approve, approval_timeout_seconds=10, **(rt_options or {}))
     out = {}
 
     def run():
@@ -300,7 +299,7 @@ def test_calls_in_one_message_stop_once_new_speech_comes(world):
 
 def test_the_same_call_sent_again_does_not_move_twice(world):
     hw = Hardware()
-    rt = guard(world, hw, repeat_window=30)
+    rt = guard(world, hw, repeat_window_seconds=30)
     assert rt.call("move_arm", MOVE, call_id="a") == {"output": "moved to 0.2"}
     assert rt.call("move_arm", dict(MOVE), call_id="b") == {"output": "moved to 0.2"}
     assert hw.calls == [("move_arm", 0.2, 0.3, 0.1)]
@@ -310,7 +309,7 @@ def test_the_same_call_sent_again_does_not_move_twice(world):
 def test_a_call_sent_again_while_the_first_still_runs_waits_for_it(world):
     hw = Hardware()
     hw.hold = threading.Event()
-    rt = guard(world, hw, repeat_window=30)
+    rt = guard(world, hw, repeat_window_seconds=30)
     out = {}
     first = threading.Thread(target=lambda: out.setdefault("a", rt.call("move_arm", MOVE)))
     first.start()
@@ -327,7 +326,7 @@ def test_a_call_sent_again_while_the_first_still_runs_waits_for_it(world):
 
 def test_a_different_call_in_between_means_the_move_runs_again(world):
     hw = Hardware()
-    rt = guard(world, hw, repeat_window=30)
+    rt = guard(world, hw, repeat_window_seconds=30)
     other = {**MOVE, "x": 0.6}
     for args in (MOVE, other, MOVE):
         assert "output" in rt.call("move_arm", args)
@@ -342,7 +341,7 @@ def test_without_a_repeat_window_or_after_it_a_call_runs_again(world):
     assert len(hw.calls) == 2
     now = [datetime.now(timezone.utc)]
     hw2 = Hardware()
-    rt2 = guard(world, hw2, repeat_window=5, clock=lambda: now[0])
+    rt2 = guard(world, hw2, repeat_window_seconds=5, clock=lambda: now[0])
     rt2.call("move_arm", MOVE)
     now[0] += timedelta(seconds=6)
     rt2.call("move_arm", MOVE)
@@ -351,7 +350,7 @@ def test_without_a_repeat_window_or_after_it_a_call_runs_again(world):
 
 def test_a_call_that_failed_is_tried_again_and_not_called_done(world):
     hw = Hardware()
-    rt = guard(world, hw, repeat_window=30)
+    rt = guard(world, hw, repeat_window_seconds=30)
     tries = []
 
     def flaky(**kwargs):
@@ -371,7 +370,7 @@ def test_already_done_does_not_skip_an_emergency_stop(world):
     rt = guard(
         world,
         hw,
-        repeat_window=30,
+        repeat_window_seconds=30,
         stops=lambda: stops,
         stop_authorities=world["trust"],
     )
@@ -407,8 +406,8 @@ def test_image_points_with_no_resolver_are_refused(world):
         {"point": [0.5, 0.5]},
         {"point": ["0.5", 0.5, 0.5]},
         {"point": [True, 0.5, 0.5]},
-        {"point": [0.5, 0.5, 0.5], "force_n": float("nan")},
-        {"point": [0.5, 0.5, 0.5], "speed_mps": "fast"},
+        {"point": [0.5, 0.5, 0.5], "forceN": float("nan")},
+        {"point": [0.5, 0.5, 0.5], "speedMps": "fast"},
         {},
         None,
         [0.5, 0.5, 0.5],
@@ -443,7 +442,7 @@ def test_the_place_is_checked_and_never_the_pixels(world):
     fast = guard(
         world,
         Hardware(),
-        resolve=lambda tool, args: {"point": [0.4, 0.5, 0.1], "speed_mps": 0.9},
+        resolve=lambda tool, args: {"point": [0.4, 0.5, 0.1], "speedMps": 0.9},
     )
     assert "past the robot's physical limits" in fast.call("pick_at", PICK)["error"]
 
@@ -806,3 +805,182 @@ def test_reading_peer_messages_needs_known_peers(world):
     rt = guard(world, Hardware())
     with pytest.raises(ValueError, match="peers"):
         rt.read_peer_message({})
+
+
+# --- a call that waited is checked again before the robot moves ----------------
+
+
+def test_a_stop_that_comes_while_a_person_decides_refuses_the_call(world):
+    hw, stops = Hardware(), []
+    stop = build_killswitch_credential(
+        world["operator"].signer, target=world["robot"].did, reason="person in cell"
+    )
+
+    def approve(request):
+        stops.append(stop)  # the stop comes in while the person looks
+        return approve_as(world["person"])(request)
+
+    rt = guard(
+        world, hw, approve=approve, stops=lambda: list(stops), stop_authorities=world["trust"]
+    )
+    assert "an emergency stop is in force" in rt.call("grip", {"force_n": 5})["error"]
+    assert hw.calls == []
+    assert refused_for(rt, "stopped")
+
+
+def test_a_grant_revoked_while_a_person_decides_refuses_the_call(world):
+    grant, hw = _revocable(world), Hardware()
+    lists = [_list(world["operator"].signer, False)]
+
+    def approve(request):
+        lists[0] = _list(world["operator"].signer, True)
+        return approve_as(world["person"])(request)
+
+    rt = guard(world, hw, grant=grant, approve=approve, status_lists=lambda url: lists[0])
+    assert "has been revoked" in rt.call("grip", {"force_n": 5})["error"]
+    assert hw.calls == []
+    assert refused_for(rt, "revoked")
+
+
+def test_a_person_who_comes_near_while_waiting_is_counted(world):
+    grant = issue_robot_grant(
+        world["operator"],
+        robot=world["robot"].did,
+        tools=["reach"],
+        area=AREA,
+        limits={**LIMITS, "maxSpeedNearHumansMps": 0.1},
+        valid_seconds=3600,
+    )
+    near = [False]
+
+    @robot_tool(needs_approval=True, force=0)
+    def reach(x: float, y: float, z: float, speed_mps: float) -> str:
+        """Reach to a point."""
+        hw.calls.append(("reach", x))
+        return "reached"
+
+    def approve(request):
+        near[0] = True
+        return approve_as(world["person"])(request)
+
+    hw = Hardware()
+    rt = guard_robot_tools(
+        [reach],
+        robot=world["robot"],
+        grant=grant,
+        trust=world["trust"],
+        approve=approve,
+        approvers=world["approvers"],
+        near_humans=lambda: near[0],
+    )
+    assert "past the robot's physical limits" in rt.call("reach", MOVE)["error"]
+    assert hw.calls == []
+
+
+def test_readings_that_fail_count_against_the_call_and_are_recorded(world):
+    def broken():
+        raise RuntimeError("sensor offline")
+
+    grant = issue_robot_grant(
+        world["operator"],
+        robot=world["robot"].did,
+        tools=TOOLS,
+        area=AREA,
+        limits={**LIMITS, "maxSpeedNearHumansMps": 0.1, "allowedZones": ["cell-1"]},
+        valid_seconds=3600,
+    )
+    hw = Hardware()
+    rt = guard(world, hw, grant=grant, near_humans=broken, zone=lambda: "cell-1")
+    assert "past the robot's physical limits" in rt.call("move_arm", MOVE)["error"]
+    assert refused_for(rt, "over_limits")
+    rt = guard(world, hw, grant=grant, zone=broken)
+    assert "past the robot's physical limits" in rt.call("move_arm", MOVE)["error"]
+    assert refused_for(rt, "over_limits")
+    assert hw.calls == []
+
+
+def test_the_resolver_cannot_change_nested_arguments(world):
+    def resolve(tool, args):
+        args["point"][0] = 999
+        return {"point": [0.4, 0.5, 0.1]}
+
+    hw = Hardware()
+    rt = guard(world, hw, resolve=resolve)
+    assert rt.call("pick_at", {"point": [500, 2000], "label": "red cup"}) == {"output": "picked"}
+    assert hw.calls == [("pick_at", [500, 2000], "red cup")]
+
+
+def test_the_person_sees_the_place_and_cannot_change_the_call(world):
+    hw, seen = Hardware(), []
+
+    @robot_tool(image_points=True, needs_approval=True, force=0, speed=0.1)
+    def place_at(point: list) -> str:
+        """Place the held object at an image point."""
+        hw.calls.append(("place_at", point))
+        return "placed"
+
+    def approve(request):
+        seen.append(request)
+        request.arguments["point"][0] = 1
+        request.world["point"][0] = 0.9
+        return approve_as(world["person"])(request)
+
+    grant = issue_robot_grant(
+        world["operator"],
+        robot=world["robot"].did,
+        tools=["place_at"],
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=3600,
+    )
+    rt = guard_robot_tools(
+        [place_at],
+        robot=world["robot"],
+        grant=grant,
+        trust=world["trust"],
+        approve=approve,
+        approvers=world["approvers"],
+        near_humans=lambda: False,
+        resolve=lambda tool, args: {"point": [0.4, 0.5, 0.1]},
+    )
+    assert rt.call("place_at", {"point": [500, 500]}) == {"output": "placed"}
+    assert hw.calls == [("place_at", [500, 500])]
+    assert last(rt).metadata["world"] == '{"point":[0.4,0.5,0.1]}'
+    assert seen[0].world == {"point": [0.9, 0.5, 0.1]}  # the copy the person got
+
+
+def test_the_same_pixels_at_another_place_run_again(world):
+    hw, places = Hardware(), [[0.4, 0.5, 0.1], [0.6, 0.5, 0.1]]
+    rt = guard(
+        world, hw, repeat_window_seconds=30, resolve=lambda tool, args: {"point": places.pop(0)}
+    )
+    for _ in range(2):
+        assert rt.call("pick_at", {"point": [500, 500], "label": "cup"}) == {"output": "picked"}
+    assert len(hw.calls) == 2
+
+
+def test_a_rate_used_from_many_threads_lets_only_its_limit_through(world):
+    grant = issue_robot_grant(
+        world["operator"],
+        robot=world["robot"].did,
+        tools=TOOLS,
+        area=AREA,
+        limits=LIMITS,
+        rate={"limit": 3, "window": "PT1H"},
+        valid_seconds=3600,
+    )
+    hw = Hardware()
+    rt = guard(world, hw, grant=grant)
+    out = []
+    threads = [
+        threading.Thread(
+            target=lambda i=i: out.append(rt.call("move_arm", {**MOVE, "x": 0.1 + i / 100}))
+        )
+        for i in range(12)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert sum("output" in o for o in out) == 3
+    assert len(hw.calls) == 3

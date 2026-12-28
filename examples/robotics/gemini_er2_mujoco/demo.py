@@ -334,7 +334,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         near_humans=lambda: False,  # nobody stands in the simulated cell
         approve=approve,
         approvers={shift_lead.did: shift_lead.signer.get_public_key_jwk()},
-        approval_timeout=120 if args.ask else 10,
+        approval_timeout_seconds=120 if args.ask else 10,
         trail=trail_path,
     )
 

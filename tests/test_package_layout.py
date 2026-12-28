@@ -164,14 +164,13 @@ def test_only_profiles_and_the_command_line_import_a_profile():
         if _layer(target) != "vouch.profiles" or _layer(module) in ("vouch.profiles", "vouch.cli"):
             continue
         # Servers built for one profile: the media server, and the MCP signer's
-        # profile tools (robotics, reasoning, reputation, attribution). The
-        # Gemini Robotics integration is built for the robotics profile.
-        if module.startswith(
-            (
-                "vouch.servers.media",
-                "vouch.servers.mcp_signer",
-                "vouch.integrations.gemini_robotics",
-            )
+        # profile tools (robotics, reasoning, reputation, attribution).
+        if module.startswith(("vouch.servers.media", "vouch.servers.mcp_signer")):
+            continue
+        # The Gemini Robotics integration guards robot tools, so it is built on
+        # the robotics profile, and on no other.
+        if module == "vouch.integrations.gemini_robotics" and target.startswith(
+            "vouch.profiles.robotics"
         ):
             continue
         if (module, target) in ALLOWED_CORE_IMPORTS:

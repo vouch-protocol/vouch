@@ -14,6 +14,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent.parent / "test-vectors" / "gemini-robotics"
 VECTOR = json.loads((HERE / "vector.json").read_text(encoding="utf-8"))
+RATE = json.loads((HERE.parent / "call-rate" / "vector.json").read_text(encoding="utf-8"))
 
 
 def _generator():
@@ -62,3 +63,19 @@ def test_the_vector_covers_every_refusal_code():
     }
     decisions = {s["expect"]["decision"] for c in VECTOR["cases"] for s in c["steps"]}
     assert decisions == {"allowed", "approved", "refused", "already_done"}
+
+
+@pytest.mark.parametrize("case", RATE["cases"], ids=[c["name"] for c in RATE["cases"]])
+def test_the_core_counts_the_call_rate(case):
+    from vouch import _corecall
+
+    request = {"fn": "rate.take", **case["request"]}
+    assert _corecall.call_secret("limits_rules", request) == case["answer"]
+
+
+@pytest.mark.parametrize("case", RATE["errors"], ids=[c["name"] for c in RATE["errors"]])
+def test_a_rate_request_the_core_cannot_read_is_refused(case):
+    from vouch import _corecall
+
+    with pytest.raises(ValueError):
+        _corecall.call_secret("limits_rules", {"fn": "rate.take", **case["request"]})

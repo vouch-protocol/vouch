@@ -78,6 +78,9 @@ from vouch.integrations.gemini_robotics import (
 
 GOAL_SECONDS = 60.0
 APPROVAL_SECONDS = 120.0
+# The top speed of the base, in m/s. Keep it the same as max_vel_x in the Nav2
+# controller, so the speed the check sees is the speed the base drives at.
+NAV_MAX_SPEED_MPS = 0.5
 
 
 def _wait(future, seconds):
@@ -119,7 +122,7 @@ class Er2Bridge(Node):
     def tools(self):
         """Return the robot's tools, as ER 2 sees them."""
 
-        @robot_tool(force=0, speed=0)
+        @robot_tool(force=0, speed=NAV_MAX_SPEED_MPS)
         def navigate(x: float, y: float, z: float = 0.0) -> str:
             """Drive the base to the point (x, y) on the map, in meters."""
             goal = NavigateToPose.Goal()
@@ -224,7 +227,7 @@ def main():
         where=lambda: bridge.position,
         approve=bridge.approve,
         approvers=config['approvers'],
-        approval_timeout=APPROVAL_SECONDS,
+        approval_timeout_seconds=APPROVAL_SECONDS,
         trail=config.get('trail', 'er2-bridge-audit.jsonl'),
     )
     try:

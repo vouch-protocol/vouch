@@ -48,7 +48,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import * as crypto from 'crypto';
 
 import { AuditTrail } from '../accountability';
-import { core } from '../core';
+import { coreMessage, ruleCall, stripKind } from '../core';
 import { canonicalizeToString } from '../jcs';
 import { EMERGENCY_STOP, verifyKillswitchCredential } from '../robotics/blackbox';
 import { checkPhysicalAction } from '../robotics/capability';
@@ -82,7 +82,7 @@ const INT_TEXT = /^[+-]?\d+$/;
 export type RobotAmount = string | number | string[];
 
 /** How one tool's arguments map to the physical checks. */
-export interface RobotToolSpec {
+export interface RobotTool {
   /** The three arguments that hold the point, in meters. Default: x, y, z when the tool has all three. */
   position?: [string, string, string];
   /** The argument with the force in newtons, a fixed number, or the names of a force vector's parts. Default: `force_n`. */
@@ -121,15 +121,17 @@ export interface FunctionDeclarationLike {
 export interface RobotToolDefinition {
   declaration: FunctionDeclarationLike;
   run: (args: Obj) => unknown | Promise<unknown>;
-  robotTool?: RobotToolSpec;
+  robotTool?: RobotTool;
 }
 
 /**
  * One call waiting for a person's approval. The approver signs an approval for
  * `actionId` and `robotDid`. `actionId` is a digest of the robot, the tool,
- * the arguments, the grant, the call id, a fresh one-time value and
- * `expires`: an approval holds for this one call and no other, and only until
- * `expires`.
+ * the arguments, the place in the room, the grant, the call id, a fresh
+ * one-time value and `expires`: an approval holds for this one call and no
+ * other, and only until `expires`. `world` is the place in meters (and any
+ * force or speed) that the image points were turned into, for a tool that
+ * takes image points; show it to the person.
  */
 export interface RobotApprovalRequest {
   tool: string;
@@ -138,6 +140,7 @@ export interface RobotApprovalRequest {
   robotDid: string;
   callId: string;
   expires: string;
+  world?: Obj;
 }
 
 /** What a resolver returns for a tool whose arguments are image points. */
@@ -310,24 +313,28 @@ function coerce(name: string, kind: string | undefined, value: unknown): unknown
   return plainJson(name, value);
 }
 
-/** Seconds in an ISO-8601 duration, read by the core; undefined when it is not one. */
-function durationSeconds(text: unknown): number | undefined {
-  if (typeof text !== 'string') return undefined;
+/**
+ * Whether one more call may run now under `rate`, counted in the core
+ * (`rate.take`), and the call times to keep. Throws for a rate that cannot be read.
+ */
+function takeRate(rate: unknown, usedMs: number[], atMs: number): [boolean, number[]] {
+  let answer: { allowed?: unknown; usedMs?: unknown };
   try {
-    const answer = JSON.parse(core().attenuationRules(JSON.stringify({ fn: 'parseDurationSeconds', value: text })));
-    return typeof answer?.ok === 'number' ? answer.ok : undefined;
+    answer = ruleCall('limitsRules', { fn: 'rate.take', rate, usedMs, atMs });
+  } catch (e) {
+    throw new Error(`rate must look like {limit: 30, window: "PT1M"}: ${stripKind(coreMessage(e))}`);
+  }
+  return [answer.allowed === true, Array.isArray(answer.usedMs) ? (answer.usedMs as number[]) : []];
+}
+
+/** What a developer's reading function returns, or undefined when there is none or it fails. */
+function ask<T>(read: (() => T) | undefined): T | undefined {
+  if (!read) return undefined;
+  try {
+    return read();
   } catch {
     return undefined;
   }
-}
-
-/** [limit, window seconds] of a signed rate, or an Error. */
-function rateOf(rate: unknown): [number, number] {
-  if (!isObj(rate)) throw new Error('rate must look like {limit: 30, window: "PT1M"}');
-  if (!finite(rate.limit) || rate.limit < 0) throw new Error('rate limit must be a number of calls, zero or more');
-  const seconds = durationSeconds(rate.window);
-  if (seconds === undefined || seconds <= 0) throw new Error('rate window must be a positive duration, such as PT1M');
-  return [rate.limit, seconds];
 }
 
 function isoSeconds(d: Date): string {
@@ -586,6 +593,7 @@ interface Run {
 
 interface Checked {
   args: Obj;
+  signed?: Obj;
   order?: Obj;
   world?: Obj;
 }
@@ -684,7 +692,7 @@ export class RobotTools {
   private generation = 0;
   private readonly cancelled: string[] = [];
   private readonly waiting = new Set<() => void>();
-  private readonly calls: number[] = [];
+  private usedMs: number[] = [];
   private lastRun: Run | undefined;
   private readonly seenPeers = new Map<string, number>();
 
@@ -807,9 +815,11 @@ export class RobotTools {
     try {
       if (!tool) throw new Refused(this.refuse(shown, cid, 'unknown_tool'));
       checked = await this.check(tool, args, cid);
-      const earlier = await this.alreadyDone(tool, checked.args);
+      const [earlier, waited] = await this.alreadyDone(tool, checked);
       if (earlier) return this.repeat(tool, cid, checked, earlier);
-      if (tool.spec.needsApproval) approvers = await this.askApproval(tool, checked.args, cid, generation);
+      if (tool.spec.needsApproval) approvers = await this.askApproval(tool, checked, cid, generation);
+      // Time passed: check again, at this moment, before the robot moves.
+      if (waited || approvers.length) await this.checkStanding(tool, checked, cid);
       const [next, same] = this.gate(tool, cid, checked, generation);
       if (same) return this.repeat(tool, cid, checked, same);
       run = next;
@@ -988,18 +998,30 @@ export class RobotTools {
       throw this.no(tool, cid, 'bad_arguments', e.message);
     }
     const checked: Checked = { args: read };
+    await this.checkStanding(tool, checked, cid);
+    return checked;
+  }
+
+  /**
+   * Checks 1 to 3. They run again right before the robot moves when the call
+   * waited (for a person, or for the same call to finish), so a stop, a
+   * revocation, an ended grant or a person who came near in the meantime
+   * still refuses it.
+   */
+  private async checkStanding(tool: Tool, checked: Checked, cid: string): Promise<void> {
     // 1. No emergency stop for this robot, and its heartbeat is fresh.
     if (await this.stopped()) throw this.no(tool, cid, 'stopped');
     if (this.opts.heartbeat && !(await this.heartbeatLive())) throw this.no(tool, cid, 'stale_heartbeat');
     // 2. The tool is in the signed grant, which holds now and is not revoked.
-    const [code, credential] = await this.checkToolGrant(tool, read, cid);
+    let code: string | undefined;
+    if (checked.signed === undefined) [code, checked.signed] = await this.checkToolGrant(tool, checked.args, cid);
+    else if (!(await this.signedCallHolds(checked.signed))) code = 'grant_not_verified';
     if (code) throw this.no(tool, cid, code);
     const status = await this.checkRevocation();
     if (status) throw this.no(tool, cid, status);
-    if (tool.spec.instruction) checked.order = credential;
+    if (tool.spec.instruction) checked.order = checked.signed;
     // 3. The point and the physical limits, from the signed work area.
     await this.checkArea(tool, checked, cid);
-    return checked;
   }
 
   private readArguments(tool: Tool, args: unknown): Obj {
@@ -1124,14 +1146,20 @@ export class RobotTools {
       const text = e instanceof Error ? e.message : String(e);
       return [text.includes("'action'") ? 'tool_not_granted' : 'grant_not_verified', undefined];
     }
-    const result = await verify(credential, undefined, {
+    const signed = credential as unknown as Obj;
+    return (await this.signedCallHolds(signed)) ? [undefined, signed] : ['grant_not_verified', undefined];
+  }
+
+  /** The signed call verifies in the core, under the grant, at this moment. */
+  private async signedCallHolds(credential: Obj): Promise<boolean> {
+    const result = await verify(credential as unknown as VouchCredential, undefined, {
       trustedRoot: this.opts.trust as never,
       allowDidResolution: false,
       replayStore: false,
       checkStatus: false,
       now: this.now(),
     });
-    return result.isValid === true ? [undefined, credential as unknown as Obj] : ['grant_not_verified', undefined];
+    return result.isValid === true;
   }
 
   private amount(value: RobotAmount | undefined, args: Obj): unknown {
@@ -1158,13 +1186,10 @@ export class RobotTools {
     const point = isObj(world) ? world.point : undefined;
     if (!Array.isArray(point) || point.length !== 3 || !point.every(finite)) throw this.no(tool, cid, 'bad_resolution');
     const out: Obj = { point: [...point] };
-    for (const [from, to] of [
-      ['forceN', 'force_n'],
-      ['speedMps', 'speed_mps'],
-    ] as const) {
-      if (isObj(world) && world[from] !== undefined) {
-        if (!finite(world[from])) throw this.no(tool, cid, 'bad_resolution');
-        out[to] = world[from];
+    for (const key of ['forceN', 'speedMps']) {
+      if (isObj(world) && world[key] !== undefined) {
+        if (!finite(world[key])) throw this.no(tool, cid, 'bad_resolution');
+        out[key] = world[key];
       }
     }
     checked.world = out;
@@ -1181,7 +1206,8 @@ export class RobotTools {
     let world: Obj = {};
     let point: unknown[] | undefined;
     if (tool.spec.imagePoints) {
-      world = await this.resolved(tool, checked, cid);
+      // Resolved once: a check made again after a wait checks the same place.
+      world = checked.world ?? (await this.resolved(tool, checked, cid));
       point = world.point as number[];
     } else if (tool.spec.position) {
       point = tool.spec.position.map((n) => args[n]);
@@ -1197,12 +1223,12 @@ export class RobotTools {
     }
     const scope = subject.physicalScope;
     if (scope === undefined || scope === null) return;
-    const near = this.opts.nearHumans ? this.opts.nearHumans() : undefined;
+    const near = ask(this.opts.nearHumans); // undefined, or a failed read, counts as a person near
     let zone = tool.spec.zone ? args[tool.spec.zone] : undefined;
-    if (zone === undefined && this.opts.zone) zone = this.opts.zone();
+    if (zone === undefined) zone = ask(this.opts.zone); // no zone, when the limits list zones, is refused
     const action: Obj = {
-      forceN: 'force_n' in world ? world.force_n : this.amount(tool.spec.force, args),
-      speedMps: 'speed_mps' in world ? world.speed_mps : this.amount(tool.spec.speed, args),
+      forceN: 'forceN' in world ? world.forceN : this.amount(tool.spec.force, args),
+      speedMps: 'speedMps' in world ? world.speedMps : this.amount(tool.spec.speed, args),
       nearHumans: typeof near === 'boolean' ? near : undefined,
       zone,
       timeHm: hhmm(this.now()),
@@ -1215,21 +1241,16 @@ export class RobotTools {
     }
   }
 
-  private rate(): [number, number] | undefined {
+  private rate(): unknown {
     const intent = ((this.opts.grant.toolGrant as Obj).credentialSubject as Obj | undefined)?.intent;
-    const rate = isObj(intent) ? intent.rate : undefined;
-    if (rate === undefined || rate === null) return undefined;
-    try {
-      return rateOf(rate);
-    } catch {
-      return [0, 1]; // a rate that cannot be read allows nothing
-    }
+    return isObj(intent) ? intent.rate : undefined;
   }
 
   // -- "already done" -----------------------------------------------------------
 
-  private repeatKey(tool: Tool, args: Obj): string {
-    return sha256Jcs({ tool: tool.name, arguments: args });
+  /** The same tool, the same arguments and the same place in the room. */
+  private repeatKey(tool: Tool, checked: Checked): string {
+    return sha256Jcs({ tool: tool.name, arguments: checked.args, ...(checked.world ? { world: checked.world } : {}) });
   }
 
   /** The last call that ran, when it is this same call, still running or done well within the window. */
@@ -1240,11 +1261,13 @@ export class RobotTools {
     return last;
   }
 
-  private async alreadyDone(tool: Tool, args: Obj): Promise<Run | undefined> {
-    const last = this.sameAsLast(this.repeatKey(tool, args));
-    if (!last) return undefined;
+  /** The run to answer from, when this call already ran (or is running), and whether it waited for it. */
+  private async alreadyDone(tool: Tool, checked: Checked): Promise<[Run | undefined, boolean]> {
+    const last = this.sameAsLast(this.repeatKey(tool, checked));
+    if (!last) return [undefined, false];
+    const waited = !last.isDone;
     await last.done;
-    return last.ok ? last : undefined;
+    return [last.ok ? last : undefined, waited];
   }
 
   private async repeat(tool: Tool, cid: string, checked: Checked, earlier: Run): Promise<FunctionResponseBody> {
@@ -1266,16 +1289,21 @@ export class RobotTools {
   /** The last check, made at once with marking the call as running. */
   private gate(tool: Tool, cid: string, checked: Checked, generation: number): [Run, Run | undefined] {
     if (this.replaced(generation, cid)) throw this.no(tool, cid, 'superseded');
-    const key = this.repeatKey(tool, checked.args);
+    const key = this.repeatKey(tool, checked);
     const earlier = this.sameAsLast(key);
     if (earlier) return [earlier, earlier];
     const rate = this.rate();
-    const now = this.seconds();
-    if (rate) {
-      const [limit, window] = rate;
-      while (this.calls.length && now - this.calls[0] >= window) this.calls.shift();
-      if (this.calls.length + 1 > limit) throw this.no(tool, cid, 'rate_limited');
-      this.calls.push(now);
+    if (rate !== undefined && rate !== null) {
+      // Counted in the core, the same in every SDK. A rate that cannot be read allows nothing.
+      let allowed = false;
+      let used = this.usedMs;
+      try {
+        [allowed, used] = takeRate(rate, this.usedMs, Math.floor(this.now().getTime()));
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) throw this.no(tool, cid, 'rate_limited');
+      this.usedMs = used;
     }
     let finish = () => {};
     const done = new Promise<void>((resolve) => {
@@ -1292,28 +1320,31 @@ export class RobotTools {
 
   // -- a person's approval -------------------------------------------------------
 
-  private actionId(tool: string, args: Obj, cid: string, expires: string): string {
-    const body = {
+  private actionId(tool: string, checked: Checked, cid: string, expires: string): string {
+    const body: Obj = {
       robot: this.robotDid,
       tool,
-      argumentsSha256: sha256Jcs(args),
+      argumentsSha256: sha256Jcs(checked.args),
       grantSha256: this.grantDigest,
       callId: cid,
       nonce: crypto.randomBytes(16).toString('hex'),
       expires,
     };
+    if (checked.world) body.worldSha256 = sha256Jcs(checked.world);
     return `urn:vouch:robot-call:${sha256Jcs(body)}`;
   }
 
-  private async askApproval(tool: Tool, args: Obj, cid: string, generation: number): Promise<string[]> {
+  private async askApproval(tool: Tool, checked: Checked, cid: string, generation: number): Promise<string[]> {
     const expires = isoSeconds(new Date(this.now().getTime() + this.timeoutMs));
+    // Copies: what the person is shown cannot change what the robot gets.
     const request: RobotApprovalRequest = {
       tool: tool.name,
-      arguments: { ...args },
-      actionId: this.actionId(tool.name, args, cid, expires),
+      arguments: structuredClone(checked.args),
+      actionId: this.actionId(tool.name, checked, cid, expires),
       robotDid: this.robotDid,
       callId: cid,
       expires,
+      ...(checked.world ? { world: structuredClone(checked.world) } : {}),
     };
     const NONE = Symbol('none');
     let timer: NodeJS.Timeout | undefined;
@@ -1517,7 +1548,7 @@ export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOpt
   if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
     throw new Error('validSeconds must be a positive whole number of seconds');
   }
-  if (opts.rate !== undefined) rateOf(opts.rate);
+  if (opts.rate !== undefined) takeRate(opts.rate, [], 0);
   const intent: Obj = {
     action: names.length > 1 ? names : names[0],
     target: opts.robot,

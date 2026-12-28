@@ -1120,7 +1120,7 @@ export type {
   IssueRobotGrantOptions,
   RobotDecision,
   RobotToolDefinition,
-  RobotToolSpec,
+  RobotTool,
 } from './integrations/gemini-robotics';
 
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.

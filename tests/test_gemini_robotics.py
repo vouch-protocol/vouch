@@ -29,7 +29,6 @@ from vouch.integrations.gemini_robotics import (
 )
 from vouch.profiles.robotics import build_action_approval
 
-logging.getLogger("vouch").setLevel(logging.ERROR)
 
 AREA = {"type": "box", "minM": [0.0, 0.0, 0.0], "maxM": [1.0, 1.0, 1.0]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
@@ -494,7 +493,7 @@ def test_a_person_who_does_not_answer_in_time_is_refused(world):
         gate.wait(5)
         return approve_as(world["person"])(request)
 
-    rt = guard(world, hw, approve=slow, approval_timeout=0.2)
+    rt = guard(world, hw, approve=slow, approval_timeout_seconds=0.2)
     started = time.monotonic()
     assert rt.call("grip", {"force_n": 10})["error"] == robot_refusal_words("grip", "no_approval")
     assert time.monotonic() - started < 3

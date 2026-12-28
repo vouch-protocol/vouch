@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import functools
 import hashlib
 import inspect
@@ -313,7 +314,7 @@ def issue_robot_grant(
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
         raise ValueError("valid_seconds must be a positive whole number of seconds")
     if rate is not None:
-        _rate_of(rate)
+        _take_rate(rate, [], 0)
     signer = resolve_signer(getattr(operator, "signer", operator))
     if signer is None:
         raise ValueError("the operator has no signing key")
@@ -339,19 +340,21 @@ def issue_robot_grant(
     return {"type": ROBOT_GRANT_TYPE, "toolGrant": tool_grant, "areaGrant": area_grant}
 
 
-def _rate_of(rate: Any) -> Tuple[float, int]:
-    """(limit, window seconds) of a signed ``rate``, or ValueError."""
-    from vouch.delegation.attenuation import parse_duration_seconds
+def _take_rate(rate: Any, used_ms: List[int], at_ms: int) -> Tuple[bool, List[int]]:
+    """Whether one more call may run now under ``rate``, counted in the core
+    (``rate.take``), and the call times to keep. ValueError for a rate that
+    cannot be read."""
+    from vouch import _corecall
 
-    if not isinstance(rate, dict):
-        raise ValueError('rate must look like {"limit": 30, "window": "PT1M"}')
-    limit = rate.get("limit")
-    if not _finite(limit) or limit < 0:
-        raise ValueError("rate limit must be a number of calls, zero or more")
-    seconds = parse_duration_seconds(rate.get("window"))
-    if seconds <= 0:
-        raise ValueError("rate window must be a positive duration, such as PT1M")
-    return float(limit), seconds
+    try:
+        answer = _corecall.call_secret(
+            "limits_rules", {"fn": "rate.take", "rate": rate, "usedMs": used_ms, "atMs": at_ms}
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            'rate must look like {"limit": 30, "window": "PT1M"}: ' + _corecall.message(exc)
+        ) from None
+    return answer.get("allowed") is True, list(answer.get("usedMs") or [])
 
 
 def _uuid4() -> str:
@@ -399,9 +402,11 @@ class RobotApprovalRequest:
     The approver signs a physical-action approval for ``action_id`` and
     ``robot_did`` (``vouch.profiles.robotics.build_action_approval``) and the
     ``approve`` function returns it. ``action_id`` is a digest of the robot,
-    the tool, the arguments, the grant, the call id, a fresh one-time value
-    and ``expires``: an approval holds for this one call and no other, and
-    only until ``expires``.
+    the tool, the arguments, the place in the room, the grant, the call id, a
+    fresh one-time value and ``expires``: an approval holds for this one call
+    and no other, and only until ``expires``. ``world`` is the place in meters
+    (and any force or speed) that the image points were turned into, for a
+    tool that takes image points; show it to the person.
     """
 
     tool: str
@@ -410,6 +415,7 @@ class RobotApprovalRequest:
     robot_did: str
     call_id: str = ""
     expires: str = ""
+    world: Optional[Dict[str, Any]] = None
 
 
 def _refusal(tool: str, why: str) -> str:
@@ -711,8 +717,20 @@ class _Checked:
     """What the checks found for a call that may run."""
 
     args: Dict[str, Any]
+    signed: Optional[Dict[str, Any]] = None
     order: Optional[Dict[str, Any]] = None
     world: Optional[Dict[str, Any]] = None
+
+
+def _ask(read: Optional[Callable[[], Any]]) -> Any:
+    """What a developer's reading function returns, or None when there is
+    none or it fails. None always counts against the call."""
+    if read is None:
+        return None
+    try:
+        return read()
+    except Exception:  # noqa: BLE001 - a reading that fails is no reading
+        return None
 
 
 class _Refused(Exception):
@@ -738,14 +756,14 @@ class RobotTools:
         approve: Optional[Callable[[RobotApprovalRequest], Any]] = None,
         approvers: Optional[Mapping[str, Any]] = None,
         threshold: int = 1,
-        approval_timeout: float = 60.0,
+        approval_timeout_seconds: float = 60.0,
         stops: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
         stop_authorities: Optional[Mapping[str, Any]] = None,
         fleet: Optional[Sequence[str]] = None,
         status_lists: Optional[Callable[[str], Dict[str, Any]]] = None,
         heartbeat: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
         peers: Optional[Mapping[str, Any]] = None,
-        repeat_window: float = 0.0,
+        repeat_window_seconds: float = 0.0,
         trail: Optional[Union[AuditTrail, str]] = None,
         clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
@@ -774,9 +792,9 @@ class RobotTools:
         if isinstance(threshold, bool) or not isinstance(threshold, int) or threshold < 1:
             raise ValueError("threshold must be a whole number of at least 1")
         self._threshold = threshold
-        if not _finite(approval_timeout) or approval_timeout <= 0:
-            raise ValueError("approval_timeout must be a positive number of seconds")
-        self._timeout = float(approval_timeout)
+        if not _finite(approval_timeout_seconds) or approval_timeout_seconds <= 0:
+            raise ValueError("approval_timeout_seconds must be a positive number of seconds")
+        self._timeout = float(approval_timeout_seconds)
         if (stops is None) != (not stop_authorities):
             raise ValueError(
                 "give stops= (returns the emergency stops seen so far) together with "
@@ -788,9 +806,9 @@ class RobotTools:
         self._status_lists = status_lists
         self._heartbeat = heartbeat
         self._peers = dict(peers or {})
-        if not _finite(repeat_window) or repeat_window < 0:
-            raise ValueError("repeat_window must be a number of seconds, zero or more")
-        self._repeat_window = float(repeat_window)
+        if not _finite(repeat_window_seconds) or repeat_window_seconds < 0:
+            raise ValueError("repeat_window_seconds must be a number of seconds, zero or more")
+        self._repeat_window = float(repeat_window_seconds)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self.trail = trail if isinstance(trail, AuditTrail) else AuditTrail(trail)
         self._lock = threading.Lock()
@@ -798,7 +816,7 @@ class RobotTools:
         self._generation = 0
         self._cancelled: Deque[str] = deque(maxlen=1024)
         self._waiting: set = set()
-        self._calls: Deque[float] = deque()
+        self._used_ms: List[int] = []
         self._last_run: Optional[_Run] = None
         self._seen_peers: Dict[str, float] = {}
         self._tools: Dict[str, _Tool] = {}
@@ -904,7 +922,7 @@ class RobotTools:
         """Check one function call and run it when it is allowed.
 
         Returns the function response: ``{"output": result}`` when the tool
-        ran (or had already run, see ``repeat_window``), ``{"error": words}``
+        ran (or had already run, see ``repeat_window_seconds``), ``{"error": words}``
         when it was refused (the hardware was not called) or failed.
         """
         with self._lock:
@@ -930,12 +948,15 @@ class RobotTools:
             if tool is None:
                 raise _Refused(self._refuse(shown, cid, "unknown_tool"))
             checked = self._check(tool, arguments, cid)
-            earlier = self._already_done(tool, checked.args)
+            earlier, waited = self._already_done(tool, checked)
             if earlier is not None:
                 return self._repeat(tool, cid, checked, earlier)
             approvers: List[str] = []
             if tool.spec.needs_approval:
-                approvers = self._ask_approval(tool, checked.args, cid, generation)
+                approvers = self._ask_approval(tool, checked, cid, generation)
+            if waited or approvers:
+                # Time passed: check again, at this moment, before the robot moves.
+                self._check_standing(tool, checked, cid)
             run, earlier = self._gate(tool, cid, checked, generation)
             if earlier is not None:
                 return self._repeat(tool, cid, checked, earlier)
@@ -996,7 +1017,14 @@ class RobotTools:
         except ValueError as exc:
             raise self._no(tool, cid, "bad_arguments", str(exc)) from None
         checked = _Checked(args)
+        self._check_standing(tool, checked, cid)
+        return checked
 
+    def _check_standing(self, tool: _Tool, checked: _Checked, cid: str) -> None:
+        """Checks 1 to 3. They run again right before the robot moves when the
+        call waited (for a person, or for the same call to finish), so a stop,
+        a revocation, an ended grant or a person who came near in the meantime
+        still refuses it."""
         # 1. No emergency stop for this robot, and its heartbeat is fresh.
         if self._stopped():
             raise self._no(tool, cid, "stopped")
@@ -1004,17 +1032,19 @@ class RobotTools:
             raise self._no(tool, cid, "stale_heartbeat")
 
         # 2. The tool is in the signed grant, which holds now and is not revoked.
-        code, credential = self._check_tool_grant(tool, args, cid)
+        if checked.signed is None:
+            code, checked.signed = self._check_tool_grant(tool, checked.args, cid)
+        else:
+            code = None if self._signed_call_holds(checked.signed) else "grant_not_verified"
         if code:
             raise self._no(tool, cid, code)
         code = self._check_revocation()
         if code:
             raise self._no(tool, cid, code)
-        checked.order = credential if tool.spec.instruction else None
+        checked.order = checked.signed if tool.spec.instruction else None
 
         # 3. The point and the physical limits, from the signed work area.
         self._check_area(tool, checked, cid)
-        return checked
 
     def _read_arguments(self, tool: _Tool, arguments: Any) -> Dict[str, Any]:
         if arguments is None:
@@ -1136,7 +1166,6 @@ class RobotTools:
     ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
         """Sign this call under the tool grant and verify it in the core. For a
         hand-off tool, the signed call is the order the controller checks."""
-        import vouch
         from vouch.autosign import sign_intent
 
         grant = self._grant["toolGrant"]
@@ -1162,8 +1191,14 @@ class RobotTools:
         except ValueError as exc:
             text = str(exc)
             return ("tool_not_granted" if "'action'" in text else "grant_not_verified"), None
-        if credential is None:
+        if credential is None or not self._signed_call_holds(credential):
             return "grant_not_verified", None
+        return None, credential
+
+    def _signed_call_holds(self, credential: Dict[str, Any]) -> bool:
+        """The signed call verifies in the core, under the grant, at this moment."""
+        import vouch
+
         outcome = vouch.verify(
             credential,
             trusted_root=self._trust,
@@ -1172,9 +1207,7 @@ class RobotTools:
             check_status=False,
             now=self._now(),
         )
-        if not outcome.valid:
-            return "grant_not_verified", None
-        return None, credential
+        return bool(outcome.valid)
 
     def _amount(self, value: Any, args: Dict[str, Any]) -> Any:
         if isinstance(value, str):
@@ -1191,7 +1224,7 @@ class RobotTools:
         if self._resolve is None:
             raise self._no(tool, cid, "no_resolver")
         try:
-            got = self._resolve(tool.name, dict(checked.args))
+            got = self._resolve(tool.name, copy.deepcopy(checked.args))
             world = dict(got) if isinstance(got, Mapping) else None
         except Exception:  # noqa: BLE001 - a resolver that fails resolves nothing
             world = None
@@ -1201,7 +1234,7 @@ class RobotTools:
             out["point"] = [_number(v) for v in point]
         if "point" not in out or None in out["point"]:
             raise self._no(tool, cid, "bad_resolution")
-        for key in ("force_n", "speed_mps"):
+        for key in ("forceN", "speedMps"):
             if world is not None and key in world:
                 out[key] = _number(world[key])
                 if out[key] is None:
@@ -1223,7 +1256,10 @@ class RobotTools:
         args = checked.args
         world: Dict[str, Any] = {}
         if tool.spec.image_points:
-            world = self._resolved(tool, checked, cid)
+            # Resolved once: a check made again after a wait checks the same place.
+            world = (
+                checked.world if checked.world is not None else self._resolved(tool, checked, cid)
+            )
             point: Optional[List[Any]] = world["point"]
         elif tool.spec.position is not None:
             point = [args.get(n) for n in tool.spec.position]
@@ -1242,12 +1278,12 @@ class RobotTools:
         scope = subject.get("physicalScope")
         if scope is None:
             return
-        near = self._near_humans() if self._near_humans is not None else None
+        near = _ask(self._near_humans)  # None, or a failed read, counts as a person near
         zone = args.get(tool.spec.zone) if tool.spec.zone else None
-        if zone is None and self._zone is not None:
-            zone = self._zone()
-        force = world["force_n"] if "force_n" in world else self._amount(tool.spec.force, args)
-        speed = world["speed_mps"] if "speed_mps" in world else self._amount(tool.spec.speed, args)
+        if zone is None:
+            zone = _ask(self._zone)  # no zone, when the limits list zones, is refused
+        force = world["forceN"] if "forceN" in world else self._amount(tool.spec.force, args)
+        speed = world["speedMps"] if "speedMps" in world else self._amount(tool.spec.speed, args)
         result = check_physical_action(
             scope,
             PhysicalAction(
@@ -1266,20 +1302,18 @@ class RobotTools:
                 )
             )
 
-    def _rate(self) -> Optional[Tuple[float, int]]:
+    def _rate(self) -> Any:
         intent = (self._grant["toolGrant"].get("credentialSubject") or {}).get("intent") or {}
-        rate = intent.get("rate") if isinstance(intent, dict) else None
-        if rate is None:
-            return None
-        try:
-            return _rate_of(rate)
-        except ValueError:
-            return (0.0, 1)  # a rate that cannot be read allows nothing
+        return intent.get("rate") if isinstance(intent, dict) else None
 
     # -- "already done" ------------------------------------------------------
 
-    def _repeat_key(self, tool: _Tool, args: Dict[str, Any]) -> str:
-        return _sha256_jcs({"tool": tool.name, "arguments": args})
+    def _repeat_key(self, tool: _Tool, checked: _Checked) -> str:
+        """The same tool, the same arguments and the same place in the room."""
+        body: Dict[str, Any] = {"tool": tool.name, "arguments": checked.args}
+        if checked.world is not None:
+            body["world"] = checked.world
+        return _sha256_jcs(body)
 
     def _same_as_last(self, key: str) -> Optional[_Run]:
         """The last call that ran, when it is this same call, still running or
@@ -1293,16 +1327,17 @@ class RobotTools:
             return None
         return last
 
-    def _already_done(self, tool: _Tool, args: Dict[str, Any]) -> Optional[_Run]:
-        """The run to answer from, when this call already ran (or is running).
-        Waits for a run in progress to end."""
-        key = self._repeat_key(tool, args)
+    def _already_done(self, tool: _Tool, checked: _Checked) -> Tuple[Optional[_Run], bool]:
+        """The run to answer from, when this call already ran (or is running),
+        and whether it waited for a run in progress to end."""
+        key = self._repeat_key(tool, checked)
         with self._lock:
             last = self._same_as_last(key)
         if last is None:
-            return None
+            return None, False
+        waited = not last.done.is_set()
         last.done.wait()
-        return last if last.ok else None
+        return (last if last.ok else None), waited
 
     def _repeat(
         self, tool: _Tool, cid: str, checked: _Checked, earlier: _Run
@@ -1325,8 +1360,8 @@ class RobotTools:
         """The last check, made at once with marking the call as running: it
         was not replaced, it did not run a moment ago, and the rate allows it."""
         rate = self._rate()
-        now = self._now().timestamp()
-        key = self._repeat_key(tool, checked.args)
+        at_ms = math.floor(self._now().timestamp() * 1000)
+        key = self._repeat_key(tool, checked)
         with self._lock:
             if self._replaced(generation, cid):
                 raise self._no(tool, cid, "superseded")
@@ -1334,45 +1369,50 @@ class RobotTools:
             if earlier is not None:
                 return earlier, earlier
             if rate is not None:
-                limit, window = rate
-                while self._calls and now - self._calls[0] >= window:
-                    self._calls.popleft()
-                if len(self._calls) + 1 > limit:
+                # Counted in the core, the same in every SDK. A rate that
+                # cannot be read allows nothing.
+                try:
+                    allowed, used = _take_rate(rate, self._used_ms, at_ms)
+                except ValueError:
+                    allowed, used = False, self._used_ms
+                if not allowed:
                     raise self._no(tool, cid, "rate_limited")
-                self._calls.append(now)
+                self._used_ms = used
             run = _Run(key, threading.Event())
             self._last_run = run
         return run, None
 
     # -- a person's approval -------------------------------------------------
 
-    def _action_id(self, tool: str, args: Dict[str, Any], cid: str, expires: str) -> str:
-        body = {
+    def _action_id(self, tool: str, checked: _Checked, cid: str, expires: str) -> str:
+        body: Dict[str, Any] = {
             "robot": self.robot_did,
             "tool": tool,
-            "argumentsSha256": _sha256_jcs(args),
+            "argumentsSha256": _sha256_jcs(checked.args),
             "grantSha256": self._grant_digest,
             "callId": cid,
             "nonce": secrets.token_hex(16),
             "expires": expires,
         }
+        if checked.world is not None:
+            body["worldSha256"] = _sha256_jcs(checked.world)
         return f"urn:vouch:robot-call:{_sha256_jcs(body)}"
 
-    def _ask_approval(
-        self, tool: _Tool, args: Dict[str, Any], cid: str, generation: int
-    ) -> List[str]:
+    def _ask_approval(self, tool: _Tool, checked: _Checked, cid: str, generation: int) -> List[str]:
         from vouch.profiles.robotics.physical_quorum import verify_action_authorization
 
         deadline = time.monotonic() + self._timeout
         expires_at = self._now() + timedelta(seconds=self._timeout)
         expires = expires_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # Copies: what the person is shown cannot change what the robot gets.
         request = RobotApprovalRequest(
             tool.name,
-            dict(args),
-            self._action_id(tool.name, args, cid, expires),
+            copy.deepcopy(checked.args),
+            self._action_id(tool.name, checked, cid, expires),
             self.robot_did,
             cid,
             expires,
+            copy.deepcopy(checked.world),
         )
         answer: List[Any] = []
         wake = threading.Event()
@@ -1612,15 +1652,15 @@ def guard_robot_tools(
               a person is near, which zone it is in;
             - ``resolve``: turns a tool's image points into meters
               (``resolve(tool_name, args)`` returns ``{"point": [x, y, z]}``,
-              plus ``force_n`` or ``speed_mps`` when it knows them);
-            - ``approve``, ``approvers``, ``threshold``, ``approval_timeout``
+              plus ``forceN`` or ``speedMps`` when it knows them);
+            - ``approve``, ``approvers``, ``threshold``, ``approval_timeout_seconds``
               (seconds, default 60): a person's approval;
             - ``stops`` with ``stop_authorities`` and ``fleet``: emergency stops;
             - ``status_lists``: fetches a status list by its URL, for grants
               that can be revoked;
             - ``heartbeat``: returns the robot's latest signed heartbeat;
             - ``peers``: robots that may send this one messages;
-            - ``repeat_window``: seconds in which the same call, sent again,
+            - ``repeat_window_seconds``: seconds in which the same call, sent again,
               is answered from the first run instead of moving twice;
             - ``trail`` (an AuditTrail or a file path) and ``clock``.
 

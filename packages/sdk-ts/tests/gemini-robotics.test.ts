@@ -25,6 +25,7 @@ import {
   type RobotApprovalRequest,
   type RobotToolDefinition,
 } from '../src';
+import { ruleCall } from '../src/core';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../../../test-vectors/gemini-robotics/vector.json'), 'utf8'),
@@ -121,7 +122,7 @@ async function play(c: any) {
     options.resolve = () =>
       said === 'nan'
         ? { point: [Number.NaN, 0.5, 0.5] }
-        : { point: said.point, ...('speed_mps' in said ? { speedMps: said.speed_mps } : {}), ...('force_n' in said ? { forceN: said.force_n } : {}) };
+        : said;
   }
   if ('repeatWindow' in c) options.repeatWindowSeconds = c.repeatWindow;
   rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
@@ -587,4 +588,127 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     }
     await expect((await guard(w, [])).readPeerMessage({})).rejects.toThrow(/peers/);
   });
+
+  it('a call that waited for a person is checked again: a stop that came meanwhile refuses it', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const stops: unknown[] = [];
+    const stop = await buildKillswitchCredential(w.operator.signer, { target: w.robot.did, reason: 'person in cell' });
+    const rt = await guard(w, ran, {
+      stops: () => stops,
+      stopAuthorities: w.trust,
+      approve: async (r: RobotApprovalRequest) => {
+        stops.push(stop);
+        return [await buildActionApproval(w.person.signer, { actionId: r.actionId, robotDid: r.robotDid })];
+      },
+    });
+    expect(await rt.call('grip', { force_n: 5 })).toEqual({ error: robotRefusalWords('grip', 'stopped') });
+    expect(ran).toEqual([]);
+  });
+
+  it('readings that fail count against the call', async () => {
+    const w = await setup();
+    const grant = await issueRobotGrant(w.operator.signer, {
+      robot: w.robot.did,
+      tools: ['move_arm'],
+      area: AREA,
+      limits: { ...LIMITS, maxSpeedNearHumansMps: 0.1, allowedZones: ['cell-1'] },
+      validSeconds: 600,
+    });
+    const ran: string[] = [];
+    const broken = () => {
+      throw new Error('sensor offline');
+    };
+    const a = await guard({ ...w, grant }, ran, { nearHumans: broken, zone: () => 'cell-1' });
+    expect((await a.call('move_arm', MOVE)) as any).toHaveProperty('error');
+    const b = await guard({ ...w, grant }, ran, { zone: broken });
+    expect((await b.call('move_arm', MOVE)) as any).toHaveProperty('error');
+    expect(ran).toEqual([]);
+    expect(((await b.signedRecord()).entries as any[]).at(-1).decision).toBe('refused');
+  });
+
+  it('the resolver and the person get copies, and the person sees the place', async () => {
+    const w = await setup();
+    const ran: unknown[] = [];
+    const seen: RobotApprovalRequest[] = [];
+    const rt = guardRobotTools(
+      [
+        {
+          declaration: { name: 'pick_at', parameters: { type: 'OBJECT', properties: { point: { type: 'ARRAY' } }, required: ['point'] } },
+          run: (a) => {
+            ran.push(a.point);
+            return 'picked';
+          },
+          robotTool: { imagePoints: true, needsApproval: true, force: 0, speed: 0.1 },
+        },
+      ],
+      {
+        robot: w.robot.signer,
+        grant: w.grant,
+        trust: w.trust,
+        nearHumans: () => false,
+        resolve: (_tool, args) => {
+          (args.point as number[])[0] = 999;
+          return { point: [0.4, 0.5, 0.1] };
+        },
+        approve: async (r) => {
+          seen.push(r);
+          (r.arguments.point as number[])[0] = 1;
+          (r.world!.point as number[])[0] = 0.9;
+          return [await buildActionApproval(w.person.signer, { actionId: r.actionId, robotDid: r.robotDid })];
+        },
+        approvers: { [w.person.did]: w.person.publicJwk },
+        trail: tmpTrail(),
+      },
+    );
+    expect(await rt.call('pick_at', { point: [500, 500] })).toEqual({ output: 'picked' });
+    expect(ran).toEqual([[500, 500]]);
+    expect(seen[0].world).toEqual({ point: [0.9, 0.5, 0.1] });
+  });
+
+  it('the same pixels at another place run again inside the repeat window', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const places = [
+      [0.4, 0.5, 0.1],
+      [0.6, 0.5, 0.1],
+    ];
+    const rt = await guard(w, ran, { repeatWindowSeconds: 30, resolve: () => ({ point: places.shift() }) });
+    for (let i = 0; i < 2; i++) expect(await rt.call('pick_at', { point: [500, 500], label: 'cup' })).toEqual({ output: 'picked' });
+    expect(ran).toEqual(['pick', 'pick']);
+  });
+
+  it('the call rate is counted in the core, also for calls sent at once', async () => {
+    const w = await setup();
+    const grant = await issueRobotGrant(w.operator.signer, {
+      robot: w.robot.did,
+      tools: ['move_arm'],
+      area: AREA,
+      limits: LIMITS,
+      rate: { limit: 3, window: 'PT1H' },
+      validSeconds: 600,
+    });
+    const ran: string[] = [];
+    const rt = await guard({ ...w, grant }, ran);
+    const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => rt.call('move_arm', { ...MOVE, x: 0.1 + i / 100 })));
+    expect(answers.filter((a) => 'output' in a)).toHaveLength(3);
+    expect(ran).toHaveLength(3);
+    await expect(
+      issueRobotGrant(w.operator.signer, { robot: w.robot.did, tools: ['move_arm'], area: AREA, rate: { limit: 1.5, window: 'PT1M' }, validSeconds: 60 }),
+    ).rejects.toThrow(/rate/);
+  });
+});
+
+describe('Call rate shared vectors (test-vectors/call-rate)', () => {
+  const RATE = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../test-vectors/call-rate/vector.json'), 'utf8'));
+  for (const c of RATE.cases) {
+    it(`gives: ${c.name}`, () => {
+      expect(ruleCall('limitsRules', { fn: 'rate.take', ...c.request })).toEqual(c.answer);
+    });
+  }
+  for (const c of RATE.errors) {
+    it(`refuses: ${c.name}`, () => {
+      expect(() => ruleCall('limitsRules', { fn: 'rate.take', ...c.request })).toThrow();
+    });
+  }
 });
