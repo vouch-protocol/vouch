@@ -71,9 +71,9 @@ mod place {
 
     pub(super) fn checked(path: &Path) -> Result<Place> {
         Err(error(format!(
-            "cannot use the limit file {}: on this system the store cannot check who else \
-             may change the file or add files next to it. Use a memory store, or a store \
-             of your own",
+            "cannot use the limit file {}: the file store works on Linux and macOS only, \
+             because on this system it cannot check who else may change the file. Use a \
+             MemoryLimitStore here, or keep the file on Linux or macOS",
             path.display()
         )))
     }
@@ -177,7 +177,9 @@ mod place {
     }
 
     /// Every link on the way to the file sits in a folder that passes
-    /// [`check_folder`], so nobody else can point it at another file.
+    /// [`check_folder`], with folders above it that pass [`check_above`], so
+    /// nobody else can point it at another file or put another folder with
+    /// another link in its place.
     fn check_links(path: &Path) -> Result<()> {
         let mut at = PathBuf::from("/");
         let mut left: VecDeque<OsString> = names(path).collect();
@@ -197,6 +199,7 @@ mod place {
                 return Err(error("too many links on the way to the limit file"));
             }
             check_folder(&at)?;
+            check_above(&at)?;
             if target.is_absolute() {
                 at = PathBuf::from("/");
             }
@@ -325,8 +328,9 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     let key = text(members, "key")?;
     let old = maybe_text(members, "old")?;
     let new = text(members, "new")?;
-    let _lock = one_at_a_time(&path).map_err(error)?;
+    // Checked before the lock, so no lock file is made in a folder that fails.
     let place = place::checked(&path)?;
+    let _lock = one_at_a_time(&path).map_err(error)?;
     let mut records = load(&path, &place)?.unwrap_or_default();
     if records.get(key).and_then(Value::as_str) != old {
         return Ok(json!({ "swapped": false }));
@@ -523,6 +527,34 @@ mod tests {
         set_mode(&top, 0o1777);
         assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
         set_mode(&top, 0o700);
+        fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// Whoever may rename a folder above a link's folder can put another
+    /// folder there, with a link to a file that is not there yet.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_under_a_folder_others_may_change_is_refused() {
+        let top = own_folder();
+        let safe = top.join("safe");
+        let open = top.join("open");
+        let mine = open.join("mine");
+        fs::create_dir(&safe).unwrap();
+        fs::create_dir_all(&mine).unwrap();
+        for folder in [&safe, &mine] {
+            set_mode(folder, 0o700);
+        }
+        let path = mine.join("limits.json");
+        std::os::unix::fs::symlink(safe.join("limits.json"), &path).unwrap();
+        set_mode(&open, 0o700);
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        set_mode(&open, 0o777);
+        assert!(stored(&path).is_err());
+        assert!(swapped(&path).is_err());
+        // With the sticky bit only the owner may rename it, as in /tmp.
+        set_mode(&open, 0o1777);
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        set_mode(&open, 0o700);
         fs::remove_dir_all(&top).unwrap();
     }
 

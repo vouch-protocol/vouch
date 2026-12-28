@@ -1,5 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -84,7 +95,7 @@ describe('budgets', () => {
     }
   });
 
-  it('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
+  it.skipIf(process.platform === 'win32')('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
     const { credential, publicKey } = await budget('100');
     const path = file();
     const open = () =>
@@ -147,6 +158,67 @@ describe('budgets', () => {
       expect(existsSync(path)).toBe(false);
     },
   );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a link or another folder put in place of the one it used',
+    async () => {
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const folder = join(top, 'mine');
+      mkdirSync(folder, { mode: 0o700 });
+      const path = join(folder, 'limits.json');
+      expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
+      const aside = join(folder, 'aside');
+      renameSync(path, aside);
+      symlinkSync(aside, path);
+      expect(() => new FileLimitStore(path).read('k')).toThrow();
+      rmSync(path);
+      renameSync(aside, path);
+      expect(new FileLimitStore(path).read('k')).toBe('one');
+      renameSync(folder, join(top, 'old'));
+      mkdirSync(folder, { mode: 0o700 });
+      copyFileSync(join(top, 'old', 'limits.json'), path);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(/not the one this program used/);
+      expect(() => new FileLimitStore(path).swap('k', 'one', 'two')).toThrow(/not the one this program used/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a link under a folder others may change',
+    () => {
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const [safe, open] = [join(top, 'safe'), join(top, 'open')];
+      const mine = join(open, 'mine');
+      mkdirSync(safe, { mode: 0o700 });
+      mkdirSync(mine, { mode: 0o700, recursive: true });
+      chmodSync(open, 0o700);
+      const path = join(mine, 'limits.json');
+      symlinkSync(join(safe, 'limits.json'), path);
+      expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
+      // Whoever may rename mine could put another folder there, with a link to a file not there yet.
+      chmodSync(open, 0o777);
+      try {
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/above the limit file/);
+        // With the sticky bit only the owner may rename it, as in /tmp.
+        chmodSync(open, 0o1777);
+        expect(new FileLimitStore(path).read('k')).toBe('one');
+      } finally {
+        chmodSync(open, 0o700);
+      }
+    },
+  );
+
+  it('does not open a limit file on Windows, and says what to use there', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      const path = join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
+      expect(() => new FileLimitStore(path).swap('k', null, 'one')).toThrow(/MemoryLimitStore.*Linux or macOS/);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(/MemoryLimitStore/);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
 
   it('refuses when the store throws or does not say true', async () => {
     const { credential, publicKey } = await budget('100');

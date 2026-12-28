@@ -209,7 +209,10 @@ function checkAbove(folder: string): void {
   }
 }
 
-/** Every link on the way sits in a folder only this user can change. */
+/**
+ * Every link on the way sits in a folder only this user can change, under
+ * folders where nobody else can put another folder in its place.
+ */
 function checkLinks(path: string): void {
   const fs = nodeBuiltin('node:fs');
   const nodePath = nodeBuiltin('node:path');
@@ -233,6 +236,7 @@ function checkLinks(path: string): void {
     }
     if (++links > MAX_LINKS) throw new Error('too many links on the way to the limit file');
     checkFolder(at);
+    checkAbove(at);
     if (nodePath.isAbsolute(target)) at = '/';
     left.unshift(...target.split('/'));
   }
@@ -245,8 +249,9 @@ function checkLinks(path: string): void {
 function checkedPlace(path: string): Place {
   if (process.platform === 'win32') {
     throw new Error(
-      `cannot use the limit file ${path}: on this system the store cannot check who else may ` +
-        'change the file or add files next to it. Use a memory store, or a store of your own'
+      `cannot use the limit file ${path}: the file store works on Linux and macOS only, because on ` +
+        'this system it cannot check who else may change the file. Use a MemoryLimitStore here, or ' +
+        'keep the file on Linux or macOS'
     );
   }
   const nodePath = nodeBuiltin('node:path');
@@ -307,10 +312,11 @@ export class FileLimitStore implements LimitStore {
   swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
+    // Checked before the lock, so no lock file is made in a folder that fails.
+    const place = checkedPlace(this.path);
     // The folder of the file its links lead to, as the core locks it.
-    const release = oneAtATime(fs, nodePath.dirname(realPath(this.path)));
+    const release = oneAtATime(fs, nodePath.dirname(place.real));
     try {
-      const place = checkedPlace(this.path);
       const records = this.load(place);
       if ((records.get(key) ?? null) !== oldText) return false;
       records.set(key, newText);

@@ -246,3 +246,52 @@ func TestSnapshotCountMatchesItsRoot(t *testing.T) {
 		t.Fatalf("the snapshot signs %s receipts under a root of one", count)
 	}
 }
+
+func TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived(t *testing.T) {
+	bank, shop, arbiter, agent := limitSigner(t), limitSigner(t), limitSigner(t), limitSigner(t)
+	keys := map[string]any{bank.DID(): bank.PublicKeyEd25519(), shop.DID(): shop.PublicKeyEd25519()}
+	ledger := NewReputationLedger(func(did string) any { return keys[did] }, ScoreOptions{})
+	receipt := func(by *Signer, interaction string) map[string]any {
+		record, err := BuildStateReceipt(by, StateReceiptOptions{
+			Agent: agent.DID(), InteractionID: interaction, Action: "pay", Result: "failure",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	original := receipt(bank, "i-1")
+	dispute, err := BuildDispute(agent, original, "not mine", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolution, err := BuildDisputeResolution(arbiter, dispute, true, "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := receipt(bank, "i-1")
+	if again["id"] == original["id"] {
+		t.Fatal("the copy kept the id")
+	}
+	for _, one := range []map[string]any{again, receipt(bank, "i-2"), receipt(shop, "i-1")} {
+		if added, err := ledger.Append(one); err != nil || !added {
+			t.Fatal(added, err)
+		}
+	}
+	if left, err := ledger.ApplyResolution(resolution, arbiter.PublicKeyEd25519()); err != nil || left {
+		t.Fatal(left, err)
+	}
+	// Another receipt from the same issuer, and the other issuer's about the
+	// same interaction, still count.
+	if count, err := ledger.Count(agent.DID()); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	score, err := ledger.Score(agent.DID(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, _ := json.Marshal(score["leftOut"])
+	if string(left) != `[{"index":0,"reason":"reputation_receipt_excluded"}]` {
+		t.Fatal(string(left))
+	}
+}

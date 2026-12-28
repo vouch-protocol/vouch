@@ -462,7 +462,7 @@ public final class ReputationLedger: @unchecked Sendable {
     private var seenIds = Set<[UInt8]>()
     private var excluded = Set<[UInt8]>()
     private var excludedDigests = Set<[UInt8]>()
-    private var excludedWholeDigests = Set<[UInt8]>()
+    private var excludedClaims = Set<[UInt8]>()
 
     public init(
         resolver: @escaping Resolver, halfLifeDays: Double? = nil, baseline: Double? = nil, span: Double? = nil,
@@ -510,22 +510,29 @@ public final class ReputationLedger: @unchecked Sendable {
         }
     }
 
-    private func active(_ agent: String) -> [Entry] {
-        locked {
-            entries.filter {
-                $0.agent.utf8.elementsEqual(agent.utf8) && !($0.id.map { excluded.contains(Array($0.utf8)) } ?? false)
-                    && !excludedDigests.contains(Array($0.digest.utf8))
-                    && !excludedWholeDigests.contains(Array($0.wholeDigest.utf8))
-            }
+    /// The receipts about the agent, and what was excluded, as one moment's view.
+    private func held(_ agent: String) -> (entries: [Entry], ids: Json, digests: Json, claims: Json) {
+        let texts = { (set: Set<[UInt8]>) -> Json in
+            .array(set.map { .string(String(decoding: $0, as: UTF8.self)) })
+        }
+        return locked {
+            (
+                entries.filter { $0.agent.utf8.elementsEqual(agent.utf8) }, texts(excluded),
+                texts(excludedDigests), texts(excludedClaims)
+            )
         }
     }
 
-    public func receipts(_ agent: String) -> [String] { active(agent).map(\.text) }
+    /// The receipts that count for the agent. The core leaves out the
+    /// excluded ones, and a copy of one signed again under a new id or date.
+    public func receipts(_ agent: String) throws -> [String] { try worked(agent, at: nil).counted }
 
-    public func count(_ agent: String) -> Int { active(agent).count }
+    public func count(_ agent: String) throws -> Int { try worked(agent, at: nil).counted.count }
 
-    private func worked(_ agent: String, at: Date?) throws -> (score: ReputationScore, root: String?) {
-        let held = active(agent)
+    private func worked(_ agent: String, at: Date?) throws -> (
+        score: ReputationScore, root: String?, counted: [String]
+    ) {
+        let (held, ids, digests, claims) = self.held(agent)
         // By the bytes of each issuer, so two issuers whose names only look
         // the same each get their own key.
         var asked = Set<[UInt8]>()
@@ -538,17 +545,26 @@ public final class ReputationLedger: @unchecked Sendable {
             [
                 ("agent", .string(agent)), ("receipts", .array(held.map { .string($0.text) })),
                 ("publicKeys", .object(keys)), ("at", try Limits.time(at)),
+                ("excludedIds", ids), ("excludedDigests", digests), ("excludedClaims", claims),
             ] + settings)
         // Every receipt held was verified when it came in. One that is left out
-        // now means the answer is not the score of what the ledger holds.
-        guard case .array(let leftOut)? = answer["leftOut"], leftOut.isEmpty else {
-            throw LimitRefused(
-                reasons: answer["leftOut"].flatMap { list in
-                    if case .array(let items) = list { return items.compactMap { $0["reason"]?.string } }
-                    return nil
-                } ?? [])
+        // now for any reason but an exclusion means the answer is not the
+        // score of what the ledger holds.
+        guard case .array(let leftOut)? = answer["leftOut"] else { throw LimitRefused(reasons: []) }
+        var out = Set<Int>()
+        for item in leftOut {
+            let reason = item["reason"]?.string
+            guard reason == "reputation_receipt_excluded", case .number(let index)? = item["index"],
+                let at = Int(index), held.indices.contains(at)
+            else {
+                throw LimitRefused(reasons: leftOut.compactMap { $0["reason"]?.string })
+            }
+            out.insert(at)
         }
-        return (try ReputationScore(try Limits.need(answer["score"])), answer["evidenceRoot"]?.string)
+        let counted = held.indices.filter { !out.contains($0) }.map { held[$0].text }
+        return (
+            try ReputationScore(try Limits.need(answer["score"])), answer["evidenceRoot"]?.string, counted
+        )
     }
 
     /// The Merkle root of the receipts that count, or nil when there are none.
@@ -583,13 +599,17 @@ public final class ReputationLedger: @unchecked Sendable {
             throw CoreError.Core(message: "the resolution names no receipt")
         }
         return locked {
+            // What the receipt says: a copy signed again is left out too, also
+            // when this ledger never held the disputed receipt.
+            if let claim = subject["receipt"]?["claim"]?.string, !claim.isEmpty {
+                excludedClaims.insert(Array(claim.utf8))
+            }
             guard let digest = subject["receipt"]?["digest"]?.string, !digest.isEmpty else {
                 excluded.insert(Array(id.utf8))
                 return true
             }
             let bytes = Array(digest.utf8)
             excludedDigests.insert(bytes)
-            excludedWholeDigests.insert(bytes)
             return entries.contains { Array($0.digest.utf8) == bytes || Array($0.wholeDigest.utf8) == bytes }
         }
     }
@@ -598,9 +618,9 @@ public final class ReputationLedger: @unchecked Sendable {
     public func snapshot(
         _ signer: RecordSigner, agent: String, at: Date? = nil, validSeconds: Int? = nil
     ) throws -> String {
-        let (score, root) = try worked(agent, at: at)
+        let (score, root, counted) = try worked(agent, at: at)
         return try buildReputationCredential(
-            signer, agent: agent, score: score, evidenceRoot: root, receiptCount: count(agent),
+            signer, agent: agent, score: score, evidenceRoot: root, receiptCount: counted.count,
             validSeconds: validSeconds, now: at)
     }
 }

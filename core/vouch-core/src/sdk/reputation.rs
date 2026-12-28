@@ -461,6 +461,7 @@ pub struct ReputationLedger {
     seen: BTreeSet<String>,
     excluded_ids: BTreeSet<String>,
     excluded_digests: BTreeSet<String>,
+    excluded_claims: BTreeSet<String>,
 }
 
 impl ReputationLedger {
@@ -472,6 +473,7 @@ impl ReputationLedger {
             seen: BTreeSet::new(),
             excluded_ids: BTreeSet::new(),
             excluded_digests: BTreeSet::new(),
+            excluded_claims: BTreeSet::new(),
         }
     }
 
@@ -530,6 +532,7 @@ impl ReputationLedger {
             "at": time_text(at)?,
             "excludedIds": self.excluded_ids,
             "excludedDigests": self.excluded_digests,
+            "excludedClaims": self.excluded_claims,
         }))
     }
 
@@ -578,6 +581,14 @@ impl ReputationLedger {
             .as_str()
             .filter(|id| !id.is_empty())
             .ok_or_else(|| refused("the resolution names no receipt"))?;
+        // What the receipt says: a copy signed again is left out too, also
+        // when this ledger never held the disputed receipt.
+        if let Some(claim) = subject["receipt"]["claim"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+        {
+            self.excluded_claims.insert(claim.to_owned());
+        }
         match subject["receipt"]["digest"].as_str() {
             Some(digest) if !digest.is_empty() => {
                 self.exclude_digest(digest);
@@ -741,6 +752,44 @@ mod tests {
         assert!(ledger.apply_resolution(&ruled, &key(&arbiter)).unwrap());
         assert_eq!(ledger.count(agent).unwrap(), 0);
         assert_eq!(ledger.root(agent).unwrap(), None);
+    }
+
+    #[test]
+    fn a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived() {
+        let bank = AgentIdentity::create().unwrap();
+        let shop = AgentIdentity::create().unwrap();
+        let arbiter = AgentIdentity::create().unwrap();
+        let keys: HashMap<String, String> = [&bank, &shop]
+            .into_iter()
+            .map(|p| (p.did().to_string(), key(p)))
+            .collect();
+        let mut ledger = ReputationLedger::new(move |did| keys.get(did).cloned());
+        let agent = "did:web:agent.example";
+        let receipt = |by: &AgentIdentity, interaction: &str| {
+            build_state_receipt(
+                by,
+                &json!({"agent": agent, "interactionId": interaction, "action": "pay",
+                        "result": "failure"}),
+                None,
+            )
+            .unwrap()
+        };
+        let original = receipt(&bank, "i-1");
+        let dispute = build_dispute(&arbiter, &original, "not so", None).unwrap();
+        let ruled = build_dispute_resolution(&arbiter, &dispute, true, None, None).unwrap();
+        let again = receipt(&bank, "i-1");
+        assert_ne!(again["id"], original["id"]);
+        for one in [again, receipt(&bank, "i-2"), receipt(&shop, "i-1")] {
+            assert!(ledger.append(&one.to_string()).unwrap());
+        }
+        assert!(!ledger.apply_resolution(&ruled, &key(&arbiter)).unwrap());
+        // Another receipt from the same issuer, and the other issuer's about
+        // the same interaction, still count.
+        assert_eq!(ledger.count(agent).unwrap(), 2);
+        assert_eq!(
+            ledger.score(agent, None).unwrap()["leftOut"],
+            json!([{"index": 0, "reason": "reputation_receipt_excluded"}])
+        );
     }
 
     #[test]

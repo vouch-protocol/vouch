@@ -511,6 +511,46 @@ static void a_receipt_whose_issuer_is_an_object_is_admitted() {
   CHECK(ledger.count(agent.did()) == 1);
 }
 
+// A copy of a disputed receipt signed again under a new id, here with its
+// issuer written as {"id": DID}, is left out even where the ledger never held
+// the disputed receipt. Another issuer's receipt about the same interaction,
+// and another interaction from the same issuer, still count.
+static void a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived() {
+  namespace rep = vouch::reputation;
+  const vouch::Agent bank = vouch::Agent::create(), shop = vouch::Agent::create(), arbiter = vouch::Agent::create();
+  const std::string agent = "did:web:agent.example";
+  const auto receipt = [&](const vouch::Agent& by, const char* interaction) {
+    Json params = Json::object();
+    params.set("agent", Json::text(agent));
+    params.set("interactionId", Json::text(interaction));
+    params.set("action", Json::text("pay"));
+    params.set("result", Json::text("failure"));
+    return rep::build_state_receipt(by, params.dump());
+  };
+  const std::string original = receipt(bank, "i-1");
+  const std::string upheld =
+      rep::build_dispute_resolution(arbiter, rep::build_dispute(arbiter, original, "not so"), true);
+  Json again = Json::parse(receipt(bank, "i-1"));
+  Json unsigned_again = Json::object();
+  for (const std::string& name : again.names()) {
+    if (name != "proof") unsigned_again.set(name, again.at(name));
+  }
+  Json issuer = Json::object();
+  issuer.set("id", Json::text(bank.did()));
+  unsigned_again.set("issuer", std::move(issuer));
+  const std::string copy = vouch::limits_detail::with_proof(bank, unsigned_again, std::nullopt).dump();
+  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
+    if (did == bank.did() || did == shop.did()) return multikey_of(did);
+    return std::nullopt;
+  });
+  CHECK(ledger.append(copy));
+  CHECK(ledger.append(receipt(bank, "i-2")));
+  CHECK(ledger.append(receipt(shop, "i-1")));
+  CHECK(ledger.count(agent) == 3);
+  CHECK(!ledger.apply_resolution(upheld, multikey_of(arbiter.did())));
+  CHECK(ledger.count(agent) == 2);
+}
+
 // -- the governor ------------------------------------------------------------------
 
 namespace gov = vouch::governor;
@@ -920,6 +960,8 @@ int main(int, char** argv) {
       {"a_store_that_keeps_losing_is_busy_after_twenty_swaps", a_store_that_keeps_losing_is_busy_after_twenty_swaps},
       {"a_whole_number_from_the_core_is_exact", a_whole_number_from_the_core_is_exact},
       {"a_receipt_whose_issuer_is_an_object_is_admitted", a_receipt_whose_issuer_is_an_object_is_admitted},
+      {"a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+       a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived},
       {"a_stricter_pace_stays_after_a_restart", a_stricter_pace_stays_after_a_restart},
       {"the_pacing_sums_come_from_the_core", the_pacing_sums_come_from_the_core},
       {"the_shared_census_vectors_hold", the_shared_census_vectors_hold},

@@ -19,6 +19,7 @@
 #include <cmath>
 #include <functional>
 #include <set>
+#include <tuple>
 
 #include "vouch_limits.hpp"
 
@@ -440,13 +441,18 @@ class ReputationLedger {
     }
     const Json subject = limits_detail::parsed(check.subject_json);
     if (limits_detail::member_json(subject, "upheld") != "true") return false;
-    const auto [id, digest] = limits_detail::checked([&] {
+    const auto [id, digest, claim] = limits_detail::checked([&] {
       const Json& receipt = subject.at("receipt");
-      const Json* digest = receipt.find("digest");
-      return std::make_pair(receipt.at("id").as_text(),
-                            digest != nullptr && digest->is_text() ? digest->as_text() : std::string());
+      const auto text_of = [&](const char* name) {
+        const Json* found = receipt.find(name);
+        return found != nullptr && found->is_text() ? found->as_text() : std::string();
+      };
+      return std::make_tuple(receipt.at("id").as_text(), text_of("digest"), text_of("claim"));
     });
     if (id.empty()) throw VouchError("the resolution names no receipt");
+    // What the receipt says: a copy signed again is left out too, also when
+    // this ledger never held the disputed receipt.
+    if (!claim.empty()) excluded_claims_.insert(claim);
     if (digest.empty()) {
       exclude(id);
       return true;
@@ -506,6 +512,7 @@ class ReputationLedger {
     request.set("at", reputation_detail::time_of(at));
     request.set("excludedIds", limits_detail::strings({excluded_ids_.begin(), excluded_ids_.end()}));
     request.set("excludedDigests", limits_detail::strings({excluded_digests_.begin(), excluded_digests_.end()}));
+    request.set("excludedClaims", limits_detail::strings({excluded_claims_.begin(), excluded_claims_.end()}));
     return reputation_detail::ask("score", std::move(request));
   }
 
@@ -514,6 +521,7 @@ class ReputationLedger {
   std::set<std::string> seen_;
   std::set<std::string> excluded_ids_;
   std::set<std::string> excluded_digests_;
+  std::set<std::string> excluded_claims_;
 };
 
 }  // namespace reputation
