@@ -242,7 +242,9 @@
         "RobotGrantOptions", "MotorCommand", "MotorCheck", "RobotCall", "RobotApprovalRequest",
         "RobotWorld", "IssueRobotGrant", "CheckMotorCommand", "RobotPeerMessage", "MotorCheck.*",
         "MotorCommand.*", "RobotApprovalRequest.*", "RobotCall.*", "RobotGrantOptions.*",
-        "RobotTool.*", "RobotToolsOptions.*", "RobotToolsOptions.peerReplayStore"
+        "RobotTool.*", "RobotToolsOptions.*", "RobotToolsOptions.peerReplayStore",
+        "RobotTools::declarations", "RobotTools.Declarations", "RobotTools.Dispose",
+        "RobotTools.close", "RobotTools.declarations", "RobotTools.declarations()"
       ]
     },
     {
