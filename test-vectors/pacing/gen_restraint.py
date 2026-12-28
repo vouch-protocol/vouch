@@ -649,7 +649,9 @@ def verify(name, made, spec=None, *, policy=None, seed=None, entries=None, proof
     # What the attestation's backend is asked, when Python reaches it: the
     # core gives it back as proofCheck, under the digest of the rest.
     asked = []
-    proof = made.get("credentialSubject", {}).get("predicateProof") if isinstance(made, dict) else None
+    proof = (
+        made.get("credentialSubject", {}).get("predicateProof") if isinstance(made, dict) else None
+    )
     named = proof.get("backend", "") if isinstance(proof, dict) else ""
     try:
         if isinstance(named, str):
@@ -665,7 +667,7 @@ def verify(name, made, spec=None, *, policy=None, seed=None, entries=None, proof
         request["proofResults"] = raw
     elif proofs is not None:
         key = proof_check["key"] if proof_check else None
-        request["proofResults"] = {key: ok for backend, ok in proofs.items() if key and backend == named}
+        request["proofResults"] = {key: proofs[named]} if key and named in proofs else {}
 
     def run():
         backends = {}
