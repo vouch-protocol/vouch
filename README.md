@@ -566,6 +566,8 @@ decision = check_agent_card(guard, signed_card)
 
 For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
 
+Every other feature, with one short Python example each, is in [Vouch Protocol from Python](docs/guides/sdk-python.md).
+
 ### 5. Keep trust live with a heartbeat vitals service
 
 A vitals service takes a signed heartbeat from an agent at every interval and answers with a short-lived live pass. It reads the `heartbeat.vitalsService` section of its policy: `agents` lists the agents it accepts, and `requireAudience` (on by default) means a heartbeat must name this vitals service. Put your agent's DID from `vouch whoami` in `vitals-policy.json`:

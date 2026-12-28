@@ -665,6 +665,14 @@ class Agent:
             one ``suites`` names. It is a ValueError.
           ValueError: ``suites`` names something else; the key is held
             elsewhere; or what :meth:`sign` refuses.
+
+        Example::
+
+            from vouch import AgentIdentity
+
+            agent = AgentIdentity(persist=False)
+            credential = agent.sign_post_quantum(action="read", target="crm", resource="customers/1")
+            print(len(credential["proof"]))  # 2
         """
         chosen = self._held_suites(suites)
         under = signer_grant(self._signer, parent_credential)
@@ -716,6 +724,14 @@ class Agent:
           IdentityError: the saved identity is not the one held here, or
             cannot be read (locked, damaged).
           OSError: the store cannot be written.
+
+        Example::
+
+            from vouch import AgentIdentity
+
+            agent = AgentIdentity(persist=False)
+            public_multikey = agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second key, next to ML-DSA-44
+            print(public_multikey)
         """
         alg = _KEY_OF_SUITE.get(suite) if isinstance(suite, str) else None
         if alg is None:
@@ -1120,6 +1136,14 @@ class Agent:
             arguments do not fit it, or the call is outside the grant. Or a
             later round was not sent, because the server asked for more
             rounds than one call may take.
+
+        Example::
+
+            from vouch import AgentIdentity
+
+            async def read_one(session):
+                agent = AgentIdentity(persist=False)
+                return await agent.call(session, "read_customer", id=1, target="crm")
         """
         from vouch._mcp_call import call_tool
 
