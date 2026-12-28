@@ -45,7 +45,7 @@ public class GuardCallsTests
     // Real signatures: ECDSA, RSA and RSA-PSS are checked with .NET's own cryptography.
     [Theory]
     [InlineData("spiffe/peer-certificates.json")]
-    [InlineData("spiffe/p256-certificates.json")]
+    [InlineData("spiffe/svid-certificates.json")]
     public void CertificatesAsTheVectorSays(string file)
     {
         var wrong = new List<string>();
@@ -56,6 +56,7 @@ public class GuardCallsTests
             string name = one!["name"]!.GetValue<string>();
             byte[][] chain = one["chain"]!.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
             string got;
+            string? said = null;
             try
             {
                 got = reader.Read(chain, VectorNow);
@@ -63,9 +64,11 @@ public class GuardCallsTests
             catch (PeerCertificateException e)
             {
                 got = e.Reason;
+                said = e.Detail;
             }
             string expected = (one["spiffeId"] ?? one["reason"])!.GetValue<string>();
             if (got != expected) wrong.Add($"{name}: {got}, not {expected}");
+            if (said != one["detail"]?.GetValue<string>()) wrong.Add($"{name}: said {said}");
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }

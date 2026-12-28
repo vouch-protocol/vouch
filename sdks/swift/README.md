@@ -182,7 +182,7 @@ let gate = try Guard(
 gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
 ```
 
-On Linux, give `PeerCertificate` a `verify:` function for ECDSA and RSA certificates.
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 `Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
 
 ## Trust data

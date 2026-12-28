@@ -40,7 +40,9 @@ public final class PeerCertificate {
     private final Set<String> told = new HashSet<>();
 
     /**
-     * ECDSA and RSA signatures are checked with Java's own cryptography.
+     * Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048
+     * to 16384 bits with SHA-256, SHA-384 or SHA-512. Signatures are checked
+     * with Java's own cryptography.
      *
      * @param bundles for each trust domain you accept, the PEM text of its
      *     certificate authorities
@@ -114,7 +116,9 @@ public final class PeerCertificate {
             Object id = answer.get("spiffeId");
             if (!(id instanceof String)) {
                 Object reason = answer.get("reason");
-                throw new PeerCertificateException(reason instanceof String ? (String) reason : "svid_untrusted");
+                Object detail = answer.get("detail");
+                throw new PeerCertificateException(reason instanceof String ? (String) reason : "svid_untrusted",
+                        detail instanceof String ? (String) detail : null);
             }
             keep((String) id, GuardNative.texts(answer.get("kept")));
             return (String) id;
@@ -134,7 +138,7 @@ public final class PeerCertificate {
         try {
             return read(chain, at);
         } catch (PeerCertificateException e) {
-            why = e.reason();
+            why = e.getMessage();
         } catch (RuntimeException e) {
             why = "svid_malformed";
         }

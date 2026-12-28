@@ -127,17 +127,17 @@ class Authority:
 
 
 def build():
-    domain = Authority("example.org CA", "example.org", "ed25519")
-    partner = Authority("partner.test CA", "partner.test", "ed25519")
+    domain = Authority("example.org CA", "example.org", "ec")
+    partner = Authority("partner.test CA", "partner.test", "ec")
     ecdsa = Authority("example.org EC CA", "example.org", "ec")
     rsa_root = Authority("example.org RSA CA", "example.org", "rsa")
     bundles = {
         "example.org": [pem(domain.cert), pem(ecdsa.cert), pem(rsa_root.cert)],
         "partner.test": [pem(partner.cert)],
     }
-    mid_key = make_key("ed25519")
+    mid_key = make_key("ec")
     mid = certificate("mid", mid_key, domain.label, domain.key, ca=True, usage="ca")
-    mid_leaf = certificate("workload", make_key("ed25519"), "mid", mid_key, uris=(AGENT,))
+    mid_leaf = certificate("workload", make_key("ec"), "mid", mid_key, uris=(AGENT,))
     old_mid = certificate(
         "mid",
         mid_key,
@@ -149,14 +149,14 @@ def build():
         end=NOW - timedelta(days=2),
     )
     hour = timedelta(hours=1)
-    other = make_key("ed25519")
+    other = make_key("ec")
     long = {"start": LONG_START, "end": LONG_END}
     cases = [
         ("a long-lived workload", [domain.leaf(**long)]),
         ("another long-lived workload", [domain.leaf(uris=(OTHER,), **long)]),
         ("a long-lived ECDSA workload", [ecdsa.leaf(**long)]),
         ("a long-lived RSA workload", [rsa_root.leaf(**long)]),
-        ("an Ed25519 workload", [domain.leaf()]),
+        ("an Ed25519 workload", [domain.leaf(key=make_key("ed25519"))]),
         ("an ECDSA workload", [ecdsa.leaf()]),
         ("an RSA workload", [rsa_root.leaf()]),
         ("an RSA-PSS signature", [rsa_root.leaf(pss=True)]),

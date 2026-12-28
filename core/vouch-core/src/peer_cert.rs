@@ -11,12 +11,15 @@
 //! - It chains to a certificate authority of the trust domain its own SPIFFE
 //!   ID names. So the authority of another trust domain cannot mint IDs for
 //!   this one.
+//! - Every certificate on the way, the leaf and the authorities alike, has an
+//!   ECDSA P-256 or P-384 key or an RSA key of 2048 to 16384 bits, and is
+//!   signed with ECDSA and SHA-256 or SHA-384, or with RSA (PKCS #1 v1.5 or
+//!   PSS) and SHA-256, SHA-384 or SHA-512. Anything else is named and refused.
 //!
-//! This module reads no file, clock or network, and it does no RSA. The host
-//! hands over the time and answers "did this key sign these bytes" (Ed25519 is
-//! checked here). A host with no crypto library of its own asks for the
-//! built-in check instead: ECDSA P-256 with SHA-256 is then checked here too,
-//! and any other signature is refused and named. Every round starts again from the certificates
+//! This module reads no file, clock or network. The host hands over the time
+//! and answers "did this key sign these bytes". A host with no crypto library
+//! of its own asks for the built-in check instead, and is then asked nothing.
+//! Every round starts again from the certificates
 //! with all the answers so far, so the last round decides alone. Each answer
 //! names the question it answers, so an answer that lands on another question
 //! refuses the certificate.
@@ -51,11 +54,17 @@ const MAX_CERTIFICATES: usize = 64;
 /// The most remembered certificates one read looks at.
 const MAX_KEPT: usize = 256;
 
-/// id-ecPublicKey, and the curves a certificate key may name.
+/// Key types, curves and signature algorithms, by object identifier.
 const OID_EC_KEY: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
 const OID_P256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 const OID_P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
 const OID_P521: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x23];
+const OID_ED25519: &[u8] = &[0x2b, 0x65, 0x70];
+const OID_ED448: &[u8] = &[0x2b, 0x65, 0x71];
+const OID_ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04];
+const OID_PKCS1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+/// The smallest and largest RSA keys accepted, in bits.
+const RSA_BITS: core::ops::RangeInclusive<usize> = 2048..=16384;
 
 const SEQUENCE: u8 = 0x30;
 const BOOLEAN: u8 = 0x01;
@@ -97,7 +106,9 @@ struct Subtrees {
 struct Cert {
     raw: Vec<u8>,
     tbs: Vec<u8>,
-    algorithm: &'static str,
+    /// The signature algorithm as the host names it, or in plain words the
+    /// one that is not accepted.
+    algorithm: core::result::Result<&'static str, String>,
     signature: Vec<u8>,
     issuer: Vec<u8>,
     subject: Vec<u8>,
@@ -165,39 +176,77 @@ fn seconds(tlv: &Tlv<'_>) -> Option<i64> {
     Some(days_from_civil(year, two(0)?, two(2)?) * 86_400 + two(4)? * 3600 + two(6)? * 60 + two(8)?)
 }
 
+/// An object identifier in its dotted form.
+fn dotted(oid: &[u8]) -> String {
+    let mut numbers = Vec::new();
+    let mut value = 0u64;
+    for &byte in oid {
+        value = (value << 7) | u64::from(byte & 0x7f);
+        if byte & 0x80 == 0 {
+            if numbers.is_empty() {
+                let first = (value / 40).min(2);
+                numbers.push(first);
+                value -= first * 40;
+            }
+            numbers.push(value);
+            value = 0;
+        }
+    }
+    numbers
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
 /// The signature algorithm a certificate is signed with, as the host names it.
-fn algorithm_name(algorithm: &Tlv<'_>) -> Option<&'static str> {
+/// `Err` names one that is not accepted. None when it cannot be read.
+fn algorithm_name(algorithm: &Tlv<'_>) -> Option<core::result::Result<&'static str, String>> {
     let items = parts(algorithm.content)?;
     let oid = items.first()?.1;
     if oid.tag != OID {
         return None;
     }
     let oid = oid.content;
-    Some(match oid {
-        [0x2b, 0x65, 0x70] => "ed25519",
-        [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 2] => "ecdsa-sha256",
-        [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 3] => "ecdsa-sha384",
-        [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 4] => "ecdsa-sha512",
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b] => "rsa-sha256",
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c] => "rsa-sha384",
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d] => "rsa-sha512",
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a] => {
-            // The hash of RSASSA-PSS is the last number of its hash OID, and
-            // the certificate reader already pinned the parameters to it.
-            let params = items.get(1)?.1;
-            let hash = params.content;
+    if oid == OID_ED25519 {
+        return Some(Err("an Ed25519 signature".to_string()));
+    }
+    if oid == OID_ED448 {
+        return Some(Err("an Ed448 signature".to_string()));
+    }
+    if let Some(rest) = oid.strip_prefix(OID_ECDSA) {
+        match rest {
+            [3, 2] => return Some(Ok("ecdsa-sha256")),
+            [3, 3] => return Some(Ok("ecdsa-sha384")),
+            [3, 4] => return Some(Err("an ECDSA signature with SHA-512".to_string())),
+            [3, 1] => return Some(Err("a SHA-224 signature".to_string())),
+            [1] => return Some(Err("a SHA-1 signature".to_string())),
+            _ => {}
+        }
+    }
+    match oid.strip_prefix(OID_PKCS1) {
+        Some([0x0b]) => return Some(Ok("rsa-sha256")),
+        Some([0x0c]) => return Some(Ok("rsa-sha384")),
+        Some([0x0d]) => return Some(Ok("rsa-sha512")),
+        Some([0x0e]) => return Some(Err("a SHA-224 signature".to_string())),
+        Some([0x05]) => return Some(Err("a SHA-1 signature".to_string())),
+        Some([0x04]) => return Some(Err("an MD5 signature".to_string())),
+        // The hash of RSASSA-PSS is the last number of its hash OID.
+        Some([0x0a]) => {
+            let hash = items.get(1).map(|p| p.1.content).unwrap_or_default();
             let at = hash
                 .windows(8)
-                .position(|w| w == [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02])?;
-            match hash.get(at + 8)? {
-                1 => "rsa-pss-sha256",
-                2 => "rsa-pss-sha384",
-                3 => "rsa-pss-sha512",
-                _ => return None,
-            }
+                .position(|w| w == [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02]);
+            return Some(match at.and_then(|at| hash.get(at + 8)) {
+                Some(1) => Ok("rsa-pss-sha256"),
+                Some(2) => Ok("rsa-pss-sha384"),
+                Some(3) => Ok("rsa-pss-sha512"),
+                _ => Err("an RSA-PSS signature without SHA-256, SHA-384 or SHA-512".to_string()),
+            });
         }
-        _ => return None,
-    })
+        _ => {}
+    }
+    Some(Err(format!("a signature of type {}", dotted(oid))))
 }
 
 fn general_name(tlv: &Tlv<'_>) -> Name {
@@ -286,8 +335,9 @@ fn key_usage(value: &[u8]) -> Option<u16> {
 
 /// Reads one certificate. None when it is not one.
 fn parse(raw: &[u8]) -> Option<Cert> {
-    // The strict reader checks every part of the form first.
-    der::certificate(raw)?;
+    // The strict reader checks every part of the form first. Which signature
+    // algorithms count is decided here, so that a refusal can name one.
+    der::certificate_any_signature(raw)?;
     let outer = only(raw, SEQUENCE)?;
     let top = parts(outer.content)?;
     let [(tbs_raw, tbs), (_, algorithm), (_, signature)] = top.as_slice() else {
@@ -538,72 +588,137 @@ enum Stop {
     Mismatch,
 }
 
-/// The raw key inside an Ed25519 SubjectPublicKeyInfo.
-fn ed25519_key(spki: &[u8]) -> Option<[u8; 32]> {
-    let info = only(spki, SEQUENCE)?;
-    let items = parts(info.content)?;
-    let [(_, algorithm), (_, key)] = items.as_slice() else {
-        return None;
-    };
-    let oid = parts(algorithm.content)?;
-    if oid.len() != 1 || oid[0].1.content != [0x2b, 0x65, 0x70] {
-        return None;
-    }
-    key.content.get(1..)?.try_into().ok()
+/// A certificate's public key, when it is one that is accepted.
+enum Key<'a> {
+    P256(&'a [u8]),
+    P384(&'a [u8]),
+    Rsa { n: &'a [u8], e: &'a [u8] },
 }
 
-/// The curve and the point of an elliptic curve SubjectPublicKeyInfo.
-fn ec_key(spki: &[u8]) -> Option<(&[u8], &[u8])> {
-    let info = only(spki, SEQUENCE)?;
-    let items = parts(info.content)?;
+/// The bits of an unsigned big-endian number.
+fn bits(number: &[u8]) -> usize {
+    let start = number.iter().position(|b| *b != 0).unwrap_or(number.len());
+    let number = &number[start..];
+    number
+        .first()
+        .map_or(0, |first| number.len() * 8 - first.leading_zeros() as usize)
+}
+
+/// The key of a SubjectPublicKeyInfo. `Err` names one that is not accepted.
+fn key_of(spki: &[u8]) -> core::result::Result<Key<'_>, String> {
+    let unreadable = || "a key that cannot be read".to_string();
+    let info = only(spki, SEQUENCE).ok_or_else(unreadable)?;
+    let items = parts(info.content).ok_or_else(unreadable)?;
     let [(_, algorithm), (_, key)] = items.as_slice() else {
-        return None;
+        return Err(unreadable());
     };
-    let oids = parts(algorithm.content)?;
-    let [(_, kind), (_, curve)] = oids.as_slice() else {
-        return None;
+    let algorithm = parts(algorithm.content).ok_or_else(unreadable)?;
+    let kind = algorithm.first().ok_or_else(unreadable)?.1.content;
+    let data = match key.content.split_first() {
+        Some((0, data)) if key.tag == BIT_STRING => data,
+        _ => return Err(unreadable()),
     };
-    if kind.content != OID_EC_KEY || curve.tag != OID || key.tag != BIT_STRING {
-        return None;
+    if kind == OID_EC_KEY {
+        return match algorithm.get(1).map(|p| p.1.content) {
+            Some(curve) if curve == OID_P256 => Ok(Key::P256(data)),
+            Some(curve) if curve == OID_P384 => Ok(Key::P384(data)),
+            Some(curve) if curve == OID_P521 => Err("a P-521 key".to_string()),
+            _ => Err("a key on a curve other than P-256 and P-384".to_string()),
+        };
     }
-    match key.content.split_first()? {
-        (0, point) => Some((curve.content, point)),
+    match kind.strip_prefix(OID_PKCS1) {
+        Some([0x01]) => {
+            let pair = only(data, SEQUENCE).ok_or_else(unreadable)?;
+            let numbers = parts(pair.content).ok_or_else(unreadable)?;
+            let [(_, n), (_, e)] = numbers.as_slice() else {
+                return Err(unreadable());
+            };
+            let size = bits(n.content);
+            if RSA_BITS.contains(&size) {
+                Ok(Key::Rsa {
+                    n: n.content,
+                    e: e.content,
+                })
+            } else {
+                Err(format!("a {size}-bit RSA key"))
+            }
+        }
+        Some([0x0a]) => Err("an RSA-PSS key".to_string()),
+        _ if kind == OID_ED25519 => Err("an Ed25519 key".to_string()),
+        _ if kind == OID_ED448 => Err("an Ed448 key".to_string()),
+        _ => Err(format!("a key of type {}", dotted(kind))),
+    }
+}
+
+/// The built-in check of one accepted signature algorithm. It only verifies.
+fn built_in_check(algorithm: &str, spki: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    use p256::ecdsa::signature::{hazmat::PrehashVerifier, Verifier};
+    use sha2::{Sha384, Sha512};
+
+    let Ok(key) = key_of(spki) else {
+        return false;
+    };
+    let digest = || match algorithm {
+        "ecdsa-sha256" => Some(Sha256::digest(message).to_vec()),
+        "ecdsa-sha384" => Some(Sha384::digest(message).to_vec()),
         _ => None,
-    }
-}
-
-/// The built-in check: ECDSA P-256 with SHA-256, and nothing else. `Err` says
-/// what was found instead, in plain words.
-fn built_in_check(
-    algorithm: &str,
-    spki: &[u8],
-    message: &[u8],
-    signature: &[u8],
-) -> core::result::Result<bool, String> {
-    use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
-
-    if algorithm.starts_with("rsa-") {
-        return Err(format!("RSA ({algorithm})"));
-    }
-    if algorithm != "ecdsa-sha256" {
-        return Err(algorithm.to_string());
-    }
-    let point = match ec_key(spki) {
-        Some((OID_P256, point)) => point,
-        Some((OID_P384, _)) => return Err("a P-384 key (ecdsa-sha256)".to_string()),
-        Some((OID_P521, _)) => return Err("a P-521 key (ecdsa-sha256)".to_string()),
-        Some(_) => return Err("a key on a curve other than P-256 (ecdsa-sha256)".to_string()),
-        None => return Ok(false),
     };
-    Ok(
-        match (
-            VerifyingKey::from_sec1_bytes(point),
-            Signature::from_der(signature),
-        ) {
-            (Ok(key), Ok(signature)) => key.verify(message, &signature).is_ok(),
-            _ => false,
-        },
-    )
+    match key {
+        Key::P256(point) => {
+            use p256::ecdsa::{Signature, VerifyingKey};
+            match (
+                digest(),
+                VerifyingKey::from_sec1_bytes(point),
+                Signature::from_der(signature),
+            ) {
+                (Some(digest), Ok(key), Ok(signature)) => {
+                    key.verify_prehash(&digest, &signature).is_ok()
+                }
+                _ => false,
+            }
+        }
+        Key::P384(point) => {
+            use p384::ecdsa::{Signature, VerifyingKey};
+            match (
+                digest(),
+                VerifyingKey::from_sec1_bytes(point),
+                Signature::from_der(signature),
+            ) {
+                (Some(digest), Ok(key), Ok(signature)) => {
+                    key.verify_prehash(&digest, &signature).is_ok()
+                }
+                _ => false,
+            }
+        }
+        Key::Rsa { n, e } => {
+            use rsa::{pkcs1v15, pss, BigUint, RsaPublicKey};
+            let Ok(key) = RsaPublicKey::new_with_max_size(
+                BigUint::from_bytes_be(n),
+                BigUint::from_bytes_be(e),
+                *RSA_BITS.end(),
+            ) else {
+                return false;
+            };
+            macro_rules! rsa_check {
+                ($scheme:ident, $hash:ty) => {
+                    $scheme::Signature::try_from(signature).is_ok_and(|signature| {
+                        $scheme::VerifyingKey::<$hash>::new(key)
+                            .verify(message, &signature)
+                            .is_ok()
+                    })
+                };
+            }
+            match algorithm {
+                "rsa-sha256" => rsa_check!(pkcs1v15, Sha256),
+                "rsa-sha384" => rsa_check!(pkcs1v15, Sha384),
+                "rsa-sha512" => rsa_check!(pkcs1v15, Sha512),
+                "rsa-pss-sha256" => rsa_check!(pss, Sha256),
+                "rsa-pss-sha384" => rsa_check!(pss, Sha384),
+                "rsa-pss-sha512" => rsa_check!(pss, Sha512),
+                _ => false,
+            }
+        }
+    }
 }
 
 struct Search<'a> {
@@ -615,10 +730,10 @@ struct Search<'a> {
     /// What was answered for each (signed, signer) pair of this run.
     known: Vec<(*const Cert, *const Cert, bool)>,
     budget: usize,
-    /// Check ECDSA P-256 here, and ask the host nothing.
+    /// Check signatures here, and ask the host nothing.
     built_in: bool,
-    /// The first signature the built-in check does not take.
-    not_taken: Option<String>,
+    /// The first algorithm or key met that is not accepted.
+    not_accepted: Option<String>,
 }
 
 impl<'a> Search<'a> {
@@ -636,27 +751,22 @@ impl<'a> Search<'a> {
         if let Some(&(_, _, yes)) = self.known.iter().find(|k| (k.0, k.1) == pair) {
             return Ok(yes);
         }
-        let yes = if below.algorithm == "ed25519" {
-            let signature: Option<[u8; 64]> = below.signature.as_slice().try_into().ok();
-            match (ed25519_key(&signer.spki), signature) {
-                (Some(key), Some(signature)) => ed25519_dalek::VerifyingKey::from_bytes(&key)
-                    .is_ok_and(|key| {
-                        key.verify_strict(&below.tbs, &ed25519_dalek::Signature::from(signature))
-                            .is_ok()
-                    }),
-                _ => false,
+        let algorithm = match (&below.algorithm, key_of(&signer.spki)) {
+            (Ok(algorithm), Ok(_)) => *algorithm,
+            (Err(what), _) => {
+                self.not_accepted.get_or_insert_with(|| what.clone());
+                return Ok(false);
             }
-        } else if self.built_in {
-            match built_in_check(below.algorithm, &signer.spki, &below.tbs, &below.signature) {
-                Ok(yes) => yes,
-                Err(what) => {
-                    self.not_taken.get_or_insert(what);
-                    false
-                }
+            (_, Err(what)) => {
+                self.not_accepted.get_or_insert(what);
+                return Ok(false);
             }
+        };
+        let yes = if self.built_in {
+            built_in_check(algorithm, &signer.spki, &below.tbs, &below.signature)
         } else {
             let ask = Ask {
-                algorithm: below.algorithm,
+                algorithm,
                 public_key: signer.spki.clone(),
                 message: below.tbs.clone(),
                 signature: below.signature.clone(),
@@ -800,13 +910,19 @@ fn refused(reason: &str) -> Value {
     json!({ "next": "done", "spiffeId": null, "reason": reason })
 }
 
-/// What [`peer_id_json`] adds to a refusal when the built-in check met a
-/// signature it does not take.
-fn not_taken_detail(what: &str) -> String {
+/// What [`peer_id_json`] adds to a refusal over an algorithm or a key that is
+/// not accepted. Every Vouch Protocol SDK says it in these words.
+fn not_accepted_detail(what: &str) -> String {
     format!(
-        "a certificate is signed with {what}. The built-in check takes ECDSA P-256 with \
-         SHA-256, and Ed25519. To accept this one, give PeerCertificate your own signature check"
+        "a certificate uses {what}, which is not accepted. Use ECDSA P-256 or P-384 with \
+         SHA-256 or SHA-384, or RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512"
     )
+}
+
+fn refused_over(what: &str) -> Value {
+    let mut reply = refused(REASON_UNTRUSTED);
+    reply["detail"] = json!(not_accepted_detail(what));
+    reply
 }
 
 /// `{"fn": "peerId", "chain": the client's certificates, leaf first,
@@ -822,9 +938,9 @@ fn not_taken_detail(what: &str) -> String {
 /// checks the signature and asks again with every answer so far, each with the
 /// `question` it answers. An answer for another question refuses.
 ///
-/// With `"builtIn": true` nothing is ever asked: ECDSA P-256 with SHA-256 is
-/// checked here, and a chain that needs anything else is refused with a
-/// `"detail"` that names it.
+/// With `"builtIn": true` nothing is ever asked: signatures are checked here.
+/// Either way, a chain that needs an algorithm or a key that is not accepted
+/// is refused with a `"detail"` that names it.
 ///
 /// With only `"bundles"` it checks them and says `{"next": "done", "ok":
 /// true}`, so a broken bundle stops a server at start.
@@ -881,6 +997,9 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     if now_ms > leaf.not_after * 1000 {
         return Ok(refused(REASON_EXPIRED));
     }
+    if let Err(what) = key_of(&leaf.spki) {
+        return Ok(refused_over(&what));
+    }
     let Some((_, roots)) = bundles.iter().find(|(name, _)| *name == domain) else {
         return Ok(refused(REASON_TRUST_DOMAIN));
     };
@@ -901,7 +1020,7 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     // leaf alone, so a second one adds what was on a path before.
     let mut answered = 0;
     let mut tries = 1;
-    let mut not_taken: Option<String> = None;
+    let mut not_accepted: Option<String> = None;
     loop {
         let mut search = Search {
             certs: &certs,
@@ -911,11 +1030,11 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
             known: Vec::new(),
             budget: MAX_SIGNATURE_CHECKS,
             built_in,
-            not_taken: None,
+            not_accepted: None,
         };
         let found = search.path(now_ms);
         answered += search.used;
-        not_taken = not_taken.or(search.not_taken);
+        not_accepted = not_accepted.or(search.not_accepted);
         match found {
             Ok(path) => {
                 // An answer nobody asked for is a mistake somewhere: refuse.
@@ -946,11 +1065,10 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
                     certs.extend(kept.iter().map(|c| parse(&c.raw).expect("read before")));
                     continue;
                 }
-                let mut reply = refused(REASON_UNTRUSTED);
-                if let Some(what) = &not_taken {
-                    reply["detail"] = json!(not_taken_detail(what));
-                }
-                return Ok(reply);
+                return Ok(match &not_accepted {
+                    Some(what) => refused_over(what),
+                    None => refused(REASON_UNTRUSTED),
+                });
             }
         }
     }

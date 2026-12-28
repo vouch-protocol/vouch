@@ -139,6 +139,7 @@ The rules are the same in every language, and every one of them is a refusal:
 - The leaf has to chain to an authority of the trust domain its own SPIFFE ID names. You give the adapter the trust bundle of each trust domain you accept. A certificate authority that belongs to another domain, a federated partner for example, cannot mint IDs for yours, even when your server trusts that authority for TLS.
 - The path to the authority runs through the intermediates the peer sent, in any order. Every certificate on the path has to be inside its validity window. A certificate the peer sent that is not on the path is ignored, whatever its dates.
 - A name constraint on a kind of name the check does not read (a directory name, an otherName, a registeredID) refuses the chain when its extension is marked critical, and is ignored when it is not, as RFC 5280 says.
+- The leaf and every authority above it may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it. This holds in Python, Rust, C++, .NET, Java and Swift.
 - No bundle, no reader. An adapter given no bundle, or a trust domain with no authority, refuses to build.
 
 When any rule fails, the call has no peer identity. A guard given the bridge then refuses it with `no SPIFFE ID from the mTLS peer`.

@@ -82,10 +82,18 @@ class GuardCallsTest {
     @Test
     void certificatesAsTheVectorSays() throws IOException {
         List<String> wrong = new ArrayList<>();
-        for (String file : new String[] {"spiffe/peer-certificates.json", "spiffe/p256-certificates.json"}) {
+        for (String file : new String[] {"spiffe/peer-certificates.json", "spiffe/svid-certificates.json"}) {
             for (Map<String, Object> one : list(vectors(file).get("cases"))) {
                 // A reader of its own: it remembers the intermediates it has seen.
-                String got = read(new PeerCertificate(bundles(file)), der(one.get("chain")), VECTOR_NOW);
+                String got;
+                String said = null;
+                try {
+                    got = new PeerCertificate(bundles(file)).read(der(one.get("chain")), VECTOR_NOW);
+                } catch (PeerCertificateException e) {
+                    got = e.reason();
+                    said = e.detail();
+                }
+                if (!java.util.Objects.equals(said, one.get("detail"))) wrong.add(one.get("name") + ": said " + said);
                 Object expected = one.get("spiffeId") != null ? one.get("spiffeId") : one.get("reason");
                 if (!got.equals(expected)) wrong.add(one.get("name") + ": " + got + ", not " + expected);
             }

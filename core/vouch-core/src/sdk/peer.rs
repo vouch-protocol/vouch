@@ -14,9 +14,9 @@ use crate::guard::rules_json;
 
 /// One question the certificate check asks: did this key sign these bytes?
 pub struct SignatureCheck<'a> {
-    /// `"ecdsa-sha256"`, `"ecdsa-sha384"`, `"ecdsa-sha512"`, `"rsa-sha256"`,
-    /// `"rsa-sha384"`, `"rsa-sha512"`, `"rsa-pss-sha256"`, `"rsa-pss-sha384"`
-    /// or `"rsa-pss-sha512"`. Ed25519 is checked here and never asked.
+    /// `"ecdsa-sha256"`, `"ecdsa-sha384"`, `"rsa-sha256"`, `"rsa-sha384"`,
+    /// `"rsa-sha512"`, `"rsa-pss-sha256"`, `"rsa-pss-sha384"` or
+    /// `"rsa-pss-sha512"`. No other algorithm is ever asked about.
     pub algorithm: &'a str,
     /// The signer's public key, as a DER `SubjectPublicKeyInfo`.
     pub public_key: &'a [u8],
@@ -39,8 +39,8 @@ impl PeerCertificateError {
         &self.0
     }
 
-    /// More in plain words, when there is more to say: a signature the
-    /// built-in check does not take is named here.
+    /// More in plain words, when there is more to say: an algorithm or a key
+    /// that is not accepted is named here.
     pub fn detail(&self) -> Option<&str> {
         self.1.as_deref()
     }
@@ -70,11 +70,11 @@ type Verify = Box<dyn Fn(&SignatureCheck<'_>) -> bool + Send + Sync>;
 /// The certificate must come from your TLS layer, which checked that the
 /// client holds its key. Never read it from a header.
 ///
-/// Ed25519 signatures, and ECDSA P-256 with SHA-256 (what SPIRE uses by
-/// default), are checked here. For RSA or another curve, give
-/// [`Self::verify_with`] a function that asks your TLS library; without one,
-/// such a certificate is refused, and the refusal names the algorithm. Your
-/// function, once given, checks every signature but Ed25519, P-256 too.
+/// Signatures are checked here. Every certificate on the way has an ECDSA
+/// P-256 or P-384 key or an RSA key of 2048 to 16384 bits, and is signed with
+/// ECDSA and SHA-256 or SHA-384, or with RSA (PKCS #1 v1.5 or PSS) and
+/// SHA-256, SHA-384 or SHA-512. Anything else is refused, and the refusal
+/// names it.
 ///
 /// Give the reader to a guard with
 /// [`GuardOptions::peer_certificate`](super::GuardOptions::peer_certificate),
@@ -113,9 +113,9 @@ impl PeerCertificate {
         })
     }
 
-    /// Check ECDSA and RSA signatures with `verify`, which answers true only
-    /// when the key signed the message. It takes the place of the built-in
-    /// P-256 check.
+    /// Check signatures with your own TLS library instead of the built-in
+    /// check. `verify` answers true only when the key signed the message. It
+    /// accepts no algorithm or key the built-in check refuses.
     pub fn verify_with(
         mut self,
         verify: impl Fn(&SignatureCheck<'_>) -> bool + Send + Sync + 'static,

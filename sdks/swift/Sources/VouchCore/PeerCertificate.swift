@@ -6,9 +6,9 @@ import Security
 /// One question the certificate check of ``PeerCertificate`` asks: did this key sign
 /// these bytes?
 public struct SignatureCheck: Sendable {
-    /// `"ecdsa-sha256"`, `"ecdsa-sha384"`, `"ecdsa-sha512"`, `"rsa-sha256"`,
+    /// `"ecdsa-sha256"`, `"ecdsa-sha384"`, `"rsa-sha256"`,
     /// `"rsa-sha384"`, `"rsa-sha512"`, `"rsa-pss-sha256"`, `"rsa-pss-sha384"` or
-    /// `"rsa-pss-sha512"`. Ed25519 is checked in the core.
+    /// `"rsa-pss-sha512"`. No other algorithm is ever asked about.
     public let algorithm: String
     /// The signer's key, a DER SubjectPublicKeyInfo.
     public let publicKey: Data
@@ -23,12 +23,23 @@ public struct SignatureCheck: Sendable {
 /// `"svid_not_yet_valid"`, `"svid_untrusted"` or `"trust_domain_not_accepted"`.
 public struct PeerCertificateError: Error, Equatable, Sendable {
     public let reason: String
+    /// More in plain words, when there is more to say: an algorithm or a key that is
+    /// not accepted.
+    public let detail: String?
+
+    init(reason: String, detail: String? = nil) {
+        self.reason = reason
+        self.detail = detail
+    }
 }
 
 /// Reads the caller's SPIFFE ID from the client certificate of its TLS connection,
 /// with the same rules as the Python SDK: exactly one URI subject alternative name,
 /// a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an
 /// authority of the trust domain its own ID names.
+///
+/// Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384
+/// bits with SHA-256, SHA-384 or SHA-512. Anything else is refused by name.
 ///
 /// The certificate comes from your TLS layer, which checked that the client holds its
 /// key, never from a header. Give it to a guard as
@@ -37,7 +48,8 @@ public final class PeerCertificate: @unchecked Sendable {
     public typealias Verify = @Sendable (SignatureCheck) -> Bool
 
     private let bundles: Json
-    private let verify: Verify
+    /// nil: the core checks the signatures.
+    private let verify: Verify?
     private let core = GuardCore()
     private let lock = NSLock()
     private var kept: [String: [String]] = [:]
@@ -46,13 +58,16 @@ public final class PeerCertificate: @unchecked Sendable {
     /// - Parameters:
     ///   - bundles: for each trust domain you accept, the PEM text of its certificate
     ///     authorities.
-    ///   - verify: checks an ECDSA or RSA signature. On Apple platforms leave it out,
-    ///     and the Security framework checks them. Elsewhere give one, or a
-    ///     certificate signed with ECDSA or RSA is refused.
+    ///   - verify: checks a signature with your own library. Leave it out: the
+    ///     Security framework checks them on Apple platforms, and the core elsewhere.
     /// - Throws: when a bundle cannot be used.
     public init(bundles: [String: String], verify: Verify? = nil) throws {
         self.bundles = .object(bundles.sorted { $0.key < $1.key }.map { Json.Member($0.key, .string($0.value)) })
+        #if canImport(Security)
         self.verify = verify ?? PeerCertificate.verifyOnThisPlatform
+        #else
+        self.verify = verify
+        #endif
         _ = try core.askGuard([Json.Member("fn", .string("peerId")), Json.Member("bundles", self.bundles)])
     }
 
@@ -74,6 +89,7 @@ public final class PeerCertificate: @unchecked Sendable {
                 Json.Member("nowMs", .number(String(Int64(millis)))),
                 Json.Member("kept", .array(kept.map(Json.string))),
                 Json.Member("answers", .array(answers)),
+                Json.Member("builtIn", .bool(verify == nil)),
             ])
             if answer["next"]?.string == "verify" {
                 // Each answer names the question it answers.
@@ -84,7 +100,8 @@ public final class PeerCertificate: @unchecked Sendable {
                 continue
             }
             guard let id = answer["spiffeId"]?.string else {
-                throw PeerCertificateError(reason: answer["reason"]?.string ?? "svid_untrusted")
+                throw PeerCertificateError(
+                    reason: answer["reason"]?.string ?? "svid_untrusted", detail: answer["detail"]?.string)
             }
             keep(id, answer["kept"]?.strings ?? [])
             return id
@@ -98,7 +115,7 @@ public final class PeerCertificate: @unchecked Sendable {
         do {
             return try read(chain, at: at)
         } catch let refused as PeerCertificateError {
-            why = refused.reason
+            why = refused.detail.map { "\(refused.reason): \($0)" } ?? refused.reason
         } catch {
             why = "svid_malformed"
         }
@@ -117,7 +134,7 @@ public final class PeerCertificate: @unchecked Sendable {
         guard let algorithm = question["algorithm"]?.string, let publicKey = bytes("publicKey"),
             let message = bytes("message"), let signature = bytes("signature")
         else { return false }
-        return verify(SignatureCheck(algorithm: algorithm, publicKey: publicKey, message: message, signature: signature))
+        return verify?(SignatureCheck(algorithm: algorithm, publicKey: publicKey, message: message, signature: signature)) == true
     }
 
     private func keptCertificates() -> [String] {
@@ -186,7 +203,5 @@ public final class PeerCertificate: @unchecked Sendable {
         guard let length = open(0x03), length > 1, bytes[at] == 0 else { return nil }
         return Data(bytes[at + 1..<at + length])
     }
-    #else
-    private static let verifyOnThisPlatform: Verify = { _ in false }
     #endif
 }

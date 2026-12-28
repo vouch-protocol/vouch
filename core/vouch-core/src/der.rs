@@ -141,6 +141,18 @@ const OCTET_STRING: u8 = 0x04;
 /// dates, the extensions and the signature algorithm. A certificate that a
 /// careful reader would refuse is refused here too.
 pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
+    certificate_with(der, signature_algorithm_ok)
+}
+
+/// [`certificate`], but signed with any well-formed algorithm, so that a
+/// caller with its own list of accepted ones can name the one it refuses.
+pub(crate) fn certificate_any_signature(der: &[u8]) -> Option<Certificate> {
+    certificate_with(der, |algorithm| {
+        algorithm_identifier(algorithm).is_some_and(|(oid, _)| oid_ok(oid))
+    })
+}
+
+fn certificate_with(der: &[u8], accepts: fn(&Tlv<'_>) -> bool) -> Option<Certificate> {
     let outer = only(der, SEQUENCE)?;
     let parts = elements(outer.content)?;
     let [tbs, algorithm, signature] = parts.as_slice() else {
@@ -149,7 +161,7 @@ pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
     if tbs.tag != SEQUENCE || algorithm.tag != SEQUENCE || signature.tag != BIT_STRING {
         return None;
     }
-    if !signature_algorithm_ok(algorithm) {
+    if !accepts(algorithm) {
         return None;
     }
     bit_string(signature)?;

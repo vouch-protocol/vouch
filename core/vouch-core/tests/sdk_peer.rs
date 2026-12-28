@@ -194,23 +194,6 @@ fn a_tool_call_reads_the_certificate_too() {
 }
 
 #[test]
-fn rsa_needs_your_signature_check_and_the_refusal_names_it() {
-    let at = vector_now();
-    let refused = reader()
-        .read_at(&chain("a long-lived RSA workload"), at)
-        .unwrap_err();
-    assert_eq!(refused.reason(), "svid_untrusted");
-    let said = refused.to_string();
-    assert!(said.contains("RSA (rsa-sha256)"), "{said}");
-    assert_eq!(
-        reader()
-            .read_at(&chain("a long-lived ECDSA workload"), at)
-            .unwrap(),
-        AGENT
-    );
-}
-
-#[test]
 fn your_signature_check_takes_the_place_of_the_built_in_one() {
     for name in ["a long-lived ECDSA workload", "a long-lived RSA workload"] {
         let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -231,38 +214,19 @@ fn your_signature_check_takes_the_place_of_the_built_in_one() {
 }
 
 #[test]
-fn p256_certificates_as_the_vector_says() {
-    let vector = read_vector("p256-certificates.json");
+fn keys_and_signatures_as_the_vector_says() {
+    let vector = read_vector("svid-certificates.json");
     let cases = vector["cases"].as_array().unwrap();
-    assert!(cases.len() >= 15);
+    assert!(cases.len() >= 29);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let built_in = case.get("builtIn");
-        if let Some(differs) = built_in {
-            assert!(differs["languages"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("rust")));
-        }
-        let expected = built_in.unwrap_or(case);
         // A reader of its own: it remembers the intermediates it has seen.
-        let got = reader_of(&vector).read_at(&chain_in(case), vector_now());
-        match (expected["spiffeId"].as_str(), got) {
-            (Some(id), Ok(got)) => assert_eq!(got, id, "{name}"),
-            (None, Err(refused)) => {
-                assert_eq!(refused.reason(), expected["reason"], "{name}");
-                match expected["names"].as_str() {
-                    Some(names) => {
-                        let said = refused.detail().unwrap_or_default();
-                        assert!(
-                            said.starts_with(&format!("a certificate is signed with {names}.")),
-                            "{name}: {said}"
-                        );
-                    }
-                    None => assert_eq!(refused.detail(), None, "{name}"),
-                }
+        match reader_of(&vector).read_at(&chain_in(case), vector_now()) {
+            Ok(id) => assert_eq!(case["spiffeId"], id, "{name}"),
+            Err(refused) => {
+                assert_eq!(case["reason"], refused.reason(), "{name}");
+                assert_eq!(case["detail"].as_str(), refused.detail(), "{name}");
             }
-            (_, got) => panic!("{name}: {got:?}"),
         }
     }
 }

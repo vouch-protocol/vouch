@@ -1224,9 +1224,9 @@ inline std::string call_resource(const std::string& arguments_json,
 
 // One question the certificate check asks: did this key sign these bytes?
 struct SignatureCheck {
-  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256",
-                           // "rsa-sha384", "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384"
-                           // or "rsa-pss-sha512". Ed25519 is checked in the core.
+  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "rsa-sha256", "rsa-sha384",
+                           // "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
+                           // "rsa-pss-sha512".
   std::string public_key;  // the signer's key, a DER SubjectPublicKeyInfo
   std::string message;     // what was signed
   std::string signature;   // as the certificate holds it (ECDSA in DER)
@@ -1235,8 +1235,8 @@ struct SignatureCheck {
 // Why a certificate names no workload. reason() is a fixed code, the same in
 // every SDK: "svid_unavailable", "svid_malformed", "svid_expired",
 // "svid_not_yet_valid", "svid_untrusted" or "trust_domain_not_accepted".
-// what() adds more in plain words when there is more to say: a signature the
-// built-in check does not take is named there.
+// what() adds more in plain words when there is more to say: an algorithm or
+// a key that is not accepted is named there.
 class PeerCertificateError : public VouchError {
  public:
   explicit PeerCertificateError(const std::string& reason, const std::string& detail = "")
@@ -1284,12 +1284,12 @@ inline std::string from_base64(const std::string& text) {
 // window; and a chain to an authority of the trust domain its own ID names.
 //
 // The certificate comes from your TLS layer, which checked that the client
-// holds its key, never from a header. Ed25519 signatures, and ECDSA P-256
-// with SHA-256 (what SPIRE uses by default), are checked by the core. For RSA
-// or another curve give verify, a function that asks your TLS library; without
-// it such a certificate is refused, and what() names the algorithm. Your
-// function, once given, checks every signature but Ed25519, P-256 too. Give the
-// reader to a guard as GuardOptions::peer_certificate, and set Call::peer_certificate.
+// holds its key, never from a header. The core checks the signatures: ECDSA
+// P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with
+// SHA-256, SHA-384 or SHA-512. Anything else is refused, and what() names it.
+// Give verify to check signatures with your own TLS library instead. Give the
+// reader to a guard as GuardOptions::peer_certificate, and set
+// Call::peer_certificate.
 class PeerCertificate {
  public:
   using Verify = std::function<bool(const SignatureCheck&)>;
