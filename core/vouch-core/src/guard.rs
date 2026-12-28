@@ -1317,9 +1317,10 @@ impl<'a> Check<'a> {
         // The job step. This loop has no job counter yet, so a call under a
         // job card is refused here, never allowed uncounted.
         if crate::job::under_card(&credential, resource) {
-            return Err(Refusal::new(crate::job::reason_for(crate::job::CODE_UNAVAILABLE))
+            let code = crate::job::CODE_UNAVAILABLE;
+            return Err(Refusal::new(crate::job::reason_for(code))
                 .detail(DETAIL_NO_JOB_COUNTER)
-                .code(Some(crate::job::CODE_UNAVAILABLE))
+                .code(Some(code))
                 .into());
         }
 
