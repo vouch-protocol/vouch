@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"

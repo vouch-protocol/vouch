@@ -60,7 +60,6 @@ func strayTrail(code int) int {
 	return code
 }
 
-
 // insideTemp says whether path is a folder in the system's temporary folder.
 func insideTemp(path string) bool {
 	rel, err := filepath.Rel(filepath.Clean(os.TempDir()), filepath.Clean(path))

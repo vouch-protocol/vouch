@@ -28,4 +28,3 @@ func strayTrail(code int) int {
 	}
 	return code
 }
-

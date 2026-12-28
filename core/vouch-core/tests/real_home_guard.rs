@@ -15,8 +15,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The calls that read or write the home folder when nothing else is given.
-const HOME_PATHS: &[&str] = &[
-    "load_saved(",
+const HOME_PATHS: &[&str] = &["load_saved("];
+
+/// The identity store's calls that do the same. Other rules take the same
+/// names (the identity rules' `load` reads the keys it is handed), so these
+/// count only in a file that calls the store.
+const STORE_PATHS: &[&str] = &[
     "\"fn\": \"load\"",
     "\"fn\": \"save\"",
     "\"fn\": \"grant\"",
@@ -76,7 +80,8 @@ fn no_test_reaches_the_real_home_folder() {
         let Some(code) = test_code(&path, &text) else {
             continue;
         };
-        let uses = HOME_PATHS.iter().any(|p| code.contains(p)) || saves_to_the_default_folder(&code);
+        let store = code.contains("identity_store") && STORE_PATHS.iter().any(|p| code.contains(p));
+        let uses = store || HOME_PATHS.iter().any(|p| code.contains(p)) || saves_to_the_default_folder(&code);
         if !uses {
             continue;
         }
@@ -93,6 +98,7 @@ fn no_test_reaches_the_real_home_folder() {
     assert!(seen > 0, "the scan found no test that uses the saved identity");
 }
 
+#[cfg(feature = "identity-store")]
 #[test]
 fn the_store_reads_the_home_it_is_given() {
     let home = std::env::temp_dir().join(format!("vouch-home-guard-{}", std::process::id()));
