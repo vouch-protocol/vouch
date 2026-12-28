@@ -636,7 +636,7 @@ function writable(fs: Fs, folder: string): boolean {
  * Hold `folder` while the change is made: the lock file `.vouch-revoked.lock`
  * in it, made only when it is not there, holding {@link lockText}. The Rust
  * core and Python take the same file (and `flock` too, which Node does not
- * have). Waits at most 10 seconds. It goes on with no lock only when the
+ * have). Waits at most `waitMs` (10 seconds when not given). It goes on with no lock only when the
  * folder is not there, or this user may not write it, so can change nothing
  * in it: the change says so itself. Access denied otherwise, or a busy file
  * system, is waited out like a lock that is held: on Windows a lock file
@@ -645,10 +645,10 @@ function writable(fs: Fs, folder: string): boolean {
  * @returns what lets the folder go: the lock file is taken away when it is
  *   still ours.
  */
-export function oneAtATime(fs: Fs, folder: string): () => void {
+export function oneAtATime(fs: Fs, folder: string, waitMs: number = LOCK_WAIT_MS): () => void {
   const lock = joinPath(folder, LOCK_NAME);
   const ours = lockText(fs);
-  const until = Date.now() + LOCK_WAIT_MS;
+  const until = Date.now() + waitMs;
   for (;;) {
     let fd: number | undefined;
     let held = false;

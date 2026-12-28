@@ -113,6 +113,28 @@ describe('who may change the limit file on Windows', () => {
     expect(judged(USER, [[0, 0, FILE_DELETE_CHILD, EVERYONE]], 'root')).not.toBeNull();
   });
 
+  // Adding a folder is adding to the folder, and what the folder hands down
+  // to new files, such as the lock file, counts too.
+  it('refuses a folder others may add to, or that hands their rights down', () => {
+    const OI_IO = 0x01 | INHERIT_ONLY;
+    expect(judged(USER, [[0, 0, 0x4, EVERYONE]], 'folder')).toContain('Everyone (S-1-1-0)');
+    const handed: Ace[] = [[0, OI_IO, 0x0013_01bf, 'S-1-5-32-545']];
+    expect(judged(USER, handed, 'folder')).toContain('Users (S-1-5-32-545)');
+    expect(judged(USER, [[0, 0x02 | INHERIT_ONLY, FULL, EVERYONE]], 'folder')).not.toBeNull();
+    // Read only, the creator, or the trusted: nothing to fear.
+    const fine: Ace[] = [
+      [0, OI_IO, 0x0012_0089, EVERYONE],
+      [0, OI_IO, FULL, 'S-1-3-0'],
+      [0, 0x03, FULL, USER],
+      [0, OI_IO, FULL, SYSTEM],
+    ];
+    expect(judged(USER, fine, 'folder')).toBeNull();
+    // Above the folder, what is handed down is judged where it lands.
+    expect(judged(USER, handed, 'above')).toBeNull();
+    expect(judged(USER, [[9, OI_IO, FULL, EVERYONE]], 'folder')).toMatch(/kind this check does not read/);
+    expect(fix('C:\\l', USER, USER, list(handed), 'folder')).toContain('/remove:g "*S-1-5-32-545"');
+  });
+
   it('names who to remove, and the owner to change, in the fix', () => {
     const shared = list([[0, 0, FULL, EVERYONE]]);
     const command = fix('C:\\l\\f', USER, EVERYONE, shared, 'file');
@@ -193,6 +215,20 @@ describe.runIf(onWindows)('the limit file on Windows', () => {
       expect(() => new FileLimitStore(path).read('k')).toThrow(said);
       expect(() => new FileLimitStore(path).swap('k', 'one', 'two', null)).toThrow(said);
       icacls(changed, '/remove:g', `*${EVERYONE}`);
+      expect(new FileLimitStore(path).read('k')).toBe('one');
+    }
+  });
+
+  // Adding a folder is adding to the folder, and a new file, such as the lock
+  // file every language takes, gets what the folder hands down.
+  it('refuses a folder others may add to, or that hands them rights', () => {
+    const folder = ownFolder();
+    const path = join(folder, 'limits.json');
+    expect(new FileLimitStore(path).swap('k', null, 'one', null)).toBe(true);
+    for (const grant of ['(AD)', '(OI)(IO)M', '(CI)(IO)F']) {
+      icacls(folder, '/grant', `*${EVERYONE}:${grant}`);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(/Everyone \(S-1-1-0\).*icacls/);
+      icacls(folder, '/remove:g', `*${EVERYONE}`);
       expect(new FileLimitStore(path).read('k')).toBe('one');
     }
   });

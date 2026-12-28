@@ -456,7 +456,7 @@ def test_a_folder_this_user_may_not_write_shows_what_to_run(tmp_path):
     finally:
         folder.chmod(0o700)
     said = str(refused.value)
-    assert "Permission denied" in said
+    assert "permission denied" in said.lower()
     assert "Run: mkdir -m 700 ~/limits, and use ~/limits/limits.json" in said
     assert f"sudo install -d -m 700 -o {os.geteuid()} {folder}" in said
 
@@ -711,7 +711,7 @@ def test_a_path_that_is_no_usable_file_is_refused(tmp_path):
         FileLimitStore(tmp_path / "text" / "below.db")
 
 
-def test_the_old_database_file_is_refused_and_never_read(tmp_path):
+def test_a_database_file_is_not_one_of_ours_and_is_never_read(tmp_path):
     import sqlite3
 
     path = tmp_path / "limits.db"
@@ -725,6 +725,20 @@ def test_the_old_database_file_is_refused_and_never_read(tmp_path):
         with pytest.raises(LimitStoreError, match="not one of ours"):
             FileLimitStore(path, create=create)
     assert path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links need no rights on POSIX only")
+def test_a_link_to_a_file_not_made_yet_is_made_as_every_language_makes_it(tmp_path):
+    # The same path gives the same answer in every language: the core makes
+    # the file the link leads to on the first write, and so does Python.
+    real, mine = tmp_path / "real", tmp_path / "mine"
+    for folder in (real, mine):
+        folder.mkdir(mode=0o700)
+    (mine / "l.json").symlink_to(real / "l.json")
+    store = FileLimitStore(mine / "l.json")
+    assert (real / "l.json").read_text() == "{}"
+    assert store.swap("k", None, "a", None) is True
+    assert FileLimitStore(real / "l.json", create=False).read("k") == "a"
 
 
 def test_a_file_that_goes_away_is_an_error_and_never_an_empty_store(tmp_path):
@@ -754,27 +768,29 @@ def _held(folder):
             lock.unlink()
 
 
-def test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing(tmp_path):
+def test_a_lock_that_outlasts_the_wait_writes_nothing_and_says_so(tmp_path):
     store = FileLimitStore(tmp_path / "l.json", wait_seconds=0.3)
     assert store.swap("k", None, "a", None) is True
     with _held(tmp_path):
         started = time.monotonic()
-        with pytest.raises(LimitStoreBusyError) as busy:
+        with pytest.raises(LimitStoreError) as busy:
             store.swap("k", "a", "b", None)
         assert 0.3 <= time.monotonic() - started < 10
-        assert busy.value.reason == "limit_store_busy"
+        # The refusal every language gives for it.
+        assert busy.value.reason == "limit_store_unavailable"
         assert str(tmp_path / "l.json") in str(busy.value)
+        assert "locked. Nothing was changed" in str(busy.value)
         # A read never waits: a write puts the whole new file in place at once.
         assert store.read("k") == "a"
     assert store.read("k") == "a"
     assert store.swap("k", "a", "b", None) is True
 
 
-def test_no_wait_is_busy_at_once(tmp_path):
+def test_no_wait_refuses_at_once(tmp_path):
     store = FileLimitStore(tmp_path / "l.json", wait_seconds=0)
     with _held(tmp_path):
         started = time.monotonic()
-        with pytest.raises(LimitStoreBusyError):
+        with pytest.raises(LimitStoreError, match="locked"):
             store.swap("k", None, "a", None)
         assert time.monotonic() - started < 5
     assert store.swap("k", None, "a", None) is True
@@ -795,7 +811,7 @@ def test_a_write_waits_for_a_lock_let_go_in_time(tmp_path):
     assert store.read("k") == "b"
 
 
-@pytest.mark.parametrize("wait", [-1, float("nan"), float("inf"), 86_401])
+@pytest.mark.parametrize("wait", [-1, float("nan"), float("inf"), 86_401, "10", True, None])
 def test_a_wait_that_is_not_a_number_of_seconds_is_refused(tmp_path, wait):
     with pytest.raises(ValueError, match="wait_seconds"):
         FileLimitStore(tmp_path / "l.json", wait_seconds=wait)

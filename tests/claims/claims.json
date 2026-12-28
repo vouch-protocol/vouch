@@ -10407,29 +10407,56 @@
       ]
     },
     {
-      "id": "cl-limits-the-old-python-limit-file-is-refused",
+      "id": "cl-limits-every-language-waits-then-refuses",
       "source": "CHANGELOG.md",
-      "line": 42,
-      "text": "The database file it kept before is not read: a store pointed at one refuses it.",
+      "line": 61,
+      "text": "A change waits up to 10 seconds for another program that is changing the file, and then is refused with `limit_store_unavailable`, writing nothing.",
       "tests": [
-        "tests/test_limit_store.py::test_the_old_database_file_is_refused_and_never_read"
+        "core/vouch-core/src/limit_file.rs::a_change_waits_as_long_as_it_is_told",
+        "core/vouch-core/src/sdk/budget.rs::a_file_store_waits_as_long_as_it_is_told",
+        "go-sidecar/signer::TestAFileStoreWaitsAsLongAsItIsTold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::waits for a held file as long as it is told",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::AFileStoreWaitsAsLongAsItIsTold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aFileStoreWaitsAsLongAsItIsTold"
+      ],
+      "languages": [
+        "rust",
+        "go",
+        "typescript",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
+      "id": "cl-limits-a-file-not-ours-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 117,
+      "text": "A file that is not one of ours, an empty one too, is refused and never read as nothing spent.",
+      "tests": [
+        "tests/test_limit_file_shared.py::test_a_file_that_is_not_there_or_not_ours_is_refused",
+        "tests/test_limit_store.py::test_a_database_file_is_not_one_of_ours_and_is_never_read",
+        "tests/test_limit_store.py::test_a_file_that_was_emptied_is_refused_and_never_a_new_start"
       ],
       "languages": [
         "python"
       ]
     },
     {
-      "id": "cl-limits-a-write-that-waits-too-long-is-busy",
+      "id": "cl-limits-a-write-that-waits-too-long-is-refused",
       "source": "CHANGELOG.md",
-      "line": 118,
-      "text": "A write waits up to `wait_seconds` for another program that is writing, and then is refused with `limit_store_busy`.",
+      "line": 117,
+      "text": "A write waits up to `wait_seconds` (10 by default) for another program that is writing, and then is refused with `limit_store_unavailable`, as in every language.",
       "tests": [
-        "tests/test_limit_store.py::test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing",
-        "tests/test_limit_store.py::test_no_wait_is_busy_at_once",
-        "tests/test_limit_store.py::test_a_write_waits_for_a_lock_let_go_in_time"
+        "tests/test_limit_store.py::test_a_lock_that_outlasts_the_wait_writes_nothing_and_says_so",
+        "tests/test_limit_store.py::test_no_wait_refuses_at_once",
+        "tests/test_limit_store.py::test_a_write_waits_for_a_lock_let_go_in_time",
+        "go-sidecar/signer::TestAFileStoreWaitsAsLongAsItIsTold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::waits for a held file as long as it is told"
       ],
       "languages": [
-        "python"
+        "python",
+        "go",
+        "typescript"
       ]
     },
     {

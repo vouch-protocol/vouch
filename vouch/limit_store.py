@@ -276,7 +276,9 @@ _making_file = threading.Lock()
 
 def _make_folders(folder: str) -> List[str]:
     """Make ``folder`` and each folder above it that is not there yet, each
-    one for this user alone. Returns the folders it made, the deepest last."""
+    one for this user alone on POSIX. On Windows a new folder takes its access
+    list from the folder above it. Returns the folders it made, the deepest
+    last."""
     missing = []
     at = folder
     while not os.path.exists(at):
@@ -308,146 +310,9 @@ def _permission_advice(path: str) -> str:
     )
 
 
-def _make_empty_file(path: str) -> bool:
-    """Put a limit file with no records at ``path``, for this user alone, as
-    the core makes one. It is written next to it and then linked in, so no
-    reader ever sees half a file, and never in place of one. False when a file
-    is there already: another program made it first."""
-    aside = f"{path}.{os.urandom(8).hex()}.new"
-    try:
-        if os.name == "nt":
-            _make_owner_only_on_windows(aside, b"{}")
-        else:
-            fd = os.open(aside, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            try:
-                os.write(fd, b"{}")
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        try:
-            os.link(aside, path)
-        except FileExistsError:
-            return False
-        return True
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(aside)
-
-
-def _make_owner_only_on_windows(path: str, data: bytes) -> None:
-    """Make the file ``path``, holding ``data``, with an access list that names
-    the current user alone and takes nothing from its folder. The list is set
-    as the file is made, so there is no moment when someone else could open
-    it (the core's ``windows_acl::create_owner_only``)."""
-    import ctypes
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
-    handle_t = wintypes.HANDLE
-
-    def check(ok: Any) -> None:
-        if not ok:
-            raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
-
-    class SecurityAttributes(ctypes.Structure):
-        _fields_ = [
-            ("nLength", wintypes.DWORD),
-            ("lpSecurityDescriptor", ctypes.c_void_p),
-            ("bInheritHandle", wintypes.BOOL),
-        ]
-
-    kernel32.GetCurrentProcess.restype = handle_t
-    kernel32.CloseHandle.argtypes = [handle_t]
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    kernel32.LocalFree.restype = ctypes.c_void_p
-    advapi32.OpenProcessToken.argtypes = [handle_t, wintypes.DWORD, ctypes.POINTER(handle_t)]
-    advapi32.GetTokenInformation.argtypes = [
-        handle_t,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p,
-    ]
-    kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        handle_t,
-    ]
-    kernel32.CreateFileW.restype = handle_t
-    kernel32.WriteFile.argtypes = [
-        handle_t,
-        ctypes.c_char_p,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-        ctypes.c_void_p,
-    ]
-    kernel32.FlushFileBuffers.argtypes = [handle_t]
-
-    # The user this process runs as (TOKEN_QUERY, TokenUser). A TOKEN_USER
-    # starts with the pointer to the SID, which is in the same buffer.
-    token = handle_t()
-    check(advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)))
-    buffer = (ctypes.c_uint64 * 32)()
-    try:
-        needed = wintypes.DWORD()
-        check(
-            advapi32.GetTokenInformation(
-                token, 1, buffer, ctypes.sizeof(buffer), ctypes.byref(needed)
-            )
-        )
-    finally:
-        kernel32.CloseHandle(token)
-    text = ctypes.c_void_p()
-    check(advapi32.ConvertSidToStringSidW(ctypes.c_void_p(buffer[0]), ctypes.byref(text)))
-    try:
-        user = ctypes.wstring_at(text.value)
-    finally:
-        kernel32.LocalFree(text)
-    # P: take no entries from the folder. FA: all access.
-    descriptor = ctypes.c_void_p()
-    check(
-        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            f"D:P(A;;FA;;;{user})", 1, ctypes.byref(descriptor), None
-        )
-    )
-    try:
-        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
-        # GENERIC_WRITE, no sharing, CREATE_NEW, FILE_ATTRIBUTE_NORMAL.
-        handle = kernel32.CreateFileW(path, 0x40000000, 0, ctypes.byref(attributes), 1, 0x80, None)
-        failed = ctypes.get_last_error()
-    finally:
-        kernel32.LocalFree(descriptor)
-    if handle is None or handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(failed)  # type: ignore[attr-defined]
-    try:
-        written = wintypes.DWORD()
-        check(kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None))
-        if written.value != len(data):
-            raise OSError("the limit file was not written whole")
-        check(kernel32.FlushFileBuffers(handle))
-    finally:
-        kernel32.CloseHandle(handle)
-
-
 _CHECK_KEY = "vouch:check"
 """The key read as a store is made: reading it runs the core's checks.
 Nothing is ever written under it."""
-
-_BUSY = "locked. Nothing was changed"
-"""What the core says when another program kept the file's folder locked for
-the whole wait."""
 
 _MAX_WAIT_SECONDS = 86_400.0
 """The longest wait the core takes: a day."""
@@ -468,7 +333,9 @@ class FileLimitStore(LimitStore):
     up in the folder the program was started from. A file that is not there is
     made, for its owner alone, and the store logs one warning with the full
     path, because every limit in a new file starts at zero. Folders that are
-    not there are made, each for its owner alone.
+    not there are made. On Linux and macOS each is for its owner alone. On
+    Windows a new folder takes its access list from the folder above it, so
+    keep the file under a folder of your own, such as one in %LOCALAPPDATA%.
 
     The store checks who may change the file, the core's way, on every read
     and every write. The file has to belong to the user the program runs as,
@@ -492,10 +359,10 @@ class FileLimitStore(LimitStore):
     Args:
       path: the file. It is made, with its folder, when it is not there.
       wait_seconds: how long a write waits for another process to finish with
-        the file. A write still waiting then raises
-        :class:`LimitStoreBusyError` (``limit_store_busy``) and changes
-        nothing. A read never waits: a write puts the new file in place in one
-        step.
+        the file (10 seconds when not given). A write still waiting then
+        raises :class:`LimitStoreError` (``limit_store_unavailable``, as in
+        every language) and changes nothing. A read never waits: a write puts
+        the new file in place in one step.
       create: pass False once the file exists, so that a file that went away
         is an error and never a new start at zero.
 
@@ -510,6 +377,8 @@ class FileLimitStore(LimitStore):
         if not isinstance(create, bool):
             raise ValueError("create must be True or False")
         self.path = os.path.abspath(os.fsdecode(path))
+        if isinstance(wait_seconds, bool) or not isinstance(wait_seconds, (int, float)):
+            raise ValueError("wait_seconds must be a number of seconds, from zero to a day")
         self._wait = float(wait_seconds)
         if not 0 <= self._wait <= _MAX_WAIT_SECONDS:
             raise ValueError("wait_seconds must be a number of seconds, from zero to a day")
@@ -531,7 +400,9 @@ class FileLimitStore(LimitStore):
             try:
                 if create:
                     made = _make_folders(os.path.dirname(self.path))
-                there = os.path.lexists(self.path)
+                # A link to a file not made yet counts as no file: the core
+                # makes the file it leads to, as on a write.
+                there = os.path.exists(self.path)
             except OSError as e:
                 raise self._cannot(e) from None
             if not there and not create:
@@ -539,26 +410,26 @@ class FileLimitStore(LimitStore):
                     f"the limit file {self.path} is not there. To start a new one, with "
                     "every limit at zero, leave out create=False"
                 )
-            if there and not os.path.isfile(self.path):
-                raise LimitStoreError(f"cannot use the limit file {self.path}: it is not a file")
             # Reading checks every folder on the way, and the file when it is
             # there, so nothing is made in a folder that fails.
             self._in_file("limits.fileRead", key=_CHECK_KEY)
+            if there:
+                return
+            # The core makes it, for this user alone, and never over a file
+            # another program made first.
+            try:
+                new = self._in_file("limits.fileCreate", waitSeconds=self._wait).get("made")
+            except LimitStoreError as e:
+                if "permission denied" not in str(e):
+                    raise
+                raise LimitStoreError(f"{e}{_permission_advice(self.path)}") from None
         except LimitStoreError:
             # The folders made for a file that cannot be used go again.
             for folder in reversed(made):
                 with contextlib.suppress(OSError):
                     os.rmdir(folder)
             raise
-        if there:
-            return
-        try:
-            new = _make_empty_file(self.path)
-        except OSError as e:
-            raise self._cannot(e) from None
-        # The new file is checked the core's way too.
-        self._in_file("limits.fileRead", key=_CHECK_KEY)
-        if new:
+        if new is True:
             logger.warning(
                 "started a new limit file at %s. Every limit in it starts at zero", self.path
             )
@@ -573,10 +444,10 @@ class FileLimitStore(LimitStore):
         """One call of the core's file store on this file.
 
         Raises:
-          LimitStoreBusyError: another process kept the file's folder locked
-            for all of ``wait_seconds``. Nothing was written.
-          LimitStoreError: the core could not use the file. The message says
-            why, and what to run when others may change it.
+          LimitStoreError: the core could not use the file, or another process
+            kept the file's folder locked for all of ``wait_seconds`` and
+            nothing was written. The message says why, and what to run when
+            others may change it.
         """
         from vouch import _corecall
 
@@ -586,11 +457,6 @@ class FileLimitStore(LimitStore):
             )
         except _corecall.CoreError as e:
             said = _corecall.message(e)
-            if _BUSY in said:
-                raise LimitStoreBusyError(
-                    f"another process kept the limit file {self.path} locked for "
-                    f"{self._wait:g} seconds, so nothing was changed; try again"
-                ) from None
             raise LimitStoreError(f"cannot use the limit file {self.path}: {said}") from None
         if not isinstance(answer, dict):
             raise LimitStoreError(f"the limit file {self.path} gave no answer")
@@ -613,9 +479,8 @@ class FileLimitStore(LimitStore):
         good, so ``keep_until`` is not written.
 
         Raises:
-          LimitStoreBusyError: another process kept the file locked for all
-            of ``wait_seconds``. Nothing was written.
-          LimitStoreError: the file cannot be written.
+          LimitStoreError: the file cannot be written, or another process kept
+            it locked for all of ``wait_seconds``. Nothing was written.
         """
         swapped = self._in_file(
             "limits.fileSwap", key=key, old=old, new=new, waitSeconds=self._wait

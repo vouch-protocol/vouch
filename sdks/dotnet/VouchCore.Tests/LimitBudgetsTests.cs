@@ -144,6 +144,26 @@ public class LimitBudgetsTests
         Assert.Throws<ArgumentException>(() => new FileLimitStore("limits.json"));
     }
 
+    // Another program holds the folder: a change waits as long as it was
+    // told, then fails and writes nothing.
+    [Fact]
+    public void AFileStoreWaitsAsLongAsItIsTold()
+    {
+        string folder = LimitShared.Folder();
+        string file = Path.Combine(folder, "limits.json");
+        Assert.Throws<ArgumentException>(() => new FileLimitStore(file, -1));
+        Assert.Throws<ArgumentException>(() => new FileLimitStore(file, 86401));
+        var quick = new FileLimitStore(file, 0.2);
+        Assert.True(quick.Swap("k", null, "one", null));
+        string held = Path.Combine(folder, ".vouch-revoked.lock");
+        File.WriteAllText(held, "held");
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        Assert.ThrowsAny<Exception>(() => quick.Swap("k", "one", "two", null));
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(5));
+        File.Delete(held);
+        Assert.True(quick.Swap("k", "one", "two", null));
+    }
+
     [Fact]
     public void ALimitFileThatWentAwayRefuses()
     {

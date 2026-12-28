@@ -66,7 +66,7 @@ jobs:
             go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md)' \
             rust='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             microcontrollers='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
-            typescript='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/sdk-ts/|go-sidecar/|sdks/cpp/include/|vouch/|scripts/|schemas/|tests/policy_files/|pyproject\.toml|MANIFEST\.in)' \
+            typescript='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/sdk-ts/|go-sidecar/|sdks/cpp/include/|vouch/|scripts/|schemas/|tests/policy_files/|pyproject\.toml|MANIFEST\.in|tests/test_limit_file_shared\.py|tests/xlang/limit_file_runner\.ts)' \
             vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/)' \
             grader-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(agent-trust-index/)' \
             com-domain-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(com-domain-worker/)' \
@@ -263,7 +263,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.typescript == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -273,6 +273,7 @@ jobs:
         with:
           name: ts-windows
           path: |
+            core/python/target
             core/wasm/target
             ~/.cargo/bin/wasm-pack.exe
             ~/.cargo/.crates.toml
@@ -299,6 +300,22 @@ jobs:
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
           npx vitest run tests/limits-windows.test.ts tests/limits-budget.test.ts
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # Python, the Rust core and TypeScript read and write one limit file on
+      # Windows. VOUCH_XLANG_REQUIRE names ts, so a TypeScript that cannot run
+      # fails the step instead of skipping it.
+      - name: Share one limit file between Python, the core and TypeScript
+        shell: bash
+        env:
+          VOUCH_XLANG_REQUIRE: ts
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest
+          python -m pytest -q -p no:cacheprovider tests/test_limit_file_shared.py
 
   vouch-mcp-ts:
     name: MCP server wrapper (TypeScript)

@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -112,6 +112,48 @@ describe('budgets', () => {
     expect((await open().checkAndRecord('1', pay)).reasons).toEqual(['limit_store_unavailable']);
     await expect(open().recordPayment('1')).rejects.toBeInstanceOf(LimitRefusedError);
     expect(() => new FileLimitStore('limits.json')).toThrow(/full path/);
+  });
+
+  // What the core refuses is never written, so the file stays one every language reads.
+  it('never writes a record the other languages could not read', () => {
+    const path = file();
+    const store = new FileLimitStore(path);
+    expect(store.swap('c', null, '300', null)).toBe(true);
+    for (const [key, text] of [
+      ['note', 'x\ud800'],
+      ['\udc00', 'x'],
+      ['', 'x'],
+      ['k', ''],
+    ]) {
+      expect(() => store.swap(key, null, text, null)).toThrow(/non-empty string|lone surrogate/);
+    }
+    expect(store.read('c')).toBe('300');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ c: '300' });
+  });
+
+  it('says a folder in the place of the file is not a file, as the core says', () => {
+    const folder = dirname(file());
+    mkdirSync(join(folder, 'limits.json'));
+    expect(() => new FileLimitStore(join(folder, 'limits.json')).read('k')).toThrow(/the limit file is not a file/);
+  });
+
+  // Another program holds the folder: a change waits as long as it was told,
+  // then fails and writes nothing.
+  it('waits for a held file as long as it is told', () => {
+    const path = file();
+    for (const bad of [-1, 86_401, Number.NaN, '10' as unknown as number]) {
+      expect(() => new FileLimitStore(path, { waitSeconds: bad })).toThrow(/waitSeconds/);
+    }
+    const quick = new FileLimitStore(path, { waitSeconds: 0.2 });
+    expect(quick.waitSeconds).toBe(0.2);
+    expect(quick.swap('k', null, 'one', null)).toBe(true);
+    const held = join(dirname(path), '.vouch-revoked.lock');
+    writeFileSync(held, 'held');
+    const started = Date.now();
+    expect(() => quick.swap('k', 'one', 'two', null)).toThrow(/locked/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    rmSync(held);
+    expect(quick.swap('k', 'one', 'two', null)).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')(

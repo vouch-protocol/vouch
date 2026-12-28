@@ -397,6 +397,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// Another program holds the folder: a change waits as long as it was
+    /// told, then fails and writes nothing.
+    #[test]
+    fn a_file_store_waits_as_long_as_it_is_told() {
+        use crate::sdk::limits::LimitStore;
+        let path = crate::sdk::limits::test_limit_file("waits");
+        let folder = path.parent().unwrap().to_path_buf();
+        assert!(FileLimitStore::new(&path)
+            .with_wait_seconds(-1.0)
+            .swap("k", None, "one", None)
+            .is_err());
+        let quick = FileLimitStore::new(&path).with_wait_seconds(0.2);
+        assert!(quick.swap("k", None, "one", None).unwrap());
+        let held = folder.join(crate::revoked_file::LOCK_NAME);
+        std::fs::write(&held, "held").unwrap();
+        let started = std::time::Instant::now();
+        assert!(quick.swap("k", Some("one"), "two", None).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        std::fs::remove_file(&held).unwrap();
+        assert!(quick.swap("k", Some("one"), "two", None).unwrap());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn a_store_that_fails_refuses() {
         let (credential, key, agent) = budget("100");

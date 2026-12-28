@@ -26,11 +26,16 @@ const TRUSTED_INSTALLER = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2
 
 const ACCESS_ALLOWED = 0;
 const ACCESS_DENIED = [1, 6, 10, 12];
+/** The entry is handed down to files, or to folders, made inside a folder. */
+const OBJECT_INHERIT = 0x01;
+const CONTAINER_INHERIT = 0x02;
 /** The entry applies only to what is made inside a folder, not to it. */
 const INHERIT_ONLY = 0x08;
+/** In an entry handed down, it stands for whoever makes the new file. */
+const CREATOR_OWNER = 'S-1-3-0';
 
 const FILE_WRITE_DATA = 0x0002; // on a folder: add a file
-const FILE_APPEND_DATA = 0x0004;
+const FILE_APPEND_DATA = 0x0004; // on a folder: add a folder
 const FILE_WRITE_EA = 0x0010;
 const FILE_DELETE_CHILD = 0x0040;
 const FILE_WRITE_ATTRIBUTES = 0x0100;
@@ -41,8 +46,9 @@ const GENERIC_WRITE = 0x4000_0000;
 
 /**
  * What only trusted users may hold: `file` to change, replace, delete or
- * re-permission the file; `folder` to add or delete files in its folder, or
- * delete the folder; `above` to rename a folder above it, or what is in one
+ * re-permission the file; `folder` to add or delete files or folders in its
+ * folder, or delete the folder (what the folder hands down to the files made
+ * in it, the lock file among them, counts as `file`); `above` to rename a folder above it, or what is in one
  * (adding to it is allowed); `root` the same for the root of a drive, which
  * cannot be renamed.
  */
@@ -62,7 +68,7 @@ function mask(rights: Rights): number {
         GENERIC_WRITE
       );
     case 'folder':
-      return FILE_WRITE_DATA | FILE_DELETE_CHILD | DELETE | TAKE_OVER | GENERIC_WRITE;
+      return FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_DELETE_CHILD | DELETE | TAKE_OVER | GENERIC_WRITE;
     case 'above':
       return FILE_DELETE_CHILD | DELETE | TAKE_OVER;
     case 'root':
@@ -132,11 +138,27 @@ function entries(list: Uint8Array): Entry[] | null {
   return found;
 }
 
+/**
+ * Whether a folder's entry is handed down to what is made in it. Only the
+ * limit file's folder is judged for that: a file made there, such as the lock
+ * file, gets those entries.
+ */
+function handedDown(entry: Entry, rights: Rights): boolean {
+  return rights === 'folder' && (entry.flags & (OBJECT_INHERIT | CONTAINER_INHERIT)) !== 0;
+}
+
+/** Whether the entry gives any of `rights`, to the folder or file itself or to what the folder hands it down to. */
+function gives(entry: Entry, rights: Rights): boolean {
+  const here = (entry.flags & INHERIT_ONLY) === 0 && (entry.rights & mask(rights)) !== 0;
+  // Whoever makes a file there gets the creator's entries, and only the trusted may make one.
+  const made = handedDown(entry, rights) && entry.sid !== CREATOR_OWNER && (entry.rights & mask('file')) !== 0;
+  return here || made;
+}
+
 /** Who besides the trusted the list gives any of `rights`. */
 function others(found: Entry[], user: string, rights: Rights): string[] {
   const who = found
-    .filter((e) => e.kind === ACCESS_ALLOWED && (e.flags & INHERIT_ONLY) === 0)
-    .filter((e) => (e.rights & mask(rights)) !== 0)
+    .filter((e) => e.kind === ACCESS_ALLOWED && gives(e, rights))
     .filter((e) => e.sid !== OWNER_RIGHTS && !trusts(rights, e.sid, user))
     .map((e) => e.sid);
   return [...new Set(who)].sort();
@@ -154,11 +176,31 @@ export function judge(owner: string, list: Uint8Array | null, user: string, righ
   const found = entries(list);
   if (found === null) return 'its access list cannot be read';
   const unknown = found.find(
-    (e) => e.kind !== ACCESS_ALLOWED && !ACCESS_DENIED.includes(e.kind) && (e.flags & INHERIT_ONLY) === 0
+    (e) =>
+      e.kind !== ACCESS_ALLOWED &&
+      !ACCESS_DENIED.includes(e.kind) &&
+      ((e.flags & INHERIT_ONLY) === 0 || handedDown(e, rights))
   );
   if (unknown) return `its access list has an entry of a kind this check does not read (${unknown.kind})`;
   const who = others(found, user, rights);
-  return who.length > 0 ? `other users or groups can change it: ${who.join(', ')}` : null;
+  return who.length > 0 ? `other users or groups can change it: ${who.map(named).join(', ')}` : null;
+}
+
+/** The names Windows gives the groups every Windows has. */
+const NAMES: Record<string, string> = {
+  'S-1-1-0': 'Everyone',
+  'S-1-5-11': 'Authenticated Users',
+  'S-1-5-32-545': 'Users',
+  'S-1-5-32-546': 'Guests',
+  'S-1-5-4': 'Interactive',
+  'S-1-5-7': 'Anonymous',
+  'S-1-3-0': 'Creator Owner',
+  'S-1-3-1': 'Creator Group',
+};
+
+/** A SID with its name, such as `Everyone (S-1-1-0)`, as the core shows it. Other SIDs are shown as they are. */
+function named(sid: string): string {
+  return Object.prototype.hasOwnProperty.call(NAMES, sid) ? `${NAMES[sid]} (${sid})` : sid;
 }
 
 /** The `icacls` commands that leave `path` to `user`. They name users by SID, so they work in Command Prompt and PowerShell. */

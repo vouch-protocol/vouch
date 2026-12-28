@@ -96,6 +96,24 @@ final class LimitBudgetTests: XCTestCase {
         XCTAssertGreaterThan(played, 40)
     }
 
+    /// Another program holds the folder: a change waits as long as it was
+    /// told, then fails and writes nothing.
+    func testAFileStoreWaitsAsLongAsItIsTold() throws {
+        let path = limitFile()
+        let folder = (path as NSString).deletingLastPathComponent
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        XCTAssertThrowsError(try FileLimitStore(path, waitSeconds: -1).swap("k", old: nil, new: "one", keepUntil: nil))
+        let quick = FileLimitStore(path, waitSeconds: 0.2)
+        XCTAssertTrue(try quick.swap("k", old: nil, new: "one", keepUntil: nil))
+        let held = (folder as NSString).appendingPathComponent(".vouch-revoked.lock")
+        try "held".write(toFile: held, atomically: false, encoding: .utf8)
+        let started = Date()
+        XCTAssertThrowsError(try quick.swap("k", old: "one", new: "two", keepUntil: nil))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        try FileManager.default.removeItem(atPath: held)
+        XCTAssertTrue(try quick.swap("k", old: "one", new: "two", keepUntil: nil))
+    }
+
     func testOverspendReplayAndRestart() throws {
         let path = limitFile()
         defer { try? FileManager.default.removeItem(atPath: path) }

@@ -1322,10 +1322,10 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python too, keep it the same way through the core. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
+          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python and TypeScript too, keep it the same way. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone. A change waits up to waitSeconds for another program that is changing the file, and then fails, writing nothing, which a limit answers with a refusal.",
           "members": [
             {
-              "signature": "public FileLimitStore(string path)",
+              "signature": "public FileLimitStore(string path, double waitSeconds = 10)",
               "summary": "The records in this file."
             },
             {
@@ -5286,11 +5286,15 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "A `LimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python too, keep it the same way through the core. Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
+          "summary": "A `LimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python and TypeScript too, keep it the same way. Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone. A change waits up to `waitSeconds` (ten when not given) for another program that is changing the file, and then fails, writing nothing, which a limit answers with a refusal.",
           "members": [
             {
               "signature": "public FileLimitStore(Path path)",
               "summary": "The records in this file."
+            },
+            {
+              "signature": "public FileLimitStore(Path path, double waitSeconds)",
+              "summary": "The records in this file, with changes that wait up to `waitSeconds`."
             },
             {
               "signature": "public String read(String key)",
@@ -9056,7 +9060,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 887,
+      "memberCount": 888,
       "undocumented": 98
     },
     {
@@ -10058,7 +10062,11 @@
               "summary": ""
             },
             {
-              "signature": "public init(_ path: String)",
+              "signature": "public let waitSeconds: Double",
+              "summary": "How long a change waits for another program that is changing the file, from 0 to 86400 seconds. A change still waiting then fails, writing nothing. A wait outside that makes every change fail."
+            },
+            {
+              "signature": "public init(_ path: String, waitSeconds: Double = 10)",
               "summary": ""
             },
             {
@@ -13365,7 +13373,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 814,
+      "memberCount": 815,
       "undocumented": 239
     }
   ],

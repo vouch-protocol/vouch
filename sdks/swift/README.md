@@ -794,4 +794,4 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS.
+`FileLimitStore` keeps totals over a restart on macOS and Linux, in the one file every Vouch Protocol SDK shares.

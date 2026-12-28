@@ -15,7 +15,7 @@ import { ownedByAnother } from '../file-mode';
 import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
 import { oneAtATime } from '../guard/revoking';
-import { parseStrictJson } from '../policy/strict-json';
+import { hasLoneSurrogate, parseStrictJson } from '../policy/strict-json';
 import { Rights, fix, judge, lookAndMake } from './windows-acl';
 
 /**
@@ -156,12 +156,45 @@ export function limitStoreOrDefault(store: LimitStore | null | undefined): Limit
 /** The largest limit file read or written, in bytes. */
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
+/** How long a change waits for another program to let go of the file's folder, when not told. */
+const WAIT_SECONDS = 10;
+/** The longest wait a store may be given: a day. */
+const MAX_WAIT_SECONDS = 86_400;
+
+/**
+ * Why a path could not be used, in the words the core uses (Rust's error
+ * kinds), so every language says the same. Node gives an error code, and
+ * PowerShell the name of a .NET exception.
+ */
+const KINDS: Record<string, string> = {
+  ENOENT: 'entity not found',
+  ItemNotFoundException: 'entity not found',
+  FileNotFoundException: 'entity not found',
+  DirectoryNotFoundException: 'entity not found',
+  EACCES: 'permission denied',
+  EPERM: 'permission denied',
+  UnauthorizedAccessException: 'permission denied',
+  ENOTDIR: 'not a directory',
+  EISDIR: 'is a directory',
+  ELOOP: 'filesystem loop or indirection limit (e.g. symlink loop)',
+  ENAMETOOLONG: 'invalid filename',
+  PathTooLongException: 'invalid filename',
+};
+
+/** The core's words for an error code or exception name, or the name itself when it has none. */
+function kindOf(code: unknown): string {
+  const name = String(code ?? 'other error');
+  return Object.prototype.hasOwnProperty.call(KINDS, name) ? KINDS[name] : name;
+}
+
 /** The file a path leads to, and the folder that holds it (its device and number there). */
 interface Place {
   real: string;
   folder: string;
   /** On Windows: a new file for the next write, made for this user alone. */
   aside?: string;
+  /** On Windows: whether the file itself was there, and so judged, at the check. */
+  judged?: boolean;
 }
 
 /** The files this process has read or written, by the path it was given. */
@@ -191,7 +224,7 @@ function look(folder: string): import('node:fs').Stats {
   try {
     return nodeBuiltin('node:fs').statSync(folder);
   } catch (error) {
-    throw new Error(`cannot look at the limit file's folder: ${(error as NodeJS.ErrnoException).code}`);
+    throw new Error(`cannot look at the limit file's folder: ${kindOf((error as NodeJS.ErrnoException).code)}`);
   }
 }
 
@@ -381,17 +414,20 @@ function windowsPlace(path: string, makeAside: boolean): Place {
   try {
     info = fs.statSync(folder, { bigint: true });
   } catch (error) {
-    throw new Error(`cannot look at the limit file's folder (${folder}): ${(error as NodeJS.ErrnoException).code}`);
+    throw new Error(
+      `cannot look at the limit file's folder (${folder}): ${kindOf((error as NodeJS.ErrnoException).code)}`
+    );
   }
   if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
-  if (fs.existsSync(real)) wanted.push([real, 'file']);
+  const judged = fs.existsSync(real);
+  if (judged) wanted.push([real, 'file']);
   const paths = [...new Set(wanted.map(([p]) => p))];
   const aside = makeAside ? `${real}.${crypto.randomBytes(8).toString('hex')}.new` : undefined;
   const looked = lookAndMake(paths, aside);
   try {
     for (const [p, rights] of wanted) {
       const found = looked.found[paths.indexOf(p)];
-      if ('error' in found) throw new Error(`cannot look at ${WHAT[rights]} (${p}): ${found.error}`);
+      if ('error' in found) throw new Error(`cannot look at ${WHAT[rights]} (${p}): ${kindOf(found.error)}`);
       const why = judge(found.owner, found.list, looked.user, rights);
       if (why === null) continue;
       const fixed = `${why}. To fix it, run: ${fix(p, looked.user, found.owner, found.list, rights)}`;
@@ -405,7 +441,7 @@ function windowsPlace(path: string, makeAside: boolean): Place {
     if (aside !== undefined) fs.rmSync(aside, { force: true });
     throw error;
   }
-  return { real, folder: folderId(info), aside };
+  return { real, folder: folderId(info), aside, judged };
 }
 
 /**
@@ -440,6 +476,11 @@ function stillTheSame(path: string, place: Place): void {
  * that fixes them. Node cannot read them, so Windows PowerShell does: each
  * read or change there takes a moment longer.
  *
+ * A change waits up to `waitSeconds` (10 when not given, at most a day) for
+ * another program that is changing the file, and then throws, writing
+ * nothing. A limit answers that with a refusal. A read never waits: a change
+ * puts the whole new file in place at once.
+ *
  * @example
  * ```ts
  * import { mkdtempSync } from 'node:fs';
@@ -454,14 +495,21 @@ function stillTheSame(path: string, place: Place): void {
  */
 export class FileLimitStore implements LimitStore {
   readonly path: string;
+  /** How long a change waits for another program, in seconds. */
+  readonly waitSeconds: number;
 
-  constructor(path: string) {
+  constructor(path: string, options: { waitSeconds?: number } = {}) {
     const nodePath = nodeBuiltin('node:path');
     if (!nodePath || !nodeBuiltin('node:fs')) throw new Error('FileLimitStore needs Node: it keeps a file');
     if (typeof path !== 'string' || !nodePath.isAbsolute(path)) {
       throw new Error("give the limit file's full path: a short name would start at zero in another folder");
     }
+    const wait = options.waitSeconds ?? WAIT_SECONDS;
+    if (typeof wait !== 'number' || !(wait >= 0 && wait <= MAX_WAIT_SECONDS)) {
+      throw new Error('"waitSeconds" must be a number of seconds, from 0 to 86400');
+    }
     this.path = path;
+    this.waitSeconds = wait;
   }
 
   read(key: string): string | null {
@@ -471,12 +519,23 @@ export class FileLimitStore implements LimitStore {
   swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
+    // What the core refuses is never written: the file must stay one every language reads.
+    for (const [name, value] of [
+      ['key', key],
+      ['new', newText],
+    ] as const) {
+      if (typeof value !== 'string' || value === '') throw new Error(`"${name}" must be a non-empty string`);
+    }
+    if (oldText !== null && typeof oldText !== 'string') throw new Error('"old" must be text or null');
+    for (const text of [key, oldText ?? '', newText]) {
+      if (hasLoneSurrogate(text)) throw new Error('the limit file takes text with no lone surrogate');
+    }
     // Checked before the lock, so no lock file is made in a folder that fails.
     const place = checkedPlace(this.path, true);
     let release: () => void;
     try {
       // The folder of the file its links lead to, as the core locks it.
-      release = oneAtATime(fs, nodePath.dirname(place.real));
+      release = oneAtATime(fs, nodePath.dirname(place.real), this.waitSeconds * 1000);
     } catch (error) {
       if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
       throw error;
@@ -506,16 +565,36 @@ export class FileLimitStore implements LimitStore {
   private load(place: Place): Map<string, string> {
     const fs = nodeBuiltin('node:fs');
     const unreadable = (error: unknown): Error =>
-      new Error(`cannot read the limit file: ${(error as NodeJS.ErrnoException).code}`);
+      new Error(`cannot read the limit file: ${kindOf((error as NodeJS.ErrnoException).code)}`);
     let fd: number;
     try {
       // No link is followed and a pipe does not keep the open waiting.
       fd = fs.openSync(place.real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw unreadable(error);
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        // Windows does not open a folder as a file: say what is there, as the core does.
+        let there: import('node:fs').Stats | undefined;
+        try {
+          there = fs.lstatSync(place.real);
+        } catch {
+          // gone, or cannot be looked at
+        }
+        if (there !== undefined && !there.isFile()) throw new Error('the limit file is not a file');
+        throw unreadable(error);
+      }
       // Right for a new file, never for one already used.
       if (used.has(this.path)) throw replaced(this.path);
       return new Map();
+    }
+    if (windows() && place.judged === false) {
+      // Made since the check, so its owner and access list were not read:
+      // check again, now that it is there, before anything in it is read.
+      fs.closeSync(fd);
+      const again = checkedPlace(this.path);
+      if (!again.judged || again.real !== place.real || again.folder !== place.folder) {
+        throw new Error('the limit file changed while it was read. Nothing was read; try again');
+      }
+      return this.load(again);
     }
     let bytes: Buffer;
     try {

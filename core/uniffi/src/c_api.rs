@@ -6398,7 +6398,8 @@ pub extern "C" fn vouch_identity_store(
 /// - "limits.reasons": every fixed reason, asked for when an object is made;
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
 /// "budget.spend", "budget.check", "budget.record", "budget.reset";
-/// - the file store of the limits: "limits.fileRead", "limits.fileSwap";
+/// - the file store of the limits: "limits.fileRead", "limits.fileSwap",
+/// "limits.fileCreate";
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",
 /// "governor.epoch", "governor.record", "governor.verifyRecord";

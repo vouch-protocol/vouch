@@ -138,6 +138,22 @@ def test_a_file_everyone_may_write_is_refused_with_the_fix(folder):
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows access lists")
+@pytest.mark.parametrize("grant", ["(AD)", "(OI)(IO)M", "(CI)(IO)F"])
+def test_a_folder_others_may_add_to_or_that_hands_them_rights_is_refused(folder, grant):
+    # Adding a folder is adding to the folder, and a new file, such as the
+    # lock file every language takes, gets what the folder hands down.
+    path = folder / "limits.json"
+    assert FileLimitStore(path).swap("k", None, "one", None)
+    _icacls(folder, "/grant", f"{EVERYONE}:{grant}")
+    try:
+        with pytest.raises(LimitStoreError, match=r"Everyone \(S-1-1-0\).*icacls"):
+            FileLimitStore(path)
+    finally:
+        _icacls(folder, "/remove:g", EVERYONE)
+    assert FileLimitStore(path).read("k") == "one"
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows access lists")
 def test_a_new_file_is_for_this_user_alone(folder):
     # The folder hands this entry down to new files, unless they refuse it.
     _icacls(folder, "/grant", f"{EVERYONE}:(OI)(IO)R")

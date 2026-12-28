@@ -4,7 +4,8 @@
 //! The file is a JSON object of `key: record text`. A change takes the lock on
 //! the file's folder that every language takes (see [`crate::revoked_file`]),
 //! and the new file takes the old one's place in one step. A file that is not
-//! there is made on the first write, for its owner alone. Every SDK keeps its
+//! there is made on the first write (or by `limits.fileCreate`), for its owner
+//! alone. Every SDK keeps its
 //! `FileLimitStore` in this file: Python through this module, like Go, .NET,
 //! Java, C++ and Swift, and TypeScript reads and writes it the same way. A
 //! change waits for the lock up to `waitSeconds` (ten when left out). A read
@@ -524,6 +525,10 @@ fn load(path: &Path, place: &place::Place) -> Result<Option<Map<String, Value>>>
             place::missing(path)?;
             return Ok(None);
         }
+        // Windows does not open a folder as a file: say what is there.
+        Err(_) if fs::symlink_metadata(&place.real).is_ok_and(|info| !info.is_file()) => {
+            return Err(error("the limit file is not a file"))
+        }
         Err(e) => return Err(unreadable(e)),
     };
     // What was opened is what is checked, so a file swapped in since the
@@ -607,6 +612,28 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     Ok(json!({ "swapped": true }))
 }
 
+/// `{"fn": "limits.fileCreate", "path", "waitSeconds"?}` to `{"made": bool}`:
+/// a file with no records, for its owner alone, when none is there. False
+/// when one is there already. It takes the lock a change takes, so it never
+/// writes over a file another program made, and it refuses a file this
+/// program used that went away, as a read does. Python makes its file this
+/// way as its store is made; the other SDKs make it on the first write.
+pub(crate) fn create_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "path", "waitSeconds"])?;
+    let path = path_of(members)?;
+    let wait = wait_of(members)?;
+    let place = place::checked(&path)?;
+    let _lock = one_at_a_time_within(&path, wait).map_err(error)?;
+    if load(&path, &place)?.is_some() {
+        return Ok(json!({ "made": false }));
+    }
+    write(&place.real, b"{}")
+        .map_err(|e| error(format!("cannot write the limit file: {}", e.kind())))?;
+    place::used(&path, &place);
+    place::checked(&path)?;
+    Ok(json!({ "made": true }))
+}
+
 /// The new file in place of the old one, in one step, on the disk.
 fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut random = [0u8; 8];
@@ -637,10 +664,10 @@ mod tests {
         for (name, value) in more.as_object().unwrap() {
             request[name] = value.clone();
         }
-        if rule == "limits.fileRead" {
-            read_json(&request)
-        } else {
-            swap_json(&request)
+        match rule {
+            "limits.fileRead" => read_json(&request),
+            "limits.fileCreate" => create_json(&request),
+            _ => swap_json(&request),
         }
     }
 
@@ -961,6 +988,37 @@ mod tests {
         assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
         fs::remove_file(&lock).unwrap();
         assert_eq!(swap(json!(0)).unwrap(), json!({"swapped": true}));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A new file holds no records, and one that is there is left as it is.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_file_is_made_once_and_never_over_another() {
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        let create = || call("limits.fileCreate", &path, json!({}));
+        assert_eq!(create().unwrap(), json!({"made": true}));
+        assert_eq!(fs::read(&path).unwrap(), b"{}");
+        assert_eq!(stored(&path).unwrap(), json!({"stored": null}));
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        assert_eq!(create().unwrap(), json!({"made": false}));
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        // Gone after it was used: never a new start at zero.
+        fs::remove_file(&path).unwrap();
+        assert!(create().is_err());
+        assert!(!path.exists());
+        // A file that is not one of ours is refused, and left as it is.
+        let other = folder.join("other.json");
+        fs::write(&other, "").unwrap();
+        assert!(call("limits.fileCreate", &other, json!({})).is_err());
+        assert_eq!(fs::read(&other).unwrap(), b"");
+        assert!(call("limits.fileCreate", &other, json!({"waitSeconds": -1})).is_err());
+        // A folder in the file's place, which Windows will not open as a file.
+        let inside = folder.join("inside");
+        fs::create_dir(&inside).unwrap();
+        let why = stored(&inside).unwrap_err().to_string();
+        assert!(why.contains("the limit file is not a file"), "{why}");
         fs::remove_dir_all(&folder).unwrap();
     }
 

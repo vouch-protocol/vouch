@@ -120,9 +120,14 @@ public final class MemoryLimitStore: LimitStore, @unchecked Sendable {
 /// in its folder's place, is refused.
 public struct FileLimitStore: LimitStore, Sendable {
     public let path: String
+    /// How long a change waits for another program that is changing the file,
+    /// from 0 to 86400 seconds. A change still waiting then fails, writing
+    /// nothing. A wait outside that makes every change fail.
+    public let waitSeconds: Double
 
-    public init(_ path: String) {
+    public init(_ path: String, waitSeconds: Double = 10) {
         self.path = path
+        self.waitSeconds = waitSeconds
     }
 
     public func read(_ key: String) throws -> String? {
@@ -138,7 +143,10 @@ public struct FileLimitStore: LimitStore, Sendable {
     public func swap(_ key: String, old: String?, new: String, keepUntil: Date?) throws -> Bool {
         let answer = try Limits.rule(
             "limits.fileSwap",
-            [("path", .string(path)), ("key", .string(key)), ("old", .text(old)), ("new", .string(new))])
+            [
+                ("path", .string(path)), ("key", .string(key)), ("old", .text(old)), ("new", .string(new)),
+                ("waitSeconds", waitSeconds.isFinite ? .number("\(waitSeconds)") : .string("not a number")),
+            ])
         guard case .bool(let swapped)? = answer["swapped"] else { throw LimitStoreError.noAnswer }
         return swapped
     }

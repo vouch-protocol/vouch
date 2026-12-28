@@ -68,7 +68,7 @@ function cut(value: string): string {
   return value.length <= 80 ? value : `${value.slice(0, 77)}...`;
 }
 
-function hasLoneSurrogate(text: string): boolean {
+export function hasLoneSurrogate(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c >= 0xd800 && c <= 0xdbff) {
