@@ -13,7 +13,9 @@ Two stores are provided:
   default, and one is shared by everything in the process. The records end
   with the process.
 - :class:`FileLimitStore` keeps them in one file. They survive a restart, and
-  several processes on one computer can share the file.
+  several processes on one computer can share the file. On Windows it is the
+  file the other Vouch Protocol SDKs use, so programs in other languages on
+  that computer can share it too.
 
 Example::
 
@@ -70,6 +72,12 @@ def _posix() -> bool:
     """True on Linux, macOS and other POSIX systems, where the file store can
     check who owns its file and folders."""
     return os.name == "posix"
+
+
+def _windows() -> bool:
+    """True on Windows, where the file store is the core's: the file the
+    other SDKs use, checked by what Windows says about who may change it."""
+    return os.name == "nt"
 
 
 class LimitStoreError(VouchError):
@@ -396,6 +404,144 @@ def _permission_advice(path: str) -> str:
 _MAX_LINKS = 40
 
 
+def _make_empty_file(path: str) -> bool:
+    """Put a limit file with no records at ``path``, for this user alone, as
+    the core makes one. It is written next to it and then linked in, so no
+    reader ever sees half a file, and never in place of one. False when a file
+    is there already: another program made it first."""
+    aside = f"{path}.{os.urandom(8).hex()}.new"
+    try:
+        if os.name == "nt":
+            _make_owner_only_on_windows(aside, b"{}")
+        else:
+            fd = os.open(aside, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                os.write(fd, b"{}")
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        try:
+            os.link(aside, path)
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(aside)
+
+
+def _make_owner_only_on_windows(path: str, data: bytes) -> None:
+    """Make the file ``path``, holding ``data``, with an access list that names
+    the current user alone and takes nothing from its folder. The list is set
+    as the file is made, so there is no moment when someone else could open
+    it (the core's ``windows_acl::create_owner_only``)."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    handle_t = wintypes.HANDLE
+
+    def check(ok: Any) -> None:
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", wintypes.BOOL),
+        ]
+
+    kernel32.GetCurrentProcess.restype = handle_t
+    kernel32.CloseHandle.argtypes = [handle_t]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    advapi32.OpenProcessToken.argtypes = [handle_t, wintypes.DWORD, ctypes.POINTER(handle_t)]
+    advapi32.GetTokenInformation.argtypes = [
+        handle_t,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        handle_t,
+    ]
+    kernel32.CreateFileW.restype = handle_t
+    kernel32.WriteFile.argtypes = [
+        handle_t,
+        ctypes.c_char_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
+    ]
+    kernel32.FlushFileBuffers.argtypes = [handle_t]
+
+    # The user this process runs as (TOKEN_QUERY, TokenUser). A TOKEN_USER
+    # starts with the pointer to the SID, which is in the same buffer.
+    token = handle_t()
+    check(advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)))
+    buffer = (ctypes.c_uint64 * 32)()
+    try:
+        needed = wintypes.DWORD()
+        check(
+            advapi32.GetTokenInformation(
+                token, 1, buffer, ctypes.sizeof(buffer), ctypes.byref(needed)
+            )
+        )
+    finally:
+        kernel32.CloseHandle(token)
+    text = ctypes.c_void_p()
+    check(advapi32.ConvertSidToStringSidW(ctypes.c_void_p(buffer[0]), ctypes.byref(text)))
+    try:
+        user = ctypes.wstring_at(text.value)
+    finally:
+        kernel32.LocalFree(text)
+    # P: take no entries from the folder. FA: all access.
+    descriptor = ctypes.c_void_p()
+    check(
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            f"D:P(A;;FA;;;{user})", 1, ctypes.byref(descriptor), None
+        )
+    )
+    try:
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        # GENERIC_WRITE, no sharing, CREATE_NEW, FILE_ATTRIBUTE_NORMAL.
+        handle = kernel32.CreateFileW(path, 0x40000000, 0, ctypes.byref(attributes), 1, 0x80, None)
+        failed = ctypes.get_last_error()
+    finally:
+        kernel32.LocalFree(descriptor)
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(failed)  # type: ignore[attr-defined]
+    try:
+        written = wintypes.DWORD()
+        check(kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None))
+        if written.value != len(data):
+            raise OSError("the limit file was not written whole")
+        check(kernel32.FlushFileBuffers(handle))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+_CHECK_KEY = "vouch:check"
+"""The key read when a store in the core's file is made: reading it runs the
+core's checks. Nothing is ever written under it."""
+
+
 def _first(done: Any) -> Tuple[int, Any]:
     """How many rows a statement changed, and the first row it gave."""
     return done.rowcount, done.fetchone()
@@ -530,8 +676,22 @@ class FileLimitStore(LimitStore):
     ones it checked, and still private. When either was replaced, the store
     stops with an error and never starts again from zero.
 
-    On Windows and other systems that are not POSIX, the store cannot check
-    who owns the file and its folders, so it does not open: use
+    On Windows the store keeps the records in the file every other Vouch
+    Protocol SDK uses there (Go, Rust, C++, .NET, Java and TypeScript), so a
+    Python program and, say, a Go program on one computer count against the
+    same limits. That file is JSON text, not SQLite, and the Rust core reads
+    and writes it, with the lock every language takes. Python also checks it
+    the core's way: the owner and the access list of the file, of its folder
+    and of each folder above it. Only this user, the system and the
+    Administrators may change them. A new file is made for this user alone, and
+    a file or folder others may change is refused with the ``icacls`` command
+    that fixes it. A file that is not one of ours, an empty one too, is
+    refused, never taken as a new start. The core waits up to ten seconds for
+    the lock, whatever ``wait_seconds`` says. On Linux and macOS each language
+    keeps its own file, so give Python a different file there.
+
+    On other systems that are neither POSIX nor Windows, the store cannot
+    check who owns the file and its folders, so it does not open: use
     :class:`MemoryLimitStore` or a store of your own there. When this user may
     not make or open the file, the error says what to run.
 
@@ -545,8 +705,8 @@ class FileLimitStore(LimitStore):
         is an error and never a new start at zero.
 
     Raises:
-      LimitStoreError: the file cannot be used, or this system is not POSIX.
-        The message says why.
+      LimitStoreError: the file cannot be used, or this system is neither
+        POSIX nor Windows. The message says why.
       ValueError: ``create`` is not True or False, or ``wait_seconds`` is
         not a number of seconds, zero or more.
     """
@@ -558,6 +718,11 @@ class FileLimitStore(LimitStore):
         self._wait = float(wait_seconds)
         if not 0 <= self._wait < float("inf"):
             raise ValueError("wait_seconds must be a number of seconds, zero or more")
+        #: On Windows: the records are in the core's file (see above).
+        self._in_core = _windows()
+        if self._in_core:
+            self._open_in_core(create)
+            return
         if not _posix():
             raise LimitStoreError(
                 f"cannot use the limit file {self.path}: on this system the store cannot "
@@ -623,6 +788,63 @@ class FileLimitStore(LimitStore):
             logger.warning(
                 "started a new limit file at %s. Every limit in it starts at zero", self.path
             )
+
+    def _open_in_core(self, create: bool) -> None:
+        """Check the file the core's way, as the store is made, so a file or a
+        folder others may change is refused now and not at the first payment."""
+        try:
+            if create:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            there = os.path.lexists(self.path)
+        except OSError as e:
+            raise LimitStoreError(
+                f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}"
+            ) from None
+        if not there and not create:
+            raise LimitStoreError(
+                f"the limit file {self.path} is not there. To start a new one, with "
+                "every limit at zero, leave out create=False"
+            )
+        if there and not os.path.isfile(self.path):
+            raise LimitStoreError(f"cannot use the limit file {self.path}: it is not a file")
+        # Reading checks every folder on the way, and the file when it is there,
+        # so nothing is made in a folder that fails.
+        self._in_file("limits.fileRead", key=_CHECK_KEY)
+        if there:
+            return
+        try:
+            made = _make_empty_file(self.path)
+        except OSError as e:
+            raise LimitStoreError(
+                f"cannot make the limit file {self.path}: {e.strerror or type(e).__name__}"
+            ) from None
+        # The new file is checked the core's way too.
+        self._in_file("limits.fileRead", key=_CHECK_KEY)
+        if made:
+            logger.warning(
+                "started a new limit file at %s. Every limit in it starts at zero", self.path
+            )
+
+    def _in_file(self, rule: str, **members: Any) -> Dict[str, Any]:
+        """One call of the core's file store on this file.
+
+        Raises:
+          LimitStoreError: the core could not use the file. The message says
+            why, and what to run when others may change it.
+        """
+        from vouch import _corecall
+
+        try:
+            answer = _corecall.call_secret(
+                "limits_rules", {"fn": rule, "path": self.path, **members}
+            )
+        except _corecall.CoreError as e:
+            raise LimitStoreError(
+                f"cannot use the limit file {self.path}: {_corecall.message(e)}"
+            ) from None
+        if not isinstance(answer, dict):
+            raise LimitStoreError(f"the limit file {self.path} gave no answer")
+        return answer
 
     def _run(
         self, statement: str, values: Tuple[Any, ...] = (), *, write: bool = False
@@ -782,6 +1004,13 @@ class FileLimitStore(LimitStore):
         Raises:
           LimitStoreError: the file cannot be read.
         """
+        if self._in_core:
+            stored = self._in_file("limits.fileRead", key=key).get("stored")
+            if stored is not None and not isinstance(stored, str):
+                raise LimitRecordError(
+                    f"the limit file {self.path} holds something other than text"
+                )
+            return stored
         _, row = self._run("SELECT record FROM limits WHERE key = ?", (key,))
         if row is None:
             return None
@@ -799,6 +1028,12 @@ class FileLimitStore(LimitStore):
             of ``wait_seconds``. Nothing was written.
           LimitStoreError: the file cannot be written.
         """
+        if self._in_core:
+            # The core's file keeps every record for good, as the database does.
+            swapped = self._in_file("limits.fileSwap", key=key, old=old, new=new).get("swapped")
+            if not isinstance(swapped, bool):
+                raise LimitStoreError(f"the limit file {self.path} gave no answer")
+            return swapped
         if old is None:
             changed, _ = self._run(
                 "INSERT OR IGNORE INTO limits (key, record, keep_until) VALUES (?, ?, ?)",

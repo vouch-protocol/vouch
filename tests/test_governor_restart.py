@@ -304,10 +304,16 @@ def test_a_cancel_the_store_could_not_write_holds_for_every_store_on_the_file(wo
     flaky.broken = True
     with pytest.raises(LimitStoreError):
         first.cancel(world.worker)
-    # Another store object on the same file, even through a link.
+    # Another store object on the same file, even through a link (on Windows
+    # making a link needs a right most users do not have).
+    stores = [FileLimitStore(path)]
     link = tmp_path / "link.db"
-    link.symlink_to(path)
-    for store in (FileLimitStore(path), FileLimitStore(link)):
+    try:
+        link.symlink_to(path)
+        stores.append(FileLimitStore(link))
+    except OSError:
+        assert os.name == "nt"
+    for store in stores:
         with pytest.raises(ValueError, match="issuing epoch"):
             world.issuing(store=store).epoch(world.worker)
     # A start there cancels again and gives the new epoch.

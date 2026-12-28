@@ -10420,15 +10420,19 @@
       ]
     },
     {
-      "id": "cl-limits-the-file-store-refuses-off-posix",
+      "id": "cl-limits-the-windows-file-store-refuses-what-others-may-change",
       "source": "CHANGELOG.md",
       "line": 117,
-      "text": "On Windows the file store refuses to open, because it cannot make those checks there: use `MemoryLimitStore` or a store of your own.",
+      "text": "Windows itself says who may change the file and its folders, and a file or folder other users may change is refused, with the `icacls` command that fixes it.",
       "tests": [
-        "tests/test_limit_store.py::test_off_posix_the_file_store_refuses_to_open_and_makes_no_file"
+        "tests/test_limit_file_shared.py::test_a_folder_other_users_may_change_is_refused",
+        "tests/test_limit_file_shared.py::test_a_file_everyone_may_write_is_refused_with_the_fix",
+        "packages/sdk-ts/tests/limits-windows.test.ts::refuses a file everyone may write, and names the fix",
+        "packages/sdk-ts/tests/limits-windows.test.ts::refuses a folder, or one above it, that everyone may change"
       ],
       "languages": [
-        "python"
+        "python",
+        "typescript"
       ]
     },
     {

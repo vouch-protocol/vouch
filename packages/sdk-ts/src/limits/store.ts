@@ -16,6 +16,7 @@ import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
 import { oneAtATime } from '../guard/revoking';
 import { parseStrictJson } from '../policy/strict-json';
+import { Rights, fix, judge, lookAndMake } from './windows-acl';
 
 /**
  * Where a limit keeps its records. Both methods may answer at once or with a
@@ -155,11 +156,12 @@ export function limitStoreOrDefault(store: LimitStore | null | undefined): Limit
 /** The largest limit file read or written, in bytes. */
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
-/** The file a path leads to, and the folder that holds it. */
+/** The file a path leads to, and the folder that holds it (its device and number there). */
 interface Place {
   real: string;
-  dev: number;
-  ino: number;
+  folder: string;
+  /** On Windows: a new file for the next write, made for this user alone. */
+  aside?: string;
 }
 
 /** The files this process has read or written, by the path it was given. */
@@ -246,14 +248,31 @@ function checkLinks(path: string): void {
  * Where `path` leads, once everything on the way has been checked, and only if
  * it is still the place this process used before.
  */
-function checkedPlace(path: string): Place {
-  if (process.platform === 'win32') {
-    throw new Error(
-      `cannot use the limit file ${path}: the file store works on Linux and macOS only, because on ` +
-        'this system it cannot check who else may change the file. Use a MemoryLimitStore here, or ' +
-        'keep the file on Linux or macOS'
-    );
+function checkedPlace(path: string, makeAside = false): Place {
+  const place = windows() ? windowsPlace(path, makeAside) : posixPlace(path);
+  if (notTheOneUsed(path, place)) {
+    if (place.aside !== undefined) nodeBuiltin('node:fs').rmSync(place.aside, { force: true });
+    throw replaced(path);
   }
+  return place;
+}
+
+function windows(): boolean {
+  return process.platform === 'win32';
+}
+
+/** Whether this process used another file or folder under `path` before. */
+function notTheOneUsed(path: string, place: Place): boolean {
+  const before = used.get(path);
+  return before !== undefined && (before.real !== place.real || before.folder !== place.folder);
+}
+
+/** Which folder it is: its device and its number there. */
+function folderId(info: { dev: number | bigint; ino: number | bigint }): string {
+  return `${info.dev}:${info.ino}`;
+}
+
+function posixPlace(path: string): Place {
   const nodePath = nodeBuiltin('node:path');
   checkLinks(path);
   checkFolder(nodePath.dirname(path));
@@ -261,25 +280,146 @@ function checkedPlace(path: string): Place {
   const folder = nodePath.dirname(real);
   const info = checkFolder(folder);
   checkAbove(folder);
-  const before = used.get(path);
-  if (before && (before.real !== real || before.dev !== info.dev || before.ino !== info.ino)) {
+  return { real, folder: folderId(info) };
+}
+
+const ELSEWHERE_WINDOWS =
+  'In Command Prompt run: mkdir "%LOCALAPPDATA%\\limits", and keep the limit file in that folder';
+
+/** The root a Windows path starts with: a drive such as `C:\`, or a share. */
+function rootOf(path: string): string {
+  return nodeBuiltin('node:path').win32.parse(path).root;
+}
+
+/** The names of a Windows path, after its root. */
+function namesOf(path: string): string[] {
+  return path
+    .slice(rootOf(path).length)
+    .split(/[\\/]+/)
+    .filter((name) => name !== '' && name !== '.');
+}
+
+/** What a path on the way to the limit file is, for an error. */
+const WHAT: Record<Rights, string> = {
+  file: 'the limit file',
+  folder: "the limit file's folder",
+  above: 'a folder above the limit file',
+  root: 'a folder above the limit file',
+};
+
+/**
+ * {@link checkedPlace} on Windows, as the core checks it: who owns each folder
+ * on the way and the file, and who may change them, from Windows itself. One
+ * run of PowerShell reads them all, and makes the new file for a write
+ * (`makeAside`), so a read or a write asks Windows once.
+ */
+function windowsPlace(path: string, makeAside: boolean): Place {
+  const fs = nodeBuiltin('node:fs') as typeof import('node:fs');
+  const win = (nodeBuiltin('node:path') as typeof import('node:path')).win32;
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  /** Each path to judge, and the rights only the trusted may hold on it. */
+  const wanted: [string, Rights][] = [];
+  const withAbove = (folder: string): void => {
+    wanted.push([folder, 'folder']);
+    for (let at = folder; win.dirname(at) !== at; ) {
+      at = win.dirname(at);
+      // The root of a drive cannot be renamed.
+      wanted.push([at, win.dirname(at) === at ? 'root' : 'above']);
+    }
+  };
+  // Every link on the way sits in a folder only this user can change, under
+  // folders where nobody else can put another folder in its place.
+  let at = rootOf(path);
+  const left = namesOf(path);
+  let links = 0;
+  while (left.length > 0) {
+    const part = left.shift() as string;
+    if (part === '..') {
+      at = win.dirname(at);
+      continue;
+    }
+    const step = win.join(at, part);
+    let target: string;
+    try {
+      target = fs.readlinkSync(step);
+    } catch {
+      at = step;
+      continue;
+    }
+    if (++links > MAX_LINKS) throw new Error('too many links on the way to the limit file');
+    withAbove(at);
+    // A target such as `\folder` keeps the drive it is on.
+    if (/^([a-zA-Z]:[\\/]|[\\/]{2})/.test(target)) at = rootOf(target);
+    else if (/^[\\/]/.test(target)) at = rootOf(at);
+    left.unshift(...namesOf(target));
+  }
+  wanted.push([win.dirname(path), 'folder']);
+  const real = realPath(path);
+  const folder = win.dirname(real);
+  withAbove(folder);
+  let info: import('node:fs').BigIntStats;
+  try {
+    info = fs.statSync(folder, { bigint: true });
+  } catch (error) {
+    throw new Error(`cannot look at the limit file's folder (${folder}): ${(error as NodeJS.ErrnoException).code}`);
+  }
+  if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
+  if (fs.existsSync(real)) wanted.push([real, 'file']);
+  const paths = [...new Set(wanted.map(([p]) => p))];
+  const aside = makeAside ? `${real}.${crypto.randomBytes(8).toString('hex')}.new` : undefined;
+  const looked = lookAndMake(paths, aside);
+  try {
+    for (const [p, rights] of wanted) {
+      const found = looked.found[paths.indexOf(p)];
+      if ('error' in found) throw new Error(`cannot look at ${WHAT[rights]} (${p}): ${found.error}`);
+      const why = judge(found.owner, found.list, looked.user, rights);
+      if (why === null) continue;
+      const fixed = `${why}. To fix it, run: ${fix(p, looked.user, found.owner, found.list, rights)}`;
+      if (rights === 'file') throw new Error(`other users may change the limit file (${p}): ${fixed}`);
+      if (rights === 'folder') {
+        throw new Error(`other users may change the folder of the limit file (${p}): ${fixed}. Or: ${ELSEWHERE_WINDOWS}`);
+      }
+      throw new Error(`other users may rename folders in ${p}, above the limit file: ${fixed}. Or: ${ELSEWHERE_WINDOWS}`);
+    }
+  } catch (error) {
+    if (aside !== undefined) fs.rmSync(aside, { force: true });
+    throw error;
+  }
+  return { real, folder: folderId(info), aside };
+}
+
+/**
+ * On Windows, after a write: the file and its folder are still the ones
+ * checked before it. Only this user, the system and the Administrators may
+ * change who may use them, so they need not be read again.
+ */
+function stillTheSame(path: string, place: Place): void {
+  const fs = nodeBuiltin('node:fs') as typeof import('node:fs');
+  const win = (nodeBuiltin('node:path') as typeof import('node:path')).win32;
+  let folder: string;
+  try {
+    folder = folderId(fs.statSync(win.dirname(place.real), { bigint: true }));
+  } catch {
     throw replaced(path);
   }
-  return { real, dev: info.dev, ino: info.ino };
+  if (realPath(path) !== place.real || folder !== place.folder) throw replaced(path);
 }
 
 /**
  * Keeps the records in one file, so they survive a restart. Several programs
  * on one computer can share the file, this SDK and the others that use the
- * core's file store (Python keeps its own database file, so give it another
- * one). Node only. Give the file's full path, in a folder of your own. A file
- * that is not there is made on the first write, for its owner alone. A file or
- * a folder that other users may change, or a file that cannot be read, is an
- * error, which a limit answers with a refusal. Who may change the file is
- * checked as Python checks it, in every folder above it too. A program keeps
- * to the file it used: one that went away, or a folder put in its folder's
- * place, is refused. It does not open on Windows, where it cannot check who
- * else may change the file.
+ * core's file store (on Linux and macOS Python keeps its own database file, so
+ * give it another one there; on Windows Python uses this file too). Node only.
+ * Give the file's full path, in a folder of your own. A file that is not there
+ * is made on the first write, for its owner alone. A file or a folder that
+ * other users may change, or a file that cannot be read, is an error, which a
+ * limit answers with a refusal. Who may change the file is checked as Python
+ * checks it, in every folder above it too. A program keeps to the file it
+ * used: one that went away, or a folder put in its folder's place, is refused.
+ * On Windows the owner and access list of the file and of each folder are
+ * checked, as the core checks them, and the error names the `icacls` command
+ * that fixes them. Node cannot read them, so Windows PowerShell does: each
+ * read or change there takes a moment longer.
  *
  * @example
  * ```ts
@@ -313,9 +453,15 @@ export class FileLimitStore implements LimitStore {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
     // Checked before the lock, so no lock file is made in a folder that fails.
-    const place = checkedPlace(this.path);
-    // The folder of the file its links lead to, as the core locks it.
-    const release = oneAtATime(fs, nodePath.dirname(place.real));
+    const place = checkedPlace(this.path, true);
+    let release: () => void;
+    try {
+      // The folder of the file its links lead to, as the core locks it.
+      release = oneAtATime(fs, nodePath.dirname(place.real));
+    } catch (error) {
+      if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
+      throw error;
+    }
     try {
       const records = this.load(place);
       if ((records.get(key) ?? null) !== oldText) return false;
@@ -324,12 +470,15 @@ export class FileLimitStore implements LimitStore {
       for (const [k, v] of records) entries[k] = v;
       const bytes = Buffer.from(JSON.stringify(entries), 'utf8');
       if (bytes.length > MAX_FILE_BYTES) throw new Error('the limit file is full');
-      this.write(place.real, bytes);
+      this.write(place, bytes);
       // The folder is still the one that was checked, or the write does not count.
       used.set(this.path, place);
-      checkedPlace(this.path);
+      if (windows()) stillTheSame(this.path, place);
+      else checkedPlace(this.path);
       return true;
     } finally {
+      // The new file made for a write that did not happen.
+      if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
       release();
     }
   }
@@ -354,8 +503,9 @@ export class FileLimitStore implements LimitStore {
       // What was opened is what is checked, so a file swapped in is refused.
       const status = fs.fstatSync(fd);
       if (!status.isFile()) throw new Error('the limit file is not a file');
-      if (status.uid !== process.geteuid?.()) throw new Error('the limit file belongs to another user');
-      if (status.mode & 0o022) throw new Error('other users may change the limit file');
+      // On Windows its owner and access list were read with its folders'.
+      if (!windows() && status.uid !== process.geteuid?.()) throw new Error('the limit file belongs to another user');
+      if (!windows() && status.mode & 0o022) throw new Error('other users may change the limit file');
       if (status.size > MAX_FILE_BYTES) throw new Error('the limit file is too large');
       bytes = fs.readFileSync(fd);
     } finally {
@@ -382,29 +532,51 @@ export class FileLimitStore implements LimitStore {
   }
 
   /** The new file in place of the old one, in one step, on the disk. */
-  private write(path: string, bytes: Buffer): void {
+  private write(place: Place, bytes: Buffer): void {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
     const crypto = nodeBuiltin('node:crypto');
-    const aside = `${path}.${crypto.randomBytes(8).toString('hex')}.new`;
+    const path = place.real;
+    // On Windows the new file was made for this user alone, as its folders were checked.
+    const aside = place.aside ?? `${path}.${crypto.randomBytes(8).toString('hex')}.new`;
     try {
-      const fd = fs.openSync(aside, 'wx', 0o600);
+      const fd = place.aside === undefined ? fs.openSync(aside, 'wx', 0o600) : fs.openSync(aside, 'r+');
       try {
         fs.writeFileSync(fd, bytes);
         fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);
       }
-      fs.renameSync(aside, path);
+      replaceFile(aside, path);
     } catch (error) {
       fs.rmSync(aside, { force: true });
       throw error;
     }
+    // Windows cannot open a folder to flush it.
+    if (windows()) return;
     const folder = fs.openSync(nodePath.dirname(path), 'r');
     try {
       fs.fsyncSync(folder);
     } finally {
       fs.closeSync(folder);
+    }
+  }
+}
+
+/**
+ * `from` in place of `to`. Windows refuses for a moment while a reader or a
+ * virus scanner has `to` open, so that is waited out, as the core does.
+ */
+function replaceFile(from: string, to: string): void {
+  const fs = nodeBuiltin('node:fs');
+  for (let tries = 0; ; tries++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!windows() || tries >= 40 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
 }

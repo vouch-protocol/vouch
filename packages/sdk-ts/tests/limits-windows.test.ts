@@ -1,0 +1,200 @@
+/**
+ * The limit file on Windows: who may change it is read from Windows, the way
+ * the Rust core reads it (core/vouch-core/src/windows_acl.rs). Reading an
+ * access list is plain TypeScript, so those cases run everywhere; the rest
+ * run on Windows only.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { FileLimitStore } from '../src';
+import { allowed, fix, judge, lookAndMake, parseDescriptor, sidString } from '../src/limits/windows-acl';
+
+const USER = 'S-1-5-21-1-2-3-1001';
+const EVERYONE = 'S-1-1-0';
+const SYSTEM = 'S-1-5-18';
+const ADMINISTRATORS = 'S-1-5-32-544';
+const TRUSTED_INSTALLER = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
+const FULL = 0x001f_01ff;
+const DELETE = 0x0001_0000;
+const FILE_DELETE_CHILD = 0x0040;
+const INHERIT_ONLY = 0x08;
+
+type Ace = [kind: number, flags: number, rights: number, who: string];
+
+/** A SID in its binary form. */
+function sid(text: string): number[] {
+  const parts = text.split('-').slice(1).map(BigInt);
+  const bytes = [Number(parts[0]), parts.length - 2];
+  for (let i = 5; i >= 0; i--) bytes.push(Number((parts[1] >> BigInt(8 * i)) & 0xffn));
+  for (const part of parts.slice(2)) {
+    const n = Number(part);
+    bytes.push(n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff);
+  }
+  return bytes;
+}
+
+const u16 = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff];
+const u32 = (n: number): number[] => [...u16(n & 0xffff), ...u16(n >>> 16)];
+
+/** An access list with these entries. */
+function list(entries: Ace[]): Uint8Array {
+  const body: number[] = [];
+  for (const [kind, flags, rights, who] of entries) {
+    const whoBytes = sid(who);
+    body.push(kind, flags, ...u16(8 + whoBytes.length), ...u32(rights), ...whoBytes);
+  }
+  return new Uint8Array([2, 0, ...u16(8 + body.length), ...u16(entries.length), 0, 0, ...body]);
+}
+
+function judged(owner: string, entries: Ace[], rights: Parameters<typeof judge>[3]): string | null {
+  return judge(owner, list(entries), USER, rights);
+}
+
+/** A security descriptor in its self-relative binary form. */
+function descriptor(owner: string, acl: Uint8Array | null, daclPresent = true): Uint8Array {
+  const ownerBytes = sid(owner);
+  const control = 0x8000 | (daclPresent ? 0x0004 : 0);
+  const listAt = acl === null ? 0 : 20 + ownerBytes.length;
+  const head = [1, 0, ...u16(control), ...u32(20), ...u32(0), ...u32(0), ...u32(listAt)];
+  return new Uint8Array([...head, ...ownerBytes, ...(acl ?? [])]);
+}
+
+describe('who may change the limit file on Windows', () => {
+  it('lets only the user, the system and the Administrators change it', () => {
+    const ours: Ace[] = [
+      [0, 0, FULL, USER],
+      [0, 0, FULL, SYSTEM],
+      [0, 0, FULL, ADMINISTRATORS],
+      [0, 0, 0x0012_0089, EVERYONE], // read only
+    ];
+    for (const owner of [USER, SYSTEM, ADMINISTRATORS]) expect(judged(owner, ours, 'file')).toBeNull();
+    expect(judged(EVERYONE, ours, 'file')).toMatch(/owned by S-1-1-0/);
+    for (const right of [0x2, 0x4, 0x1_0000, 0x4_0000, 0x4000_0000]) {
+      expect(judged(USER, [[0, 0, right, EVERYONE]], 'file')).toContain(EVERYONE);
+    }
+    expect(judge(USER, null, USER, 'file')).toMatch(/no access list/);
+    expect(judge(USER, new Uint8Array([2, 0, 99, 0, 1, 0, 0, 0]), USER, 'file')).toMatch(/cannot be read/);
+    expect(judged(USER, [[9, 0, FULL, EVERYONE]], 'file')).toMatch(/kind this check does not read/);
+    // Denied, and handed down to new files only: neither gives anything.
+    const nothing: Ace[] = [
+      [1, 0, FULL, EVERYONE],
+      [0, INHERIT_ONLY, FULL, EVERYONE],
+    ];
+    expect(judged(USER, nothing, 'file')).toBeNull();
+  });
+
+  it('lets others add to a folder above, never rename in it', () => {
+    const add: Ace[] = [[0, 0, 0x6, EVERYONE]];
+    expect(judged(TRUSTED_INSTALLER, add, 'above')).toBeNull();
+    expect(judged(TRUSTED_INSTALLER, add, 'folder')).not.toBeNull();
+    expect(judged(USER, add, 'folder')).not.toBeNull();
+    const remove: Ace[] = [[0, 0, DELETE, EVERYONE]];
+    expect(judged(USER, remove, 'above')).not.toBeNull();
+    const app: Ace[] = [[0, 0, FULL, 'S-1-15-3-1024-5']];
+    expect(judged(USER, app, 'above')).toBeNull();
+    expect(judged(USER, app, 'file')).not.toBeNull();
+    expect(judged(USER, remove, 'root')).toBeNull();
+    expect(judged(USER, [[0, 0, FILE_DELETE_CHILD, EVERYONE]], 'root')).not.toBeNull();
+  });
+
+  it('names who to remove, and the owner to change, in the fix', () => {
+    const shared = list([[0, 0, FULL, EVERYONE]]);
+    const command = fix('C:\\l\\f', USER, EVERYONE, shared, 'file');
+    expect(command).toContain('/setowner');
+    expect(command).toContain(`/remove:g "*${EVERYONE}"`);
+    expect(fix('C:\\l', USER, USER, null, 'folder')).toBe(`icacls "C:\\l" /inheritance:r /grant:r "*${USER}:(OI)(CI)F"`);
+  });
+
+  it('reads the owner and the access list from a security descriptor', () => {
+    const acl = list([[0, 0, FULL, USER]]);
+    expect(parseDescriptor(descriptor(USER, acl))).toEqual({ owner: USER, list: acl });
+    // A list that is there but null, and none at all: anyone may do anything.
+    expect(parseDescriptor(descriptor(USER, null))).toEqual({ owner: USER, list: null });
+    expect(parseDescriptor(descriptor(USER, acl, false))).toEqual({ owner: USER, list: null });
+    // Not self-relative, cut short, or with no owner: not one to read.
+    const absolute = descriptor(USER, acl);
+    absolute[3] = 0;
+    expect(parseDescriptor(absolute)).toBeNull();
+    expect(parseDescriptor(descriptor(USER, acl).subarray(0, 30))).toBeNull();
+    const noOwner = descriptor(USER, acl);
+    noOwner.set(u32(0), 4);
+    expect(parseDescriptor(noOwner)).toBeNull();
+    expect(sidString(new Uint8Array(sid(TRUSTED_INSTALLER)))).toBe(TRUSTED_INSTALLER);
+    expect(sidString(new Uint8Array([1, 5, 0, 0, 0, 0, 0, 5]))).toBeNull();
+  });
+});
+
+const onWindows = process.platform === 'win32';
+
+/** Change who may use `path`, with the `icacls` that comes with Windows. */
+function icacls(path: string, ...args: string[]): void {
+  execFileSync('icacls', [path, ...args], { stdio: 'pipe' });
+}
+
+/** A new folder of this user's own, in the user's temporary folder. */
+const ownFolder = (): string => mkdtempSync(join(tmpdir(), 'vouch-limit-'));
+
+describe.runIf(onWindows)('the limit file on Windows', () => {
+  it('keeps a record for this user alone, whatever the folder hands down', () => {
+    const folder = ownFolder();
+    // The folder hands this entry down to new files, unless they refuse it.
+    icacls(folder, '/grant', `*${EVERYONE}:(OI)(IO)R`);
+    const path = join(folder, 'limits.json');
+    expect(new FileLimitStore(path).read('k')).toBeNull();
+    expect(new FileLimitStore(path).swap('k', null, 'one', null)).toBe(true);
+    expect(new FileLimitStore(path).swap('k', null, 'two', null)).toBe(false);
+    expect(new FileLimitStore(path).swap('k', 'one', 'two', null)).toBe(true);
+    expect(new FileLimitStore(path).read('k')).toBe('two');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ k: 'two' });
+    const looked = lookAndMake([path]);
+    const found = looked.found[0];
+    if ('error' in found) throw new Error(found.error);
+    expect(allowed(found.list!)).toEqual([looked.user]);
+  });
+
+  it('refuses a file everyone may write, and names the fix', () => {
+    const path = join(ownFolder(), 'limits.json');
+    expect(new FileLimitStore(path).swap('k', null, 'one', null)).toBe(true);
+    icacls(path, '/grant', `*${EVERYONE}:W`);
+    expect(() => new FileLimitStore(path).read('k')).toThrow(/S-1-1-0.*icacls/);
+    expect(() => new FileLimitStore(path).swap('k', 'one', 'two', null)).toThrow(/S-1-1-0/);
+    // The fix the refusal names.
+    icacls(path, '/remove:g', `*${EVERYONE}`);
+    expect(new FileLimitStore(path).read('k')).toBe('one');
+  });
+
+  it('refuses a folder, or one above it, that everyone may change', () => {
+    const top = ownFolder();
+    const folder = join(top, 'mine');
+    mkdirSync(folder);
+    const path = join(folder, 'limits.json');
+    expect(new FileLimitStore(path).swap('k', null, 'one', null)).toBe(true);
+    for (const [changed, said] of [
+      [folder, /folder of the limit file/],
+      [top, /above the limit file/],
+    ] as const) {
+      icacls(changed, '/grant', `*${EVERYONE}:F`);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(said);
+      expect(() => new FileLimitStore(path).swap('k', 'one', 'two', null)).toThrow(said);
+      icacls(changed, '/remove:g', `*${EVERYONE}`);
+      expect(new FileLimitStore(path).read('k')).toBe('one');
+    }
+  });
+
+  // Windows' own files belong to TrustedInstaller, so one of them stands for
+  // a file another user made: giving a file away takes rights a test does not have.
+  it('refuses a file owned by someone else', () => {
+    const path = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'kernel32.dll');
+    const looked = lookAndMake([path]);
+    const found = looked.found[0];
+    if ('error' in found) throw new Error(found.error);
+    expect(judge(found.owner, found.list, looked.user, 'file')).toMatch(/it is owned by S-1-5-80-/);
+    expect(() => new FileLimitStore(path).read('k')).toThrow(/owned by S-1-5-80-/);
+  });
+});

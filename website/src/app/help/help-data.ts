@@ -3087,14 +3087,17 @@ What to know:
 - **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
   the file's full path, in a folder only you can change (a file straight in
   /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. Python keeps its own database file, so give Python
-  and the others different files. For several computers, write a store over
-  your own database: two methods, \`read\` and \`swap\`.
-- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
-  folder and who may change them, and a new file is made for your user only. If
-  other users could change them, the store refuses and shows the command that
-  fixes it. In TypeScript the file store does not open on Windows, so use a
-  \`MemoryLimitStore\` there.
+  languages, can share it. On Linux and macOS, Python keeps its own database
+  file, so give Python and the others different files there. For several
+  computers, write a store over your own database: two methods, \`read\` and
+  \`swap\`.
+- **On Windows.** Go, Rust, C++, .NET, Java, Python and TypeScript all use the
+  same file there, so programs in different languages on one Windows computer
+  count against the same limits. Each checks who owns the file and its folder
+  and who may change them, and a new file is made for your user only. If other
+  users could change them, the store refuses and shows the command that fixes
+  it. TypeScript asks Windows PowerShell who may change the file, so each read
+  or write takes a moment longer there.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -3176,7 +3179,7 @@ budget = BudgetVerifier(
 \`\`\`
 
 - **Give the full path.** Then the program finds the same file from whatever folder it starts in. A new file is logged once, with its path, because every total in it starts at zero. Add \`create=False\` once the file exists, and a file that is not there is an error.
-- **The file is yours alone.** On Linux and macOS, a file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine), and a file SQLite keeps next to it, such as \`limits.db-journal\`, has to be yours alone. Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. Folders the store makes are yours alone. On Windows the file store refuses to open, because it cannot make those checks there: use \`MemoryLimitStore\` or a store of your own. The store keeps to the file it checked. If the file or its folder is replaced while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **The file is yours alone.** On Linux and macOS, a file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine), and a file SQLite keeps next to it, such as \`limits.db-journal\`, has to be yours alone. Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. Folders the store makes are yours alone. On Windows the store keeps its totals in the file the other languages use there, so they all count against the same limits. Windows itself says who may change the file and its folders, and a file or folder other users may change is refused, with the \`icacls\` command that fixes it. The store keeps to the file it checked. If the file or its folder is replaced while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
 - **Budgets from principals you do not know.** The store in memory holds up to 100,000 records and 256 MiB. When it is full, a payment is refused with \`limit_record_full\`. It makes room only by dropping the totals of budgets that have ended, never those of a live one. If your service takes budgets from principals it does not know yet, pass \`issuer_did=\`, or give each principal's verifiers a store of their own.
 - **Several computers.** Write your own store over the database you have. It has two methods, \`read\` and \`swap\`, and \`vouch.limit_store\` says what each has to do.
 - **No answer is a no.** A payment is allowed only once it is counted. When the store can't answer, the payment is refused with \`limit_store_unavailable\`.
@@ -3283,7 +3286,7 @@ store = FileLimitStore("/var/lib/myapp/limits.db")
 # pass it to BudgetVerifier(..., store=store)
 \`\`\`
 
-The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. On Windows use \`MemoryLimitStore\` or your own store. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
+The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. On Windows the file is the one the other languages use, so they share the totals. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
 
 In TypeScript and the other languages, keep your own totals in your store. The budget check is in Python.
 

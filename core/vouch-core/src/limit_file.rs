@@ -4,9 +4,11 @@
 //! The file is a JSON object of `key: record text`. A change takes the lock on
 //! the file's folder that every language takes (see [`crate::revoked_file`]),
 //! and the new file takes the old one's place in one step. A file that is not
-//! there is made on the first write, for its owner alone. Python keeps its own
-//! `FileLimitStore` in a database file, so give Python and the other SDKs
-//! different files.
+//! there is made on the first write, for its owner alone. On Linux and macOS
+//! Python keeps its own `FileLimitStore` in a database file, so give Python
+//! and the other SDKs different files there. On Windows Python's
+//! `FileLimitStore` uses this file, through this module, and TypeScript reads
+//! and writes it the same way.
 //!
 //! A file that cannot be read or written is an error, which a limit answers
 //! with a refusal. It is never "nothing spent".

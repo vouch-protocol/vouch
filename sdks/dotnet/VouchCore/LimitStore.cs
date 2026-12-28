@@ -136,8 +136,9 @@ public sealed class MemoryLimitStore : ILimitStore
 /// An <see cref="ILimitStore"/> in one file, so the records survive a restart
 /// (new in the next release). Several programs on one computer can share the
 /// file: this SDK and the others that use the Vouch Protocol core's file store
-/// (Python keeps its own database file, so give it another one). A file that is
-/// not there is made on the first write, for its owner alone. A file that other
+/// (on Linux and macOS Python keeps its own database file, so give it another
+/// one there; on Windows Python uses this file too). A file that is not there
+/// is made on the first write, for its owner alone. A file that other
 /// users may change, or that cannot be read, is an error, which a limit answers
 /// with a refusal. It keeps every record.
 /// A program keeps to the file it used: one that went away, or a folder put

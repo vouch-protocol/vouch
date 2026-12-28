@@ -117,6 +117,14 @@ def test_a_forked_child_does_not_wait_on_a_lock_the_parent_held():
 # ---------------------------------------------------------------------------
 
 
+# On Windows FileLimitStore keeps the core's file, which
+# tests/test_limit_file_shared.py covers: these are about the SQLite file.
+sqlite_only = pytest.mark.skipif(
+    os.name == "nt", reason="the SQLite file of Linux and macOS; Windows keeps the core's file"
+)
+
+
+@sqlite_only
 def test_the_file_is_private_and_its_folder_is_made(tmp_path):
     path = tmp_path / "made here" / "a?b#c%20d.db"
     store = FileLimitStore(path)
@@ -609,7 +617,9 @@ def test_two_processes_writing_many_times_to_one_file_are_never_refused(tmp_path
 
 
 def test_off_posix_the_file_store_refuses_to_open_and_makes_no_file(tmp_path, monkeypatch):
+    # A system that is neither POSIX nor Windows.
     monkeypatch.setattr(limit_store, "_posix", lambda: False)
+    monkeypatch.setattr(limit_store, "_windows", lambda: False)
     path = tmp_path / "made" / "l.db"
     with pytest.raises(LimitStoreError) as refused:
         FileLimitStore(path)
@@ -620,6 +630,7 @@ def test_off_posix_the_file_store_refuses_to_open_and_makes_no_file(tmp_path, mo
     monkeypatch.undo()
     FileLimitStore(tmp_path / "old.db").swap("k", None, "a", None)
     monkeypatch.setattr(limit_store, "_posix", lambda: False)
+    monkeypatch.setattr(limit_store, "_windows", lambda: False)
     with pytest.raises(LimitStoreError, match="MemoryLimitStore"):
         FileLimitStore(tmp_path / "old.db", create=False)
 
@@ -732,6 +743,7 @@ def test_a_clock_set_ahead_never_makes_the_memory_store_drop_a_live_record(monke
     assert store.read("a") is None and store.read("b") is None
 
 
+@sqlite_only
 def test_root_gets_the_chmod_advice_for_its_own_folder_and_never_for_a_shared_one(monkeypatch):
     monkeypatch.setattr(limit_store.os, "geteuid", lambda: 0)
     fields = [0o41777, 1, 1, 1, 0, 0, 0, 0, 0, 0]
@@ -856,6 +868,7 @@ def test_a_new_file_is_said_once_with_its_full_path(tmp_path, monkeypatch, caplo
     assert str(other / "limits.db") in caplog.text
 
 
+@sqlite_only
 def test_a_file_that_was_emptied_is_said_and_never_taken_without_a_word(tmp_path, caplog):
     path = tmp_path / "l.db"
     credential = _budget(daily=10)
@@ -911,6 +924,7 @@ def test_a_file_that_goes_away_is_an_error_and_never_an_empty_store(tmp_path):
     assert not path.exists()
 
 
+@sqlite_only
 def test_a_file_someone_else_keeps_locked_is_an_error(tmp_path):
     import sqlite3
 
@@ -928,6 +942,7 @@ def test_a_file_someone_else_keeps_locked_is_an_error(tmp_path):
     assert store.swap("k", None, "a", None)
 
 
+@sqlite_only
 @pytest.mark.parametrize("hold", ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"])
 def test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing(tmp_path, hold):
     import sqlite3
@@ -954,6 +969,7 @@ def test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing(tmp_path, hold
     assert store.swap("k", None, "a", None) is True
 
 
+@sqlite_only
 def test_a_reader_that_stays_past_the_wait_leaves_the_record_as_it_was(tmp_path):
     # The write is ready, but a reader keeps the file. When the wait ends the
     # write is dropped whole: the record is the old one, never half of it.
@@ -974,6 +990,7 @@ def test_a_reader_that_stays_past_the_wait_leaves_the_record_as_it_was(tmp_path)
     assert store.swap("k", "a", "b", None) is True
 
 
+@sqlite_only
 def test_a_write_waits_for_a_reader_that_leaves_in_time(tmp_path):
     import sqlite3
 
@@ -1010,6 +1027,7 @@ def _waiting(store, threads, seconds=60):
         time.sleep(0.01)
 
 
+@sqlite_only
 def test_a_writer_that_waits_is_not_overtaken_by_ones_that_came_later(tmp_path):
     # SQLite on its own checks less and less often while it waits, so a writer
     # that came first kept losing to the ones after it and ran out of time.

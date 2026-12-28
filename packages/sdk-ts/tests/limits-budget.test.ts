@@ -95,7 +95,7 @@ describe('budgets', () => {
     }
   });
 
-  it.skipIf(process.platform === 'win32')('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
+  it('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
     const { credential, publicKey } = await budget('100');
     const path = file();
     const open = () =>
@@ -206,19 +206,6 @@ describe('budgets', () => {
       }
     },
   );
-
-  it('does not open a limit file on Windows, and says what to use there', () => {
-    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { value: 'win32' });
-    try {
-      const path = join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
-      expect(() => new FileLimitStore(path).swap('k', null, 'one')).toThrow(/MemoryLimitStore.*Linux or macOS/);
-      expect(() => new FileLimitStore(path).read('k')).toThrow(/MemoryLimitStore/);
-      expect(existsSync(path)).toBe(false);
-    } finally {
-      Object.defineProperty(process, 'platform', platform);
-    }
-  });
 
   it('refuses when the store throws or does not say true', async () => {
     const { credential, publicKey } = await budget('100');

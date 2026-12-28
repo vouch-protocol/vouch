@@ -143,9 +143,11 @@ What to know:
   keeps next to it, such as `limits.db-journal`, has to be yours alone.
   Otherwise the store stops and shows the command that puts it right. It does
   the same when you may not write the folder. Folders the store makes are
-  yours alone. On Windows the file store refuses to open, because it cannot
-  make those checks there: use `MemoryLimitStore` or a store of your own. The
-  store keeps to the file it checked. If the file or its
+  yours alone. On Windows the store keeps its totals in the file the other
+  languages use there, so they all count against the same limits. Windows
+  itself says who may change the file and its folders, and a file or folder
+  other users may change is refused, with the `icacls` command that fixes it.
+  The store keeps to the file it checked. If the file or its
   folder is replaced while the program runs, each payment is refused
   (`limit_store_unavailable`) until the same file is back in place, or the
   program is started again with the right file.
@@ -507,14 +509,17 @@ What to know:
 - **Totals that survive a restart.** Give the verifier a `FileLimitStore` with
   the file's full path, in a folder only you can change (a file straight in
   /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. Python keeps its own database file, so give Python
-  and the others different files. For several computers, write a store over
-  your own database: two methods, `read` and `swap`.
-- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
-  folder and who may change them, and a new file is made for your user only. If
-  other users could change them, the store refuses and shows the command that
-  fixes it. In TypeScript the file store does not open on Windows, so use a
-  `MemoryLimitStore` there.
+  languages, can share it. On Linux and macOS, Python keeps its own database
+  file, so give Python and the others different files there. For several
+  computers, write a store over your own database: two methods, `read` and
+  `swap`.
+- **On Windows.** Go, Rust, C++, .NET, Java, Python and TypeScript all use the
+  same file there, so programs in different languages on one Windows computer
+  count against the same limits. Each checks who owns the file and its folder
+  and who may change them, and a new file is made for your user only. If other
+  users could change them, the store refuses and shows the command that fixes
+  it. TypeScript asks Windows PowerShell who may change the file, so each read
+  or write takes a moment longer there.
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.

@@ -239,6 +239,16 @@ jobs:
         # File locks and line ends differ between Linux, macOS and Windows.
         cd "$RUNNER_TEMP/vectors"
         python -m pytest -q -p no:cacheprovider tests/test_trail_files.py
+    - name: Keep limits in a file on this system
+      shell: bash
+      run: |
+        # On Windows the limit file is the core's, the one every SDK shares
+        # there, and who may change it is read from Windows itself. There the
+        # store's own tests run too, two processes on one file among them.
+        cd "$RUNNER_TEMP/vectors"
+        more=""
+        if [ "$RUNNER_OS" = "Windows" ]; then more=tests/test_limit_store.py; fi
+        python -m pytest -q -p no:cacheprovider tests/test_limit_file_shared.py $more
 
   wheels-armv7:
     # 32-bit Arm (armv7l), for example a Raspberry Pi running a 32-bit OS.
