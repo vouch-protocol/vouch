@@ -231,7 +231,18 @@
         "vouch.integrations.gemini_robotics.guard_robot_tools", "guardRobotTools", "RobotTools",
         "RobotTools.call", "RobotTools.respond", "RobotTools.supersede",
         "RobotTools.readPeerMessage", "RobotTools.signedRecord", "issueRobotGrant",
-        "robotRefusalWords", "robotPeerMessage", "currentRobotOrder", "checkMotorCommand"
+        "robotRefusalWords", "robotPeerMessage", "currentRobotOrder", "checkMotorCommand",
+        "robotics.GuardRobotTools", "robot_tools::*", "robotToolsRules", "RobotTool",
+        "RobotTool::new", "RobotTools::entries", "RobotTools::new", "RobotTools::robot_did",
+        "RobotTools::trail_text", "robot_tools::rules_json", "robot_tools::rules_json_text",
+        "RobotTools.Call", "RobotTools.Respond", "RobotTools.Supersede",
+        "RobotTools.ReadPeerMessage", "RobotTools.Entries", "RobotTools.TrailText",
+        "RobotTools.SignedRecord", "RobotTools.RobotDid", "RobotTools.RobotPeerMessage",
+        "RobotTools.IssueRobotGrant", "RobotTools.CheckMotorCommand", "RobotToolsOptions",
+        "RobotGrantOptions", "MotorCommand", "MotorCheck", "RobotCall", "RobotApprovalRequest",
+        "RobotWorld", "IssueRobotGrant", "CheckMotorCommand", "RobotPeerMessage", "MotorCheck.*",
+        "MotorCommand.*", "RobotApprovalRequest.*", "RobotCall.*", "RobotGrantOptions.*",
+        "RobotTool.*", "RobotToolsOptions.*", "RobotToolsOptions.peerReplayStore"
       ]
     },
     {

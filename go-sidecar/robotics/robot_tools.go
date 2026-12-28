@@ -690,7 +690,10 @@ func (rt *RobotTools) callAt(name string, raw any, callID string, generation uin
 		defer rt.mu.Unlock()
 		return rt.repeatLocked(name, cid, args, rt.last)
 	default:
-		d, _ := gate["decision"].(map[string]any)
+		d, ok := gate["decision"].(map[string]any)
+		if !ok {
+			d = rt.refusal(name, "rate_limited", cid, args)
+		}
 		_ = rt.recordLocked(d, nil, nil)
 		rt.mu.Unlock()
 		return map[string]any{"error": d["words"]}
@@ -830,8 +833,10 @@ func (rt *RobotTools) askApproval(name string, checked map[string]any, cid strin
 		return nil, rt.refusal(name, "approval_not_valid", cid, args)
 	}
 	if verdict["ok"] != true {
-		d, _ := verdict["decision"].(map[string]any)
-		return nil, d
+		if d, ok := verdict["decision"].(map[string]any); ok {
+			return nil, d
+		}
+		return nil, rt.refusal(name, "approval_not_valid", cid, args)
 	}
 	rt.usedActions[request.ActionID] = true
 	who, _ := verdict["approvers"].([]any)
@@ -914,6 +919,66 @@ func RobotPeerMessage(senderDID string, senderKey ed25519.PrivateKey, to, text s
 	})
 }
 
+// RobotGrantOptions is what IssueRobotGrant is given beside the operator.
+type RobotGrantOptions struct {
+	// Robot is the robot's DID (any DID, did:web included).
+	Robot string
+	// Tools are the tools the robot may call.
+	Tools []string
+	// Area is the work area: a box, sphere or altitude band in meters, for
+	// example {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}.
+	Area map[string]any
+	// Valid is how long both grants hold (whole seconds).
+	Valid time.Duration
+	// Limits are the physical limits (maxForceN, maxSpeedMps,
+	// maxSpeedNearHumansMps, allowedZones, shiftWindows); nil leaves them out.
+	Limits map[string]any
+	// Rate is the call rate, for example {"limit": 30, "window": "PT1M"}.
+	Rate map[string]any
+	// Resource is the resource ("" is robot/<robot DID>).
+	Resource string
+	// GrantID is the work area's grant id ("" is a fresh urn:uuid).
+	GrantID string
+}
+
+// IssueRobotGrant is a robot's grant for its tools (a RobotToolGrant), signed
+// by the operator whose DID is operatorDID and whose Ed25519 key is
+// operatorKey: a tool grant naming the tools the robot may call and a work
+// area grant with its area and physical limits. Give it to GuardRobotTools;
+// the robot trusts the operator's key.
+func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts RobotGrantOptions) (map[string]any, error) {
+	if len(operatorKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("vouch: operatorKey must be the operator's Ed25519 private key")
+	}
+	seed := base64.StdEncoding.EncodeToString(operatorKey.Seed())
+	tools := make([]any, len(opts.Tools))
+	for i, t := range opts.Tools {
+		tools[i] = t
+	}
+	req := map[string]any{
+		"fn":           "issueGrant",
+		"operator":     map[string]any{"did": operatorDID, "seed": seed},
+		"robot":        opts.Robot,
+		"tools":        tools,
+		"area":         opts.Area,
+		"validSeconds": int64(opts.Valid / time.Second),
+		"nowMs":        time.Now().UnixMilli(),
+	}
+	if opts.Limits != nil {
+		req["limits"] = opts.Limits
+	}
+	if opts.Rate != nil {
+		req["rate"] = opts.Rate
+	}
+	if opts.Resource != "" {
+		req["resource"] = opts.Resource
+	}
+	if opts.GrantID != "" {
+		req["grantId"] = opts.GrantID
+	}
+	return rules(req)
+}
+
 // MotorCommand is what CheckMotorCommand is given beside the order.
 type MotorCommand struct {
 	// Point is where the command moves to, [x, y, z] in meters.
@@ -927,6 +992,11 @@ type MotorCommand struct {
 	Stops           any
 	StopAuthorities map[string]any
 	Fleet           []string
+	// RobotKey is the robot's public key, for a robot whose DID is not a
+	// did:key (a did:web robot, for example). Without it such an order is
+	// refused. It only checks the robot's own signature: it never lets the
+	// robot start a grant.
+	RobotKey ed25519.PublicKey
 	// Now is the time to check at (zero: now).
 	Now time.Time
 }
@@ -958,6 +1028,9 @@ func CheckMotorCommand(order map[string]any, robotDID string, trust map[string]a
 		"nowMs":            at.UnixMilli(),
 		"utcOffsetMinutes": utcOffsetMinutes(at),
 		"statusFetch":      statusLists != nil,
+	}
+	if command.RobotKey != nil {
+		req["robotKey"] = base64.StdEncoding.EncodeToString(command.RobotKey)
 	}
 	if command.ForceN != nil {
 		req["forceN"] = plainJSON(*command.ForceN)

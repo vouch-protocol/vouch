@@ -35,6 +35,8 @@ final class VouchRules {
 
         Pointer vouch_tool_rules(String request, PointerByReference err);
 
+        Pointer vouch_robot_tools_rules(String request, PointerByReference err);
+
         Pointer vouch_media_bytes(String request, byte[] data, Size length, PointerByReference err);
 
         void vouch_string_free(Pointer text);
@@ -57,6 +59,12 @@ final class VouchRules {
     static Map<String, Object> tool(Map<String, ?> request) {
         PointerByReference err = new PointerByReference();
         return read(Loaded.LIB.vouch_tool_rules(GuardNative.write(request), err), err);
+    }
+
+    /** The robot tools rules ({@link RobotTools}). The request can hold a seed. */
+    static Map<String, Object> robotTools(Map<String, ?> request) {
+        PointerByReference err = new PointerByReference();
+        return read(Loaded.LIB.vouch_robot_tools_rules(GuardNative.write(request), err), err);
     }
 
     /** {@code watermarkEmbed} writes over {@code data}. */

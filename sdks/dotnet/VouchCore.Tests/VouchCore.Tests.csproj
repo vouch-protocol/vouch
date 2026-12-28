@@ -123,6 +123,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>root-of-trust-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/gemini-robotics/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>gemini-robotics-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-list-vector.json</Link>

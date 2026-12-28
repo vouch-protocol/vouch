@@ -646,3 +646,125 @@ func TestRobotToolsCancellationReplacesAWaitingCall(t *testing.T) {
 		t.Fatal("the hardware was called")
 	}
 }
+
+// webParty is a fresh did:web identity.
+func webParty(t *testing.T, domain string) party {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	did := "did:web:" + domain
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return party{did: did, key: key, signer: s, public: base64.RawURLEncoding.EncodeToString(pub)}
+}
+
+func webGrant(t *testing.T, issuer, robot party) map[string]any {
+	t.Helper()
+	grant, err := IssueRobotGrant(issuer.did, issuer.key, RobotGrantOptions{
+		Robot:  robot.did,
+		Tools:  []string{"move_arm", "grip", "run_instruction"},
+		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:  time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return grant
+}
+
+func webGuard(t *testing.T, robot party, grant, trust map[string]any, tools []RobotTool) *RobotTools {
+	t.Helper()
+	v := robotToolsVector(t)
+	person := vectorParty(t, v, "person")
+	no := false
+	guard, err := GuardRobotTools(tools, robot.did, robot.key, grant, trust, RobotToolsOptions{
+		Where:      func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		NearHumans: func() (*bool, error) { return &no, nil },
+		Approvers:  map[string]any{person.did: person.public},
+		Approve:    func(RobotApprovalRequest) (any, error) { return nil, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return guard
+}
+
+func TestRobotToolsDidWebRobotMovesUnderADidWebOperatorGrant(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	operator := webParty(t, "operator.example")
+	robot := webParty(t, "robot.example")
+	ran := &ranLog{}
+	trust := map[string]any{operator.did: operator.public}
+	guard := webGuard(t, robot, webGrant(t, operator, robot), trust, vectorTools(v, ran))
+	if r := guard.Call("move_arm", moveArm, ""); r["output"] != "move_arm ran" {
+		t.Fatalf("want move_arm ran, got %v", r)
+	}
+	if ran.count() != 1 {
+		t.Fatal("the hardware was not called once")
+	}
+}
+
+func TestRobotToolsDidWebGrantFromAnOperatorTheRobotDoesNotTrustIsRefused(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	operator := webParty(t, "operator.example")
+	stranger := webParty(t, "stranger.example")
+	robot := webParty(t, "robot.example")
+	ran := &ranLog{}
+	trust := map[string]any{operator.did: operator.public}
+	guard := webGuard(t, robot, webGrant(t, stranger, robot), trust, vectorTools(v, ran))
+	if w := errorText(t, guard.Call("move_arm", moveArm, "")); !strings.Contains(w, "signed grant does not hold") {
+		t.Fatal(w)
+	}
+	if ran.count() != 0 {
+		t.Fatal("the hardware was called")
+	}
+}
+
+func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	operator := webParty(t, "operator.example")
+	robot := webParty(t, "robot.example")
+	ran := &ranLog{}
+	trust := map[string]any{operator.did: operator.public}
+	tools := vectorTools(v, ran)
+	var order map[string]any
+	tools[5].Run = func(call RobotCall) (any, error) {
+		order = call.Order
+		return "handed over", nil
+	}
+	guard := webGuard(t, robot, webGrant(t, operator, robot), trust, tools)
+	if r := guard.Call("run_instruction", map[string]any{"instruction": "pick up the cup"}, ""); r["output"] != "handed over" {
+		t.Fatalf("want handed over, got %v", r)
+	}
+	f := func(x float64) *float64 { return &x }
+	no := false
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(5), SpeedMps: f(0.2), NearHumans: &no,
+		RobotKey: robot.key.Public().(ed25519.PublicKey)}
+	if got, err := CheckMotorCommand(order, robot.did, trust, command, nil); err != nil || !got.Ok {
+		t.Fatalf("want ok, got %+v %v", got, err)
+	}
+	// Without the robot's key a did:web order cannot be checked.
+	command.RobotKey = nil
+	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+		t.Fatalf("no key: %+v", got)
+	}
+	// Another key: refused.
+	command.RobotKey = webParty(t, "robot.example").key.Public().(ed25519.PublicKey)
+	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+		t.Fatalf("other key: %+v", got)
+	}
+	// The robot's key never lets the robot start a grant.
+	command.RobotKey = robot.key.Public().(ed25519.PublicKey)
+	self := map[string]any{robot.did: robot.public}
+	if got, _ := CheckMotorCommand(order, robot.did, self, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+		t.Fatalf("self trust: %+v", got)
+	}
+}

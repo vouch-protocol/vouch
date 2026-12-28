@@ -24,11 +24,15 @@ internal static class VouchRules
     [DllImport(Lib)] private static extern IntPtr vouch_media_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_transport_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_tool_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robot_tools_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_media_bytes([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, byte[] data, UIntPtr dataLen, out IntPtr err);
 
     internal static JsonObject Media(JsonObject request) => Read(vouch_media_rules(request.ToJsonString(), out IntPtr err), err);
     internal static JsonObject Transport(JsonObject request) => Read(vouch_transport_rules(request.ToJsonString(), out IntPtr err), err);
     internal static JsonObject Tool(JsonObject request) => Read(vouch_tool_rules(request.ToJsonString(), out IntPtr err), err);
+
+    // The robot tools rules (RobotTools). The request can hold a seed.
+    internal static JsonObject RobotToolRules(JsonObject request) => Read(vouch_robot_tools_rules(request.ToJsonString(), out IntPtr err), err);
 
     // "watermarkEmbed" writes over data.
     internal static JsonObject Bytes(JsonObject request, byte[] data) =>

@@ -11,6 +11,7 @@
 #include "vouch_live_cosign.hpp"
 #include "vouch_media.hpp"
 #include "vouch_replay.hpp"
+#include "vouch_robot_tools.hpp"
 #include "vouch_sidecar.hpp"
 #include "vouch_trust.hpp"
 
