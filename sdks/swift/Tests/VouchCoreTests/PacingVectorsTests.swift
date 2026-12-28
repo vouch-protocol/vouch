@@ -1062,7 +1062,8 @@ final class PacingVectorsTests: XCTestCase {
                     XCTAssertThrowsError(try call(), name) { error in
                         var text = (error as? LocalizedError)?.errorDescription ?? "\(error)"
                         if case CoreError.Core(let message) = error { text = message }
-                        XCTAssertTrue(text.contains(words), "\(name): \(text)")
+                        // Foundation says no text contains the empty string.
+                        XCTAssertTrue(words.isEmpty || text.contains(words), "\(name): \(text)")
                     }
                     refusals += 1
                     continue
