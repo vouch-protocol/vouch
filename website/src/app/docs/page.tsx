@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Docs',
   description:
-    'Every Vouch Protocol guide, reference and resource in one place: concepts explained, help and guides, the developer reference, tools, FAQ, onboarding, conformance, compliance, prior art disclosures, the Agent Trust Index, the Vouch Assistant and support.',
+    'Every Vouch Protocol guide, reference and resource in one place: concepts explained, help and guides, the developer reference, tools, FAQ, onboarding, conformance, compliance, prior art disclosures, the Agent Trust Index, the Vouch Protocol AI Assistant and support.',
 };
 
 const CARDS: Array<{ title: string; line: string; href: string }> = [
@@ -18,7 +18,7 @@ const CARDS: Array<{ title: string; line: string; href: string }> = [
   { title: 'Compliance mapping', line: 'How it maps to GDPR, the EU AI Act, NIST and HIPAA.', href: '/compliance/' },
   { title: 'Prior Art Disclosures', line: 'Published designs that keep these ideas open.', href: '/disclosures/' },
   { title: 'Agent Trust Index', line: 'How many public agents can prove who they are.', href: '/agent-trust-index/' },
-  { title: 'Vouch Assistant', line: 'Ask a question in chat and get an answer.', href: '/ask/' },
+  { title: 'Vouch Protocol AI Assistant', line: 'Ask a question in chat and get an answer.', href: '/ask/' },
   { title: 'Support', line: 'Where to ask, report a bug or talk to people.', href: '/support/' },
 ];
 

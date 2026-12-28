@@ -2466,6 +2466,14 @@ refused as the file refuses an unknown key.</li>
 <li><strong>PolicyError:</strong>  the rule is not one the policy file would load, with
 the file's message.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from <a href="">vouch.policy</a> import Rules
+
+rules = Rules(target="crm", issuers=["did:key:z6MkExample"])
+rules = rules.allow("read_customer", resource="customers/**")
+</code></pre>
 </div>
 
 

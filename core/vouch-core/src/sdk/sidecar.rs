@@ -81,6 +81,14 @@ pub struct SidecarSignOptions<'a> {
 }
 
 /// Talks to one sidecar.
+///
+/// ```
+/// use vouch_core::sdk::SidecarClient;
+///
+/// // With no sidecar on this port, signing fails with an error.
+/// let sidecar = SidecarClient::new().url("http://127.0.0.1:1").timeout_seconds(2.0);
+/// assert!(sidecar.sign(r#"{"action":"read","target":"crm","resource":"x"}"#).is_err());
+/// ```
 pub struct SidecarClient {
     url: String,
     token: Option<Zeroizing<String>>,

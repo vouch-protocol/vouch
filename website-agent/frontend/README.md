@@ -1,6 +1,6 @@
 # Vouch Chat Widget
 
-Drop-in React component that renders the Vouch website assistant. Pure
+Drop-in React component that renders the Vouch Protocol AI Assistant. Pure
 React 18+, no extra dependencies beyond what the parent site already
 ships.
 
@@ -73,7 +73,7 @@ so it works in any React-compatible setup.
 
 ## Accessibility
 
-- The input has `aria-label="Ask the Vouch assistant"`.
-- The chat region uses semantic ordering (user above assistant).
+- The input has `aria-label="Ask the Vouch Protocol AI Assistant"`.
+- The chat region uses semantic ordering (user above AI assistant).
 - Color contrast: default palette meets WCAG AA on white and dark
   backgrounds. Override the CSS variables to match your site's tokens.

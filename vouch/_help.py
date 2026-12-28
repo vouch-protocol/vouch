@@ -201,6 +201,12 @@ def help_for(
 
     Returns None when the table has no help for the text. A refusal is never
     held back for want of help.
+
+    Example::
+
+        from vouch._help import help_for
+
+        print(help_for("no matching rule"))
     """
     found_case = _case_help(reason, detail, case)
     if found_case is not None:

@@ -87,9 +87,9 @@ The building blocks live in `vouch.profiles.robotics`. A vehicle is a robot with
 | Post-quantum proofs | A record carries Ed25519 and ML-DSA-44 proofs, each checked | `pq.sign_pq`, `verify_pq`, `verify_robot_credential`, `migrate_to_pq` | [10](10-lifecycle-wear-resale.md) |
 | Passenger consent | A passenger consented to this one recording | `consent.build_consent_token`, `verify_consent_token` | [11](11-passenger-consent.md) |
 | Capture basis and redaction | The basis for each capture, kept as hashes | `consent.build_consent_evidence`, `verify_consent_evidence` | [11](11-passenger-consent.md) |
-| Assistant budget | A payment is inside the owner's limits and uses | `vouch.profiles.budgets.build_budget_credential`, `BudgetVerifier` | [12](12-in-car-assistant.md) |
+| AI assistant budget | A payment is inside the owner's limits and uses | `vouch.profiles.budgets.build_budget_credential`, `BudgetVerifier` | [12](12-in-car-assistant.md) |
 | Delegation with conditions | A sub-agent's right traces to the owner, with every condition kept | `vouch.profiles.reasoning.caveats.build_capability`, `verify_capability` | [12](12-in-car-assistant.md) |
-| Signed assistant requests | This request came from this assistant, unchanged | `Signer.sign`, `vouch.verify` | [12](12-in-car-assistant.md) |
+| Signed AI assistant requests | This request came from this AI assistant, unchanged | `Signer.sign`, `vouch.verify` | [12](12-in-car-assistant.md) |
 
 Every entry in the table is supported now.
 
@@ -106,7 +106,7 @@ Every entry in the table is supported now.
 9. [Revocation while offline](09-offline-revocation.md)
 10. [Lifecycle, wear and resale](10-lifecycle-wear-resale.md)
 11. [Passenger consent and privacy](11-passenger-consent.md)
-12. [The in-car assistant](12-in-car-assistant.md)
+12. [The in-car AI assistant](12-in-car-assistant.md)
 
 ## How the pieces fit on one trip
 
@@ -116,7 +116,7 @@ On the road it records every sensor frame and signs what it fused (05), checks i
 
 At road works a remote operator takes over and hands back, each step signed (04). In a tunnel, its authority narrows with time out of contact, and a lease revoked while it was underground stops working on schedule (09).
 
-Back at the depot it charges (07), its wear is recorded (10), and its event recorder and safety record are ready for anyone entitled to check them (08). The passenger's consent for the cabin camera is bound to that ride's recording (11), and the in-car assistant paid for the charge inside its budget (12).
+Back at the depot it charges (07), its wear is recorded (10), and its event recorder and safety record are ready for anyone entitled to check them (08). The passenger's consent for the cabin camera is bound to that ride's recording (11), and the in-car AI assistant paid for the charge inside its budget (12).
 
 ## Standards
 

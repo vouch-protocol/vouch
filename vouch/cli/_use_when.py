@@ -326,10 +326,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--name NAME": (
             "Use it when the name made from the target does not suit you, for example with a test "
-            "and a live server of the same target. Your assistant shows its tools under this name."
+            "and a live server of the same target. Your AI assistant shows its tools under this name."
         ),
         "--policy FILE": (
-            "Use it when the assistant should stay inside rules of your own too, beside the grant. "
+            "Use it when the AI assistant should stay inside rules of your own too, beside the grant. "
             "A vouch-policy.json that only lies in the folder is not used: it is usually the "
             "server's."
         ),
@@ -344,7 +344,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--save": (
             "Use it in a script, where there is no terminal. The command then sets the connection "
-            "up and prints the lines for your assistant, as it does in a terminal."
+            "up and prints the lines for your AI assistant, as it does in a terminal."
         ),
     },
     "revoke": {
@@ -682,7 +682,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "tool ran."
         ),
         "--model MODEL": (
-            "Use it to write down which AI model made the edit, such as the name your coding "
+            "Use it to write down which AI model made the edit, such as the name your AI "
             "assistant reports. It shows up when you ask who wrote a line."
         ),
         "--session SESSION": (
@@ -692,7 +692,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
     },
     "attribute hook": {
         "--session SESSION": (
-            "Use it when your editor or coding assistant should log into a named session, such as"
+            "Use it when your editor or AI assistant should log into a named session, such as"
             " one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         ),
         "--pre": (
