@@ -305,7 +305,7 @@ mod credentials_with_a_log {
     use vouch_core::data_integrity::{sign, BuildProofOptions};
     use vouch_core::delegation::ChainOptions;
     use vouch_core::hybrid::sign_dual;
-    use vouch_core::pq::MlDsa44KeyPair;
+    use vouch_core::pq::MlDsaKeyPair;
 
     const NOW: &str = "2026-11-30T00:00:00Z";
 
@@ -481,11 +481,11 @@ mod credentials_with_a_log {
         .unwrap();
         let b64 = |p: &str| {
             STANDARD
-                .decode(hybrid["mldsa44"][p].as_str().unwrap())
+                .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
         let ml =
-            MlDsa44KeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+            MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let cred = credential(did);
         let dual = sign_dual(
             &cred,
@@ -584,7 +584,7 @@ mod credentials_with_a_log {
             ("trustedRoots", json!(["did:webvh:{SCID}:example.com"])),
             ("seenVersionId", json!("x")),
             ("grantKeys", json!({"did:web:a": "!"})),
-            ("grantMldsa44Keys", json!({"did:web:a": "!"})),
+            ("grantMldsaKeys", json!({"did:web:a": "!"})),
             ("grantLogs", json!({"did:web:a": "x"})),
             ("grantLogs", json!({did: "x"})),
             ("grantLogs", json!(["x"])),
@@ -900,7 +900,7 @@ mod credentials_with_a_log {
         for (name, bad) in [
             ("publicKey", json!(null)),
             ("publicKey", json!("!")),
-            ("mldsa44PublicKey", json!(7)),
+            ("mldsaPublicKey", json!(7)),
             ("grantLogs", json!({"did:key:z6Mk": "x"})),
             ("issuerLog", json!("x")),
         ] {
@@ -947,11 +947,11 @@ mod credentials_with_a_log {
         .unwrap();
         let b64 = |p: &str| {
             STANDARD
-                .decode(hybrid["mldsa44"][p].as_str().unwrap())
+                .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
         let ml =
-            MlDsa44KeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+            MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let dual = |pq_fragment: &str| {
             sign_dual(
                 &grant_body(root, &leaf.0),

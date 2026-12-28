@@ -57,7 +57,7 @@ namespace vouch_core {
     // ML-DSA-44, which needs the ML-DSA-44 key). The earlier composite proof
     // is refused.
     [Throws=VouchError]
-    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, bytes? slhdsa128_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
+    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa_public_key, bytes? slhdsa128_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
     // verify_with_roots as a fleet verifier checks each presented credential:
     // root_keys maps each trusted root DID to its Ed25519 key; the DIDs are the
     // trusted starting points of an embedded chain, and the keys resolve its
@@ -115,7 +115,7 @@ namespace vouch_core {
     string verify_with_did_webvh_log(string request_json);
     // Verify a credential with the issuer's keys, grant keys kept apart from
     // trusted roots. Request JSON {"credential", "publicKey",
-    // "mldsa44PublicKey", "slhdsa128PublicKey", "now", "clockSkewSeconds",
+    // "mldsaPublicKey", "slhdsa128PublicKey", "now", "clockSkewSeconds",
     // "trustedRoots", "requirePostQuantum", "grantKeys", "grantMldsa44Keys",
     // "grantSlhdsa128Keys", "grantLogs" or
     // "grantLogsB64", "grantSeenVersionIds", "limits", "logNow"}; JSON
@@ -211,13 +211,14 @@ namespace vouch_core {
     [Throws=VouchError]
     string status_list_rules(string request_json);
 
-    // Post-quantum ML-DSA-44 and dual proofs.
+    // Post-quantum ML-DSA (44, 65 or 87; the key's length says which) and
+    // dual proofs.
     [Throws=VouchError]
-    MlDsaKeyPair generate_mldsa44();
+    MlDsaKeyPair generate_mldsa(string? level);
     [Throws=VouchError]
-    bytes mldsa44_sign(bytes secret, bytes public_key, bytes message);
+    bytes mldsa_sign(bytes secret, bytes public_key, bytes message);
     [Throws=VouchError]
-    boolean mldsa44_verify(bytes public_key, bytes message, bytes signature);
+    boolean mldsa_verify(bytes public_key, bytes message, bytes signature);
     [Throws=VouchError]
     string sign_dual(string credential_json, bytes ed25519_seed, bytes mldsa_secret, bytes mldsa_public, string ed25519_vm, string mldsa_vm, string created);
     [Throws=VouchError]
@@ -245,7 +246,7 @@ namespace vouch_core {
     // The full status check a verifier must run for a credential that carries
     // credentialStatus. Returns JSON {ok, reason, detail}.
     [Throws=VouchError]
-    string check_credential_status(string credential_json, string status_lists_json, bytes? issuer_public_key, bytes? issuer_mldsa44_public_key, string now_iso, i64 clock_skew_seconds);
+    string check_credential_status(string credential_json, string status_lists_json, bytes? issuer_public_key, bytes? issuer_mldsa_public_key, string now_iso, i64 clock_skew_seconds);
 
     // Robotics (Phase 5). JSON-in / JSON-out; keys are bytes, binary fields are
     // multibase strings. A verifier returns the JSON literal null for "no result".
@@ -388,9 +389,9 @@ namespace vouch_core {
     [Throws=VouchError]
     boolean robotics_is_pq(string credential_json);
     [Throws=VouchError]
-    boolean robotics_verify_pq(string credential_json, bytes ed25519_public, bytes mldsa44_public);
+    boolean robotics_verify_pq(string credential_json, bytes ed25519_public, bytes mldsa_public);
     [Throws=VouchError]
-    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa44_public, string? issuer_did, string? now_iso);
+    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa_public, string? issuer_did, string? now_iso);
     [Throws=VouchError]
     string robotics_migrate_to_pq(string credential_json, bytes ed25519_seed, bytes mldsa_secret, bytes mldsa_public, string created);
 

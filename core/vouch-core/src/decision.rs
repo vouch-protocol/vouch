@@ -85,9 +85,9 @@ pub const DEFAULT_MAX_REPLAY_WINDOW_SECONDS: f64 = 12.0 * 60.0 * 60.0;
 pub const DEFAULT_CLOCK_SKEW_SECONDS: i64 = 30;
 /// The start of the error a caller gets when it handed over the issuer's
 /// Ed25519 key, the credential carries a post-quantum proof, and no ML-DSA-44
-/// key is known (the reference raises `MissingMLDSA44KeyError`). Bindings
+/// key is known (the reference raises `MissingMLDSAKeyError`). Bindings
 /// raise their own error type when an error starts with this text.
-pub const MISSING_MLDSA44_KEY: &str = "missing_mldsa44_key";
+pub const MISSING_MLDSA_KEY: &str = "missing_mldsa_key";
 
 const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 const REQUIRED_TYPES: [&str; 2] = ["VerifiableCredential", "VouchCredential"];
@@ -145,7 +145,7 @@ pub struct DecisionInput {
     /// The issuer's ML-DSA-44 key handed over by the caller: `Some(None)` is
     /// a key that is not a 1312-byte ML-DSA-44 key. Supplying one requires
     /// the post-quantum proof.
-    pub mldsa44_public_key: Option<Option<Vec<u8>>>,
+    pub mldsa_public_key: Option<Option<Vec<u8>>>,
     /// The issuer's SLH-DSA-SHA2-128s key handed over by the caller:
     /// `Some(None)` is a key that is not a 32-byte SLH-DSA key. Supplying one
     /// requires the SLH-DSA proof.
@@ -158,7 +158,7 @@ pub struct DecisionInput {
     pub resolved_keys: BTreeMap<String, KeyEntry>,
     /// ML-DSA-44 keys (1312 bytes) by DID, from the caller's ML-DSA-44 key
     /// resolver. Asked first for every signer.
-    pub mldsa44_keys: BTreeMap<String, Vec<u8>>,
+    pub mldsa_keys: BTreeMap<String, Vec<u8>>,
     /// SLH-DSA-SHA2-128s keys (32 bytes) by DID, from the caller's SLH-DSA
     /// key resolver. Asked first for every signer.
     pub slhdsa128_keys: BTreeMap<String, Vec<u8>>,
@@ -219,15 +219,15 @@ impl DecisionInput {
             now: now.into(),
             clock_skew_seconds: DEFAULT_CLOCK_SKEW_SECONDS,
             public_key: None,
-            mldsa44_public_key: None,
+            mldsa_public_key: None,
             slhdsa128_public_key: None,
             trusted_keys: BTreeMap::new(),
             resolved_keys: BTreeMap::new(),
-            mldsa44_keys: BTreeMap::new(),
+            mldsa_keys: BTreeMap::new(),
             slhdsa128_keys: BTreeMap::new(),
             documents: BTreeMap::new(),
             trusted_roots: None,
-            require_post_quantum: false,
+            require_post_quantum: true,
             require_suites: Vec::new(),
             expected_resource: None,
             check_status: true,
@@ -576,8 +576,8 @@ impl Proofs {
         if self.eddsa.is_some() {
             out.push(hybrid::Suite::Eddsa);
         }
-        if self.mldsa.is_some() {
-            out.push(hybrid::Suite::Mldsa44);
+        if let Some(suite) = self.mldsa.as_ref().and_then(hybrid::Suite::of_proof) {
+            out.push(suite);
         }
         if self.slhdsa.is_some() {
             out.push(hybrid::Suite::Slhdsa128);
@@ -673,7 +673,7 @@ pub fn read_proofs(
                 Some(hybrid::Suite::Slhdsa128) => {
                     Err("an SLH-DSA proof needs its eddsa-jcs-2022 partner in a proof set")
                 }
-                _ => Err("an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set"),
+                _ => Err("an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set"),
             }
         }
         Some(Value::Array(items)) => {
@@ -688,7 +688,7 @@ pub fn read_proofs(
             Ok(Proofs {
                 kind: "set",
                 eddsa: Some(members.eddsa.clone()),
-                mldsa: members.mldsa44.cloned(),
+                mldsa: members.mldsa.cloned(),
                 slhdsa: members.slhdsa128.cloned(),
             })
         }
@@ -704,11 +704,11 @@ pub fn read_proofs(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SignerKeys {
     pub ed25519: Option<Vec<u8>>,
-    pub mldsa44: Option<Vec<u8>>,
+    pub mldsa: Option<Vec<u8>>,
     pub slhdsa128: Option<Vec<u8>>,
     /// The signer's DID document publishes an ML-DSA-44 assertion key, so
     /// the ML-DSA-44 proof is required.
-    pub publishes_mldsa44: bool,
+    pub publishes_mldsa: bool,
     /// The signer's DID document publishes an SLH-DSA-SHA2-128s assertion
     /// key, so the SLH-DSA proof is required.
     pub publishes_slhdsa128: bool,
@@ -744,7 +744,7 @@ fn effective_keys(input: &DecisionInput) -> BTreeMap<String, KeyEntry> {
 
 struct KeySource<'a> {
     keys: BTreeMap<String, KeyEntry>,
-    mldsa44: &'a BTreeMap<String, Vec<u8>>,
+    mldsa: &'a BTreeMap<String, Vec<u8>>,
     slhdsa128: &'a BTreeMap<String, Vec<u8>>,
     documents: &'a BTreeMap<String, Value>,
 }
@@ -766,7 +766,7 @@ impl KeySource<'_> {
         // An unusable answer (an empty key) is no key to check with; the
         // requirement it brings is read from the maps directly.
         let mut found = SignerKeys {
-            mldsa44: self.mldsa44.get(did).filter(|k| !k.is_empty()).cloned(),
+            mldsa: self.mldsa.get(did).filter(|k| !k.is_empty()).cloned(),
             slhdsa128: self.slhdsa128.get(did).filter(|k| !k.is_empty()).cloned(),
             ..Default::default()
         };
@@ -802,16 +802,16 @@ impl KeySource<'_> {
             if doc.get("id").and_then(Value::as_str) != Some(did) {
                 return found;
             }
-            found.publishes_mldsa44 = did_document::publishes_mldsa44_assertion_key(doc, did);
+            found.publishes_mldsa = did_document::publishes_mldsa_assertion_key(doc, did);
             if let (Some(vm), false) = (ed_vm, pinned) {
                 found.ed25519 = did_document::assertion_key(doc, did, vm, did_document::ED25519)
                     .ok()
                     .and_then(|k| strict_ed25519(&k));
             }
             found.publishes_slhdsa128 = did_document::publishes_slhdsa128_assertion_key(doc, did);
-            if let (Some(vm), None) = (ml_vm, &found.mldsa44) {
-                found.mldsa44 =
-                    did_document::assertion_key(doc, did, vm, did_document::MLDSA44).ok();
+            if let (Some(vm), None) = (ml_vm, &found.mldsa) {
+                found.mldsa =
+                    did_document::assertion_key(doc, did, vm, did_document::MLDSA).ok();
             }
             if let (Some(vm), None) = (slh_vm, &found.slhdsa128) {
                 found.slhdsa128 =
@@ -887,13 +887,14 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
     }
 }
 
-/// An ML-DSA-44 key as the reference reads one in text: a Multikey string of
-/// the ML-DSA-44 codec. None for anything else.
-pub fn mldsa44_key_from_json(v: &Value) -> Option<Vec<u8>> {
+/// An ML-DSA key as the reference reads one in text: a Multikey string of an
+/// ML-DSA codec, of any level, written as the W3C draft writes it ("u",
+/// base64url). None for anything else.
+pub fn mldsa_key_from_json(v: &Value) -> Option<Vec<u8>> {
     crate::nesting::deep_guard!(None; v);
-    let s = v.as_str().filter(|s| s.starts_with('z'))?;
+    let s = v.as_str().filter(|s| s.starts_with('u'))?;
     let d = multikey::decode(s).ok()?;
-    (d.algorithm == "ML-DSA-44").then_some(d.raw_key)
+    multikey::mldsa_level_of(&d.algorithm).map(|_| d.raw_key)
 }
 
 /// An SLH-DSA-SHA2-128s key in text: a Multikey string of the
@@ -979,12 +980,16 @@ fn verify_ed25519_proof(cred: &Value, key: &[u8]) -> Checked {
 /// that is malformed (its type, its key's length, its proofValue, its
 /// @context) is an error, a signature that does not verify is false.
 fn verify_pq_member(base: &Value, obj: &Map<String, Value>, key: &[u8]) -> Checked {
-    let suite = obj.get("cryptosuite").and_then(Value::as_str).unwrap_or("");
-    let slh = suite == hybrid::SLHDSA128_CRYPTOSUITE_ID;
-    let key_len = if slh {
-        crate::slh::SLHDSA128_PUBLIC_LEN
-    } else {
-        pq::MLDSA44_PUBLIC_LEN
+    let id = obj.get("cryptosuite").and_then(Value::as_str).unwrap_or("");
+    let Some(suite) = hybrid::Suite::of(id) else {
+        return Err(VALUE_ERROR);
+    };
+    let level = suite.mldsa_level();
+    let slh = level.is_none();
+    // An ML-DSA proof is checked only with a key of its own level.
+    let key_len = match level {
+        Some(level) => level.public_len(),
+        None => crate::slh::SLHDSA128_PUBLIC_LEN,
     };
     if obj.get("type").and_then(Value::as_str) != Some(data_integrity::PROOF_TYPE)
         || key.len() != key_len
@@ -992,10 +997,9 @@ fn verify_pq_member(base: &Value, obj: &Map<String, Value>, key: &[u8]) -> Check
         return Err(VALUE_ERROR);
     }
     let pv = obj.get("proofValue").and_then(Value::as_str).unwrap_or("");
-    let sig = if slh {
-        hybrid::decode_slhdsa128_proof_value(pv)
-    } else {
-        hybrid::decode_mldsa44_proof_value(pv)
+    let sig = match level {
+        None => hybrid::decode_slhdsa128_proof_value(pv),
+        Some(level) => hybrid::decode_mldsa_proof_value(level, pv),
     }
     .map_err(|_| VALUE_ERROR)?;
     if !data_integrity::proof_context_matches(base, obj) {
@@ -1003,15 +1007,16 @@ fn verify_pq_member(base: &Value, obj: &Map<String, Value>, key: &[u8]) -> Check
     }
     let mut unsigned = obj.clone();
     unsigned.remove("proofValue");
-    let input = data_integrity::hash_data(base, &unsigned).map_err(|_| VALUE_ERROR)?;
-    if slh {
+    let input =
+        data_integrity::hash_data_with(base, &unsigned, suite.hash()).map_err(|_| VALUE_ERROR)?;
+    let Some(level) = level.filter(|_| !slh) else {
         return crate::slh::verify(key, &input, &sig).map_err(|_| VALUE_ERROR);
-    }
-    let mut ok = pq::verify(key, &input, &sig).map_err(|_| VALUE_ERROR)?;
-    if !ok {
+    };
+    let mut ok = pq::verify(level, key, &input, &sig).map_err(|_| VALUE_ERROR)?;
+    if !ok && suite == hybrid::Suite::Mldsa44 {
         let legacy =
             data_integrity::legacy_proof_digest(base, &unsigned).map_err(|_| VALUE_ERROR)?;
-        ok = pq::verify(key, &legacy, &sig).map_err(|_| VALUE_ERROR)?;
+        ok = pq::verify(level, key, &legacy, &sig).map_err(|_| VALUE_ERROR)?;
     }
     Ok(ok)
 }
@@ -1038,7 +1043,7 @@ fn verify_proof_set(cred: &Value, ed: &[u8], ml: Option<&[u8]>, slh: Option<&[u8
                 ed_ok = true;
             }
             Some(suite) => {
-                let key = if suite == hybrid::Suite::Mldsa44 {
+                let key = if suite.mldsa_level().is_some() {
                     ml
                 } else {
                     slh
@@ -1060,7 +1065,7 @@ fn verify_proof_set(cred: &Value, ed: &[u8], ml: Option<&[u8]>, slh: Option<&[u8
 enum ProofCheck {
     Ok,
     Refused(String),
-    MissingMldsa44Key,
+    MissingMldsaKey,
 }
 
 /// The credential's proof (or its proof set) with the signer's keys.
@@ -1081,12 +1086,12 @@ fn check_proofs(
         if !required.met_by(&proofs.suites()) {
             return ProofCheck::Refused(hybrid::REASON_REQUIRED_SUITE_MISSING.into());
         }
-        if proofs.mldsa.is_some() && keys.mldsa44.is_none() {
+        if proofs.mldsa.is_some() && keys.mldsa.is_none() {
             if explicit {
-                return ProofCheck::MissingMldsa44Key;
+                return ProofCheck::MissingMldsaKey;
             }
             return ProofCheck::Refused(
-                "no ML-DSA-44 key to check the post-quantum proof with".into(),
+                crate::verify_steps::REASON_NO_MLDSA_KEY.into(),
             );
         }
         if proofs.slhdsa.is_some() && keys.slhdsa128.is_none() {
@@ -1094,7 +1099,7 @@ fn check_proofs(
                 "no SLH-DSA key to check the post-quantum proof with".into(),
             );
         }
-        verify_proof_set(cred, ed, keys.mldsa44.as_deref(), keys.slhdsa128.as_deref())
+        verify_proof_set(cred, ed, keys.mldsa.as_deref(), keys.slhdsa128.as_deref())
     };
     match verdict {
         Ok(true) => ProofCheck::Ok,
@@ -1118,16 +1123,16 @@ fn list_proof_methods(list: &Value) -> (Option<String>, Option<String>, Option<S
     match list.get("proof") {
         Some(p @ Value::Object(_)) => (vm(p), None, None),
         Some(Value::Array(items)) => {
-            let of = |suite: hybrid::Suite| {
+            let of = |wanted: &dyn Fn(hybrid::Suite) -> bool| {
                 items
                     .iter()
-                    .find(|p| hybrid::Suite::of_proof(p) == Some(suite))
+                    .find(|p| hybrid::Suite::of_proof(p).is_some_and(wanted))
                     .and_then(vm)
             };
             (
-                of(hybrid::Suite::Eddsa),
-                of(hybrid::Suite::Mldsa44),
-                of(hybrid::Suite::Slhdsa128),
+                of(&|s| s == hybrid::Suite::Eddsa),
+                of(&|s| s.mldsa_level().is_some()),
+                of(&|s| s == hybrid::Suite::Slhdsa128),
             )
         }
         _ => (None, None, None),
@@ -1163,11 +1168,11 @@ fn list_keys(
     };
     let resolve_ml = |vm: &str| -> Option<Vec<u8>> {
         if let Some((proofs, keys)) = known {
-            if Some(vm) == proofs.ml_vm().as_deref() && keys.mldsa44.is_some() {
-                return keys.mldsa44.clone();
+            if Some(vm) == proofs.ml_vm().as_deref() && keys.mldsa.is_some() {
+                return keys.mldsa.clone();
             }
         }
-        source.keys(issuer, None, Some(vm), None).mldsa44
+        source.keys(issuer, None, Some(vm), None).mldsa
     };
     let resolve_slh = |vm: &str| -> Option<Vec<u8>> {
         if let Some((proofs, keys)) = known {
@@ -1187,7 +1192,7 @@ fn list_keys(
         .and_then(|k| strict_ed25519(&k));
     let ml = own(ml_vm)
         .and_then(|vm| resolve_ml(&vm))
-        .filter(|k| k.len() == pq::MLDSA44_PUBLIC_LEN);
+        .filter(|k| pq::MlDsaLevel::of_public_len(k.len()).is_some());
     let slh = own(slh_vm)
         .and_then(|vm| resolve_slh(&vm))
         .filter(|k| k.len() == crate::slh::SLHDSA128_PUBLIC_LEN);
@@ -1211,7 +1216,8 @@ fn pq_published(did: &str, input: &DecisionInput) -> core::result::Result<hybrid
     }
     Ok(hybrid::Required {
         post_quantum: false,
-        mldsa44: did_document::publishes_mldsa44_assertion_key(doc, did),
+        mldsa: did_document::publishes_mldsa_assertion_key(doc, did),
+        mldsa_levels: 0,
         slhdsa128: did_document::publishes_slhdsa128_assertion_key(doc, did),
     })
 }
@@ -1511,7 +1517,7 @@ fn window_signature_cause(
     }
     let source = KeySource {
         keys: effective_keys(input),
-        mldsa44: &input.mldsa44_keys,
+        mldsa: &input.mldsa_keys,
         slhdsa128: &input.slhdsa128_keys,
         documents: &input.documents,
     };
@@ -1573,15 +1579,16 @@ fn window_post_quantum_holds(
             .map(String::from)
     };
     let (ml_vm, slh_vm) = match &set {
-        Some(members) => (vm(members.mldsa44), vm(members.slhdsa128)),
+        Some(members) => (vm(members.mldsa), vm(members.slhdsa128)),
         None => (None, None),
     };
     let published = source.keys(issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
     let mut required = hybrid::Required {
         post_quantum: input.require_post_quantum,
-        mldsa44: input.mldsa44_public_key.is_some()
-            || published.publishes_mldsa44
-            || input.mldsa44_keys.contains_key(issuer),
+        mldsa: input.mldsa_public_key.is_some()
+            || published.publishes_mldsa
+            || input.mldsa_keys.contains_key(issuer),
+        mldsa_levels: 0,
         slhdsa128: input.slhdsa128_public_key.is_some()
             || published.publishes_slhdsa128
             || input.slhdsa128_keys.contains_key(issuer),
@@ -1598,22 +1605,22 @@ fn window_post_quantum_holds(
     }
     // A key handed over that is not a key of its kind is refused by the
     // decision; nothing is said here.
-    let mldsa44 = match &input.mldsa44_public_key {
-        Some(Some(k)) if k.len() == pq::MLDSA44_PUBLIC_LEN => Some(k.clone()),
+    let mldsa = match &input.mldsa_public_key {
+        Some(Some(k)) if pq::MlDsaLevel::of_public_len(k.len()).is_some() => Some(k.clone()),
         Some(_) => return None,
-        None => published.mldsa44,
+        None => published.mldsa,
     };
     let slhdsa128 = match &input.slhdsa128_public_key {
         Some(Some(k)) if k.len() == crate::slh::SLHDSA128_PUBLIC_LEN => Some(k.clone()),
         Some(_) => return None,
         None => published.slhdsa128,
     };
-    if (members.mldsa44.is_some() && mldsa44.is_none())
+    if (members.mldsa.is_some() && mldsa.is_none())
         || (members.slhdsa128.is_some() && slhdsa128.is_none())
     {
         return None;
     }
-    Some(verify_proof_set(cred, ed25519, mldsa44.as_deref(), slhdsa128.as_deref()) == Ok(true))
+    Some(verify_proof_set(cred, ed25519, mldsa.as_deref(), slhdsa128.as_deref()) == Ok(true))
 }
 
 /// A protocol time in nanoseconds as UTC ISO 8601 with `Z`: whole seconds,
@@ -1725,7 +1732,7 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
 ///
 /// Errors (a caller mistake, never a verdict): a skew outside 0..120, a
 /// malformed `now`, a replay window that is not a positive number, and
-/// [`MISSING_MLDSA44_KEY`] when the caller handed over the issuer's Ed25519
+/// [`MISSING_MLDSA_KEY`] when the caller handed over the issuer's Ed25519
 /// key, the credential carries a post-quantum proof, and no ML-DSA-44 key is
 /// known.
 pub fn decide(input: &DecisionInput) -> Result<Decision> {
@@ -1750,7 +1757,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
 
     let source = KeySource {
         keys: effective_keys(input),
-        mldsa44: &input.mldsa44_keys,
+        mldsa: &input.mldsa_keys,
         slhdsa128: &input.slhdsa128_keys,
         documents: &input.documents,
     };
@@ -1784,7 +1791,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         let opts = ChainOptions {
             trusted_roots: Some(&root_dids),
             grant_keys: Some(&grant_keys),
-            mldsa_keys: Some(&input.mldsa44_keys),
+            mldsa_keys: Some(&input.mldsa_keys),
             slhdsa_keys: Some(&input.slhdsa128_keys),
             grant_documents: Some(&documents),
             require_pq: input.require_post_quantum,
@@ -1859,9 +1866,9 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             let published = source.keys(&issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
             SignerKeys {
                 ed25519: Some(pinned),
-                mldsa44: published.mldsa44,
+                mldsa: published.mldsa,
                 slhdsa128: published.slhdsa128,
-                publishes_mldsa44: published.publishes_mldsa44,
+                publishes_mldsa: published.publishes_mldsa,
                 publishes_slhdsa128: published.publishes_slhdsa128,
             }
         }
@@ -1883,12 +1890,14 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             found
         }
     };
-    if let Some(given) = &input.mldsa44_public_key {
+    if let Some(given) = &input.mldsa_public_key {
         match given {
-            Some(k) if k.len() == pq::MLDSA44_PUBLIC_LEN => keys.mldsa44 = Some(k.clone()),
+            Some(k) if pq::MlDsaLevel::of_public_len(k.len()).is_some() => {
+                keys.mldsa = Some(k.clone())
+            }
             _ => {
                 return Ok(Decision::refuse(
-                    "the ML-DSA-44 public key given is not a 1312-byte key",
+                    "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key",
                 ))
             }
         }
@@ -1909,21 +1918,22 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // answered for the issuer, or one the issuer's DID document publishes
     // for assertions, makes that suite's proof required, so it cannot be
     // dropped from a credential.
-    let resolved_ml = input.mldsa44_keys.contains_key(&issuer);
+    let resolved_ml = input.mldsa_keys.contains_key(&issuer);
     let resolved_slh = input.slhdsa128_keys.contains_key(&issuer);
     let required = hybrid::Required {
         post_quantum: input.require_post_quantum,
-        mldsa44: input.mldsa44_public_key.is_some() || keys.publishes_mldsa44 || resolved_ml,
+        mldsa: input.mldsa_public_key.is_some() || keys.publishes_mldsa || resolved_ml,
+        mldsa_levels: 0,
         slhdsa128: input.slhdsa128_public_key.is_some() || keys.publishes_slhdsa128 || resolved_slh,
     };
     match check_proofs(cred, &proofs, &keys, required, explicit) {
         ProofCheck::Ok => {}
         ProofCheck::Refused(reason) => return Ok(Decision::refuse(reason)),
-        ProofCheck::MissingMldsa44Key => {
+        ProofCheck::MissingMldsaKey => {
             return Err(CoreError::Json(format!(
-                "{MISSING_MLDSA44_KEY}: this credential carries an ML-DSA-44 post-quantum \
-                 proof; pass the ML-DSA-44 public key or publish it in the issuer's DID \
-                 document. A did:key identifier encodes only the Ed25519 key."
+                "{MISSING_MLDSA_KEY}: this credential carries an ML-DSA post-quantum \
+                 proof; pass the issuer's ML-DSA public key or publish it in the issuer's \
+                 DID document. A did:key identifier encodes only the Ed25519 key."
             )))
         }
     }
@@ -1979,7 +1989,8 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             let grant_requires = match pq_published(grant_issuer, input) {
                 Ok(published) => hybrid::Required {
                     post_quantum: false,
-                    mldsa44: input.mldsa44_keys.contains_key(grant_issuer) || published.mldsa44,
+                    mldsa: input.mldsa_keys.contains_key(grant_issuer) || published.mldsa,
+                    mldsa_levels: 0,
                     slhdsa128: input.slhdsa128_keys.contains_key(grant_issuer)
                         || published.slhdsa128,
                 },
@@ -2208,11 +2219,11 @@ const REQUEST_MEMBERS: [&str; 29] = [
     "now",
     "clockSkewSeconds",
     "publicKey",
-    "mldsa44PublicKey",
+    "mldsaPublicKey",
     "slhdsa128PublicKey",
     "trustedKeys",
     "resolvedKeys",
-    "mldsa44Keys",
+    "mldsaKeys",
     "slhdsa128Keys",
     "documents",
     "didLogs",
@@ -2261,7 +2272,7 @@ const TIGHTENING_MEMBERS: [&str; 16] = [
     "trustedRoots",
     "trustedKeys",
     "publicKey",
-    "mldsa44Keys",
+    "mldsaKeys",
     "slhdsa128Keys",
     "requirePostQuantum",
     "requireSuites",
@@ -2270,7 +2281,7 @@ const TIGHTENING_MEMBERS: [&str; 16] = [
     "checkStatus",
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
-    "mldsa44PublicKey",
+    "mldsaPublicKey",
     "slhdsa128PublicKey",
     "maxDepth",
     "revokedList",
@@ -2424,7 +2435,7 @@ fn document_map(obj: &Map<String, Value>) -> Result<BTreeMap<String, Value>> {
 
 /// The members a signing request checks its parent grants with.
 pub(crate) const KNOWN_KEY_MEMBERS: [&str; 4] =
-    ["documents", "resolvedKeys", "mldsa44Keys", "slhdsa128Keys"];
+    ["documents", "resolvedKeys", "mldsaKeys", "slhdsa128Keys"];
 
 /// Read [`KNOWN_KEY_MEMBERS`], with the meaning they have in a decision
 /// request.
@@ -2442,7 +2453,7 @@ pub(crate) fn known_grant_keys(
                 (did, raw)
             })
             .collect(),
-        mldsa44: pq_key_map(obj, "mldsa44Keys", mldsa44_key_from_json)?,
+        mldsa: pq_key_map(obj, "mldsaKeys", mldsa_key_from_json)?,
         slhdsa128: pq_key_map(obj, "slhdsa128Keys", slhdsa128_key_from_json)?,
         documents: document_map(obj)?,
     })
@@ -2456,12 +2467,12 @@ pub(crate) fn known_grant_keys(
 /// - `credential`: the credential (an object, or its JSON text);
 /// - `now` (required): the verifier's clock; `clockSkewSeconds` (default 30);
 /// - `publicKey`: the issuer's key handed over (a Multikey, or a JWK object
-///   or text); `mldsa44PublicKey`: the issuer's ML-DSA-44 Multikey;
+///   or text); `mldsaPublicKey`: the issuer's ML-DSA-44 Multikey;
 ///   `slhdsa128PublicKey`: the issuer's SLH-DSA-SHA2-128s Multikey (giving
 ///   a post-quantum key requires that suite's proof);
 /// - `trustedKeys`, `resolvedKeys`: keys by DID (the caller's trusted keys,
 ///   and the key resolver's answers; null means "no answer");
-///   `mldsa44Keys`, `slhdsa128Keys`: post-quantum Multikeys by DID;
+///   `mldsaKeys`, `slhdsa128Keys`: post-quantum Multikeys by DID;
 /// - `documents`: did:web (or did:webvh) DID documents by DID, as fetched;
 /// - `didLogs` / `didLogsB64`: did:webvh logs (`did.jsonl`) by DID, as text
 ///   or base64; `seenVersionIds`: the latest versionId seen before, by DID;
@@ -2573,11 +2584,11 @@ fn read_request(
         Some(v) => input.clock_skew_seconds = crate::time::clock_skew_from_json(v)?,
     }
     input.public_key = present(obj, "publicKey").map(key_entry_from_json);
-    input.mldsa44_public_key = present(obj, "mldsa44PublicKey").map(mldsa44_key_from_json);
+    input.mldsa_public_key = present(obj, "mldsaPublicKey").map(mldsa_key_from_json);
     input.slhdsa128_public_key = present(obj, "slhdsa128PublicKey").map(slhdsa128_key_from_json);
     input.trusted_keys = trusted_key_map(obj)?;
     input.resolved_keys = key_map(obj, "resolvedKeys")?;
-    input.mldsa44_keys = pq_key_map(obj, "mldsa44Keys", mldsa44_key_from_json)?;
+    input.mldsa_keys = pq_key_map(obj, "mldsaKeys", mldsa_key_from_json)?;
     input.slhdsa128_keys = pq_key_map(obj, "slhdsa128Keys", slhdsa128_key_from_json)?;
     input.documents = document_map(obj)?;
     // did:webvh logs: each is verified in full, and its latest state is the
@@ -2634,7 +2645,7 @@ fn read_request(
     if let Some(v) = present(obj, "trustedRoots") {
         input.trusted_roots = trusted_roots_from_json(v)?;
     }
-    input.require_post_quantum = bool_member(obj, "requirePostQuantum", false)?;
+    input.require_post_quantum = bool_member(obj, "requirePostQuantum", true)?;
     if let Some(v) = present(obj, "requireSuites") {
         input.require_suites = hybrid::required_suites_from_json(v)?;
     }
@@ -2892,7 +2903,7 @@ pub fn delegation_chain_json_with_clock(
         // No roots named trusts nobody: the chain's start is not trusted.
         trusted_roots: Some(&roots),
         grant_keys: Some(&grant_keys),
-        mldsa_keys: Some(&input.mldsa44_keys),
+        mldsa_keys: Some(&input.mldsa_keys),
         slhdsa_keys: Some(&input.slhdsa128_keys),
         grant_documents: Some(&documents),
         require_pq: input.require_post_quantum,

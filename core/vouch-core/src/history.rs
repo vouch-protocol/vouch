@@ -31,7 +31,6 @@ const UNSIGNED: &str = "unsigned";
 const MAX_RECORDS_PER_SOURCE: usize = 100_000;
 
 const EDDSA: &str = "eddsa-jcs-2022";
-const MLDSA44: &str = "mldsa44-jcs-2024";
 const SLHDSA128: &str = "slhdsa128-jcs-2024";
 
 struct Record {
@@ -241,7 +240,7 @@ fn text_of<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
 /// only as given.
 struct Keys {
     ed25519: BTreeMap<String, [u8; 32]>,
-    mldsa44: BTreeMap<String, Vec<u8>>,
+    mldsa: BTreeMap<String, Vec<u8>>,
 }
 
 fn optional_map<'a>(
@@ -270,16 +269,16 @@ impl Keys {
                 .ok_or_else(|| key_error(did, "an Ed25519 public key"))?;
             ed25519.insert(did.clone(), raw);
         }
-        let mut mldsa44 = BTreeMap::new();
-        for (did, key) in optional_map(request, "mldsa44Keys")?.into_iter().flatten() {
+        let mut mldsa = BTreeMap::new();
+        for (did, key) in optional_map(request, "mldsaKeys")?.into_iter().flatten() {
             let raw = key
                 .as_str()
                 .and_then(|k| crate::multikey::decode(k).ok())
-                .filter(|k| k.algorithm == "ML-DSA-44")
-                .ok_or_else(|| key_error(did, "an ML-DSA-44 Multikey"))?;
-            mldsa44.insert(did.clone(), raw.raw_key);
+                .filter(|k| crate::multikey::mldsa_level_of(&k.algorithm).is_some())
+                .ok_or_else(|| key_error(did, "an ML-DSA Multikey"))?;
+            mldsa.insert(did.clone(), raw.raw_key);
         }
-        Ok(Keys { ed25519, mldsa44 })
+        Ok(Keys { ed25519, mldsa })
     }
 
     /// The key the caller gave, never one read from a did:key.
@@ -307,7 +306,7 @@ fn proof_check(
     missing: &str,
     given_only: bool,
 ) -> Verdict {
-    let mldsa44 = signer.and_then(|s| keys.mldsa44.get(s));
+    let mldsa = signer.and_then(|s| keys.mldsa.get(s));
     let mut classical = document.clone();
     let members = document.get("proof").and_then(Value::as_array);
     if let Some(members) = members {
@@ -315,7 +314,7 @@ fn proof_check(
         if suites.is_empty() {
             return verdict(FAILED, "proof_malformed");
         }
-        if mldsa44.is_some() && !suites.contains(&MLDSA44) {
+        if mldsa.is_some() && !suites.iter().any(|s| s.starts_with("mldsa")) {
             return verdict(FAILED, "post_quantum_proof_missing");
         }
         let mut eddsa = members
@@ -343,12 +342,12 @@ fn proof_check(
         return verdict(FAILED, "signature_invalid");
     }
     let Some(members) = members else {
-        return match mldsa44 {
+        return match mldsa {
             Some(_) => verdict(FAILED, "post_quantum_proof_missing"),
             None => (VERIFIED, None),
         };
     };
-    let Some(mldsa44) = mldsa44 else {
+    let Some(mldsa) = mldsa else {
         return verdict(UNVERIFIABLE, "post_quantum_proof_not_checked");
     };
     // The Ed25519 and ML-DSA-44 proofs together. Each proof signs the
@@ -362,7 +361,7 @@ fn proof_check(
     let left_out = checked.len() != members.len();
     let mut pair = document.clone();
     pair["proof"] = Value::Array(checked);
-    let holds = crate::proof_json::verify_proof_set(&pair, &key, Some(mldsa44), None);
+    let holds = crate::proof_json::verify_proof_set(&pair, &key, Some(mldsa), None);
     if !matches!(holds, Ok(true)) {
         return verdict(FAILED, "signature_invalid");
     }
@@ -1170,11 +1169,11 @@ pub(crate) const HISTORY_OPTIONS: [&str; 6] = [
     "auditHeadKey",
     "auditHeadSigners",
     "logPublicKey",
-    "mldsa44Keys",
+    "mldsaKeys",
 ];
 
 /// `{"did", "sources", "keys"?, "auditHeadKey"?, "auditHeadSigners"?,
-/// "logPublicKey"?, "mldsa44Keys"?}` to `{"did", "counts", "records"}`.
+/// "logPublicKey"?, "mldsaKeys"?}` to `{"did", "counts", "records"}`.
 ///
 /// Each source is `{"kind", "ref", "text" | "unreadable"}`; an audit trail
 /// may carry its signed `head`, `{"text"}` or `{"unreadable"}`. A grant or a

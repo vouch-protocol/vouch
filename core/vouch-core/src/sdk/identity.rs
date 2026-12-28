@@ -50,8 +50,10 @@ pub struct AgentIdentity {
     /// them. Private.
     post_quantum: Map<String, Value>,
     default_expiry_seconds: i64,
-    /// Other issuers this one accepts, and their Ed25519 keys.
+    /// Other issuers this one accepts: their Ed25519 keys, and their ML-DSA
+    /// keys when given.
     trusted: BTreeMap<String, Vec<u8>>,
+    trusted_mldsa: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
 }
 
@@ -69,7 +71,7 @@ enum Key {
 }
 
 /// What [`AgentIdentity::sign_with`] can also say.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SignOptions<'a> {
     /// What the action spends. Needed under a grant that caps spending.
     pub amount: Option<f64>,
@@ -78,18 +80,32 @@ pub struct SignOptions<'a> {
     /// The grant you sign under: a grant, or a chain from [`grant_chain`].
     /// Left out, it is the grant `VOUCH_GRANT` names, when there is one.
     pub parent_credential: Option<&'a str>,
-    /// Add a post-quantum proof for each post-quantum key the identity holds,
-    /// as a saved identity does. It never makes a key up.
+    /// Add a post-quantum proof for each post-quantum key the identity holds.
+    /// On by default; `false` signs with the Ed25519 key alone. It never
+    /// makes a key up.
     pub post_quantum: bool,
 }
 
+impl Default for SignOptions<'_> {
+    fn default() -> Self {
+        SignOptions {
+            amount: None,
+            valid_seconds: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
+}
+
 /// How [`AgentIdentity::verify_with`] judges a credential.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct VerifyOptions<'a> {
     /// The DIDs that may start a chain of grants. Left empty, they are this
     /// identity and the issuers it trusts.
     pub trusted_root: Vec<&'a str>,
     /// Refuse a credential, or a grant above it, without a post-quantum proof.
+    /// On by default; `false` accepts Ed25519-only credentials from issuers
+    /// whose ML-DSA key is not known.
     pub require_post_quantum: bool,
     /// The proofs the credential must carry, by name.
     pub require_suites: Vec<&'a str>,
@@ -102,8 +118,21 @@ pub struct VerifyOptions<'a> {
     pub status_lists: Option<&'a Value>,
 }
 
+impl Default for VerifyOptions<'_> {
+    fn default() -> Self {
+        VerifyOptions {
+            trusted_root: Vec::new(),
+            require_post_quantum: true,
+            require_suites: Vec::new(),
+            expected_resource: None,
+            documents: None,
+            status_lists: None,
+        }
+    }
+}
+
 /// What [`AgentIdentity::delegate_with`] can also say.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct DelegateOptions<'a> {
     /// The most that one action under the grant may spend.
     pub max_spend: Option<f64>,
@@ -111,8 +140,20 @@ pub struct DelegateOptions<'a> {
     pub valid_seconds: Option<i64>,
     /// The grant you hold, to pass on a part of it.
     pub parent_credential: Option<&'a str>,
-    /// Add a post-quantum proof for each post-quantum key held.
+    /// Add a post-quantum proof for each post-quantum key held. On by
+    /// default; `false` signs with the Ed25519 key alone.
     pub post_quantum: bool,
+}
+
+impl Default for DelegateOptions<'_> {
+    fn default() -> Self {
+        DelegateOptions {
+            max_spend: None,
+            valid_seconds: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// What [`AgentIdentity::verify`] found.
@@ -156,8 +197,8 @@ impl VerifyOutcome {
 
 impl AgentIdentity {
     /// A new identity with a fresh key, and an ML-DSA-44 key for post-quantum
-    /// signing. Its DID holds its public key (did:key),
-    /// so nothing has to be published.
+    /// signing. Its DID holds its Ed25519 public key (did:key); a verifier
+    /// pins its ML-DSA key with [`Self::trust`].
     pub fn create() -> Result<Self> {
         let made = identity::rules_json(
             &json!({"fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]}),
@@ -227,8 +268,8 @@ impl AgentIdentity {
         let seed = Zeroizing::new(identity::decode_b64(text("ed25519Seed"), "seed")?.to_vec());
         let mut agent = Self::of(text("did").into(), Ed25519KeyPair::from_seed_slice(&seed)?);
         for name in [
-            "mldsa44SecretKey",
-            "mldsa44PublicKey",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
             "slhdsa128SecretKey",
             "slhdsa128PublicKey",
             "other",
@@ -332,6 +373,7 @@ impl AgentIdentity {
             post_quantum: Map::new(),
             default_expiry_seconds: DEFAULT_VALID_SECONDS,
             trusted: BTreeMap::new(),
+            trusted_mldsa: BTreeMap::new(),
             store: default_replay_store(),
         }
     }
@@ -352,6 +394,15 @@ impl AgentIdentity {
 
     pub fn did(&self) -> &str {
         &self.did
+    }
+
+    /// The ML-DSA public key, of whatever level the identity holds, if it
+    /// holds one.
+    pub fn mldsa_public_key(&self) -> Option<Vec<u8>> {
+        let text = self.post_quantum.get("mldsaPublicKey")?.as_str()?;
+        identity::decode_b64(text, "mldsaPublicKey")
+            .ok()
+            .map(|k| k.to_vec())
     }
 
     /// The Ed25519 public key.
@@ -422,7 +473,13 @@ impl AgentIdentity {
     /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
     pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
         if let Some(grant) = given {
-            return Ok(Some(read(grant, "parent_credential")?));
+            // A grant is a credential or a chain: `null` is no grant, and is
+            // refused rather than read as "no parent".
+            let grant = read(grant, "parent_credential")?;
+            if !(grant.is_object() || grant.is_array()) {
+                return Err(refused("parent_credential is not a grant or a chain of grants"));
+            }
+            return Ok(Some(grant));
         }
         let mut answer = store(json!({"fn": "grant", "did": self.did}))?;
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
@@ -564,7 +621,7 @@ impl AgentIdentity {
     }
 
     fn issue_post_quantum(&self, request: IssueRequest, key: &Ed25519KeyPair) -> Result<String> {
-        let ml = self.post_quantum.contains_key("mldsa44SecretKey");
+        let ml = self.post_quantum.contains_key("mldsaSecretKey");
         if !ml {
             return Err(refused(format!(
                 "{} holds no post-quantum key, so it cannot sign with one",
@@ -601,7 +658,10 @@ impl AgentIdentity {
         Ok(credential.to_string())
     }
 
-    /// Accept what this DID signs, under this Ed25519 key.
+    /// Accept what this DID signs, under this Ed25519 key and, for its
+    /// post-quantum proof, this ML-DSA key. A did:key names only its Ed25519
+    /// key, so its ML-DSA key is pinned here: without it, its post-quantum
+    /// credentials are refused.
     ///
     /// ```
     /// use vouch_core::sdk::AgentIdentity;
@@ -612,16 +672,26 @@ impl AgentIdentity {
     /// let credential = partner.sign("read_customer", "crm", "customers/7")?;
     /// assert!(!server.verify(&credential).valid);
     ///
-    /// server.trust(partner.did(), &partner.public_key())?;
+    /// server.trust(partner.did(), &partner.public_key(), partner.mldsa_public_key().as_deref())?;
     /// assert!(server.verify(&credential).valid);
     /// # Ok(())
     /// # }
     /// ```
-    pub fn trust(&mut self, did: &str, public_key: &[u8]) -> Result<()> {
+    pub fn trust(&mut self, did: &str, public_key: &[u8], mldsa_public_key: Option<&[u8]>) -> Result<()> {
         let did = did_web::normalize_root(did)?;
         strict_verifying_key(public_key)?;
         if let Some(problem) = did_key_mismatch(&did, public_key) {
             return Err(refused(problem));
+        }
+        if let Some(mldsa) = mldsa_public_key {
+            if crate::pq::MlDsaLevel::of_public_len(mldsa.len()).is_none() {
+                return Err(refused(
+                    "the ML-DSA key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key",
+                ));
+            }
+            self.trusted_mldsa.insert(did.clone(), mldsa.to_vec());
+        } else {
+            self.trusted_mldsa.remove(&did);
         }
         self.trusted.insert(did, public_key.to_vec());
         Ok(())
@@ -676,7 +746,7 @@ impl AgentIdentity {
             "ed25519PublicKey".into(),
             identity::b64(&self.public_key()).into(),
         );
-        for name in ["mldsa44PublicKey", "slhdsa128PublicKey"] {
+        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
             if let Some(value) = self.post_quantum.get(name) {
                 own.insert(name.into(), value.clone());
             }
@@ -685,7 +755,13 @@ impl AgentIdentity {
             .trusted
             .iter()
             .filter(|(did, _)| **did != self.did)
-            .map(|(did, key)| (did.clone(), json!({"ed25519": identity::b64(key)})))
+            .map(|(did, key)| {
+                let mut entry = json!({"ed25519": identity::b64(key)});
+                if let Some(ml) = self.trusted_mldsa.get(did) {
+                    entry["mldsa"] = identity::b64(ml).into();
+                }
+                (did.clone(), entry)
+            })
             .collect();
         let mut request = json!({
             "fn": "verifyStep",
@@ -767,10 +843,22 @@ impl AgentIdentity {
                 Some((did, multikey::encode_ed25519_public(&key).ok()?.into()))
             })
             .collect();
+        let mut mldsa_keys: serde_json::Map<String, Value> = self
+            .trusted_mldsa
+            .iter()
+            .filter(|(did, _)| **did != self.did)
+            .filter_map(|(did, key)| Some((did.clone(), multikey::encode_mldsa_public(key).ok()?.into())))
+            .collect();
+        if let Some(own) = self.mldsa_public_key() {
+            if let Ok(text) = multikey::encode_mldsa_public(&own) {
+                mldsa_keys.insert(self.did.clone(), text.into());
+            }
+        }
         let answer = decision::decide_json(&json!({
             "credential": credential,
             "now": protocol_time(clock()),
             "trustedKeys": keys,
+            "mldsaKeys": mldsa_keys,
             "requireTrustedIssuer": true,
         }));
         let Ok(answer) = answer else {
@@ -875,6 +963,23 @@ mod tests {
         identity.sign("read", "files", "reports/7").unwrap()
     }
 
+    /// Signed with the Ed25519 key alone.
+    fn classical(identity: &AgentIdentity) -> String {
+        let options = SignOptions {
+            post_quantum: false,
+            ..Default::default()
+        };
+        identity.sign_with("read", "files", "reports/7", options).unwrap()
+    }
+
+    /// Ed25519-only credentials accepted.
+    fn classical_ok() -> VerifyOptions<'static> {
+        VerifyOptions {
+            require_post_quantum: false,
+            ..Default::default()
+        }
+    }
+
     fn why(outcome: VerifyOutcome) -> String {
         assert!(!outcome.valid);
         assert!(outcome.passport.is_none());
@@ -897,10 +1002,16 @@ mod tests {
     fn a_stranger_is_refused_until_it_is_trusted() {
         let (mut me, other) = (alone(), alone());
         assert!(!me.verify(&signed(&other)).valid);
-        assert!(me.trust(other.did(), &me.public_key()).is_err());
-        assert!(me.trust(other.did(), &[1, 2, 3]).is_err());
-        assert!(me.trust("not a did", &other.public_key()).is_err());
-        me.trust(other.did(), &other.public_key()).unwrap();
+        let ml = other.mldsa_public_key();
+        assert!(me.trust(other.did(), &me.public_key(), ml.as_deref()).is_err());
+        assert!(me.trust(other.did(), &[1, 2, 3], ml.as_deref()).is_err());
+        assert!(me.trust("not a did", &other.public_key(), ml.as_deref()).is_err());
+        assert!(me.trust(other.did(), &other.public_key(), Some(&[1, 2, 3])).is_err());
+        // Pinned with its Ed25519 key alone, its post-quantum credential has
+        // no key to check its ML-DSA proof with.
+        me.trust(other.did(), &other.public_key(), None).unwrap();
+        assert!(!me.verify(&signed(&other)).valid);
+        me.trust(other.did(), &other.public_key(), ml.as_deref()).unwrap();
         assert!(me.verify(&signed(&other)).valid);
     }
 
@@ -909,18 +1020,24 @@ mod tests {
         let mut me = alone();
         let shop = AgentIdentity::create_for_domain("shop.example.com").unwrap();
         assert_eq!(shop.did(), "did:web:shop.example.com");
-        me.trust(shop.did(), &shop.public_key()).unwrap();
+        me.trust(shop.did(), &shop.public_key(), shop.mldsa_public_key().as_deref())
+            .unwrap();
         assert!(me.verify(&signed(&shop)).valid);
         let fake = AgentIdentity::load(shop.did(), &[7; 32]).unwrap();
-        assert!(!me.verify(&signed(&fake)).valid);
+        // A key loaded alone holds no post-quantum key: it signs only when
+        // told to sign with the Ed25519 key alone.
+        assert!(fake.sign("read", "files", "reports/7").is_err());
+        assert!(!me.verify(&classical(&fake)).valid);
         // Nobody can put another key in place of its own.
-        me.trust("shop.example.com", &fake.public_key()).unwrap();
-        assert!(!shop.verify(&signed(&fake)).valid);
+        me.trust("shop.example.com", &fake.public_key(), None).unwrap();
+        assert!(!shop.verify(&classical(&fake)).valid);
         let own = AgentIdentity::load(shop.did(), &shop.seed().unwrap()).unwrap();
         let mut own = own.replay_store(MemoryReplayStore::new());
-        own.trust(shop.did(), &fake.public_key()).unwrap();
-        assert!(!own.verify(&signed(&fake)).valid);
-        assert!(own.verify(&signed(&shop)).valid);
+        own.trust(shop.did(), &fake.public_key(), None).unwrap();
+        assert!(!own.verify_with(&classical(&fake), &classical_ok()).valid);
+        assert!(own.verify_with(&classical(&shop), &classical_ok()).valid);
+        // The default verifier refuses an Ed25519-only credential.
+        assert!(!own.verify(&classical(&shop)).valid);
     }
 
     #[test]
@@ -1009,7 +1126,13 @@ mod tests {
         let credential = issue_credential(&request, &me.seed().unwrap())
             .unwrap()
             .to_string();
-        assert_eq!(why(me.verify(&credential)), "status_unavailable");
+        // Ed25519 alone: the default verifier refuses it for that first.
+        assert_eq!(why(me.verify(&credential)), "a post-quantum proof is required");
+        let options = VerifyOptions {
+            require_post_quantum: false,
+            ..Default::default()
+        };
+        assert_eq!(why(me.verify_with(&credential, &options)), "status_unavailable");
     }
 
     #[test]
@@ -1017,7 +1140,12 @@ mod tests {
         let me = alone();
         let same = AgentIdentity::load(me.did(), &me.seed().unwrap()).unwrap();
         assert_eq!(same.did(), me.did());
-        assert!(me.verify(&signed(&same)).valid);
+        assert_eq!(same.public_key(), me.public_key());
+        // Loaded from the seed alone it holds no ML-DSA key. What it signs
+        // with Ed25519 alone its full self refuses, even when told to accept
+        // Ed25519-only credentials: it knows its own ML-DSA key.
+        assert!(same.mldsa_public_key().is_none());
+        assert!(!me.verify_with(&classical(&same), &classical_ok()).valid);
         assert!(AgentIdentity::load(me.did(), &[7; 32]).is_err());
         assert!(AgentIdentity::load(me.did(), &[7; 31]).is_err());
         assert!(AgentIdentity::load("", &me.seed().unwrap()).is_err());
@@ -1077,7 +1205,12 @@ mod tests {
         // The boss accepts it once it trusts the helper, and then only once.
         let mut boss = boss;
         assert!(!boss.verify(&signed).valid);
-        boss.trust(helper.did(), &helper.public_key()).unwrap();
+        boss.trust(
+            helper.did(),
+            &helper.public_key(),
+            helper.mldsa_public_key().as_deref(),
+        )
+        .unwrap();
         assert!(boss.verify(&signed).valid);
         assert!(!boss.verify(&signed).valid);
     }

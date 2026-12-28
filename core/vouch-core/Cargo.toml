@@ -23,6 +23,10 @@ crate-type = ["lib"]
 # See docs/microcontrollers.md.
 default = ["std"]
 alloc = []
+# Accept and make mldsa87-jcs-2024 (ML-DSA-87) proofs. Off by default: the W3C
+# Quantum-Resistant Cryptosuites draft does not define that suite yet, so a
+# release build refuses it. Tests turn it on to check the ML-DSA-87 code.
+mldsa87-draft = []
 std = [
     "alloc",
     "serde/std",

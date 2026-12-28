@@ -70,7 +70,7 @@ fn issuance_matches_reference() {
                     .unwrap()
                     .public_key();
                     let ml = STANDARD
-                        .decode(req["mldsa44PublicKey"].as_str().unwrap())
+                        .decode(req["mldsaPublicKey"].as_str().unwrap())
                         .unwrap();
                     for (label, cred) in [("rust", &got), ("python", want)] {
                         if !vouch_core::hybrid::verify_dual(cred, &ed, &ml).unwrap() {

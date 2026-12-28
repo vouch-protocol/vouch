@@ -7,7 +7,7 @@ mod common;
 use serde_json::Value;
 use std::fs;
 
-use vouch_core::decision::{decide_json, MISSING_MLDSA44_KEY};
+use vouch_core::decision::{decide_json, MISSING_MLDSA_KEY};
 
 fn vector(folder: &str) -> Value {
     let path = format!(
@@ -30,10 +30,10 @@ fn decisions_match_reference() {
         match decide_json(&case["request"]) {
             Err(e) => {
                 let ok = match expect["error"].as_str() {
-                    Some("missing_mldsa44_key") => e.to_string().contains(MISSING_MLDSA44_KEY),
+                    Some("missing_mldsa_key") => e.to_string().contains(MISSING_MLDSA_KEY),
                     // The reference raised on a setting; the core refuses the
                     // request.
-                    Some("invalid_request") => !e.to_string().contains(MISSING_MLDSA44_KEY),
+                    Some("invalid_request") => !e.to_string().contains(MISSING_MLDSA_KEY),
                     _ => false,
                 };
                 if !ok && !common::needs_std(&e.to_string()) {

@@ -1389,7 +1389,7 @@ impl<'a> Check<'a> {
                 .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
             || p.trust
                 .key(issuer)
-                .is_some_and(|k| k.mldsa44.is_some() || k.slhdsa128.is_some());
+                .is_some_and(|k| k.mldsa.is_some() || k.slhdsa128.is_some());
         let until = workspace
             .check(
                 issuer,
@@ -1740,7 +1740,7 @@ impl<'a> Check<'a> {
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
             "resolvedKeys": {},
-            "mldsa44Keys": {},
+            "mldsaKeys": {},
             "slhdsa128Keys": {},
         });
         if !p.credential.require_suites.is_empty() {
@@ -1749,7 +1749,7 @@ impl<'a> Check<'a> {
         for (did, pin) in &p.trust.keys {
             request["resolvedKeys"][did] = json!(pin.ed25519);
             for (key, all, own) in [
-                (&pin.mldsa44, "mldsa44Keys", "mldsa44PublicKey"),
+                (&pin.mldsa, "mldsaKeys", "mldsaPublicKey"),
                 (&pin.slhdsa128, "slhdsa128Keys", "slhdsa128PublicKey"),
             ] {
                 if let Some(key) = key {

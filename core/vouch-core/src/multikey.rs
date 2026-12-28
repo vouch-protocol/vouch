@@ -9,15 +9,22 @@
 //! code as an unsigned varint):
 //!   Ed25519            ed25519-pub        0xed    (32-byte public key)
 //!   ML-DSA-44          mldsa-44-pub       0x1210  (1312-byte public key)
+//!   ML-DSA-65          mldsa-65-pub       0x1211  (1952-byte public key)
+//!   ML-DSA-87          mldsa-87-pub       0x1212  (2592-byte public key)
 //!   SLH-DSA-SHA2-128s  slhdsa-sha2-128s-pub 0x1220  (32-byte public key)
 //!
-//! An SLH-DSA-SHA2-128s key is written the way the W3C Quantum-Resistant
-//! Cryptosuites draft writes it: base64url without padding, with a leading
-//! 'u'. Each algorithm has exactly one spelling: an Ed25519 or ML-DSA-44 key
-//! under 'u', or an SLH-DSA key under 'z', is refused.
+//! The post-quantum keys (ML-DSA at all three levels, and SLH-DSA-SHA2-128s)
+//! are written the way the W3C Quantum-Resistant Cryptosuites draft writes
+//! them: base64url without padding, with a leading 'u'. An Ed25519 key is
+//! base58btc under 'z', as its own specification says. Each algorithm has
+//! exactly one spelling: an Ed25519 key under 'u', or a post-quantum key under
+//! 'z', is refused. The header names an ML-DSA key's level, and the key's
+//! length must be that level's: a header of one level on a key of another is
+//! refused.
 //!
 //! Only public-key codes decode as keys. The private-key codes (ed25519-priv
-//! 0x1300, mldsa-44-priv 0x1317, slhdsa-sha2-128s-priv 0x131d) are recognised
+//! 0x1300, mldsa-44-priv 0x1317, mldsa-65-priv 0x1318, mldsa-87-priv 0x1319,
+//! slhdsa-sha2-128s-priv 0x131d; multicodec table, status draft) are recognised
 //! only so they can be refused.
 
 #[allow(unused_imports)]
@@ -30,6 +37,10 @@ pub const ED25519_PUB_CODEC: u16 = 0xed;
 pub const ED25519_PRIV_CODEC: u16 = 0x1300;
 pub const MLDSA44_PUB_CODEC: u16 = 0x1210;
 pub const MLDSA44_PRIV_CODEC: u16 = 0x1317;
+pub const MLDSA65_PUB_CODEC: u16 = 0x1211;
+pub const MLDSA65_PRIV_CODEC: u16 = 0x1318;
+pub const MLDSA87_PUB_CODEC: u16 = 0x1212;
+pub const MLDSA87_PRIV_CODEC: u16 = 0x1319;
 pub const SLHDSA128_PUB_CODEC: u16 = 0x1220;
 pub const SLHDSA128_PRIV_CODEC: u16 = 0x131d;
 
@@ -44,6 +55,25 @@ pub const ED25519_PUB_PREFIX: [u8; 2] = varint2(ED25519_PUB_CODEC);
 pub const ED25519_PRIV_PREFIX: [u8; 2] = varint2(ED25519_PRIV_CODEC);
 pub const MLDSA44_PUB_PREFIX: [u8; 2] = varint2(MLDSA44_PUB_CODEC);
 pub const MLDSA44_PRIV_PREFIX: [u8; 2] = varint2(MLDSA44_PRIV_CODEC);
+pub const MLDSA65_PUB_PREFIX: [u8; 2] = varint2(MLDSA65_PUB_CODEC);
+pub const MLDSA65_PRIV_PREFIX: [u8; 2] = varint2(MLDSA65_PRIV_CODEC);
+pub const MLDSA87_PUB_PREFIX: [u8; 2] = varint2(MLDSA87_PUB_CODEC);
+pub const MLDSA87_PRIV_PREFIX: [u8; 2] = varint2(MLDSA87_PRIV_CODEC);
+
+/// The public-key prefix of an ML-DSA level.
+pub const fn mldsa_pub_prefix(level: crate::pq::MlDsaLevel) -> [u8; 2] {
+    match level {
+        crate::pq::MlDsaLevel::L44 => MLDSA44_PUB_PREFIX,
+        crate::pq::MlDsaLevel::L65 => MLDSA65_PUB_PREFIX,
+        crate::pq::MlDsaLevel::L87 => MLDSA87_PUB_PREFIX,
+    }
+}
+
+/// The ML-DSA level an algorithm name from [`decode`] names, or None for any
+/// other algorithm.
+pub fn mldsa_level_of(algorithm: &str) -> Option<crate::pq::MlDsaLevel> {
+    crate::pq::MlDsaLevel::of_name(algorithm)
+}
 pub const SLHDSA128_PUB_PREFIX: [u8; 2] = varint2(SLHDSA128_PUB_CODEC);
 pub const SLHDSA128_PRIV_PREFIX: [u8; 2] = varint2(SLHDSA128_PRIV_CODEC);
 
@@ -51,11 +81,14 @@ pub const SLHDSA128_PRIV_PREFIX: [u8; 2] = varint2(SLHDSA128_PRIV_CODEC);
 pub const SLHDSA128: &str = "SLH-DSA-SHA2-128s";
 
 const ED25519_PUBLIC_LEN: usize = 32;
-const MLDSA44_PUBLIC_LEN: usize = 1312;
 const SLHDSA128_PUBLIC_LEN: usize = 32;
-/// The exact length of an SLH-DSA-SHA2-128s Multikey after its 'u': 34 bytes
-/// (2-byte prefix, 32-byte key) in base64url without padding.
-const SLHDSA128_MULTIKEY_BODY_LEN: usize = 46;
+/// Why a post-quantum key written in base58btc is refused.
+pub const REASON_PQ_KEY_NOT_BASE64URL: &str =
+    "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft";
+
+/// The longest base64url Multikey body read: an ML-DSA-87 key (2-byte prefix,
+/// 2592-byte key). Nothing longer is decoded.
+const MAX_BASE64URL_BODY_LEN: usize = (2 + crate::pq::MLDSA87_PUBLIC_LEN).div_ceil(3) * 4;
 
 /// Maximum base58btc input length accepted by [`decode_base58_bounded`]. base58
 /// decoding is O(n^2), so an unbounded input is a denial-of-service vector. The
@@ -103,61 +136,93 @@ pub fn encode_ed25519_public(raw: &[u8]) -> Result<String> {
     Ok(encode_with_prefix(ED25519_PUB_PREFIX, raw))
 }
 
-/// Encode a 1312-byte ML-DSA-44 public key as a Multikey string (hybrid PQ profile).
-pub fn encode_mldsa44_public(raw: &[u8]) -> Result<String> {
-    if raw.len() != MLDSA44_PUBLIC_LEN {
-        return Err(CoreError::InvalidKeyLength {
-            expected: MLDSA44_PUBLIC_LEN,
+/// The u-prefixed base64url (no padding) Multikey of a key, the W3C draft's
+/// spelling for post-quantum keys.
+fn encode_base64url_with_prefix(prefix: [u8; 2], raw: &[u8]) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    let mut buf = Vec::with_capacity(2 + raw.len());
+    buf.extend_from_slice(&prefix);
+    buf.extend_from_slice(raw);
+    format!("u{}", URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// Encode an ML-DSA public key as a Multikey string: u-prefixed base64url
+/// without padding, as the W3C Quantum-Resistant Cryptosuites draft writes it.
+/// The level comes from the key's length (1312, 1952 or 2592 bytes) and is
+/// written in the header.
+pub fn encode_mldsa_public(raw: &[u8]) -> Result<String> {
+    let level = crate::pq::MlDsaLevel::of_public_len(raw.len()).ok_or(
+        CoreError::InvalidKeyLength {
+            expected: crate::pq::MLDSA44_PUBLIC_LEN,
             got: raw.len(),
-        });
-    }
-    Ok(encode_with_prefix(MLDSA44_PUB_PREFIX, raw))
+        },
+    )?;
+    Ok(encode_base64url_with_prefix(mldsa_pub_prefix(level), raw))
 }
 
 /// Encode a 32-byte SLH-DSA-SHA2-128s public key as a Multikey string
 /// (u-prefixed base64url without padding, as the W3C Quantum-Resistant
 /// Cryptosuites draft writes it).
 pub fn encode_slhdsa128_public(raw: &[u8]) -> Result<String> {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     if raw.len() != SLHDSA128_PUBLIC_LEN {
         return Err(CoreError::InvalidKeyLength {
             expected: SLHDSA128_PUBLIC_LEN,
             got: raw.len(),
         });
     }
-    let mut buf = Vec::with_capacity(2 + raw.len());
-    buf.extend_from_slice(&SLHDSA128_PUB_PREFIX);
-    buf.extend_from_slice(raw);
-    Ok(format!("u{}", URL_SAFE_NO_PAD.encode(buf)))
+    Ok(encode_base64url_with_prefix(SLHDSA128_PUB_PREFIX, raw))
 }
 
-/// Decode a u-prefixed (base64url, no padding) Multikey body: only an
-/// SLH-DSA-SHA2-128s public key has this spelling.
+/// Decode a u-prefixed (base64url, no padding) Multikey body: a
+/// post-quantum public key (ML-DSA at any level, or SLH-DSA-SHA2-128s).
 fn decode_base64url(body: &str) -> Result<DecodedKey> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-    if body.len() != SLHDSA128_MULTIKEY_BODY_LEN {
-        return Err(CoreError::InvalidMultikey(
-            "a base64url Multikey must be an SLH-DSA-SHA2-128s public key".into(),
-        ));
+    let not_pq =
+        || CoreError::InvalidMultikey("a base64url Multikey must be a post-quantum public key".into());
+    if body.len() > MAX_BASE64URL_BODY_LEN {
+        return Err(not_pq());
     }
     // URL_SAFE_NO_PAD refuses padding and non-canonical trailing bits, so a
     // key has one spelling.
     let decoded = URL_SAFE_NO_PAD
         .decode(body)
         .map_err(|e| CoreError::InvalidMultikey(format!("bad base64url: {e}")))?;
-    let prefix = [decoded[0], decoded[1]];
-    match prefix {
-        SLHDSA128_PUB_PREFIX => Ok(DecodedKey {
-            algorithm: SLHDSA128.to_string(),
-            raw_key: decoded[2..].to_vec(),
-        }),
-        SLHDSA128_PRIV_PREFIX => Err(CoreError::InvalidMultikey(
-            "a private-key codec is not a public key".into(),
-        )),
-        _ => Err(CoreError::InvalidMultikey(
-            "a base64url Multikey must be an SLH-DSA-SHA2-128s public key".into(),
-        )),
+    if decoded.len() < 2 {
+        return Err(CoreError::InvalidMultikey("too short".into()));
     }
+    let prefix = [decoded[0], decoded[1]];
+    let (algorithm, expected_len) = match prefix {
+        SLHDSA128_PUB_PREFIX => (SLHDSA128, SLHDSA128_PUBLIC_LEN),
+        MLDSA44_PUB_PREFIX => ("ML-DSA-44", crate::pq::MLDSA44_PUBLIC_LEN),
+        MLDSA65_PUB_PREFIX => ("ML-DSA-65", crate::pq::MLDSA65_PUBLIC_LEN),
+        MLDSA87_PUB_PREFIX => ("ML-DSA-87", crate::pq::MLDSA87_PUBLIC_LEN),
+        ED25519_PRIV_PREFIX
+        | MLDSA44_PRIV_PREFIX
+        | MLDSA65_PRIV_PREFIX
+        | MLDSA87_PRIV_PREFIX
+        | SLHDSA128_PRIV_PREFIX => {
+            return Err(CoreError::InvalidMultikey(
+                "a private-key codec is not a public key".into(),
+            ))
+        }
+        ED25519_PUB_PREFIX => {
+            return Err(CoreError::InvalidMultikey(
+                "an Ed25519 Multikey is base58btc (z-prefix)".into(),
+            ))
+        }
+        _ => return Err(not_pq()),
+    };
+    let raw_key = &decoded[2..];
+    if raw_key.len() != expected_len {
+        return Err(CoreError::InvalidKeyLength {
+            expected: expected_len,
+            got: raw_key.len(),
+        });
+    }
+    Ok(DecodedKey {
+        algorithm: algorithm.to_string(),
+        raw_key: raw_key.to_vec(),
+    })
 }
 
 /// Decode a Multikey string into algorithm name plus raw key bytes.
@@ -167,7 +232,7 @@ pub fn decode(multikey: &str) -> Result<DecodedKey> {
     }
     let body = multikey.strip_prefix('z').ok_or_else(|| {
         CoreError::InvalidMultikey(
-            "must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA".into(),
+            "must use base58btc encoding (z-prefix) for Ed25519, or base64url (u-prefix) for a post-quantum key".into(),
         )
     })?;
     let decoded = decode_base58_bounded(body)?;
@@ -179,15 +244,16 @@ pub fn decode(multikey: &str) -> Result<DecodedKey> {
     // verification method is refused, never read as if it were a public key.
     let (algorithm, expected_len) = match prefix {
         ED25519_PUB_PREFIX => ("Ed25519", ED25519_PUBLIC_LEN),
-        MLDSA44_PUB_PREFIX => ("ML-DSA-44", MLDSA44_PUBLIC_LEN),
-        ED25519_PRIV_PREFIX | MLDSA44_PRIV_PREFIX | SLHDSA128_PRIV_PREFIX => {
+        MLDSA44_PUB_PREFIX | MLDSA65_PUB_PREFIX | MLDSA87_PUB_PREFIX | SLHDSA128_PUB_PREFIX => {
+            return Err(CoreError::InvalidMultikey(REASON_PQ_KEY_NOT_BASE64URL.into()))
+        }
+        ED25519_PRIV_PREFIX
+        | MLDSA44_PRIV_PREFIX
+        | MLDSA65_PRIV_PREFIX
+        | MLDSA87_PRIV_PREFIX
+        | SLHDSA128_PRIV_PREFIX => {
             return Err(CoreError::InvalidMultikey(
                 "a private-key codec is not a public key".into(),
-            ))
-        }
-        SLHDSA128_PUB_PREFIX => {
-            return Err(CoreError::InvalidMultikey(
-                "an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)".into(),
             ))
         }
         _ => {
@@ -242,6 +308,10 @@ mod tests {
             (ED25519_PRIV_PREFIX, ED25519_PRIV_CODEC),
             (MLDSA44_PUB_PREFIX, MLDSA44_PUB_CODEC),
             (MLDSA44_PRIV_PREFIX, MLDSA44_PRIV_CODEC),
+            (MLDSA65_PUB_PREFIX, MLDSA65_PUB_CODEC),
+            (MLDSA65_PRIV_PREFIX, MLDSA65_PRIV_CODEC),
+            (MLDSA87_PUB_PREFIX, MLDSA87_PUB_CODEC),
+            (MLDSA87_PRIV_PREFIX, MLDSA87_PRIV_CODEC),
             (SLHDSA128_PUB_PREFIX, SLHDSA128_PUB_CODEC),
             (SLHDSA128_PRIV_PREFIX, SLHDSA128_PRIV_CODEC),
         ] {
@@ -255,6 +325,10 @@ mod tests {
         encode_with_prefix(prefix, raw)
     }
 
+    fn with_u_prefix(prefix: [u8; 2], raw: &[u8]) -> String {
+        encode_base64url_with_prefix(prefix, raw)
+    }
+
     #[test]
     fn private_key_codecs_never_decode_as_keys() {
         let ed = crate::keys::Ed25519KeyPair::from_seed(&[1u8; 32]);
@@ -262,7 +336,7 @@ mod tests {
         assert!(decode(&with_prefix(MLDSA44_PRIV_PREFIX, &[0u8; 2560])).is_err());
         // The codes that were used before the multicodec table assigned
         // mldsa-44-pub (0x1207 public, 0x1208 private) are no longer read.
-        assert!(decode(&with_prefix(varint2(0x1207), &[0u8; MLDSA44_PUBLIC_LEN])).is_err());
+        assert!(decode(&with_prefix(varint2(0x1207), &[0u8; crate::pq::MLDSA44_PUBLIC_LEN])).is_err());
         assert!(decode(&with_prefix(varint2(0x1208), &[0u8; 2560])).is_err());
     }
 
@@ -273,9 +347,39 @@ mod tests {
         long.push(0);
         assert!(decode(&with_prefix(ED25519_PUB_PREFIX, &long)).is_err());
         assert!(decode(&with_prefix(ED25519_PUB_PREFIX, &ed[..31])).is_err());
-        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1311])).is_err());
-        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1313])).is_err());
-        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; MLDSA44_PUBLIC_LEN])).is_ok());
+        assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1311])).is_err());
+        assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1313])).is_err());
+        assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; crate::pq::MLDSA44_PUBLIC_LEN])).is_ok());
+    }
+
+    #[test]
+    fn every_mldsa_level_round_trips_and_a_header_never_names_another_length() {
+        use crate::pq::MlDsaLevel;
+        for level in MlDsaLevel::ALL {
+            let raw = vec![7u8; level.public_len()];
+            let mk = encode_mldsa_public(&raw).unwrap();
+            assert!(mk.starts_with('u'));
+            // The base58btc spelling of the same key is refused, in plain words.
+            let old = with_prefix(mldsa_pub_prefix(level), &raw);
+            let err = decode(&old).unwrap_err().to_string();
+            assert!(err.contains("now written in base64url"), "{err}");
+            let decoded = decode(&mk).unwrap();
+            assert_eq!(decoded.algorithm, level.name());
+            assert_eq!(mldsa_level_of(&decoded.algorithm), Some(level));
+            assert_eq!(decoded.raw_key, raw);
+            for other in MlDsaLevel::ALL.into_iter().filter(|o| *o != level) {
+                // The header of one level on a key of another length.
+                let wrong = with_u_prefix(mldsa_pub_prefix(other), &raw);
+                assert!(decode(&wrong).is_err(), "{other:?} header on a {level:?} key");
+            }
+        }
+        assert!(encode_mldsa_public(&[0u8; 1313]).is_err());
+        assert!(decode(&with_u_prefix(MLDSA65_PRIV_PREFIX, &[0u8; 4032])).is_err());
+        assert!(decode(&with_u_prefix(MLDSA87_PRIV_PREFIX, &[0u8; 4896])).is_err());
+        // The draft's header bytes for the three ML-DSA levels.
+        assert_eq!(MLDSA44_PUB_PREFIX, [0x90, 0x24]);
+        assert_eq!(MLDSA65_PUB_PREFIX, [0x91, 0x24]);
+        assert_eq!(MLDSA87_PUB_PREFIX, [0x92, 0x24]);
     }
 
     #[test]

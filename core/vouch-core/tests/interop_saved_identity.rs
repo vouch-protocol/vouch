@@ -69,8 +69,8 @@ fn every_saved_identity_scenario_answers_as_python_does() {
                 .is_some_and(|g| g.replace(shown, "{HOME}") == said),
             None => {
                 got["keys"]["did"] == expect["did"]
-                    && got["keys"].get("mldsa44SecretKey").is_some()
-                        == expect["mldsa44"].as_bool().unwrap()
+                    && got["keys"].get("mldsaSecretKey").is_some()
+                        == expect["mldsa"].as_bool().unwrap()
             }
         };
         if !ok {

@@ -97,7 +97,7 @@ fn verify_result(r: credentials::VerifyResult, reason: Option<String>) -> Verify
 fn verify_inner(
     credential_json: &str,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: Option<&[u8]>,
+    mldsa_public_key: Option<&[u8]>,
     slhdsa128_public_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
@@ -115,7 +115,7 @@ fn verify_inner(
     let (r, reason) = credentials::verify_with_keys(
         &parse_credential(credential_json)?,
         ed25519_public_key,
-        mldsa44_public_key,
+        mldsa_public_key,
         now_iso,
         clock_skew_seconds,
         &opts,
@@ -322,7 +322,7 @@ pub fn verify_with_root_keys(
 pub fn verify_with_keys(
     credential_json: String,
     ed25519_public_key: Vec<u8>,
-    mldsa44_public_key: Option<Vec<u8>>,
+    mldsa_public_key: Option<Vec<u8>>,
     slhdsa128_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
@@ -332,7 +332,7 @@ pub fn verify_with_keys(
     verify_inner(
         &credential_json,
         &ed25519_public_key,
-        mldsa44_public_key.as_deref(),
+        mldsa_public_key.as_deref(),
         slhdsa128_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
@@ -534,9 +534,9 @@ pub fn verify_with_did_webvh_log(request_json: String) -> Result<String, VouchEr
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps the delegation chain's grant keys apart from its
 /// trusted roots: `{"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
+/// "mldsaPublicKey" (optional; giving it requires the post-quantum proof),
 /// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
-/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"}`. A key in `grantKeys` (DID to
 /// base64 Ed25519 key) resolves a grant signature and never makes its DID a
 /// trusted root. A did:webvh grant issuer with no key there takes its keys
@@ -824,30 +824,53 @@ pub fn recovery_recover_identity(shares_json: String, did: String) -> Result<Str
     Ok(recovery_json::recover_identity(&shares_json, &did)?)
 }
 
-pub fn generate_mldsa44() -> Result<MlDsaKeyPair, VouchError> {
-    let kp = pq::MlDsa44KeyPair::generate()?;
+/// The ML-DSA level a name gives: "ML-DSA-44" (also when none is given),
+/// "ML-DSA-65" or "ML-DSA-87".
+fn mldsa_level(level: Option<&str>) -> Result<vouch_core::pq::MlDsaLevel, VouchError> {
+    match level {
+        None => Ok(vouch_core::pq::MlDsaLevel::L44),
+        Some(name) => vouch_core::pq::MlDsaLevel::of_name(name).ok_or_else(|| {
+            VouchError::from(vouch_core::CoreError::Json(
+                "the ML-DSA level is ML-DSA-44, ML-DSA-65 or ML-DSA-87".into(),
+            ))
+        }),
+    }
+}
+
+/// A new ML-DSA key pair of a level (ML-DSA-44 when none is named).
+pub fn generate_mldsa(level: Option<String>) -> Result<MlDsaKeyPair, VouchError> {
+    let kp = pq::MlDsaKeyPair::generate(mldsa_level(level.as_deref())?)?;
     Ok(MlDsaKeyPair {
         secret_key: kp.secret_key().to_vec(),
         public_key: kp.public_key().to_vec(),
     })
 }
 
-pub fn mldsa44_sign(
+/// Sign raw bytes with an ML-DSA key; the key's length says its level.
+pub fn mldsa_sign(
     secret: Vec<u8>,
     public_key: Vec<u8>,
     message: Vec<u8>,
 ) -> Result<Vec<u8>, VouchError> {
     let secret = zeroize::Zeroizing::new(secret);
-    let kp = pq::MlDsa44KeyPair::from_bytes(&secret, &public_key)?;
+    let kp = pq::MlDsaKeyPair::from_bytes(&secret, &public_key)?;
     Ok(kp.sign(&message)?)
 }
 
-pub fn mldsa44_verify(
+/// Verify an ML-DSA signature; the key's length says its level. A key of no
+/// ML-DSA level is an error.
+pub fn mldsa_verify(
     public_key: Vec<u8>,
     message: Vec<u8>,
     signature: Vec<u8>,
 ) -> Result<bool, VouchError> {
-    Ok(pq::verify(&public_key, &message, &signature)?)
+    let level = vouch_core::pq::MlDsaLevel::of_public_len(public_key.len()).ok_or_else(|| {
+        VouchError::from(vouch_core::CoreError::InvalidKeyLength {
+            expected: vouch_core::pq::MLDSA44_PUBLIC_LEN,
+            got: public_key.len(),
+        })
+    })?;
+    Ok(pq::verify(level, &public_key, &message, &signature)?)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -862,7 +885,7 @@ pub fn sign_dual(
 ) -> Result<String, VouchError> {
     let ed25519_seed = zeroize::Zeroizing::new(ed25519_seed);
     let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
-    let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
+    let ml = pq::MlDsaKeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
         &parse_credential(&credential_json)?,
         &ed25519_seed,
@@ -960,7 +983,7 @@ pub fn check_credential_status(
     credential_json: String,
     status_lists_json: String,
     issuer_public_key: Option<Vec<u8>>,
-    issuer_mldsa44_public_key: Option<Vec<u8>>,
+    issuer_mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
 ) -> Result<String, VouchError> {
@@ -972,7 +995,7 @@ pub fn check_credential_status(
         &parse_credential(&credential_json)?,
         lists,
         issuer_public_key.as_deref(),
-        issuer_mldsa44_public_key.as_deref(),
+        issuer_mldsa_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
     )?;
@@ -2260,25 +2283,25 @@ pub fn robotics_is_pq(credential_json: String) -> Result<bool, VouchError> {
 pub fn robotics_verify_pq(
     credential_json: String,
     ed25519_public: Vec<u8>,
-    mldsa44_public: Vec<u8>,
+    mldsa_public: Vec<u8>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_pq(
         &credential_json,
         &ed25519_public,
-        &mldsa44_public,
+        &mldsa_public,
     )?)
 }
 pub fn robotics_verify_robot_credential(
     credential_json: String,
     ed25519_public: Vec<u8>,
-    mldsa44_public: Option<Vec<u8>>,
+    mldsa_public: Option<Vec<u8>>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_robot_credential(
         &credential_json,
         &ed25519_public,
-        mldsa44_public.as_deref(),
+        mldsa_public.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
     )?)

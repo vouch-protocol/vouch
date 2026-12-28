@@ -218,7 +218,7 @@ fn the_examples_load_with_their_meaning() {
 
     let b = load("example_b.json");
     let payer = b.trust.key("did:web:agents.example.org:payer").unwrap();
-    assert!(payer.mldsa44.is_some() && payer.slhdsa128.is_none());
+    assert!(payer.mldsa.is_some() && payer.slhdsa128.is_none());
     assert_eq!(b.checks.chain, ChainCheck::Optional);
     let critical = b.freshness.tier("critical");
     assert!(critical.require_session);
@@ -289,8 +289,8 @@ fn a_weak_key_and_a_key_of_the_wrong_kind_are_refused() {
     for (kind, value, want) in [
         ("ed25519", json!(slh), "is not an Ed25519 Multikey"),
         ("ed25519", json!(null), "is not an Ed25519 Multikey"),
-        ("mldsa44", json!(good), "is not an ML-DSA-44 Multikey"),
-        ("mldsa44", json!("z"), "is not an ML-DSA-44 Multikey"),
+        ("mldsa", json!(good), "is not an ML-DSA-44 Multikey"),
+        ("mldsa", json!("z"), "is not an ML-DSA-44 Multikey"),
         (
             "slhdsa128",
             json!(good),
@@ -743,7 +743,7 @@ fn full() -> Value {
             "keys": {
                 "b.example": "z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyx",
                 "did:web:c.example": {"ed25519": payer["ed25519"], "slhdsa128": key(7)},
-                "did:web:d.example": {"ed25519": payer["ed25519"], "mldsa44": payer["mldsa44"], "slhdsa128": key(9)},
+                "did:web:d.example": {"ed25519": payer["ed25519"], "mldsa": payer["mldsa"], "slhdsa128": key(9)},
             },
             "roots": ["acme.com", "did:web:Root.example:x"], "acceptDelegates": true, "allowAnyIssuer": false,
         },

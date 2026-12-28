@@ -24,7 +24,7 @@ use serde_json::{json, Map, Value};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys;
-use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN};
+use crate::pq::{MlDsaKeyPair, MlDsaLevel};
 use crate::robotics_verify::{self as rv, Keys, VerifyOptions, Window};
 use crate::root_of_trust::{self, ACTION_ISSUE_ROBOT_IDENTITY};
 use crate::{hybrid, jcs, multikey};
@@ -5539,34 +5539,34 @@ pub fn verify_conformance_attestation(
 
 /// The classical (Ed25519-only) robot credential cryptosuite.
 pub const CLASSICAL_CRYPTOSUITE: &str = data_integrity::CRYPTOSUITE_ID;
-/// The ML-DSA-44 proof a post-quantum robot credential carries next to its
-/// classical proof, in a proof set.
+/// The ML-DSA proof a post-quantum robot credential carries next to its
+/// classical proof, in a proof set, at the default level (ML-DSA-44). A robot
+/// that holds an ML-DSA-65 key signs with `mldsa65-jcs-2024`.
 pub const POST_QUANTUM_CRYPTOSUITE: &str = hybrid::MLDSA44_CRYPTOSUITE_ID;
 
-/// Coerce an ML-DSA-44 public key supplied either as raw 1312-byte bytes or as a
-/// Multikey string into raw bytes. Errors on the wrong length or a non-ML-DSA
-/// multikey.
-pub fn coerce_mldsa44_public(mldsa44_public: &[u8]) -> Result<Vec<u8>> {
-    if mldsa44_public.len() != MLDSA44_PUBLIC_LEN {
+/// Check a raw ML-DSA public key of any level (1312, 1952 or 2592 bytes).
+/// Errors on any other length.
+pub fn coerce_mldsa_public(mldsa_public: &[u8]) -> Result<Vec<u8>> {
+    if MlDsaLevel::of_public_len(mldsa_public.len()).is_none() {
         return Err(CoreError::InvalidKeyLength {
-            expected: MLDSA44_PUBLIC_LEN,
-            got: mldsa44_public.len(),
+            expected: crate::pq::MLDSA44_PUBLIC_LEN,
+            got: mldsa_public.len(),
         });
     }
-    Ok(mldsa44_public.to_vec())
+    Ok(mldsa_public.to_vec())
 }
 
-/// Coerce an ML-DSA-44 Multikey string into raw public-key bytes. Errors if the
-/// multikey does not carry an ML-DSA-44 key.
-pub fn mldsa44_public_from_multikey(multikey_str: &str) -> Result<Vec<u8>> {
+/// Coerce an ML-DSA Multikey string (of any level) into raw public-key
+/// bytes. Errors if the multikey does not carry an ML-DSA key.
+pub fn mldsa_public_from_multikey(multikey_str: &str) -> Result<Vec<u8>> {
     let decoded = multikey::decode(multikey_str)?;
-    if decoded.algorithm != "ML-DSA-44" {
+    if multikey::mldsa_level_of(&decoded.algorithm).is_none() {
         return Err(CoreError::InvalidMultikey(format!(
-            "expected an ML-DSA-44 multikey, got {}",
+            "expected an ML-DSA multikey, got {}",
             decoded.algorithm
         )));
     }
-    coerce_mldsa44_public(&decoded.raw_key)
+    coerce_mldsa_public(&decoded.raw_key)
 }
 
 fn pq_verification_method(credential: &Value) -> String {
@@ -5596,7 +5596,7 @@ fn pq_mldsa_verification_method(credential: &Value) -> String {
 pub fn sign_pq(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     created: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
@@ -5606,14 +5606,14 @@ pub fn sign_pq(
 }
 
 /// Return true if `credential` carries a post-quantum proof: a `proof` array
-/// holding an ML-DSA-44 proof. One proof object is never post-quantum (the
+/// holding an ML-DSA proof (any level). One proof object is never post-quantum (the
 /// earlier composite proof is refused by every verifier).
 pub fn is_pq(credential: &Value) -> bool {
     crate::nesting::deep_guard!(false; credential);
     match credential.as_object().and_then(|o| o.get("proof")) {
         Some(Value::Array(proofs)) => proofs
             .iter()
-            .any(|p| hybrid::Suite::of_proof(p) == Some(hybrid::Suite::Mldsa44)),
+            .any(|p| hybrid::Suite::of_proof(p).is_some_and(|s| s.mldsa_level().is_some())),
         _ => false,
     }
 }
@@ -5624,26 +5624,26 @@ pub fn is_pq(credential: &Value) -> bool {
 fn verify_pq_proof_set(
     credential: &Value,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: &[u8],
+    mldsa_public_key: &[u8],
 ) -> Result<bool> {
     match credential.as_object().and_then(|o| o.get("proof")) {
         Some(Value::Array(_)) => {
-            hybrid::verify_dual(credential, ed25519_public_key, mldsa44_public_key)
+            hybrid::verify_dual(credential, ed25519_public_key, mldsa_public_key)
         }
         _ => Ok(false),
     }
 }
 
 /// Verify a hybrid robot credential. Both the Ed25519 and the ML-DSA-44 signature
-/// MUST validate. `mldsa44_public_key` is raw 1312-byte bytes or an ML-DSA-44
-/// Multikey string (pass `mldsa44_multikey` for the string form).
+/// MUST validate. `mldsa_public_key` is raw 1312-byte bytes or an ML-DSA-44
+/// Multikey string (pass `mldsa_multikey` for the string form).
 pub fn verify_pq(
     credential: &Value,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: &[u8],
+    mldsa_public_key: &[u8],
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let resolved_ml = coerce_mldsa44_public(mldsa44_public_key)?;
+    let resolved_ml = coerce_mldsa_public(mldsa_public_key)?;
     verify_pq_proof_set(credential, ed25519_public_key, &resolved_ml)
 }
 
@@ -5655,12 +5655,12 @@ pub fn verify_pq(
 pub fn verify_robot_credential_keyed(
     credential: &Value,
     ed_keys: Keys<'_>,
-    mldsa44_keys: Option<Keys<'_>>,
+    mldsa_keys: Option<Keys<'_>>,
     expected_type: Option<&str>,
     now_iso: &str,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let ml = match mldsa44_keys {
+    let ml = match mldsa_keys {
         None => return verify_robot_credential(credential, ed_keys, None, expected_type, now_iso),
         Some(k) => k,
     };
@@ -5690,13 +5690,13 @@ pub fn verify_robot_credential_keyed(
 /// the issuer (the key inside a did:key, or `ed_keys` as a `{did: key}`
 /// source for any other DID). Present validity bounds must be strict protocol
 /// times with `now_iso` inside. When `expected_type` is given the credential
-/// must carry it. A post-quantum credential requires `mldsa44_public_key`;
+/// must carry it. A post-quantum credential requires `mldsa_public_key`;
 /// supplying one for a classical credential refuses it (so a stripped ML-DSA
 /// proof cannot pass as classical). Malformed input returns `false`.
 pub fn verify_robot_credential(
     credential: &Value,
     ed_keys: Keys<'_>,
-    mldsa44_public_key: Option<&[u8]>,
+    mldsa_public_key: Option<&[u8]>,
     expected_type: Option<&str>,
     now_iso: &str,
 ) -> Result<bool> {
@@ -5706,7 +5706,7 @@ pub fn verify_robot_credential(
         return Ok(false);
     }
     if is_pq(credential) {
-        let ml = match mldsa44_public_key {
+        let ml = match mldsa_public_key {
             Some(k) => k,
             None => return Ok(false),
         };
@@ -5746,13 +5746,13 @@ pub fn verify_robot_credential(
             Ok(k) => k,
             Err(_) => return Ok(false),
         };
-        let resolved_ml = match resolve_mldsa44_public(ml) {
+        let resolved_ml = match resolve_mldsa_public(ml) {
             Ok(m) => m,
             Err(_) => return Ok(false),
         };
         return Ok(verify_pq_proof_set(credential, &ed, &resolved_ml).unwrap_or(false));
     }
-    if mldsa44_public_key.is_some() {
+    if mldsa_public_key.is_some() {
         return Ok(false);
     }
     Ok(rv::verify_robotics_credential(
@@ -5767,14 +5767,14 @@ pub fn verify_robot_credential(
 
 /// Resolve an ML-DSA-44 public key given either raw bytes or a Multikey string.
 /// A 1312-byte input is the raw key; otherwise it is parsed as a UTF-8 Multikey.
-pub fn resolve_mldsa44_public(mldsa44_public_key: &[u8]) -> Result<Vec<u8>> {
-    if mldsa44_public_key.len() == MLDSA44_PUBLIC_LEN {
-        return Ok(mldsa44_public_key.to_vec());
+pub fn resolve_mldsa_public(mldsa_public_key: &[u8]) -> Result<Vec<u8>> {
+    if MlDsaLevel::of_public_len(mldsa_public_key.len()).is_some() {
+        return Ok(mldsa_public_key.to_vec());
     }
-    let s = core::str::from_utf8(mldsa44_public_key).map_err(|_| {
-        CoreError::InvalidMultikey("ML-DSA-44 key must be raw bytes or a Multikey string".into())
+    let s = core::str::from_utf8(mldsa_public_key).map_err(|_| {
+        CoreError::InvalidMultikey("ML-DSA key must be raw bytes or a Multikey string".into())
     })?;
-    mldsa44_public_from_multikey(s)
+    mldsa_public_from_multikey(s)
 }
 
 /// Re-sign a fielded robot's classical `credential` under the hybrid PQ
@@ -5783,7 +5783,7 @@ pub fn resolve_mldsa44_public(mldsa44_public_key: &[u8]) -> Result<Vec<u8>> {
 pub fn migrate_to_pq(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     created: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
@@ -10414,7 +10414,7 @@ mod tests {
     fn verifies_python_pq_robot_identity_interop_vector() {
         let vector = load_vector();
         let ed_pub = jwk_pub(&vector["robot_public_key_jwk"]);
-        let ml_multikey = vector["robot_mldsa44_public_multikey"].as_str().unwrap();
+        let ml_multikey = vector["robot_mldsa_public_multikey"].as_str().unwrap();
         let cred = vector["pq_robot_identity_credential"].clone();
 
         // (b) the credential is detected as post-quantum.
@@ -10432,7 +10432,7 @@ mod tests {
         assert!(ok);
 
         // verify_pq accepts the multikey string form directly.
-        let resolved = mldsa44_public_from_multikey(ml_multikey).unwrap();
+        let resolved = mldsa_public_from_multikey(ml_multikey).unwrap();
         assert!(verify_pq(&cred, &ed_pub, &resolved).unwrap());
     }
 
@@ -10442,7 +10442,7 @@ mod tests {
         let issuer = "did:web:robot.example.com";
         let seed = [21u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
         assert!(!is_pq(&classical));
@@ -10477,7 +10477,7 @@ mod tests {
         .unwrap());
 
         // The multikey string form is accepted too (as UTF-8 bytes).
-        let ml_mk = multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
+        let ml_mk = multikey::encode_mldsa_public(&ml.public_key()).unwrap();
         assert!(verify_robot_credential(
             &signed,
             kd(&signed, &kp.public_key()),
@@ -10497,7 +10497,7 @@ mod tests {
         assert!(!verify_pq(&signed, &other_ed.public_key(), &ml.public_key()).unwrap());
 
         // Wrong ML-DSA-44 key is rejected.
-        let other_ml = MlDsa44KeyPair::generate().unwrap();
+        let other_ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         assert!(!verify_pq(&signed, &kp.public_key(), &other_ml.public_key()).unwrap());
 
         // A hybrid credential without the ML-DSA key returns false, not true.
@@ -10577,7 +10577,7 @@ mod tests {
         let issuer = "did:web:robot.example.com";
         let seed = [23u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
         assert!(verify_robot_credential(

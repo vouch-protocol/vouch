@@ -25,7 +25,7 @@ use crate::delegation::KnownGrantKeys;
 use crate::error::Result;
 use crate::grant_chain::{self, py_repr};
 use crate::identity::{
-    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys, MLDSA44_SUITE,
+    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys,
     SLHDSA128_SUITE,
 };
 use crate::issuance::{
@@ -325,8 +325,11 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
     let now = now_member(m)?;
     let s = sign_member(m)?;
     s.check_replica(&keys.did)?;
+    // Post-quantum by default: with no postQuantum the identity signs with
+    // its ML-DSA key (and its SLH-DSA key, when it holds one) as well.
     let suites = match given(m, "postQuantum") {
-        None | Some(Value::Bool(false)) => Vec::new(),
+        Some(Value::Bool(false)) => Vec::new(),
+        None => post_quantum_suites(&Value::Bool(true), &keys)?,
         Some(v) => post_quantum_suites(v, &keys)?,
     };
     let req = issue_request(&keys.did, now, &s);
@@ -336,9 +339,9 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
         issue_credential_with(&req, &keys.ed25519)?
     } else {
         let ml = keys
-            .mldsa44
+            .mldsa
             .as_ref()
-            .filter(|_| suites.contains(&MLDSA44_SUITE));
+            .filter(|_| suites.iter().any(|s| *s != SLHDSA128_SUITE));
         let slh = keys
             .slhdsa128
             .as_ref()

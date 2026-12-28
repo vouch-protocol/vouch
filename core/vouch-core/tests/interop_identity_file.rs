@@ -13,7 +13,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use vouch_core::identity::rules_json;
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::slh::SlhDsa128KeyPair;
 
 const PASSPHRASE: &str = "a long test passphrase";
@@ -34,7 +34,7 @@ fn b64(raw: &[u8]) -> String {
 }
 
 /// `K` for a new key, with the post-quantum keys asked for.
-fn new_keys(did: Option<&str>, mldsa44: bool, slhdsa128: bool) -> Value {
+fn new_keys(did: Option<&str>, mldsa: bool, slhdsa128: bool) -> Value {
     let pair = Ed25519KeyPair::generate().unwrap();
     let did = did.map(str::to_string).unwrap_or_else(|| pair.did_key());
     let mut keys = json!({
@@ -42,10 +42,10 @@ fn new_keys(did: Option<&str>, mldsa44: bool, slhdsa128: bool) -> Value {
         "ed25519Seed": b64(&pair.seed()),
         "ed25519PublicKey": b64(&pair.public_key()),
     });
-    if mldsa44 {
-        let pq = MlDsa44KeyPair::generate().unwrap();
-        keys["mldsa44SecretKey"] = json!(b64(&pq.secret_key()));
-        keys["mldsa44PublicKey"] = json!(b64(&pq.public_key()));
+    if mldsa {
+        let pq = MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44).unwrap();
+        keys["mldsaSecretKey"] = json!(b64(&pq.secret_key()));
+        keys["mldsaPublicKey"] = json!(b64(&pq.public_key()));
     }
     if slhdsa128 {
         let slh = SlhDsa128KeyPair::generate().unwrap();
@@ -224,7 +224,7 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
     );
     // A public half that is left out is worked out from its private half,
     // as load does: the one reader of K is the same everywhere.
-    for name in ["ed25519PublicKey", "mldsa44PublicKey", "slhdsa128PublicKey"] {
+    for name in ["ed25519PublicKey", "mldsaPublicKey", "slhdsa128PublicKey"] {
         let mut k = keys.clone();
         k.as_object_mut().unwrap().remove(name);
         let text = call(json!({"fn": "sealFile", "keys": k, "passphrase": PASSPHRASE}))["text"]
@@ -240,9 +240,9 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
     assert!(changed("ed25519Seed", json!("AAAA")).contains("32 bytes"));
     assert!(changed("ed25519Seed", json!(b64(&[1u8; 33]))).contains("32 bytes"));
     assert!(
-        changed("mldsa44PublicKey", other["mldsa44PublicKey"].clone()).contains("does not match")
+        changed("mldsaPublicKey", other["mldsaPublicKey"].clone()).contains("does not match")
     );
-    assert!(changed("mldsa44SecretKey", Value::Null).contains("half of a key"));
+    assert!(changed("mldsaSecretKey", Value::Null).contains("half of a key"));
     assert!(
         changed("slhdsa128PublicKey", other["slhdsa128PublicKey"].clone())
             .contains("does not match")
@@ -274,7 +274,7 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
         ("did", json!("not a did")),
         ("did", json!("")),
         ("ed25519Seed", json!("AAAA")),
-        ("mldsa44PublicKey", other["mldsa44PublicKey"].clone()),
+        ("mldsaPublicKey", other["mldsaPublicKey"].clone()),
     ] {
         let mut k = keys.clone();
         k[name] = value.clone();
@@ -351,8 +351,8 @@ fn a_file_naming_a_did_key_must_hold_that_key() {
 
 #[test]
 fn key_files_are_written_and_read_as_python_does() {
-    for (mldsa44, slhdsa128) in [(false, false), (true, false), (true, true), (false, true)] {
-        let keys = new_keys(Some("did:web:agent.example"), mldsa44, slhdsa128);
+    for (mldsa, slhdsa128) in [(false, false), (true, false), (true, true), (false, true)] {
+        let keys = new_keys(Some("did:web:agent.example"), mldsa, slhdsa128);
         let text = call(json!({"fn": "writeKeyFile", "keys": keys}))["text"]
             .as_str()
             .unwrap()

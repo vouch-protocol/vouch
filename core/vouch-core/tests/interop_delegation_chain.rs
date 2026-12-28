@@ -258,7 +258,7 @@ fn post_quantum_grant_cases_match_reference() {
             .map(|r| r.as_str().unwrap().to_string())
             .collect();
         let mut keys = BTreeMap::new();
-        for (did, mk) in case["mldsa44Keys"].as_object().unwrap() {
+        for (did, mk) in case["mldsaKeys"].as_object().unwrap() {
             keys.insert(
                 did.clone(),
                 multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,

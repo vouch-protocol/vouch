@@ -509,7 +509,7 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set": {
+    "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
       "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -524,7 +524,7 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "no ML-DSA-44 key to check the post-quantum proof with": {
+    "no ML-DSA key to check the post-quantum proof with": {
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -564,7 +564,7 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "the ML-DSA-44 public key given is not a 1312-byte key": {
+    "the ML-DSA public key given is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key": {
       "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -574,12 +574,12 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "missing_mldsa44_key": {
+    "missing_mldsa_key": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; pass options.mldsa44PublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)": {
+    "missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; pass options.mldsaPublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -1279,7 +1279,7 @@
       "help": "A credential in the chain did not verify. Pass each credential exactly as it was signed, by its signer's current key.",
       "area": "delegation"
     },
-    "credential <index> needs an ML-DSA-44 key": {
+    "credential <index> needs an ML-DSA key": {
       "help": "A credential in the chain has a post-quantum signature, and no post-quantum key was given for its signer. Pass that key from a source you trust.",
       "area": "delegation"
     },
@@ -2642,7 +2642,7 @@
       "count": "about 140"
     },
     "CoreError messages one by one": {
-      "why": "702 distinct messages (441 outside robotics). Each uses the help of its kind, the 8 core-error entries. Only missing_mldsa44_key has its own entry.",
+      "why": "702 distinct messages (441 outside robotics). Each uses the help of its kind, the 8 core-error entries. Only missing_mldsa_key has its own entry.",
       "count": 702
     }
   }

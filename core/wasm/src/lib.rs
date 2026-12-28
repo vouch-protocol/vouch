@@ -283,14 +283,14 @@ fn verify_verdict(
 fn verify_keys_verdict(
     credential_json: &str,
     public_b64: &str,
-    mldsa44_public_b64: Option<String>,
+    mldsa_public_b64: Option<String>,
     slhdsa128_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     require_pq: bool,
 ) -> Result<String, JsError> {
-    let ml = match mldsa44_public_b64 {
+    let ml = match mldsa_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
     };
@@ -388,7 +388,7 @@ pub fn verify_with_roots(
 pub fn verify_with_keys(
     credential_json: &str,
     ed25519_public_b64: &str,
-    mldsa44_public_b64: Option<String>,
+    mldsa_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
@@ -403,7 +403,7 @@ pub fn verify_with_keys(
     verify_keys_verdict(
         credential_json,
         ed25519_public_b64,
-        mldsa44_public_b64,
+        mldsa_public_b64,
         slhdsa128_public_b64,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
@@ -484,10 +484,10 @@ pub fn verify_with_did_webvh_log(request_json: &str) -> Result<String, JsError> 
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps a delegation chain's grant keys apart from its trusted
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
+/// "mldsaPublicKey" (optional; giving it requires the post-quantum proof),
 /// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
 /// "grantKeys" (DID to base64 key: resolves a grant signature, never makes a
-/// trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a
+/// trusted root), "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to a
 /// did:webvh grant issuer's did.jsonl, fetched by the caller),
 /// "grantSeenVersionIds", "limits", "logNow"}. Logs are checked against
 /// Date.now() unless logNow is given. Returns a JSON string {"proofValid",
@@ -606,38 +606,48 @@ pub fn threshold_aggregate(
 }
 
 // --------------------------------------------------------------------------
-// Post-quantum: ML-DSA-44 and dual proofs
+// Post-quantum: ML-DSA (each level) and dual proofs
 // --------------------------------------------------------------------------
 
-/// Generate an ML-DSA-44 key pair. Returns {secret_b64, public_b64}.
-#[wasm_bindgen(js_name = generateMldsa44)]
-pub fn generate_mldsa44() -> Result<String, JsError> {
-    let kp = pq::MlDsa44KeyPair::generate().map_err(jerr)?;
+/// Generate an ML-DSA key pair of a level: "ML-DSA-44" (also when none is
+/// given), "ML-DSA-65" or "ML-DSA-87". Returns {secret_b64, public_b64}.
+#[wasm_bindgen(js_name = generateMldsa)]
+pub fn generate_mldsa(level: Option<String>) -> Result<String, JsError> {
+    let level = match level.as_deref() {
+        None => vouch_core::pq::MlDsaLevel::L44,
+        Some(name) => vouch_core::pq::MlDsaLevel::of_name(name)
+            .ok_or_else(|| JsError::new("the ML-DSA level is ML-DSA-44, ML-DSA-65 or ML-DSA-87"))?,
+    };
+    let kp = pq::MlDsaKeyPair::generate(level).map_err(jerr)?;
     Ok(
         json!({ "secret_b64": b64e(&kp.secret_key()), "public_b64": b64e(&kp.public_key()) })
             .to_string(),
     )
 }
 
-#[wasm_bindgen(js_name = mldsa44Sign)]
-pub fn mldsa44_sign(
+#[wasm_bindgen(js_name = mldsaSign)]
+pub fn mldsa_sign(
     secret_b64: &str,
     public_b64: &str,
     message_b64: &str,
 ) -> Result<String, JsError> {
     let kp =
-        pq::MlDsa44KeyPair::from_bytes(&b64d(secret_b64)?, &b64d(public_b64)?).map_err(jerr)?;
+        pq::MlDsaKeyPair::from_bytes(&b64d(secret_b64)?, &b64d(public_b64)?).map_err(jerr)?;
     Ok(b64e(&kp.sign(&b64d(message_b64)?).map_err(jerr)?))
 }
 
-#[wasm_bindgen(js_name = mldsa44Verify)]
-pub fn mldsa44_verify(
+#[wasm_bindgen(js_name = mldsaVerify)]
+pub fn mldsa_verify(
     public_b64: &str,
     message_b64: &str,
     signature_b64: &str,
 ) -> Result<bool, JsError> {
+    let public = b64d(public_b64)?;
+    let level = vouch_core::pq::MlDsaLevel::of_public_len(public.len())
+        .ok_or_else(|| JsError::new("not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key"))?;
     pq::verify(
-        &b64d(public_b64)?,
+        level,
+        &public,
         &b64d(message_b64)?,
         &b64d(signature_b64)?,
     )
@@ -655,7 +665,7 @@ pub fn sign_dual(
     mldsa_vm: &str,
     created: &str,
 ) -> Result<String, JsError> {
-    let ml = pq::MlDsa44KeyPair::from_bytes(&b64d(mldsa_secret_b64)?, &b64d(mldsa_public_b64)?)
+    let ml = pq::MlDsaKeyPair::from_bytes(&b64d(mldsa_secret_b64)?, &b64d(mldsa_public_b64)?)
         .map_err(jerr)?;
     let signed = hybrid::sign_dual(
         &parse_credential(credential_json)?,
@@ -781,7 +791,7 @@ pub fn check_credential_status(
     credential_json: &str,
     status_lists_json: &str,
     issuer_public_b64: Option<String>,
-    issuer_mldsa44_public_b64: Option<String>,
+    issuer_mldsa_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
@@ -794,7 +804,7 @@ pub fn check_credential_status(
         Some(s) => Some(b64d(&s)?),
         None => None,
     };
-    let ml = match issuer_mldsa44_public_b64 {
+    let ml = match issuer_mldsa_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
     };
@@ -1774,34 +1784,34 @@ pub fn robotics_is_pq(credential_json: &str) -> Result<bool, JsError> {
     rjson::is_pq(credential_json).map_err(jerr)
 }
 
-/// Verify a hybrid robot credential. `mldsa44_public_b64` is base64 of raw
+/// Verify a hybrid robot credential. `mldsa_public_b64` is base64 of raw
 /// 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8).
 #[wasm_bindgen(js_name = roboticsVerifyPq)]
 pub fn robotics_verify_pq(
     credential_json: &str,
     ed25519_public_b64: &str,
-    mldsa44_public_b64: &str,
+    mldsa_public_b64: &str,
 ) -> Result<bool, JsError> {
     rjson::verify_pq(
         credential_json,
         &b64d(ed25519_public_b64)?,
-        &b64d(mldsa44_public_b64)?,
+        &b64d(mldsa_public_b64)?,
     )
     .map_err(jerr)
 }
 
-/// Dual verify auto-detected from the proof. `mldsa44_public_b64`, when present,
+/// Dual verify auto-detected from the proof. `mldsa_public_b64`, when present,
 /// is base64 of raw 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8);
 /// a hybrid credential requires it, a classical credential ignores it.
 #[wasm_bindgen(js_name = roboticsVerifyRobotCredential)]
 pub fn robotics_verify_robot_credential(
     credential_json: &str,
     ed25519_public_b64: &str,
-    mldsa44_public_b64: Option<String>,
+    mldsa_public_b64: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
 ) -> Result<bool, JsError> {
-    let ml = match mldsa44_public_b64 {
+    let ml = match mldsa_public_b64 {
         Some(b) => Some(b64d(&b)?),
         None => None,
     };
@@ -2985,15 +2995,15 @@ pub fn robotics_validate_safety_summary(params_json: &str) -> Result<String, JsE
 /// Decide whether to accept a credential, as the reference verifier decides
 /// it, with everything the caller fetched in one JSON request (see
 /// vouch_core::decision::decide_json): {"credential", "now",
-/// "clockSkewSeconds", "publicKey", "mldsa44PublicKey", "trustedKeys",
-/// "resolvedKeys", "mldsa44Keys", "documents", "didLogs", "didLogsB64",
+/// "clockSkewSeconds", "publicKey", "mldsaPublicKey", "trustedKeys",
+/// "resolvedKeys", "mldsaKeys", "documents", "didLogs", "didLogsB64",
 /// "seenVersionIds", "limits", "logNow", "trustedRoots",
 /// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
 /// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns a JSON
 /// string {"valid", "reason", "passport", "replay", "didLogVersions",
 /// "didLogErrors"}. did:webvh logs are checked against Date.now() unless
 /// logNow is given. Throws on a malformed request, and with a message
-/// starting "missing_mldsa44_key" when the issuer's Ed25519 key was handed
+/// starting "missing_mldsa_key" when the issuer's Ed25519 key was handed
 /// over for a post-quantum proof and no ML-DSA-44 key is known.
 #[wasm_bindgen(js_name = verifyDecision)]
 pub fn verify_decision(request_json: &str) -> Result<String, JsError> {
@@ -3268,7 +3278,7 @@ pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
 
 /// Check the proofs of a parent grant or grant chain with the keys at hand,
 /// as signing under it does: {"parentCredential", "now", "documents"?,
-/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
 /// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
 #[wasm_bindgen(js_name = checkParentGrants)]
 pub fn check_parent_grants(request_json: &str) -> Result<String, JsError> {

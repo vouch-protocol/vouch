@@ -217,7 +217,7 @@ fn a_trusted_issuer_is_checked_with_the_key_it_was_given() {
         ["keys"]
         .clone();
     let with_ml =
-        json!({WEB: {"ed25519": agent["ed25519PublicKey"], "mldsa44": ml["mldsa44PublicKey"]}});
+        json!({WEB: {"ed25519": agent["ed25519PublicKey"], "mldsa": ml["mldsaPublicKey"]}});
     assert_eq!(
         run(
             step(&credential, json!({"trusted": with_ml})),

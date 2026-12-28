@@ -279,7 +279,7 @@ fn granted(
 /// Why `grant` does not hold its issuer's signature, or cannot be checked,
 /// or None when it does. Its dates do not matter: it is checked at the time
 /// it starts. The keys are those `pins` gives (`{did: {"ed25519",
-/// "mldsa44", "slhdsa128"}}`, the policy's `trust.keys`), and else the DID's
+/// "mldsa", "slhdsa128"}}`, the policy's `trust.keys`), and else the DID's
 /// own (a did:key). As `signed_problem` in vouch/policy/revoking.py.
 pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
     let Some(start) = grant.get("validFrom").and_then(Value::as_str) else {
@@ -291,17 +291,17 @@ pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
     let mut keys = [Map::new(), Map::new(), Map::new()];
     if let Some(pins) = pins.as_object() {
         for (did, pin) in pins {
-            for (at, suite) in ["ed25519", "mldsa44", "slhdsa128"].iter().enumerate() {
+            for (at, suite) in ["ed25519", "mldsa", "slhdsa128"].iter().enumerate() {
                 if let Some(key) = pin.get(*suite).filter(|k| k.is_string()) {
                     keys[at].insert(did.clone(), key.clone());
                 }
             }
         }
     }
-    let [ed25519, mldsa44, slhdsa128] = keys;
+    let [ed25519, mldsa, slhdsa128] = keys;
     let request = json!({
         "credential": grant, "now": start, "checkStatus": false, "credentialRole": "grant",
-        "resolvedKeys": ed25519, "mldsa44Keys": mldsa44, "slhdsa128Keys": slhdsa128,
+        "resolvedKeys": ed25519, "mldsaKeys": mldsa, "slhdsa128Keys": slhdsa128,
     });
     match crate::decision::decide_json(&request) {
         Ok(decided) if decided["valid"] == json!(true) => None,
@@ -325,7 +325,7 @@ pub fn pinned_keys(policy_text: &str) -> Value {
     for (did, key) in &loaded.trust.keys {
         pins.insert(
             did.clone(),
-            json!({"ed25519": key.ed25519, "mldsa44": key.mldsa44, "slhdsa128": key.slhdsa128}),
+            json!({"ed25519": key.ed25519, "mldsa": key.mldsa, "slhdsa128": key.slhdsa128}),
         );
     }
     Value::Object(pins)

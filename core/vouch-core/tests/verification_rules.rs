@@ -13,7 +13,7 @@ use vouch_core::decision::{self, DecisionInput, KeyEntry, TrustedRoots};
 use vouch_core::delegation::{self, ChainOptions};
 use vouch_core::hybrid::{self, PqSigner, Suite};
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::slh::SlhDsa128KeyPair;
 use vouch_core::{attenuation, fleet, grant_chain, multikey, status_list};
 
@@ -832,7 +832,7 @@ fn unsigned_list(issuer: &str, revoked: bool) -> Value {
 
 struct PqIssuer {
     ed: Party,
-    ml: MlDsa44KeyPair,
+    ml: MlDsaKeyPair,
     slh: SlhDsa128KeyPair,
 }
 
@@ -843,7 +843,7 @@ impl PqIssuer {
                 seed: [n; 32],
                 did: did.into(),
             },
-            ml: MlDsa44KeyPair::generate().unwrap(),
+            ml: MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44).unwrap(),
             slh: SlhDsa128KeyPair::generate().unwrap(),
         }
     }
@@ -878,7 +878,7 @@ impl PqIssuer {
     fn document(&self) -> Value {
         let did = &self.ed.did;
         let ed = multikey::encode_ed25519_public(&public(&self.ed)).unwrap();
-        let ml = multikey::encode_mldsa44_public(&self.ml.public_key()).unwrap();
+        let ml = multikey::encode_mldsa_public(&self.ml.public_key()).unwrap();
         json!({
             "id": did,
             "verificationMethod": [
@@ -949,7 +949,7 @@ fn status_lists_meet_the_exact_suites_required() {
     // Through a decision: requireSuites with SLH-DSA refuses the ML-DSA list.
     let mut input = DecisionInput::new(cred.clone(), NOW);
     input.public_key = Some(KeyEntry::Ed25519(public(&issuer.ed)));
-    input.mldsa44_public_key = Some(Some(issuer.ml.public_key().to_vec()));
+    input.mldsa_public_key = Some(Some(issuer.ml.public_key().to_vec()));
     input.slhdsa128_public_key = Some(Some(issuer.slh.public_key().to_vec()));
     input.require_suites = vec![Suite::Eddsa, Suite::Slhdsa128];
     input.status_lists.insert(STATUS_URL.into(), ml_only);
@@ -1529,7 +1529,7 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": ed_only, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
-        "mldsa44Key": b64(&issuer.ml.public_key()),
+        "mldsaKey": b64(&issuer.ml.public_key()),
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
@@ -1537,7 +1537,7 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": both, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
-        "mldsa44Key": b64(&issuer.ml.public_key()),
+        "mldsaKey": b64(&issuer.ml.public_key()),
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(true), "{answer}");
@@ -1552,7 +1552,7 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
         ] {
             let mut request = json!({
                 "op": "signature", "list": list, "now": NOW,
-                "ed25519Key": b64(&public(&issuer.ed)), "mldsa44Key": key,
+                "ed25519Key": b64(&public(&issuer.ed)), "mldsaKey": key,
             });
             request[setting] = value.clone();
             let answer = status_list::rules_json(&request).unwrap();
@@ -1584,7 +1584,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
             keys: BTreeMap::new(),
         });
         if let Some(k) = ml {
-            input.mldsa44_keys.insert(root_did.clone(), k);
+            input.mldsa_keys.insert(root_did.clone(), k);
         }
         decision::decide(&input).unwrap()
     };

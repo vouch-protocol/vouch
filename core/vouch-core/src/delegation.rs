@@ -209,7 +209,7 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
 /// The keys a grant's signature is checked with.
 struct GrantIssuerKeys {
     ed25519: Vec<u8>,
-    mldsa44: Option<Vec<u8>>,
+    mldsa: Option<Vec<u8>>,
     slhdsa128: Option<Vec<u8>>,
     /// The proofs the issuer's document requires on its grant: one for each
     /// post-quantum assertion key it publishes.
@@ -237,7 +237,8 @@ fn grant_issuer_keys(
     // keeps the requirement and checks nothing, so the grant is refused.
     let given_requires = hybrid::Required {
         post_quantum: false,
-        mldsa44: opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        mldsa: opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        mldsa_levels: 0,
         slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer)),
     };
     let given_mldsa = opts
@@ -277,7 +278,7 @@ fn grant_issuer_keys(
         let Some(state) = state else {
             return Some(GrantIssuerKeys {
                 ed25519,
-                mldsa44: given_mldsa,
+                mldsa: given_mldsa,
                 slhdsa128: given_slhdsa,
                 requires: given_requires,
             });
@@ -292,18 +293,19 @@ fn grant_issuer_keys(
             issuer,
             crate::did_document::ProofMethodRefs {
                 ed25519: None,
-                mldsa44: methods.mldsa44.as_deref(),
+                mldsa: methods.mldsa.as_deref(),
                 slhdsa128: methods.slhdsa128.as_deref(),
             },
         );
         let published = keys.required();
         return Some(GrantIssuerKeys {
             ed25519,
-            mldsa44: given_mldsa.or(keys.mldsa44),
+            mldsa: given_mldsa.or(keys.mldsa),
             slhdsa128: given_slhdsa.or(keys.slhdsa128),
             requires: hybrid::Required {
                 post_quantum: false,
-                mldsa44: published.mldsa44 || given_requires.mldsa44,
+                mldsa: published.mldsa || given_requires.mldsa,
+                mldsa_levels: 0,
                 slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
             },
         });
@@ -323,19 +325,20 @@ fn grant_issuer_keys(
         issuer,
         crate::did_document::ProofMethodRefs {
             ed25519: methods.ed25519.as_deref(),
-            mldsa44: methods.mldsa44.as_deref(),
+            mldsa: methods.mldsa.as_deref(),
             slhdsa128: methods.slhdsa128.as_deref(),
         },
     );
     let published = keys.required();
     let requires = hybrid::Required {
         post_quantum: published.post_quantum,
-        mldsa44: published.mldsa44 || given_requires.mldsa44,
+        mldsa: published.mldsa || given_requires.mldsa,
+        mldsa_levels: 0,
         slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
     };
     Some(GrantIssuerKeys {
         ed25519: keys.ed25519?,
-        mldsa44: given_mldsa.or(keys.mldsa44),
+        mldsa: given_mldsa.or(keys.mldsa),
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
@@ -473,7 +476,7 @@ pub struct KnownGrantKeys {
     pub ed25519: BTreeMap<String, Vec<u8>>,
     /// ML-DSA-44 keys, with the same rule. A key here makes that proof
     /// required on the issuer's grants, as it does for a verifier.
-    pub mldsa44: BTreeMap<String, Vec<u8>>,
+    pub mldsa: BTreeMap<String, Vec<u8>>,
     /// SLH-DSA-SHA2-128s keys, with the same rules.
     pub slhdsa128: BTreeMap<String, Vec<u8>>,
     /// did:web and did:webvh DID documents.
@@ -535,7 +538,8 @@ pub fn check_grant_for_signing(
     // when its Ed25519 key is not at hand.
     let held = hybrid::Required {
         post_quantum: false,
-        mldsa44: known.mldsa44.contains_key(issuer),
+        mldsa: known.mldsa.contains_key(issuer),
+        mldsa_levels: 0,
         slhdsa128: known.slhdsa128.contains_key(issuer),
     };
     if !held.met_by(&carried) {
@@ -543,7 +547,7 @@ pub fn check_grant_for_signing(
     }
     let opts = ChainOptions {
         grant_keys: Some(&known.ed25519),
-        mldsa_keys: Some(&known.mldsa44),
+        mldsa_keys: Some(&known.mldsa),
         slhdsa_keys: Some(&known.slhdsa128),
         grant_documents: Some(&known.documents),
         ..Default::default()
@@ -560,11 +564,9 @@ pub fn check_grant_for_signing(
     let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
     // A post-quantum proof with no key: the issuer's document would list it,
     // and a key held for the issuer that is not usable checks nothing.
-    if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
-        || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
-    {
+    if unkeyed_mldsa(&carried, &keys.mldsa) || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128) {
         if has_document
-            || held.mldsa44 && keys.mldsa44.is_none()
+            || held.mldsa && keys.mldsa.is_none()
             || held.slhdsa128 && keys.slhdsa128.is_none()
             || !keys.requires.met_by(&carried)
         {
@@ -573,7 +575,7 @@ pub fn check_grant_for_signing(
         return match hybrid::verify_set_known_keys(
             grant,
             &keys.ed25519,
-            keys.mldsa44.as_deref(),
+            keys.mldsa.as_deref(),
             keys.slhdsa128.as_deref(),
         ) {
             Ok(true) => Ok(Some(Unchecked::PostQuantumProof)),
@@ -584,7 +586,7 @@ pub fn check_grant_for_signing(
         grant,
         issuer,
         &keys.ed25519,
-        keys.mldsa44.as_deref(),
+        keys.mldsa.as_deref(),
         keys.slhdsa128.as_deref(),
         keys.requires,
         now,
@@ -979,10 +981,14 @@ pub fn verify_delegation_chain_noting(
                     .require_suites
                     .iter()
                     .any(|s| *s != hybrid::Suite::Eddsa),
-            mldsa44: keys.requires.mldsa44 || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
-            slhdsa128: keys.requires.slhdsa128
-                || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
+            mldsa: keys.requires.mldsa,
+            mldsa_levels: keys.requires.mldsa_levels,
+            slhdsa128: keys.requires.slhdsa128,
         };
+        let required = opts
+            .require_suites
+            .iter()
+            .fold(required, |required, suite| required.with(*suite));
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
         // it.
@@ -990,7 +996,7 @@ pub fn verify_delegation_chain_noting(
             grant,
             link_issuer,
             &keys.ed25519,
-            keys.mldsa44.as_deref(),
+            keys.mldsa.as_deref(),
             keys.slhdsa128.as_deref(),
             required,
             now,
@@ -999,7 +1005,7 @@ pub fn verify_delegation_chain_noting(
             let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
             if !required.met_by(&carried) {
                 *cause = Some(hybrid::CAUSE_PROOF_MISSING);
-            } else if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+            } else if unkeyed_mldsa(&carried, &keys.mldsa)
                 || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
             {
                 *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
@@ -1067,6 +1073,13 @@ pub fn verify_delegation_chain_noting(
 crate::nesting::nested_fields!(DelegationLinkInput; intent);
 crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
 crate::nesting::nested_fields!(KnownGrantKeys; documents);
+
+
+/// Whether a proof carrying `carried` has an ML-DSA member (of any level)
+/// and no ML-DSA key is known to check it.
+fn unkeyed_mldsa(carried: &[hybrid::Suite], key: &Option<Vec<u8>>) -> bool {
+    carried.iter().any(|s| s.mldsa_level().is_some()) && key.is_none()
+}
 
 #[cfg(test)]
 mod tests {
@@ -1284,7 +1297,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn post_quantum_profile_requires_a_valid_dual_proof_on_every_grant() {
         let (root, leaf) = (party(3), party(4));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = grant_body(&root, &leaf);
         let dual = hybrid::sign_dual(
             &body,
@@ -1428,7 +1441,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_known_mldsa_key_checks_the_grant_member() {
         let (root, leaf) = (party(9), party(10));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = grant_body(&root, &leaf);
         let dual = hybrid::sign_dual(
             &body,
@@ -1477,7 +1490,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_grant_may_carry_an_slhdsa_proof() {
         let (root, leaf) = (party(21), party(22));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let slh = crate::slh::SlhDsa128KeyPair::generate().unwrap();
         let body = grant_body(&root, &leaf);
         let ed_vm = vm(&root);
@@ -1488,7 +1501,7 @@ mod tests {
                 &ed_vm,
                 with_ml.then_some(hybrid::PqSigner {
                     key: &ml,
-                    verification_method: &crate::issuance::mldsa44_verification_method(&ed_vm),
+                    verification_method: &crate::issuance::mldsa_verification_method(&ed_vm),
                 }),
                 Some(hybrid::PqSigner {
                     key: &slh,

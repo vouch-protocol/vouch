@@ -2001,7 +2001,7 @@ pub fn sign_pq(
     mldsa_public: &[u8],
     created: &str,
 ) -> Result<String> {
-    let ml = crate::pq::MlDsa44KeyPair::from_bytes(mldsa_secret, mldsa_public)?;
+    let ml = crate::pq::MlDsaKeyPair::from_bytes(mldsa_secret, mldsa_public)?;
     Ok(r::sign_pq(&parse(credential_json)?, ed25519_seed, &ml, created)?.to_string())
 }
 
@@ -2009,24 +2009,24 @@ pub fn is_pq(credential_json: &str) -> Result<bool> {
     Ok(r::is_pq(&parse(credential_json)?))
 }
 
-/// Verify a hybrid robot credential. `mldsa44_public` is raw 1312-byte bytes or
+/// Verify a hybrid robot credential. `mldsa_public` is raw 1312-byte bytes or
 /// an ML-DSA-44 Multikey string carried as UTF-8 bytes.
 pub fn verify_pq(
     credential_json: &str,
     ed25519_public: &[u8],
-    mldsa44_public: &[u8],
+    mldsa_public: &[u8],
 ) -> Result<bool> {
-    let resolved = r::resolve_mldsa44_public(mldsa44_public)?;
+    let resolved = r::resolve_mldsa_public(mldsa_public)?;
     r::verify_pq(&parse(credential_json)?, ed25519_public, &resolved)
 }
 
-/// Dual verify auto-detected from the proof. `mldsa44_public`, when present, is
+/// Dual verify auto-detected from the proof. `mldsa_public`, when present, is
 /// raw 1312-byte bytes or an ML-DSA-44 Multikey string carried as UTF-8 bytes; a
 /// hybrid credential requires it, a classical credential ignores it.
 pub fn verify_robot_credential(
     credential_json: &str,
     ed25519_public: &[u8],
-    mldsa44_public: Option<&[u8]>,
+    mldsa_public: Option<&[u8]>,
     issuer_did: Option<&str>,
     now_iso: &str,
 ) -> Result<bool> {
@@ -2035,17 +2035,19 @@ pub fn verify_robot_credential(
     // Input of exactly the raw key length is always the raw key: a raw key
     // may begin with the byte `{`, and a map that names any key is longer
     // (one ML-DSA-44 Multikey alone is 1,796 characters).
-    if let Some(raw) = mldsa44_public
-        .filter(|b| b.len() != crate::pq::MLDSA44_PUBLIC_LEN && b.first() == Some(&b'{'))
+    if let Some(raw) = mldsa_public
+        .filter(|b| {
+            crate::pq::MlDsaLevel::of_public_len(b.len()).is_none() && b.first() == Some(&b'{')
+        })
     {
         crate::nesting::check_text(raw)?;
         let m: Value = serde_json::from_slice(raw)
-            .map_err(|e| CoreError::Json(format!("mldsa44 key map: {e}")))?;
+            .map_err(|e| CoreError::Json(format!("mldsa key map: {e}")))?;
         let mut map = alloc::collections::BTreeMap::new();
         for (d, k) in m.as_object().into_iter().flatten() {
             let k = k
                 .as_str()
-                .ok_or_else(|| CoreError::Json("mldsa44 key map values must be strings".into()))?;
+                .ok_or_else(|| CoreError::Json("mldsa key map values must be strings".into()))?;
             map.insert(d.clone(), k.as_bytes().to_vec());
         }
         return r::verify_robot_credential_keyed(
@@ -2059,7 +2061,7 @@ pub fn verify_robot_credential(
     r::verify_robot_credential(
         &cred,
         keys_self(ed25519_public, issuer_did),
-        mldsa44_public,
+        mldsa_public,
         None,
         now_iso,
     )
@@ -2071,7 +2073,7 @@ pub fn migrate_to_pq(
     mldsa_public: &[u8],
     created: &str,
 ) -> Result<String> {
-    let ml = crate::pq::MlDsa44KeyPair::from_bytes(mldsa_secret, mldsa_public)?;
+    let ml = crate::pq::MlDsaKeyPair::from_bytes(mldsa_secret, mldsa_public)?;
     Ok(r::migrate_to_pq(&parse(credential_json)?, ed25519_seed, &ml, created)?.to_string())
 }
 

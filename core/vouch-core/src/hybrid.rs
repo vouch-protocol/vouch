@@ -1,14 +1,21 @@
 //! Post-quantum credentials as a Data Integrity proof set.
 //!
 //! The credential carries a `proof` ARRAY of independent proofs: exactly one
-//! `eddsa-jcs-2022` proof, and one proof for each post-quantum suite the
-//! issuer signs with, `mldsa44-jcs-2024` (ML-DSA-44, FIPS 204) and/or
-//! `slhdsa128-jcs-2024` (SLH-DSA-SHA2-128s, FIPS 205). Each proof is computed
+//! `eddsa-jcs-2022` proof, at most one ML-DSA proof (FIPS 204) of the level
+//! the issuer's key has (`mldsa44-jcs-2024` by default, or `mldsa65-jcs-2024`),
+//! and at most one `slhdsa128-jcs-2024` proof (SLH-DSA-SHA2-128s, FIPS 205). Each proof is computed
 //! over the same unsecured document with only its own proof configuration,
 //! and each verifies on its own, so a verifier that understands only some of
 //! the cryptosuites can still check those proofs. Every member a verifier
 //! knows must verify for the set to verify ([`verify_set`]); the Ed25519
 //! member is always required.
+//!
+//! The level of an ML-DSA proof is its cryptosuite, and it must be the level
+//! of the key that checks it: a 44 proof is never checked with a 65 key, nor
+//! the other way round. ML-DSA-87 (`mldsa87-jcs-2024`) is built but switched
+//! off: the W3C draft does not define that suite yet, so every proof of it is
+//! refused ([`REASON_SUITE_NOT_DEFINED`]) unless the core is built with the
+//! `mldsa87-draft` feature.
 //!
 //! One pre-alignment identifier is accepted on verification and never
 //! emitted: `mldsa44-jcs-2026`. The v1.6.x composite proof
@@ -22,10 +29,10 @@ use crate::prelude::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Map, Value};
 
-use crate::data_integrity::{self, BuildProofOptions, PROOF_TYPE};
+use crate::data_integrity::{self, BuildProofOptions, DiHash, PROOF_TYPE};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
-use crate::pq::{self, MlDsa44KeyPair, MLDSA44_SIG_LEN};
+use crate::pq::{self, MlDsaKeyPair, MlDsaLevel};
 use crate::slh::{self, SlhDsa128KeyPair, SLHDSA128_SIG_LEN};
 
 pub const EDDSA_CRYPTOSUITE_ID: &str = "eddsa-jcs-2022";
@@ -33,6 +40,21 @@ pub const EDDSA_CRYPTOSUITE_ID: &str = "eddsa-jcs-2022";
 pub const MLDSA44_CRYPTOSUITE_ID: &str = "mldsa44-jcs-2024";
 /// Pre-alignment identifier, accepted on verification only.
 pub const MLDSA44_LEGACY_CRYPTOSUITE_ID: &str = "mldsa44-jcs-2026";
+/// The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-65 over JCS
+/// (editor's draft, added 2026-12-04; hashes with SHA-384).
+pub const MLDSA65_CRYPTOSUITE_ID: &str = "mldsa65-jcs-2024";
+/// The identifier the W3C draft reserves for ML-DSA-87 over JCS. The draft does
+/// not define it yet (open PR #69 adds it, hashing with SHA-512), so it is
+/// refused unless the core is built with the `mldsa87-draft` feature.
+pub const MLDSA87_CRYPTOSUITE_ID: &str = "mldsa87-jcs-2024";
+
+/// Whether this build accepts and makes `mldsa87-jcs-2024` proofs. Off until
+/// the W3C draft defines the suite.
+pub const MLDSA87_ON: bool = cfg!(feature = "mldsa87-draft");
+
+/// Why a proof of a suite the W3C draft has not defined yet is refused.
+pub const REASON_SUITE_NOT_DEFINED: &str =
+    "a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet";
 /// The W3C Quantum-Resistant Cryptosuites identifier for SLH-DSA-SHA2-128s
 /// over JCS.
 pub const SLHDSA128_CRYPTOSUITE_ID: &str = "slhdsa128-jcs-2024";
@@ -46,6 +68,8 @@ pub const REASON_UNSUPPORTED_CRYPTOSUITE: &str = "a proof uses an unsupported cr
 pub enum Suite {
     Eddsa,
     Mldsa44,
+    Mldsa65,
+    Mldsa87,
     Slhdsa128,
 }
 
@@ -55,17 +79,54 @@ impl Suite {
         match self {
             Suite::Eddsa => EDDSA_CRYPTOSUITE_ID,
             Suite::Mldsa44 => MLDSA44_CRYPTOSUITE_ID,
+            Suite::Mldsa65 => MLDSA65_CRYPTOSUITE_ID,
+            Suite::Mldsa87 => MLDSA87_CRYPTOSUITE_ID,
             Suite::Slhdsa128 => SLHDSA128_CRYPTOSUITE_ID,
+        }
+    }
+
+    /// The ML-DSA level of an ML-DSA suite, None for the others.
+    pub fn mldsa_level(self) -> Option<MlDsaLevel> {
+        match self {
+            Suite::Mldsa44 => Some(MlDsaLevel::L44),
+            Suite::Mldsa65 => Some(MlDsaLevel::L65),
+            Suite::Mldsa87 => Some(MlDsaLevel::L87),
+            Suite::Eddsa | Suite::Slhdsa128 => None,
+        }
+    }
+
+    /// The ML-DSA suite of a level.
+    pub fn of_mldsa_level(level: MlDsaLevel) -> Suite {
+        match level {
+            MlDsaLevel::L44 => Suite::Mldsa44,
+            MlDsaLevel::L65 => Suite::Mldsa65,
+            MlDsaLevel::L87 => Suite::Mldsa87,
+        }
+    }
+
+    /// The hash this suite's signing input uses. The one place a suite's hash
+    /// is chosen. ML-DSA-65 uses SHA-384 (W3C draft). ML-DSA-87 is not defined
+    /// by the draft yet; its reserved rows and open PR #69 give SHA-512, the
+    /// draft's hash for security category 5. Change this line if the draft
+    /// writes down something else.
+    pub fn hash(self) -> DiHash {
+        match self {
+            Suite::Eddsa | Suite::Mldsa44 | Suite::Slhdsa128 => DiHash::Sha256,
+            Suite::Mldsa65 => DiHash::Sha384,
+            Suite::Mldsa87 => DiHash::Sha512,
         }
     }
 
     /// The suite a cryptosuite identifier names, matched exactly (the
     /// pre-alignment `mldsa44-jcs-2026` is ML-DSA-44). None for every other
-    /// identifier, the v1.6.x composite included.
+    /// identifier, the v1.6.x composite included, and for `mldsa87-jcs-2024`
+    /// while it is switched off ([`MLDSA87_ON`]).
     pub fn of(id: &str) -> Option<Suite> {
         match id {
             EDDSA_CRYPTOSUITE_ID => Some(Suite::Eddsa),
             MLDSA44_CRYPTOSUITE_ID | MLDSA44_LEGACY_CRYPTOSUITE_ID => Some(Suite::Mldsa44),
+            MLDSA65_CRYPTOSUITE_ID => Some(Suite::Mldsa65),
+            MLDSA87_CRYPTOSUITE_ID if MLDSA87_ON => Some(Suite::Mldsa87),
             SLHDSA128_CRYPTOSUITE_ID => Some(Suite::Slhdsa128),
             _ => None,
         }
@@ -85,7 +146,8 @@ impl Suite {
 #[derive(Debug, Clone, Copy)]
 pub struct SetMembers<'a> {
     pub eddsa: &'a Value,
-    pub mldsa44: Option<&'a Value>,
+    /// The ML-DSA proof, of whichever level.
+    pub mldsa: Option<&'a Value>,
     pub slhdsa128: Option<&'a Value>,
 }
 
@@ -94,8 +156,8 @@ impl SetMembers<'_> {
     pub fn suites(&self) -> Vec<Suite> {
         crate::nesting::deep_guard!(Vec::new(); self);
         let mut out = vec![Suite::Eddsa];
-        if self.mldsa44.is_some() {
-            out.push(Suite::Mldsa44);
+        if let Some(suite) = self.mldsa.and_then(Suite::of_proof) {
+            out.push(suite);
         }
         if self.slhdsa128.is_some() {
             out.push(Suite::Slhdsa128);
@@ -106,29 +168,44 @@ impl SetMembers<'_> {
 
 /// Sort the members of a `proof` array by suite. A proof set is exactly one
 /// `eddsa-jcs-2022` proof and at least one post-quantum proof, with at most
-/// one proof of each post-quantum suite and no proof of any other suite.
-/// None for every other array.
+/// one ML-DSA proof (of any one level), at most one SLH-DSA proof, and no
+/// proof of any other suite. None for every other array.
 pub fn set_members(items: &[Value]) -> Option<SetMembers<'_>> {
     crate::nesting::deep_guard!(None; items);
-    let (mut eddsa, mut mldsa44, mut slhdsa128) = (None, None, None);
+    let (mut eddsa, mut mldsa, mut slhdsa128) = (None, None, None);
     for p in items {
         let slot = match Suite::of_proof(p)? {
             Suite::Eddsa => &mut eddsa,
-            Suite::Mldsa44 => &mut mldsa44,
+            Suite::Mldsa44 | Suite::Mldsa65 | Suite::Mldsa87 => &mut mldsa,
             Suite::Slhdsa128 => &mut slhdsa128,
         };
         if slot.replace(p).is_some() {
-            return None; // two proofs of one suite
+            return None; // two proofs of one suite, or two ML-DSA proofs
         }
     }
-    if mldsa44.is_none() && slhdsa128.is_none() {
+    if mldsa.is_none() && slhdsa128.is_none() {
         return None; // no post-quantum member
     }
     Some(SetMembers {
         eddsa: eddsa?,
-        mldsa44,
+        mldsa,
         slhdsa128,
     })
+}
+
+/// Whether a `proof` (an object or an array) has a member whose cryptosuite
+/// is one the W3C draft does not define yet and this build does not accept,
+/// so its refusal can say so ([`REASON_SUITE_NOT_DEFINED`]).
+pub fn names_undefined_suite(proof: &Value) -> bool {
+    crate::nesting::deep_guard!(false; proof);
+    if MLDSA87_ON {
+        return false;
+    }
+    let undefined = |p: &Value| p.get("cryptosuite").and_then(Value::as_str) == Some(MLDSA87_CRYPTOSUITE_ID);
+    match proof {
+        Value::Array(items) => items.iter().any(undefined),
+        other => undefined(other),
+    }
 }
 
 /// The suites of a credential's (or a grant's) proof as a verifier counts
@@ -165,25 +242,43 @@ pub const CAUSE_PROOF_MISSING: &str = "a post-quantum proof is missing";
 pub struct Required {
     /// Some post-quantum proof: a single classical proof is refused.
     pub post_quantum: bool,
-    /// The ML-DSA-44 proof.
-    pub mldsa44: bool,
+    /// An ML-DSA proof, of any level (the key that checks it decides which).
+    pub mldsa: bool,
+    /// The ML-DSA levels named by suite (`requireSuites`), one bit each: the
+    /// ML-DSA proof must be of every level named, so naming two can never be
+    /// met.
+    pub mldsa_levels: u8,
     /// The SLH-DSA-SHA2-128s proof.
     pub slhdsa128: bool,
+}
+
+/// The bit of an ML-DSA level in [`Required::mldsa_levels`].
+const fn level_bit(level: MlDsaLevel) -> u8 {
+    match level {
+        MlDsaLevel::L44 => 1,
+        MlDsaLevel::L65 => 2,
+        MlDsaLevel::L87 => 4,
+    }
 }
 
 impl Required {
     /// True when anything post-quantum is required, so a single classical
     /// proof cannot meet it.
     pub fn any(&self) -> bool {
-        self.post_quantum || self.mldsa44 || self.slhdsa128
+        self.post_quantum || self.mldsa || self.mldsa_levels != 0 || self.slhdsa128
     }
 
     /// Require a suite by name (`eddsa-jcs-2022` adds nothing: it is always
-    /// required).
+    /// required). An ML-DSA suite requires the ML-DSA proof at that level.
     pub fn with(mut self, suite: Suite) -> Self {
         match suite {
             Suite::Eddsa => {}
-            Suite::Mldsa44 => self.mldsa44 = true,
+            Suite::Mldsa44 | Suite::Mldsa65 | Suite::Mldsa87 => {
+                self.mldsa = true;
+                if let Some(level) = suite.mldsa_level() {
+                    self.mldsa_levels |= level_bit(level);
+                }
+            }
             Suite::Slhdsa128 => self.slhdsa128 = true,
         }
         self
@@ -192,9 +287,15 @@ impl Required {
     /// True when a proof with these suites meets the requirement.
     pub fn met_by(&self, suites: &[Suite]) -> bool {
         let has = |s: Suite| suites.contains(&s);
+        let mldsa: Vec<MlDsaLevel> = suites.iter().filter_map(|s| s.mldsa_level()).collect();
+        let levels_met = MlDsaLevel::ALL
+            .into_iter()
+            .filter(|l| self.mldsa_levels & level_bit(*l) != 0)
+            .all(|l| mldsa.contains(&l));
         has(Suite::Eddsa)
-            && (!self.post_quantum || has(Suite::Mldsa44) || has(Suite::Slhdsa128))
-            && (!self.mldsa44 || has(Suite::Mldsa44))
+            && (!self.post_quantum || !mldsa.is_empty() || has(Suite::Slhdsa128))
+            && (!self.mldsa || !mldsa.is_empty())
+            && levels_met
             && (!self.slhdsa128 || has(Suite::Slhdsa128))
     }
 }
@@ -206,7 +307,7 @@ pub fn required_suites_from_json(v: &Value) -> Result<Vec<Suite>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); v);
     let bad = || {
         CoreError::Json(
-            "requireSuites must be a list of eddsa-jcs-2022, mldsa44-jcs-2024 or slhdsa128-jcs-2024, each at most once"
+            "requireSuites must be a list of eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024, each at most once"
                 .into(),
         )
     };
@@ -216,6 +317,11 @@ pub fn required_suites_from_json(v: &Value) -> Result<Vec<Suite>> {
         let suite = match item.as_str() {
             Some(EDDSA_CRYPTOSUITE_ID) => Suite::Eddsa,
             Some(MLDSA44_CRYPTOSUITE_ID) => Suite::Mldsa44,
+            Some(MLDSA65_CRYPTOSUITE_ID) => Suite::Mldsa65,
+            Some(MLDSA87_CRYPTOSUITE_ID) if MLDSA87_ON => Suite::Mldsa87,
+            Some(MLDSA87_CRYPTOSUITE_ID) => {
+                return Err(CoreError::Json(REASON_SUITE_NOT_DEFINED.into()))
+            }
             Some(SLHDSA128_CRYPTOSUITE_ID) => Suite::Slhdsa128,
             _ => return Err(bad()),
         };
@@ -270,14 +376,14 @@ impl<K> Clone for PqSigner<'_, K> {
 impl<K> Copy for PqSigner<'_, K> {}
 
 /// Build a proof set for `credential`: the `eddsa-jcs-2022` proof first, then
-/// an `mldsa44-jcs-2024` proof and an `slhdsa128-jcs-2024` proof for each
-/// post-quantum key given, all over the same unsecured document with the same
+/// an ML-DSA proof of the ML-DSA key's level and an `slhdsa128-jcs-2024` proof
+/// for each post-quantum key given, all over the same unsecured document with the same
 /// `created`. At least one post-quantum key is required.
 pub fn build_proof_set(
     credential: &Value,
     ed25519_seed: &[u8],
     ed25519_verification_method: &str,
-    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    mldsa: Option<PqSigner<'_, MlDsaKeyPair>>,
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
@@ -299,7 +405,7 @@ pub(crate) fn build_proof_set_with(
     credential: &Value,
     ed25519: &crate::keys::Ed25519KeyPair,
     ed25519_verification_method: &str,
-    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    mldsa: Option<PqSigner<'_, MlDsaKeyPair>>,
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
@@ -319,9 +425,15 @@ pub(crate) fn build_proof_set_with(
     // base64url-nopad Multibase value ("u"). The classical eddsa-jcs-2022 suite
     // is specified separately and keeps base58btc ("z").
     if let Some(ml) = mldsa {
-        let mut proof = unsigned_proof(MLDSA44_CRYPTOSUITE_ID, ml.verification_method, created);
+        let suite = Suite::of_mldsa_level(ml.key.level());
+        if suite == Suite::Mldsa87 && !MLDSA87_ON {
+            return Err(CoreError::Crypto(REASON_SUITE_NOT_DEFINED.into()));
+        }
+        let mut proof = unsigned_proof(suite.id(), ml.verification_method, created);
         data_integrity::add_document_context(&base, &mut proof);
-        let sig = ml.key.sign(&data_integrity::hash_data(&base, &proof)?)?;
+        let sig = ml
+            .key
+            .sign(&data_integrity::hash_data_with(&base, &proof, suite.hash())?)?;
         proof.insert(
             "proofValue".into(),
             Value::String(format!("u{}", URL_SAFE_NO_PAD.encode(sig))),
@@ -347,7 +459,7 @@ pub fn sign_set(
     credential: &Value,
     ed25519_seed: &[u8],
     ed25519_verification_method: &str,
-    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    mldsa: Option<PqSigner<'_, MlDsaKeyPair>>,
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
@@ -368,7 +480,7 @@ pub(crate) fn sign_set_with(
     credential: &Value,
     ed25519: &crate::keys::Ed25519KeyPair,
     ed25519_verification_method: &str,
-    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    mldsa: Option<PqSigner<'_, MlDsaKeyPair>>,
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
@@ -394,7 +506,7 @@ pub(crate) fn sign_set_with(
 pub fn build_dual_proof(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     ed25519_verification_method: &str,
     mldsa_verification_method: &str,
     created: &str,
@@ -417,7 +529,7 @@ pub fn build_dual_proof(
 pub fn sign_dual(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     ed25519_verification_method: &str,
     mldsa_verification_method: &str,
     created: &str,
@@ -463,10 +575,11 @@ fn decode_b64u_proof_value(proof_value: &str, expected: usize, name: &str) -> Re
     Ok(sig)
 }
 
-/// Decode an ML-DSA-44 proofValue strictly: multibase base64url without
-/// padding ('u'), canonical trailing bits, exactly 2420 bytes.
-pub fn decode_mldsa44_proof_value(proof_value: &str) -> Result<Vec<u8>> {
-    decode_b64u_proof_value(proof_value, MLDSA44_SIG_LEN, "ML-DSA-44")
+/// Decode an ML-DSA proofValue of `level` strictly: multibase base64url
+/// without padding ('u'), canonical trailing bits, exactly the level's
+/// signature length (2420, 3309 or 4627 bytes).
+pub fn decode_mldsa_proof_value(level: MlDsaLevel, proof_value: &str) -> Result<Vec<u8>> {
+    decode_b64u_proof_value(proof_value, level.signature_len(), level.name())
 }
 
 /// Decode an SLH-DSA-SHA2-128s proofValue strictly: multibase base64url
@@ -477,14 +590,18 @@ pub fn decode_slhdsa128_proof_value(proof_value: &str) -> Result<Vec<u8>> {
 
 /// Check one post-quantum member of a set against `base` (the document
 /// without its proof): type "DataIntegrityProof", a strict proofValue, the
-/// document's @context, and the signature over the 64-byte hashData. An
-/// ML-DSA-44 member also verifies over the pre-alignment signing input.
+/// document's @context, and the signature over the suite's hashData. An ML-DSA
+/// member must be checked with a key of its own level: a key of another level
+/// is a failure, never an error. An ML-DSA-44 member also verifies over the
+/// pre-alignment signing input.
 fn verify_pq_member(base: &Value, proof: &Value, suite: Suite, public: &[u8]) -> Result<bool> {
-    let name = if suite == Suite::Mldsa44 {
-        "ml-dsa"
-    } else {
-        "slh-dsa"
-    };
+    let level = suite.mldsa_level();
+    if let Some(level) = level {
+        if public.len() != level.public_len() {
+            return Ok(false);
+        }
+    }
+    let name = if level.is_some() { "ml-dsa" } else { "slh-dsa" };
     let proof_obj = proof
         .as_object()
         .ok_or_else(|| CoreError::Json(format!("{name} proof must be an object")))?;
@@ -495,30 +612,33 @@ fn verify_pq_member(base: &Value, proof: &Value, suite: Suite, public: &[u8]) ->
         .get("proofValue")
         .and_then(|v| v.as_str())
         .ok_or_else(|| CoreError::Json(format!("{name} proof missing proofValue")))?;
-    let sig = match suite {
-        Suite::Mldsa44 => decode_mldsa44_proof_value(pv)?,
-        _ => decode_slhdsa128_proof_value(pv)?,
+    let sig = match level {
+        Some(level) => decode_mldsa_proof_value(level, pv)?,
+        None => decode_slhdsa128_proof_value(pv)?,
     };
     if !data_integrity::proof_context_matches(base, proof_obj) {
         return Ok(false);
     }
     let mut unsigned = proof_obj.clone();
     unsigned.remove("proofValue");
-    let signing_input = data_integrity::hash_data(base, &unsigned)?;
-    if suite == Suite::Slhdsa128 {
+    let signing_input = data_integrity::hash_data_with(base, &unsigned, suite.hash())?;
+    let Some(level) = level else {
         return slh::verify(public, &signing_input, &sig);
-    }
-    if pq::verify(public, &signing_input, &sig)? {
+    };
+    if pq::verify(level, public, &signing_input, &sig)? {
         return Ok(true);
     }
+    if suite != Suite::Mldsa44 {
+        return Ok(false);
+    }
     let legacy = data_integrity::legacy_proof_digest(base, &unsigned)?;
-    pq::verify(public, &legacy, &sig)
+    pq::verify(level, public, &legacy, &sig)
 }
 
 /// Which members of a set verified, or None when one did not.
 struct Seen {
     eddsa: bool,
-    mldsa44: bool,
+    mldsa: bool,
     slhdsa128: bool,
 }
 
@@ -553,7 +673,7 @@ fn verify_members(
     // overwrite an earlier failure.
     let mut seen = Seen {
         eddsa: false,
-        mldsa44: false,
+        mldsa: false,
         slhdsa128: false,
     };
     for p in proofs {
@@ -569,7 +689,7 @@ fn verify_members(
             Some(suite) => {
                 // A post-quantum member with no key to check it with fails
                 // the set: a proof this verifier knows is never skipped.
-                let key = if suite == Suite::Mldsa44 {
+                let key = if suite.mldsa_level().is_some() {
                     mldsa_public
                 } else {
                     slhdsa_public
@@ -583,8 +703,8 @@ fn verify_members(
                 if !verify_pq_member(&base, p, suite, key)? {
                     return Ok(None);
                 }
-                if suite == Suite::Mldsa44 {
-                    seen.mldsa44 = true;
+                if suite.mldsa_level().is_some() {
+                    seen.mldsa = true;
                 } else {
                     seen.slhdsa128 = true;
                 }
@@ -609,8 +729,10 @@ fn verify_members(
 /// DID). A
 /// post-quantum member must have type "DataIntegrityProof", its cryptosuite
 /// identifier exactly (`mldsa44-jcs-2024`, the pre-alignment
-/// `mldsa44-jcs-2026`, or `slhdsa128-jcs-2024`), and a strict proofValue
-/// ([`decode_mldsa44_proof_value`], [`decode_slhdsa128_proof_value`]).
+/// `mldsa44-jcs-2026`, `mldsa65-jcs-2024`, or `slhdsa128-jcs-2024`), and a
+/// strict proofValue ([`decode_mldsa_proof_value`],
+/// [`decode_slhdsa128_proof_value`]). An ML-DSA member's key must be of the
+/// member's level.
 pub fn verify_set(
     credential: &Value,
     ed25519_public: &[u8],
@@ -625,7 +747,7 @@ pub fn verify_set(
         slhdsa_public,
         false,
     )?
-    .is_some_and(|seen| seen.eddsa && (seen.mldsa44 || seen.slhdsa128)))
+    .is_some_and(|seen| seen.eddsa && (seen.mldsa || seen.slhdsa128)))
 }
 
 /// Verify the members of a proof set a verifier holds keys for: the Ed25519
@@ -660,7 +782,7 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
     // post-quantum proof and still be accepted as a proof set.
     Ok(
         verify_members(credential, ed25519_public, Some(mldsa_public), None, false)?
-            .is_some_and(|seen| seen.eddsa && seen.mldsa44),
+            .is_some_and(|seen| seen.eddsa && seen.mldsa),
     )
 }
 
@@ -677,7 +799,7 @@ pub fn ed25519_public_from_seed(seed: &[u8]) -> Result<[u8; 32]> {
 pub(crate) fn composite_for_tests(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     verification_method: &str,
     created: &str,
 ) -> Value {
@@ -703,7 +825,7 @@ pub(crate) fn composite_for_tests(
 }
 
 // What the no_std depth guard checks in the JSON these types carry.
-crate::nesting::nested_fields!(SetMembers<'_>; eddsa, mldsa44, slhdsa128);
+crate::nesting::nested_fields!(SetMembers<'_>; eddsa, mldsa, slhdsa128);
 
 #[cfg(test)]
 mod tests {
@@ -726,7 +848,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_roundtrip() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let signed = sign_dual(
             &cred(),
             &seed,
@@ -745,7 +867,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_tamper_fails() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let mut signed = sign_dual(
             &cred(),
             &seed,
@@ -767,7 +889,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn did_key_proof_set_carries_context_in_every_member() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let did = crate::keys::Ed25519KeyPair::from_seed(&seed).did_key();
         let mut doc = cred();
         doc["issuer"] = json!(did);
@@ -801,7 +923,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn appended_valid_proof_cannot_mask_a_failing_one() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let signed = sign_dual(
             &cred(),
             &seed,
@@ -834,7 +956,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn an_array_that_is_not_a_proof_set_is_refused() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let vm = "did:web:agent.example.com#key-1";
         let created = "2026-04-26T10:00:00Z";
         let signed = sign_dual(
@@ -919,7 +1041,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn proof_set_without_the_post_quantum_member_fails() {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let signed = sign_dual(
             &cred(),
             &seed,
@@ -937,9 +1059,9 @@ mod tests {
         assert!(!verify_dual(&stripped, &ed_pub, &ml.public_key()).unwrap());
     }
 
-    fn signed(vm_ed: &str, vm_ml: &str) -> (Value, [u8; 32], MlDsa44KeyPair) {
+    fn signed(vm_ed: &str, vm_ml: &str) -> (Value, [u8; 32], MlDsaKeyPair) {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let signed = sign_dual(&cred(), &seed, &ml, vm_ed, vm_ml, "2026-04-26T10:00:00Z").unwrap();
         (signed, ed25519_public_from_seed(&seed).unwrap(), ml)
     }
@@ -995,12 +1117,12 @@ mod tests {
             t["proof"][1]["proofValue"] = json!(bad);
             assert!(verify_dual(&t, &ed, &pk).is_err());
         }
-        assert!(decode_mldsa44_proof_value(&pv).is_ok());
+        assert!(decode_mldsa_proof_value(MlDsaLevel::L44, &pv).is_ok());
     }
 
-    fn three(vm: &str) -> (Value, [u8; 32], MlDsa44KeyPair, SlhDsa128KeyPair) {
+    fn three(vm: &str) -> (Value, [u8; 32], MlDsaKeyPair, SlhDsa128KeyPair) {
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let slh_key = SlhDsa128KeyPair::generate().unwrap();
         let signed = sign_set(
             &cred(),
@@ -1088,9 +1210,10 @@ mod tests {
         assert_eq!(Suite::of("hybrid-eddsa-mldsa44-jcs-2026"), None);
         assert!(proof_suites(&json!({ "proof": composite })).is_empty());
 
-        let need = |post_quantum, mldsa44, slhdsa128| Required {
+        let need = |post_quantum, mldsa, slhdsa128| Required {
             post_quantum,
-            mldsa44,
+            mldsa,
+            mldsa_levels: 0,
             slhdsa128,
         };
         let (e, m, sl) = (Suite::Eddsa, Suite::Mldsa44, Suite::Slhdsa128);
@@ -1128,7 +1251,7 @@ mod tests {
         // Both signatures in the composite proof are valid; no verifier here
         // reads it.
         let seed = [4u8; 32];
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let ed = ed25519_public_from_seed(&seed).unwrap();
         let composite = composite_for_tests(
             &cred(),

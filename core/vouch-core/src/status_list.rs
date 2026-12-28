@@ -459,7 +459,7 @@ fn list_proof_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
-    mldsa44_key: Option<&[u8]>,
+    mldsa_key: Option<&[u8]>,
     slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
@@ -521,12 +521,12 @@ fn list_proof_ok(
     // a key of the issuer's (listed under assertionMethod, so the host has
     // its key) and verifies with it. A post-quantum proof whose key is not
     // known fails the list, required or not.
-    if members.mldsa44.is_some() && mldsa44_key.is_none()
+    if members.mldsa.is_some() && mldsa_key.is_none()
         || members.slhdsa128.is_some() && slhdsa128_key.is_none()
     {
         return Err(DETAIL_KEY_NOT_KNOWN);
     }
-    let verdict = crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key);
+    let verdict = crate::hybrid::verify_set(list, ed25519_key, mldsa_key, slhdsa128_key);
     match verdict {
         Ok(true) => Ok(()),
         _ => Err("status list signature does not verify"),
@@ -540,7 +540,7 @@ fn list_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
-    mldsa44_key: Option<&[u8]>,
+    mldsa_key: Option<&[u8]>,
     slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
@@ -571,7 +571,7 @@ fn list_ok(
         list,
         issuer,
         ed25519_key,
-        mldsa44_key,
+        mldsa_key,
         slhdsa128_key,
         now,
         skew,
@@ -586,7 +586,7 @@ fn list_ok(
 /// `status_lists` maps each `statusListCredential` URL to the list the caller
 /// fetched from it (a URL missing from the map counts as a failed fetch).
 /// `issuer_ed25519_key` is the issuer's assertionMethod key; pass `None` for a
-/// `did:key` issuer to take the key from the DID. `issuer_mldsa44_key` is
+/// `did:key` issuer to take the key from the DID. `issuer_mldsa_key` is
 /// needed only when a list carries a dual proof.
 ///
 /// For each entry (one object, or an array of at most
@@ -610,7 +610,7 @@ pub fn check_credential_status(
     credential: &Value,
     status_lists: &Map<String, Value>,
     issuer_ed25519_key: Option<&[u8]>,
-    issuer_mldsa44_key: Option<&[u8]>,
+    issuer_mldsa_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<StatusCheck> {
@@ -619,7 +619,7 @@ pub fn check_credential_status(
         credential,
         status_lists,
         issuer_ed25519_key,
-        issuer_mldsa44_key,
+        issuer_mldsa_key,
         None,
         now_iso,
         clock_skew_seconds,
@@ -636,7 +636,7 @@ pub fn check_credential_status_required(
     credential: &Value,
     status_lists: &Map<String, Value>,
     issuer_ed25519_key: Option<&[u8]>,
-    issuer_mldsa44_key: Option<&[u8]>,
+    issuer_mldsa_key: Option<&[u8]>,
     issuer_slhdsa128_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
@@ -709,7 +709,7 @@ pub fn check_credential_status_required(
                 list,
                 issuer,
                 &key,
-                issuer_mldsa44_key,
+                issuer_mldsa_key,
                 issuer_slhdsa128_key,
                 now,
                 skew,
@@ -808,10 +808,10 @@ fn list_shape_ok(list: &Value, purpose: Option<&str>) -> core::result::Result<St
 /// The post-quantum proofs a list must carry, as a request says: those its
 /// `requirePostQuantum` and `requireSuites` ask for, and those of the keys it
 /// hands over (the issuer publishes them, or they are pinned for it).
-fn required_of(request: &Value, mldsa44: bool, slhdsa128: bool) -> Result<crate::hybrid::Required> {
+fn required_of(request: &Value, mldsa: bool, slhdsa128: bool) -> Result<crate::hybrid::Required> {
     let mut required = crate::hybrid::Required {
         post_quantum: match request.get("requirePostQuantum") {
-            None | Some(Value::Null) => false,
+            None | Some(Value::Null) => true,
             Some(Value::Bool(b)) => *b,
             Some(_) => {
                 return Err(CoreError::Json(
@@ -819,7 +819,8 @@ fn required_of(request: &Value, mldsa44: bool, slhdsa128: bool) -> Result<crate:
                 ))
             }
         },
-        mldsa44,
+        mldsa,
+        mldsa_levels: 0,
         slhdsa128,
     };
     if let Some(v) = request.get("requireSuites").filter(|v| !v.is_null()) {
@@ -847,11 +848,11 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 ///
 /// * `keysNeeded` `{list}` -> `{issuer, proofs: [{cryptosuite,
 ///   verificationMethod}]}`: the keys to look up before `validate`.
-/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, slhdsa128Key?, purpose?, now,
+/// * `validate` `{list, issuer, ed25519Key?, mldsaKey?, slhdsa128Key?, purpose?, now,
 ///   clockSkewSeconds?, requirePostQuantum?, requireSuites?}` -> `{ok, reason, purpose}`: one
 ///   list is usable for `issuer` at `now` (issued by it, inside its window, proof by it, keys in
 ///   standard base64) and has the shape whose bits can be read. A post-quantum key given
-///   (`mldsa44Key`, `slhdsa128Key`: hand over every key the issuer publishes) makes that
+///   (`mldsaKey`, `slhdsa128Key`: hand over every key the issuer publishes) makes that
 ///   suite's proof required, and it must verify; `requireSuites` (cryptosuite identifiers,
 ///   as the verifier's setting) and `requirePostQuantum` add to that. A host's cache keeps
 ///   only lists that pass.
@@ -860,7 +861,7 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
 /// * `encode` `{bits}` -> `{encodedList}`: the issuer side (at least 131,072
 ///   bits), the same text in every SDK.
-/// * `signature` `{list, ed25519Key?, mldsa44Key?, slhdsa128Key?, now, clockSkewSeconds?,
+/// * `signature` `{list, ed25519Key?, mldsaKey?, slhdsa128Key?, now, clockSkewSeconds?,
 ///   requirePostQuantum?, requireSuites?}` -> `{ok, reason}`: the list is signed by the
 ///   issuer it names (type, DID issuer, no null bound, every proof, and the proofs required
 ///   as in `validate`); its validity window is not judged.
@@ -906,7 +907,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 Some(v) => check_clock_skew(crate::time::clock_skew_from_json(v)?)?,
             };
             let ed = b64_key(request, "ed25519Key")?;
-            let ml = b64_key(request, "mldsa44Key")?;
+            let ml = b64_key(request, "mldsaKey")?;
             let slh = b64_key(request, "slhdsa128Key")?;
             let purpose = request.get("purpose").and_then(Value::as_str);
             let required = required_of(request, ml.is_some(), slh.is_some())?;
@@ -952,7 +953,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 Some(v) => check_clock_skew(crate::time::clock_skew_from_json(v)?)?,
             };
             let ed = b64_key(request, "ed25519Key")?;
-            let ml = b64_key(request, "mldsa44Key")?;
+            let ml = b64_key(request, "mldsaKey")?;
             let slh = b64_key(request, "slhdsa128Key")?;
             let refuse = |why: &str| Ok(json!({"ok": false, "reason": why}));
             if !list.is_object() || crate::attenuation::json_nesting_exceeds(list, 128) {
@@ -1047,10 +1048,13 @@ mod rules_tests {
         data_integrity::sign(&list, &kp.seed(), &opts).unwrap()
     }
 
+    /// Validate an Ed25519-only list, as a verifier that opted out of the
+    /// post-quantum default does.
     fn validate(list: &Value, issuer: &str, key: &[u8]) -> Value {
         rules_json(&json!({
             "op": "validate", "list": list, "issuer": issuer,
             "ed25519Key": STANDARD.encode(key), "now": NOW, "clockSkewSeconds": 30,
+            "requirePostQuantum": false,
         }))
         .unwrap()
     }
@@ -1152,7 +1156,11 @@ mod rules_tests {
         // With the key known, a list without the SLH-DSA proof is refused.
         let ed_only = signed_list(&kp, None);
         assert_eq!(ask(&ed_only, slh_key.clone())["ok"], json!(false));
-        assert_eq!(ask(&ed_only, json!({}))["ok"], json!(true));
+        // An Ed25519-only list is refused by default, and taken on opt-out
+        // when no post-quantum key of its issuer is known.
+        assert_eq!(ask(&ed_only, json!({}))["ok"], json!(false));
+        let opt_out = json!({"requirePostQuantum": false});
+        assert_eq!(ask(&ed_only, opt_out)["ok"], json!(true));
         // requireSuites names the suite the list must carry.
         let wants = json!({"requireSuites": ["slhdsa128-jcs-2024"]});
         assert_eq!(ask(&ed_only, wants.clone())["ok"], json!(false));

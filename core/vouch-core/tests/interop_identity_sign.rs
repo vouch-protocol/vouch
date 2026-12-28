@@ -44,7 +44,7 @@ fn public(keys: &Value) -> Value {
     for name in [
         "did",
         "ed25519PublicKey",
-        "mldsa44PublicKey",
+        "mldsaPublicKey",
         "slhdsa128PublicKey",
     ] {
         if let Some(v) = keys.get(name) {
@@ -104,7 +104,7 @@ fn an_identity_is_made_read_and_grown_but_never_changed() {
         .unwrap();
     let keys = made["keys"].clone();
     assert_eq!(keys["did"], "did:web:agent.example");
-    assert!(keys.get("mldsa44SecretKey").is_some() && keys.get("slhdsa128SecretKey").is_none());
+    assert!(keys.get("mldsaSecretKey").is_some() && keys.get("slhdsa128SecretKey").is_none());
     assert_eq!(
         call(json!({"fn": "load", "keys": keys})).unwrap()["keys"],
         keys
@@ -112,7 +112,7 @@ fn an_identity_is_made_read_and_grown_but_never_changed() {
 
     let grown = call(json!({"fn": "addKey", "keys": keys, "suite": SLH})).unwrap()["keys"].clone();
     assert!(grown.get("slhdsa128PublicKey").is_some());
-    assert_eq!(grown["mldsa44SecretKey"], keys["mldsa44SecretKey"]);
+    assert_eq!(grown["mldsaSecretKey"], keys["mldsaSecretKey"]);
     refused(
         json!({"fn": "addKey", "keys": keys, "suite": ML}),
         "already holds an ML-DSA-44 key. A key is never replaced",
@@ -163,10 +163,10 @@ fn keys_that_do_not_belong_together_are_refused() {
     let a = call(json!({"fn": "create", "postQuantumSuites": [ML]})).unwrap()["keys"].clone();
     let b = call(json!({"fn": "create", "postQuantumSuites": [ML]})).unwrap()["keys"].clone();
     let mut lone = one.clone();
-    lone["mldsa44PublicKey"] = a["mldsa44PublicKey"].clone();
+    lone["mldsaPublicKey"] = a["mldsaPublicKey"].clone();
     refused(json!({"fn": "load", "keys": lone}), "");
     let mut mixed = a.clone();
-    mixed["mldsa44PublicKey"] = b["mldsa44PublicKey"].clone();
+    mixed["mldsaPublicKey"] = b["mldsaPublicKey"].clone();
     refused(json!({"fn": "load", "keys": mixed}), "");
 }
 
@@ -273,13 +273,13 @@ fn the_sixteen_post_quantum_combinations() {
     };
     let holds = [
         without(&[
-            "mldsa44SecretKey",
-            "mldsa44PublicKey",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
             "slhdsa128SecretKey",
             "slhdsa128PublicKey",
         ]),
         without(&["slhdsa128SecretKey", "slhdsa128PublicKey"]),
-        without(&["mldsa44SecretKey", "mldsa44PublicKey"]),
+        without(&["mldsaSecretKey", "mldsaPublicKey"]),
         both.clone(),
     ];
     let s = json!({"action": "read", "target": "files", "resource": "reports"});
@@ -295,7 +295,7 @@ fn the_sixteen_post_quantum_combinations() {
         let credential = answer["credential"].to_string();
         for own in &holds {
             let outcome = verify_own(own, &credential);
-            let lacks_ml = signed_with.contains(&ML) && own.get("mldsa44PublicKey").is_none();
+            let lacks_ml = signed_with.contains(&ML) && own.get("mldsaPublicKey").is_none();
             let lacks_slh = signed_with.contains(&SLH) && own.get("slhdsa128PublicKey").is_none();
             assert_eq!(
                 outcome["valid"],
@@ -657,7 +657,7 @@ fn proofs_verify(keys: &Value, answer: &Value) {
     let ok = match last["proof"].as_array() {
         Some(set) => {
             let has = |suite: &str| set.iter().any(|p| p["cryptosuite"] == suite);
-            let ml = raw("mldsa44PublicKey").filter(|_| has(ML));
+            let ml = raw("mldsaPublicKey").filter(|_| has(ML));
             let slh = raw("slhdsa128PublicKey").filter(|_| has(SLH));
             vouch_core::hybrid::verify_set(last, &ed, ml.as_deref(), slh.as_deref()).unwrap()
         }

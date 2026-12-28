@@ -44,12 +44,12 @@ fn mldsa44_public_key_multikey_roundtrips() {
     // The shared vector carries a real 1312-byte ML-DSA-44 public key; confirm
     // the multikey encode/decode handles it (used by the hybrid PQ profile).
     let v = hybrid_vector();
-    let pub_b64 = v["mldsa44"]["public_key_b64"]
+    let pub_b64 = v["mldsa"]["public_key_b64"]
         .as_str()
-        .expect("mldsa44 pub");
+        .expect("mldsa pub");
     let raw = STANDARD.decode(pub_b64).expect("decode mldsa pub");
     assert_eq!(raw.len(), 1312, "ML-DSA-44 public key is 1312 bytes");
-    let mk = multikey::encode_mldsa44_public(&raw).expect("encode mldsa multikey");
+    let mk = multikey::encode_mldsa_public(&raw).expect("encode mldsa multikey");
     let decoded = multikey::decode(&mk).expect("decode mldsa multikey");
     assert_eq!(decoded.algorithm, "ML-DSA-44");
     assert_eq!(decoded.raw_key, raw);

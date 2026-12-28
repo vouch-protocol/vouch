@@ -627,7 +627,7 @@ fn slot_verification_method(ed25519_method: &str, slot: &str) -> String {
 
 /// The ML-DSA-44 verificationMethod that pairs with an Ed25519 one: the
 /// #key-2 slot of the same DID.
-pub fn mldsa44_verification_method(ed25519_method: &str) -> String {
+pub fn mldsa_verification_method(ed25519_method: &str) -> String {
     slot_verification_method(ed25519_method, "key-2")
 }
 
@@ -693,10 +693,10 @@ pub(crate) fn issue_credential_with(
 pub fn issue_credential_dual(
     req: &IssueRequest,
     ed25519_seed: &[u8],
-    mldsa44: &crate::pq::MlDsa44KeyPair,
+    mldsa: &crate::pq::MlDsaKeyPair,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    issue_credential_set(req, ed25519_seed, Some(mldsa44), None)
+    issue_credential_set(req, ed25519_seed, Some(mldsa), None)
 }
 
 /// Issue a credential with a proof set: the eddsa-jcs-2022 proof, then a
@@ -708,32 +708,32 @@ pub fn issue_credential_dual(
 pub fn issue_credential_set(
     req: &IssueRequest,
     ed25519_seed: &[u8],
-    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
-    issue_credential_set_with(req, &kp, mldsa44, slhdsa128)
+    issue_credential_set_with(req, &kp, mldsa, slhdsa128)
 }
 
 /// [`issue_credential_set`] with the Ed25519 key pair already made.
 pub(crate) fn issue_credential_set_with(
     req: &IssueRequest,
     kp: &crate::keys::Ed25519KeyPair,
-    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
-    let ml_vm = mldsa44_verification_method(&ed_vm);
+    let ml_vm = mldsa_verification_method(&ed_vm);
     let slh_vm = slhdsa128_verification_method(&ed_vm);
     crate::hybrid::sign_set_with(
         &unsigned,
         kp,
         &ed_vm,
-        mldsa44.map(|key| crate::hybrid::PqSigner {
+        mldsa.map(|key| crate::hybrid::PqSigner {
             key,
             verification_method: &ml_vm,
         }),
@@ -787,8 +787,8 @@ const REQUEST_MEMBERS: [&str; 17] = [
     "verificationMethod",
     "ed25519Seed",
     "postQuantum",
-    "mldsa44SecretKey",
-    "mldsa44PublicKey",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
     "slhdsa128SecretKey",
     "prepare",
 ];
@@ -874,11 +874,11 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// "validFrom", "validSeconds", "reputationScore", "delegationChain",
 /// "parentCredential", "credentialId", "credentialStatus",
 /// "verificationMethod", "ed25519Seed" (base64, 32 bytes), "postQuantum"
-/// (with "mldsa44SecretKey" and "mldsa44PublicKey", and/or
+/// (with "mldsaSecretKey" and "mldsaPublicKey", and/or
 /// "slhdsa128SecretKey", base64)}`. With `postQuantum` the credential
 /// carries a proof set: the Ed25519 proof and one proof for each
 /// post-quantum key given (an SLH-DSA key alone is enough). `documents`,
-/// `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` (as in a decision
+/// `resolvedKeys`, `mldsaKeys` and `slhdsa128Keys` (as in a decision
 /// request, all optional) are what the parent grants' proofs are checked
 /// with; a did:key issuer's Ed25519 proof needs none. Returns the signed
 /// credential. With `"prepare": true` and no key, returns
@@ -903,16 +903,16 @@ pub fn issue_json(request: &Value) -> Result<Value> {
         // The ML-DSA-44 key is required unless an SLH-DSA key is given and
         // no ML-DSA-44 member is.
         let wants_mldsa = slhdsa.is_none()
-            || present(obj, "mldsa44SecretKey").is_some()
-            || present(obj, "mldsa44PublicKey").is_some();
+            || present(obj, "mldsaSecretKey").is_some()
+            || present(obj, "mldsaPublicKey").is_some();
         let mldsa = if wants_mldsa {
             let secret = Zeroizing::new(
-                b64(obj, "mldsa44SecretKey")?
-                    .ok_or_else(|| refused("mldsa44SecretKey is required for postQuantum"))?,
+                b64(obj, "mldsaSecretKey")?
+                    .ok_or_else(|| refused("mldsaSecretKey is required for postQuantum"))?,
             );
-            let public = b64(obj, "mldsa44PublicKey")?
-                .ok_or_else(|| refused("mldsa44PublicKey is required for postQuantum"))?;
-            Some(crate::pq::MlDsa44KeyPair::from_bytes(&secret, &public)?)
+            let public = b64(obj, "mldsaPublicKey")?
+                .ok_or_else(|| refused("mldsaPublicKey is required for postQuantum"))?;
+            Some(crate::pq::MlDsaKeyPair::from_bytes(&secret, &public)?)
         } else {
             None
         };
@@ -922,7 +922,7 @@ pub fn issue_json(request: &Value) -> Result<Value> {
 }
 
 /// The request members that carry secrets.
-pub const SECRET_MEMBERS: [&str; 3] = ["ed25519Seed", "mldsa44SecretKey", "slhdsa128SecretKey"];
+pub const SECRET_MEMBERS: [&str; 3] = ["ed25519Seed", "mldsaSecretKey", "slhdsa128SecretKey"];
 
 /// Wipe the secret members of an issuance request (their text is
 /// overwritten in place, then removed), for a binding that parsed the
@@ -959,7 +959,7 @@ fn now_member(obj: &Map<String, Value>) -> Result<String> {
 }
 
 /// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
-/// "signerDid", "now"}`, and `documents`, `resolvedKeys`, `mldsa44Keys` and
+/// "signerDid", "now"}`, and `documents`, `resolvedKeys`, `mldsaKeys` and
 /// `slhdsa128Keys` as for [`issue_json`], to the list of links.
 pub fn delegation_links_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -980,7 +980,7 @@ pub fn delegation_links_json(request: &Value) -> Result<Value> {
 }
 
 /// [`check_parent_grants`] as JSON: `{"parentCredential", "now"}`, and
-/// `documents`, `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` as for
+/// `documents`, `resolvedKeys`, `mldsaKeys` and `slhdsa128Keys` as for
 /// [`issue_json`], to `{"refusal", "unchecked": [{"did", "what",
 /// "grantDigest"}]}`. `refusal` is null, or why a verifier would refuse the
 /// grants (the text signing under them is refused with). `what` is

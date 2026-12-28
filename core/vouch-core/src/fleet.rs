@@ -496,7 +496,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Ok((r, _)) if r.is_valid() => {}
             Ok((r, _)) => {
                 // A post-quantum proof with only an Ed25519 key given for its
-                // issuer: the reference raises MissingMLDSA44KeyError, once
+                // issuer: the reference raises MissingMLDSAKeyError, once
                 // the key is a usable Ed25519 key (an unusable one fails first).
                 if given.is_some()
                     && crate::keys::strict_verifying_key(&key).is_ok()
@@ -505,8 +505,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                     && post_quantum_proof(cred)
                 {
                     return FleetResult {
-                        code: code_in_chain(decision::MISSING_MLDSA44_KEY, role),
-                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"))
+                        code: code_in_chain(decision::MISSING_MLDSA_KEY, role),
+                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA key"))
                     };
                 }
                 return failed();
@@ -1274,7 +1274,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_post_quantum_root_grant_needs_its_mldsa_key() {
         let f = fleet();
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = crate::credentials::build_vouch_credential(&opts(
             &f.root,
             intent(
@@ -1311,7 +1311,7 @@ mod tests {
                 &roots(&[&f.root]),
                 &[]
             )),
-            "credential 0 needs an ML-DSA-44 key"
+            "credential 0 needs an ML-DSA key"
         );
         // A trusted key that is not a usable Ed25519 key fails first, as in
         // the reference.

@@ -517,7 +517,7 @@ pub extern "C" fn vouch_verify_with_roots(
 pub extern "C" fn vouch_verify_with_keys(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     slhdsa128_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
@@ -528,7 +528,7 @@ pub extern "C" fn vouch_verify_with_keys(
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let ed = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let ml = match cstr_in_opt(mldsa44_public_b64)? {
+        let ml = match cstr_in_opt(mldsa_public_b64)? {
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
@@ -837,7 +837,7 @@ pub extern "C" fn vouch_create_did_webvh_log(
 /// request_json is {"credential", "issuerLog" or "issuerLogB64",
 /// "seenVersionId"} plus the members of vouch_verify_credential_request
 /// ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
-/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
 /// the system clock (or logNow), never against the credential's now. Returns
 /// JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -858,12 +858,12 @@ pub extern "C" fn vouch_verify_with_did_webvh_log(
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps a delegation chain's grant keys apart from its trusted
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+/// "mldsaPublicKey" and "slhdsa128PublicKey" (optional, base64; giving
 /// one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
 /// "trustedRoots" (the DIDs a chain must start from; without it a chain is
 /// refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
 /// resolves a grant signature, never makes its DID a trusted root),
-/// "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+/// "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
 /// grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
 /// (DID to the versionId seen before), "limits", "logNow" (a fixed log
 /// clock for tests; the system clock otherwise)}. Returns JSON
@@ -1040,7 +1040,7 @@ pub extern "C" fn vouch_verify_status(
 /// The full status check a verifier must run for a credential that carries
 /// credentialStatus. status_lists_json is a JSON object mapping each
 /// statusListCredential URL to the list fetched from it. issuer_public_b64 and
-/// issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+/// issuer_mldsa_public_b64 are optional (NULL): with no Ed25519 key a did:key
 /// issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
 /// list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
 /// status_ok, no_status, revoked, suspended or status_unavailable.
@@ -1049,7 +1049,7 @@ pub extern "C" fn vouch_check_credential_status(
     credential_json: *const c_char,
     status_lists_json: *const c_char,
     issuer_public_b64: *const c_char,
-    issuer_mldsa44_public_b64: *const c_char,
+    issuer_mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     err_out: *mut *mut c_char,
@@ -1061,7 +1061,7 @@ pub extern "C" fn vouch_check_credential_status(
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
-        let ml = match cstr_in_opt(issuer_mldsa44_public_b64)? {
+        let ml = match cstr_in_opt(issuer_mldsa_public_b64)? {
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
@@ -1500,7 +1500,7 @@ pub extern "C" fn vouch_robotics_sign_pq(
 pub extern "C" fn vouch_robotics_verify_robot_credential(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
     err_out: *mut *mut c_char,
@@ -1508,7 +1508,7 @@ pub extern "C" fn vouch_robotics_verify_robot_credential(
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let ed_pub = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let ml_pub = match cstr_in_opt(mldsa44_public_b64)? {
+        let ml_pub = match cstr_in_opt(mldsa_public_b64)? {
             Some(b) => Some(unb64(&b)?),
             None => None,
         };
@@ -3125,14 +3125,14 @@ pub extern "C" fn vouch_robotics_is_pq(
 pub extern "C" fn vouch_robotics_verify_pq(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let credential_json = cstr_in(credential_json)?;
         let ed25519_public = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let mldsa44_public = unb64(&cstr_in(mldsa44_public_b64)?)?;
-        crate::robotics_verify_pq(credential_json, ed25519_public, mldsa44_public)
+        let mldsa_public = unb64(&cstr_in(mldsa_public_b64)?)?;
+        crate::robotics_verify_pq(credential_json, ed25519_public, mldsa_public)
             .map(bool_str)
             .map_err(|e| e.to_string())
     })
@@ -5481,14 +5481,14 @@ mod tests {
 
 /// Decide whether to accept a credential, as the reference verifier decides
 /// it, with everything the caller fetched in one JSON request:
-/// {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
-/// "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
+/// {"credential", "now", "clockSkewSeconds", "publicKey", "mldsaPublicKey",
+/// "trustedKeys", "resolvedKeys", "mldsaKeys", "documents", "didLogs",
 /// "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
 /// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
 /// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
 /// {"valid", "reason", "passport", "replay": {"key", "expiresAt",
 /// "singleUse"}, "didLogVersions", "didLogErrors"}. NULL (with *err_out set)
-/// on a malformed request; an error starting "missing_mldsa44_key" when the
+/// on a malformed request; an error starting "missing_mldsa_key" when the
 /// caller handed over the issuer's Ed25519 key for a post-quantum proof and
 /// no ML-DSA-44 key is known. did:webvh logs are checked against the system
 /// clock unless the request gives logNow.
@@ -5554,7 +5554,7 @@ pub extern "C" fn vouch_replay_identity(
 /// "intent", "now", "validFrom", "validSeconds", "reputationScore",
 /// "delegationChain", "parentCredential", "credentialId",
 /// "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
-/// "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+/// "postQuantum", "mldsaSecretKey", "mldsaPublicKey",
 /// "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
 /// proof set: the Ed25519 proof and one proof per post-quantum key. Returns
 /// the signed credential (JSON). With "prepare": true and no key, returns
@@ -5788,7 +5788,7 @@ pub extern "C" fn vouch_delegation_links(
 
 /// Check the proofs of a parent grant or grant chain with the keys at hand,
 /// as signing under it does: {"parentCredential", "now", "documents"?,
-/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
 /// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
 #[no_mangle]
 pub extern "C" fn vouch_check_parent_grants(
@@ -5841,16 +5841,25 @@ pub extern "C" fn vouch_validate_delegation_chain(
 // Post-quantum keys and the proof set (the functions WASM and UniFFI export)
 // ---------------------------------------------------------------------------
 
-/// Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+/// Generate an ML-DSA key pair of a level: "ML-DSA-44", "ML-DSA-65" or
+/// "ML-DSA-87" (NULL is ML-DSA-44). Returns JSON {secret_b64, public_b64,
 /// multikey}.
 #[no_mangle]
-pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_char {
+pub extern "C" fn vouch_generate_mldsa(
+    level: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
     // The answer holds the secret key: written into an exact buffer, every
     // copy wiped.
     guard_secret(err_out, move || {
         use zeroize::Zeroize;
-        let mut kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
-        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key);
+        let level = if level.is_null() {
+            None
+        } else {
+            Some(cstr_in(level)?)
+        };
+        let mut kp = core::generate_mldsa(level).map_err(|e| e.to_string())?;
+        let multikey = vouch_core::multikey::encode_mldsa_public(&kp.public_key);
         let mut out = serde_json::Map::new();
         out.insert(
             "secret_b64".into(),
@@ -5869,10 +5878,10 @@ pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_ch
     })
 }
 
-/// Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
-/// returns the signature, base64.
+/// Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
+/// level). Every argument is base64; returns the signature, base64.
 #[no_mangle]
-pub extern "C" fn vouch_mldsa44_sign(
+pub extern "C" fn vouch_mldsa_sign(
     secret_b64: *const c_char,
     public_b64: *const c_char,
     message_b64: *const c_char,
@@ -5882,7 +5891,7 @@ pub extern "C" fn vouch_mldsa44_sign(
         let mut secret = unb64_secret(&cstr_in_secret(secret_b64)?)?;
         let public = unb64(&cstr_in(public_b64)?)?;
         let message = unb64(&cstr_in(message_b64)?)?;
-        Ok(b64(&core::mldsa44_sign(
+        Ok(b64(&core::mldsa_sign(
             std::mem::take(&mut *secret),
             public,
             message,
@@ -5891,10 +5900,10 @@ pub extern "C" fn vouch_mldsa44_sign(
     })
 }
 
-/// Verify an ML-DSA-44 signature. Every argument is base64; returns
-/// "true"/"false".
+/// Verify an ML-DSA signature (the key's length says its level). Every
+/// argument is base64; returns "true"/"false".
 #[no_mangle]
-pub extern "C" fn vouch_mldsa44_verify(
+pub extern "C" fn vouch_mldsa_verify(
     public_b64: *const c_char,
     message_b64: *const c_char,
     signature_b64: *const c_char,
@@ -5905,7 +5914,7 @@ pub extern "C" fn vouch_mldsa44_verify(
         let message = unb64(&cstr_in(message_b64)?)?;
         let signature = unb64(&cstr_in(signature_b64)?)?;
         Ok(bool_str(
-            core::mldsa44_verify(public, message, signature).map_err(|e| e.to_string())?,
+            core::mldsa_verify(public, message, signature).map_err(|e| e.to_string())?,
         ))
     })
 }
@@ -6104,8 +6113,8 @@ pub extern "C" fn vouch_status_list_rules(
 /// {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
 /// | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
 /// "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
-/// "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
-/// "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+/// "ed25519SignatureProblem" | "ed25519Verify" | "mldsaKeysMatch" |
+/// "mldsaPublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
 /// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
 /// base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
 /// or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
@@ -6837,32 +6846,32 @@ mod wave4_abi_tests {
         let mut err: *mut c_char = ptr::null_mut();
         let ed = json(&take(vouch_generate_ed25519(&mut err), err).unwrap());
         let mut err: *mut c_char = ptr::null_mut();
-        let ml = json(&take(vouch_generate_mldsa44(&mut err), err).unwrap());
+        let ml = json(&take(vouch_generate_mldsa(ptr::null(), &mut err), err).unwrap());
         (ed, ml)
     }
 
     #[test]
-    fn mldsa44_keys_sign_and_verify() {
+    fn mldsa_keys_sign_and_verify() {
         let (_, ml) = keys();
         let secret = ml["secret_b64"].as_str().unwrap();
         let public = ml["public_b64"].as_str().unwrap();
         assert!(ml["multikey"].as_str().unwrap().starts_with('z'));
         let message = STANDARD.encode(b"hello");
-        let sig = three(vouch_mldsa44_sign, secret, public, &message).unwrap();
+        let sig = three(vouch_mldsa_sign, secret, public, &message).unwrap();
         assert_eq!(
-            three(vouch_mldsa44_verify, public, &message, &sig).unwrap(),
+            three(vouch_mldsa_verify, public, &message, &sig).unwrap(),
             "true"
         );
         let other = STANDARD.encode(b"hellp");
         assert_eq!(
-            three(vouch_mldsa44_verify, public, &other, &sig).unwrap(),
+            three(vouch_mldsa_verify, public, &other, &sig).unwrap(),
             "false"
         );
         let mut bad = STANDARD.decode(&sig).unwrap();
         bad[0] ^= 1;
         assert_eq!(
             three(
-                vouch_mldsa44_verify,
+                vouch_mldsa_verify,
                 public,
                 &message,
                 &STANDARD.encode(bad)
@@ -6873,13 +6882,13 @@ mod wave4_abi_tests {
         // A secret key that is not this public key's is refused before signing.
         let (_, other_ml) = keys();
         assert!(three(
-            vouch_mldsa44_sign,
+            vouch_mldsa_sign,
             other_ml["secret_b64"].as_str().unwrap(),
             public,
             &message
         )
         .is_err());
-        assert!(three(vouch_mldsa44_sign, "not base64!", public, &message).is_err());
+        assert!(three(vouch_mldsa_sign, "not base64!", public, &message).is_err());
     }
 
     #[test]

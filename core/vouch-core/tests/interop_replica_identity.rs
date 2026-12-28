@@ -158,8 +158,8 @@ mod sdk {
             .sign_with("read", "crm", "customers/7", under())
             .unwrap();
         let mut verifier = AgentIdentity::create().unwrap();
-        verifier.trust(parent.did(), &parent.public_key()).unwrap();
-        verifier.trust(copy.did(), &copy.public_key()).unwrap();
+        verifier.trust(parent.did(), &parent.public_key(), parent.mldsa_public_key().as_deref()).unwrap();
+        verifier.trust(copy.did(), &copy.public_key(), copy.mldsa_public_key().as_deref()).unwrap();
         assert!(
             verifier.verify(&action).valid,
             "the replica's action verifies"

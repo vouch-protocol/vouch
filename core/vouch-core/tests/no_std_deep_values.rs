@@ -511,7 +511,7 @@ fn proof_rules_refuse_deep_documents() {
             p::verify_dual(&cred, &[0u8; 32], &[0u8; 1312]),
             p::rules_json(&request).map(|_| ()),
             p::decode_eddsa_proof_value(Some(&deep)),
-            p::decode_mldsa44_proof_value(Some(&deep)),
+            p::decode_mldsa_proof_value(vouch_core::pq::MlDsaLevel::L44, Some(&deep)),
             p::decode_slhdsa128_proof_value(Some(&deep)),
             p::secret_multikey_decode(Some(&deep)).map(|_| ()),
         );

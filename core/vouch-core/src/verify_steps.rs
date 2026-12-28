@@ -33,7 +33,6 @@ use crate::identity::{bad, bytes_member, fields, given, PublicKeys};
 use crate::keys::{strict_verifying_key, ED25519_PUBLIC_LEN};
 use crate::multikey;
 use crate::nesting::text_too_deep;
-use crate::pq::MLDSA44_PUBLIC_LEN;
 use crate::slh::SLHDSA128_PUBLIC_LEN;
 use crate::time::{clock_skew_from_json, parse_protocol_time_ns};
 
@@ -64,20 +63,23 @@ pub const REASON_NOT_AN_OBJECT: &str = "the credential is not a JSON object";
 pub const REASON_UNTRUSTED_ISSUER: &str = "the issuer is not one of the trusted keys";
 pub const REASON_DID_NOT_VERIFY: &str = "the credential did not verify";
 pub const REASON_STORE_FAILED: &str = "the replay store could not answer";
-pub const REASON_NO_MLDSA44_KEY: &str = "no ML-DSA-44 key to check the post-quantum proof with";
+pub const REASON_NO_MLDSA_KEY: &str = "no ML-DSA key to check the post-quantum proof with";
 
-/// The suites of an ML-DSA-44 proof, the current one and the older name.
-const MLDSA44_SUITES: [&str; 2] = ["mldsa44-jcs-2024", "mldsa44-jcs-2026"];
+/// Whether a cryptosuite name is an ML-DSA suite this build checks (each
+/// level, and the older ML-DSA-44 name).
+fn is_mldsa_suite(name: &str) -> bool {
+    crate::hybrid::Suite::of(name).is_some_and(|s| s.mldsa_level().is_some())
+}
 const SLHDSA128_SUITE: &str = "slhdsa128-jcs-2024";
 
 /// The keys of an issuer this identity was told to accept.
 struct Trusted {
     ed25519: Vec<u8>,
-    mldsa44: Option<Vec<u8>>,
+    mldsa: Option<Vec<u8>>,
     slhdsa128: Option<Vec<u8>>,
 }
 
-/// `trusted`: `{did: {"ed25519", "mldsa44"?, "slhdsa128"?}}`, the keys in
+/// `trusted`: `{did: {"ed25519", "mldsa"?, "slhdsa128"?}}`, the keys in
 /// standard base64. Each name is a DID, taken as it is written, as the
 /// reference takes it. A bare domain is not a DID here.
 fn read_trusted(value: &Value) -> Result<BTreeMap<String, Trusted>> {
@@ -92,7 +94,7 @@ fn read_trusted(value: &Value) -> Result<BTreeMap<String, Trusted>> {
         }
         let did = normalize_root(name).map_err(|_| not_a_did())?;
         let what = "trusted";
-        let m = fields(keys, what, &["ed25519", "mldsa44", "slhdsa128"])?;
+        let m = fields(keys, what, &["ed25519", "mldsa", "slhdsa128"])?;
         let ed25519 = bytes_member(m, what, "ed25519", ED25519_PUBLIC_LEN)?
             .ok_or_else(|| bad("trusted needs the ed25519 key of each DID"))?;
         // A did:key given another key than its own is taken as given: its
@@ -101,7 +103,7 @@ fn read_trusted(value: &Value) -> Result<BTreeMap<String, Trusted>> {
             .map_err(|_| bad("trusted holds a key that is not a usable Ed25519 key"))?;
         let entry = Trusted {
             ed25519: ed25519.to_vec(),
-            mldsa44: bytes_member(m, what, "mldsa44", MLDSA44_PUBLIC_LEN)?.map(|k| k.to_vec()),
+            mldsa: crate::identity::mldsa_public_member(m, what, "mldsa")?,
             slhdsa128: bytes_member(m, what, "slhdsa128", SLHDSA128_PUBLIC_LEN)?
                 .map(|k| k.to_vec()),
         };
@@ -275,7 +277,7 @@ impl ListCheck<'_> {
                 continue;
             };
             match proof.get("cryptosuite").and_then(Value::as_str) {
-                Some(s) if MLDSA44_SUITES.contains(&s) => ml_vm = ml_vm.or(Some(vm)),
+                Some(s) if is_mldsa_suite(s) => ml_vm = ml_vm.or(Some(vm)),
                 Some(SLHDSA128_SUITE) => slh_vm = slh_vm.or(Some(vm)),
                 Some("eddsa-jcs-2022") => ed_vm = ed_vm.or(Some(vm)),
                 _ => {}
@@ -319,8 +321,8 @@ impl ListCheck<'_> {
         for (vm, name, read) in [
             (
                 ml_vm,
-                "mldsa44Key",
-                decision::mldsa44_key_from_json as fn(&Value) -> Option<Vec<u8>>,
+                "mldsaKey",
+                decision::mldsa_key_from_json as fn(&Value) -> Option<Vec<u8>>,
             ),
             (slh_vm, "slhdsa128Key", decision::slhdsa128_key_from_json),
         ] {
@@ -342,8 +344,8 @@ impl ListCheck<'_> {
         {
             suites.push(json!(SLHDSA128_SUITE));
         }
-        let pq = self.settings.get("requirePostQuantum") == Some(&Value::Bool(true))
-            || self.publishes(issuer, decision::mldsa44_key_from_json);
+        let pq = self.settings.get("requirePostQuantum") != Some(&Value::Bool(false))
+            || self.publishes(issuer, decision::mldsa_key_from_json);
         if pq {
             request["requirePostQuantum"] = json!(true);
         }
@@ -377,7 +379,7 @@ impl ListCheck<'_> {
 ///
 /// The request is `{"fn": "verifyStep", "credential": the text as received,
 /// "now", "own": K without secrets | null, "trusted": {did: {"ed25519",
-/// "mldsa44"?, "slhdsa128"?}}, "trustedRoot"?: a DID, a list, or {did: key},
+/// "mldsa"?, "slhdsa128"?}}, "trustedRoot"?: a DID, a list, or {did: key},
 /// "checkStatus", "requirePostQuantum"?, "requireSuites"?,
 /// "expectedResource"?, "clockSkewSeconds"?, "fetchHosts"?, "can": [...],
 /// "answers": {...}}`. With no `trustedRoot`, this identity and the issuers
@@ -566,8 +568,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     let (mut ml_keys, mut slh_keys) = (Map::new(), Map::new());
     for (did, t) in &trusted {
         trusted_keys.insert(did.clone(), json!(multikey_of(&t.ed25519)?));
-        if let Some(k) = &t.mldsa44 {
-            ml_keys.insert(did.clone(), json!(multikey::encode_mldsa44_public(k)?));
+        if let Some(k) = &t.mldsa {
+            ml_keys.insert(did.clone(), json!(multikey::encode_mldsa_public(k)?));
         }
         if let Some(k) = &t.slhdsa128 {
             slh_keys.insert(did.clone(), json!(multikey::encode_slhdsa128_public(k)?));
@@ -591,9 +593,9 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     if let Some(own) = &own {
         trusted_keys.insert(own.did.clone(), json!(multikey_of(&own.ed25519)?));
         let ml = own
-            .mldsa44
+            .mldsa
             .as_ref()
-            .filter(|_| carried.iter().any(|s| MLDSA44_SUITES.contains(&s.as_str())));
+            .filter(|_| carried.iter().any(|s| is_mldsa_suite(s)));
         let slh = own
             .slhdsa128
             .as_ref()
@@ -603,14 +605,14 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
             // reference's identity checks it.
             verify["publicKey"] = json!(multikey_of(&own.ed25519)?);
             if let Some(k) = ml {
-                verify["mldsa44PublicKey"] = json!(multikey::encode_mldsa44_public(k)?);
+                verify["mldsaPublicKey"] = json!(multikey::encode_mldsa_public(k)?);
             }
             if let Some(k) = slh {
                 verify["slhdsa128PublicKey"] = json!(multikey::encode_slhdsa128_public(k)?);
             }
         } else {
             if let Some(k) = ml {
-                ml_keys.insert(own.did.clone(), json!(multikey::encode_mldsa44_public(k)?));
+                ml_keys.insert(own.did.clone(), json!(multikey::encode_mldsa_public(k)?));
             }
             if let Some(k) = slh {
                 slh_keys.insert(
@@ -621,7 +623,7 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         }
     }
     verify["trustedKeys"] = Value::Object(trusted_keys);
-    verify["mldsa44Keys"] = Value::Object(ml_keys);
+    verify["mldsaKeys"] = Value::Object(ml_keys);
     verify["slhdsa128Keys"] = Value::Object(slh_keys);
     for (name, value) in &settings {
         verify[name.as_str()] = value.clone();
@@ -773,8 +775,8 @@ fn refusal_text(reason: &str, roots_named: bool) -> String {
     if let Some(start) = start_reason(reason, roots_named) {
         return start.into();
     }
-    if reason.starts_with(ERROR_TEXT) && reason.contains(decision::MISSING_MLDSA44_KEY) {
-        return REASON_NO_MLDSA44_KEY.into();
+    if reason.starts_with(ERROR_TEXT) && reason.contains(decision::MISSING_MLDSA_KEY) {
+        return REASON_NO_MLDSA_KEY.into();
     }
     let error = [
         ERROR_TEXT,

@@ -1074,30 +1074,30 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             Ok(Value::Bool(rj::is_pq(&credential_json)?).to_string())
         }
         "verify_pq" => {
-            only_keys(req, &["credential", "ed25519Public", "mldsa44Public"])?;
+            only_keys(req, &["credential", "ed25519Public", "mldsaPublic"])?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_public = bytes_arg(req, "ed25519Public")?;
-            let mldsa44_public = bytes_arg(req, "mldsa44Public")?;
+            let mldsa_public = bytes_arg(req, "mldsaPublic")?;
             Ok(Value::Bool(rj::verify_pq(
                 &credential_json,
                 &ed25519_public,
-                &mldsa44_public,
+                &mldsa_public,
             )?)
             .to_string())
         }
         "verify_robot_credential" => {
             only_keys(
                 req,
-                &["credential", "ed25519Public", "mldsa44Public", "issuerDid"],
+                &["credential", "ed25519Public", "mldsaPublic", "issuerDid"],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_public = bytes_arg(req, "ed25519Public")?;
-            let mldsa44_public = opt_bytes_arg(req, "mldsa44Public")?;
+            let mldsa_public = opt_bytes_arg(req, "mldsaPublic")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             Ok(Value::Bool(rj::verify_robot_credential(
                 &credential_json,
                 &ed25519_public,
-                mldsa44_public.as_deref().map(|b| &b[..]),
+                mldsa_public.as_deref().map(|b| &b[..]),
                 issuer_did.as_deref(),
                 &now,
             )?)
