@@ -8,9 +8,11 @@ Vouch Protocol sits between that function call and the robot's hardware. Before 
 
 1. **Stop and heartbeat.** No emergency stop from a trusted authority is out for this robot or its fleet. When you give the robot's heartbeat, it must be fresh.
 2. **The tool.** The tool must be one the grant names, and the grant must be signed by an operator the robot trusts, still be in force, and not be revoked.
-3. **The place and the limits.** The point the call moves to (or the robot's own position, for a tool with no point) must be inside the signed work area. The force, speed, zone and time of day must fit the signed limits. When nobody says whether a person is near, the slower near-people speed applies. These checks use places in meters, never image pixels.
-4. **The call rate.** When the grant sets a rate, such as 30 calls a minute, the robot's calls are counted against it.
+3. **The place and the limits.** The point the call moves to (or the robot's own position, for a tool with no point) must be inside the signed work area. The force, speed, zone and time of day must fit the signed limits. When nobody says whether a person is near, or the reading fails, the slower near-people speed applies. These checks use places in meters, never image pixels.
+4. **The call rate.** When the grant sets a rate, such as 30 calls a minute, the robot's calls are counted against it. The Vouch Protocol core does the counting, so every SDK gives the same answer.
 5. **A person, for risky steps.** A tool marked `needs_approval` waits for a person's signed approval of this exact call. No approval in time means no move.
+
+A call that had to wait (for a person, or for the same call still running) is checked again right before the robot moves. So an emergency stop, a revocation, an ended grant or a person who came near while it waited still refuses it.
 
 A refused call never reaches the hardware. The model gets the reason as the function response, in plain words, so it can plan another step:
 
@@ -130,10 +132,10 @@ await session.send_realtime_input(text=what_the_person_said)
 
 A call still waiting, for example for a person's approval, is then refused, and an approval that arrives later does not move the robot. Camera frames alone do not replace a call, so do not call `supersede()` for those. A `tool_call_cancellation` message, when one does come, is handled by `respond` for the calls it names. A call already running on the hardware is not stopped by `supersede()`: use the robot's own stop for that.
 
-After a replaced call, the model may ask for the same thing again with a new id. With `repeat_window=` (seconds), the same tool with the same arguments, sent again right after it ran, gets the first run's answer without moving the robot twice. If the first run is still going, the second waits for it. The record shows it as `already_done`.
+After a replaced call, the model may ask for the same thing again with a new id. With `repeat_window_seconds=`, the same tool with the same arguments (and, for image points, the same place in the room), sent again right after it ran, gets the first run's answer without moving the robot twice. If the first run is still going, the second waits for it. The record shows it as `already_done`.
 
 ```python
-robot_tools = guard_robot_tools(tools, ..., repeat_window=30)
+robot_tools = guard_robot_tools(tools, ..., repeat_window_seconds=30)
 ```
 
 ### Image points need a resolver
@@ -152,7 +154,7 @@ def pixel_to_room(tool, args):
 robot_tools = guard_robot_tools([pick_at, ...], ..., resolve=pixel_to_room)
 ```
 
-The area, force and speed checks run on what the resolver returns, never on the pixels. A tool with image points and no resolver is refused. So is a resolver that raises, or returns anything other than three finite numbers (NaN included). The resolver's answer is kept in the record.
+The resolver returns `{"point": [x, y, z]}` in meters, plus `forceN` or `speedMps` when it knows them. The area, force and speed checks run on what the resolver returns, never on the pixels. A tool with image points and no resolver is refused. So is a resolver that raises, or returns anything other than three finite numbers (NaN included). The resolver gets a copy of the arguments, so it cannot change what the tool gets. Its answer is kept in the record.
 
 ### Hand-off tools: two layers
 
@@ -221,7 +223,7 @@ Google asks that people near the robot are told, and agree, when their data is c
 
 ### Approvals
 
-For a tool marked `needs_approval`, the guard calls `approve(request)` with the tool, its arguments, the robot's DID, the call id, an `expires` time and an `action_id`. The action id is a digest of the robot, the tool, the arguments, the grant, the call id, a fresh one-time value and the expiry, so an approval holds for this one call and nothing else. The person signs an approval for that action id:
+For a tool marked `needs_approval`, the guard calls `approve(request)` with the tool, its arguments, the robot's DID, the call id, an `expires` time and an `action_id`. For a tool that takes image points, `request.world` also gives the place in meters the points were turned into, so the person sees where the robot will go. The action id is a digest of the robot, the tool, the arguments, that place, the grant, the call id, a fresh one-time value and the expiry, so an approval holds for this one call and nothing else. The request holds copies: changing them does not change what the robot gets. The person signs an approval for that action id:
 
 ```python
 from vouch.profiles.robotics import build_action_approval
@@ -232,7 +234,7 @@ def ask_the_shift_lead(request):
     return None
 ```
 
-The approval must come from a listed approver (`approvers=`, with `threshold=` for more than one), be for this action id and this robot, and arrive within `approval_timeout` seconds (60 by default). An approval for another call or other arguments, an earlier approval used again, or a "no" is refused. So is an approval that arrives after new speech replaced the call.
+The approval must come from a listed approver (`approvers=`, with `threshold=` for more than one), be for this action id and this robot, and arrive within `approval_timeout_seconds` (60 by default). An approval for another call or other arguments, an earlier approval used again, or a "no" is refused. So is an approval that arrives after new speech replaced the call.
 
 ### The signed record
 
@@ -274,7 +276,7 @@ session.sendToolResponse({ functionResponses: await robotTools.respond(message.t
 robotTools.supersede(); // whenever the app sends new text or speech, and after a reconnect
 ```
 
-Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` for hand-off tools. A resolver returns `{point, forceN, speedMps}`.
+Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` for hand-off tools. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
 
 The refusal words and reason codes are the same in both languages. The shared vectors in `test-vectors/gemini-robotics/` hold them, and both SDKs play them.
 
