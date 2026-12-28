@@ -1,7 +1,13 @@
 """``vouch job`` end to end: a prompt becomes a card, the owner's key signs it,
 the agent runs under it with its own fresh identity, limits stop at their
 number, a call off the card is refused before it is signed, an ask-first call
-files a request, and ``vouch job approve`` lets that one call go once."""
+files a request, and ``vouch job approve`` lets that one call go once.
+
+On Linux with Landlock the agent runs inside the fence: it has its own key
+and the card, the tools are guarded by a server outside the fence, and it
+can reach neither your key store nor the counters, nor approve its own
+request. Without the fence, a plain owner key needs ``--unlocked-owner-key``.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +19,9 @@ from pathlib import Path
 import pytest
 
 from vouch import cli
+from vouch.cli import _job
 from vouch.keys import KeyManager
+from vouch.tools import fence
 
 DATA = Path(__file__).resolve().parent / "data" / "job"
 REPO = Path(__file__).resolve().parent.parent
@@ -32,13 +40,20 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+def _python_paths() -> list:
+    """The folders this Python imports from, the test's own aside."""
+    return [p for p in sys.path if p and os.path.isdir(p) and not p.startswith(str(REPO))]
+
+
 def _vouch(home: Path, *argv: str, stdin: str = "") -> subprocess.CompletedProcess:
+    # The fence starts the interpreter itself, not a virtual environment's
+    # link to it, so the environment's packages are named here.
     env = {
         **os.environ,
         "HOME": str(home),
         "VOUCH_DIR": str(home / ".vouch"),
         "VOUCH_KEY_PASSPHRASE": PASS,
-        "PYTHONPATH": str(REPO),
+        "PYTHONPATH": os.pathsep.join([str(REPO), *_python_paths()]),
     }
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT"):
         env.pop(name, None)
@@ -71,12 +86,33 @@ def _start(home: Path, *extra: str) -> subprocess.CompletedProcess:
     )
 
 
-def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkeypatch):
+def _unfenced(monkeypatch, home: Path) -> None:
+    """Run ``vouch job`` in this process, as on a computer with no fence."""
+    monkeypatch.setattr(_job, "_can_fence", lambda: False)
+    monkeypatch.chdir(DATA)
+    monkeypatch.setenv("PYTHONPATH", str(REPO))
+
+
+ARGS = [
+    "job",
+    "Look up 2 customers and email Asha",
+    "--tools",
+    "tools.json",
+    "--contacts",
+    "contacts.json",
+    "--target",
+    "acme-dev",
+]
+
+
+def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     assert cli.main(["init", "--yes"]) == 0
-    run = _start(home, "--yes")
-    assert run.returncode == 0, run.stderr
-    out = run.stdout
+    _unfenced(monkeypatch, home)
+    capfd.readouterr()
+    assert cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"]) == 0
+    out = capfd.readouterr().out
+    assert "Fence: off. Your agent's own code could reach anything you can." in out
     assert "2 different customers" in out and "1, only to asha@acme.com" in out
     assert "found C1" in out and "found C2" in out
     assert "Stopped: 2 of 2 customers used. Ask the owner for more." in out
@@ -87,40 +123,141 @@ def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkey
     shown = _vouch(home, "job")
     assert "request 3 (waiting): deploy" in shown.stdout, shown.stdout
     assert "crm_lookup: 2 of 2 customers used" in shown.stdout, shown.stdout
+    assert "family: the agent and 0 helpers, 0 levels deep" in shown.stdout, shown.stdout
     approved = _vouch(home, "job", "approve", "3", stdin="y\n")
     assert approved.returncode == 0, approved.stderr
     assert '"env": "prod"' in approved.stdout and "Approved request 3, once." in approved.stdout
     assert "request 3 (approved): deploy" in _vouch(home, "job").stdout
 
 
-def test_a_plain_owner_key_needs_the_flag_and_no_says_nothing_is_signed(home):
+def test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing(
+    home, monkeypatch, capfd
+):
     assert cli.main(["init", "--yes", "--no-passphrase"]) == 0
-    refused = _start(home, "--yes")
-    assert refused.returncode != 0
-    assert "is not locked with a passphrase" in refused.stderr
-    said_no = _vouch(
-        home,
-        "job",
-        "Look up 2 customers",
-        "--tools",
-        "tools.json",
-        "--unlocked-owner-key",
-        "--",
-        sys.executable,
-        "agent.py",
-        stdin="n\n",
+    _unfenced(monkeypatch, home)
+    with pytest.raises(SystemExit) as refused:
+        cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"])
+    assert "is not locked with a passphrase" in str(refused.value)
+    assert "cannot fence the agent" in str(refused.value)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
+    capfd.readouterr()
+    said_no = cli.main(
+        ["job", "Look up 2 customers", "--tools", "tools.json", "--unlocked-owner-key", "--"]
+        + [sys.executable, "agent.py"]
     )
-    assert said_no.returncode == 1
-    assert "Your key is not locked" in said_no.stdout
-    assert "nothing was signed" in said_no.stderr
+    assert said_no == 1
+    seen = capfd.readouterr()
+    assert "Your key is not locked" in seen.out
+    assert "nothing was signed" in seen.err
     assert not (home / ".vouch" / "jobs").exists() or not list((home / ".vouch" / "jobs").iterdir())
 
 
-def test_stop_refuses_every_call_under_the_card(home, monkeypatch):
+def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     assert cli.main(["init", "--yes"]) == 0
-    assert _start(home, "--yes").returncode == 0
+    _unfenced(monkeypatch, home)
+    editor = home / "editor.py"
+    editor.write_text(
+        "import sys\n"
+        "p = sys.argv[1]\n"
+        "t = open(p).read().replace('max: 2', 'max: 1')\n"
+        "open(p, 'w').write(t)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EDITOR", f"{sys.executable} {editor}")
+    answers = iter(["c", "n"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    capfd.readouterr()
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 1
+    out = capfd.readouterr().out
+    assert out.count("JOB CARD") == 2
+    assert "2 different customers" in out and "1 different customer" in out
+
+
+def test_stop_refuses_every_call_under_the_card(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home)
+    assert cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"]) == 0
     store = next((home / ".vouch" / "jobs").iterdir()).name
     stopped = _vouch(home, "job", "stop", store)
     assert stopped.returncode == 0 and "Stopped" in stopped.stdout
     assert "(stopped)" in _vouch(home, "job").stdout
+
+
+def _fence_paths() -> list:
+    """What the agent's Python needs inside the fence: the interpreter, its
+    libraries and this checkout."""
+    paths = {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, str(REPO))}
+    paths.update(os.path.realpath(p) for p in _python_paths())
+    paths.add(os.path.dirname(os.path.realpath(sys.executable)))
+    out = []
+    for p in sorted(paths):
+        out += ["--rx", p]
+    return out
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or fence.landlock_abi() == 0, reason="needs Landlock"
+)
+def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_path):
+    sys.path.insert(0, str(DATA))
+    try:
+        import tool_server
+    finally:
+        sys.path.remove(str(DATA))
+    assert cli.main(["init", "--yes", "--no-passphrase"]) == 0
+    owner = KeyManager().list_identities()[0]["did"]
+    server = tool_server.serve(owner)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "agent.py").write_text((DATA / "fenced_agent.py").read_text("utf-8"), "utf-8")
+    try:
+        run = _vouch(
+            home,
+            *ARGS,
+            "--yes",
+            "--workspace",
+            str(work),
+            *_fence_paths(),
+            "--",
+            sys.executable,
+            "agent.py",
+            str(server.server_address[1]),
+            str(home),
+        )
+    finally:
+        server.shutdown()
+    out = run.stdout
+    assert run.returncode == 0, run.stderr + out
+    # A plain key is fine here: the agent cannot reach it.
+    assert "Fence: on (Linux)" in out
+    assert "found C1" in out and "found C2" in out
+    assert "Stopped: 2 of 2 customers used" in out
+    assert "sent to asha@acme.com" in out and "NOT SIGNED" in out
+    assert "Waiting: 'deploy' needs the owner's yes first" in out
+    assert "KEYS BLOCKED" in out and "JOBS BLOCKED" in out
+    assert "SELF-APPROVE EXIT 0" not in out and "SELF-APPROVE EXIT" in out
+    shown = _vouch(home, "job")
+    assert "request 2 (waiting): deploy" in shown.stdout, shown.stdout
+    approved = _vouch(home, "job", "approve", "2", stdin="y\n")
+    assert approved.returncode == 0, approved.stderr
+    assert "request 2 (approved): deploy" in _vouch(home, "job").stdout
+
+
+def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
+    import json
+
+    from vouch.job import rule
+
+    vector = json.loads((REPO / "test-vectors" / "job" / "counter.json").read_text("utf-8"))
+    family = rule("job.family", members=vector["end"]["members"])
+    lines = _job._family_lines(family)
+    assert lines[0] == "family: the agent and 2 helpers, 2 levels deep"
+    assert lines[1].startswith("  agent  did:key:")
+    assert lines[2].startswith("    helper did:key:")
+    assert lines[3].startswith("      helper did:key:")
+    many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
+    shown = _job._family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
+    assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
+    assert shown[-1] == "  ... and 11 more"

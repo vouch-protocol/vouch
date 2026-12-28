@@ -10187,17 +10187,6 @@
       ]
     },
     {
-      "id": "spec-job-1537-8",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "An owner key kept where the agent can read it lets the agent sign as the owner, approvals included: the reference command line refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card.",
-      "tests": [
-        "tests/test_job_cli.py::test_a_plain_owner_key_needs_the_flag_and_no_says_nothing_is_signed"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "spec-732-any-failure-to-fetch-or-check-refuses-it-as-well",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached.",
@@ -10517,6 +10506,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-1537-8",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Elsewhere it refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card.",
+      "tests": [
+        "tests/test_job_cli.py::test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing",
+        "tests/test_job_cli.py::test_under_the_fence_the_agent_works_and_cannot_reach_your_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

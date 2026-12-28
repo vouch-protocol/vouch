@@ -8,6 +8,12 @@ identity, a fresh identity is made for the agent, a counter is made on this
 computer, and the command runs with that identity and the card as its grant.
 Every helper the agent makes works under the same card.
 
+On Linux with Landlock the agent runs inside the ``vouch run`` fence, so it
+can never reach your key store or the job counters: your key may then be a
+plain file. Elsewhere your key must be locked with a passphrase, or you pass
+``--unlocked-owner-key`` and the card says so. Tool servers that guard the
+agent's calls run outside the fence, where they reach the counter.
+
 While a job runs, or after:
 
     vouch job                     the jobs on this computer, their counts and requests
@@ -21,6 +27,7 @@ import getpass
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -58,13 +65,23 @@ def _tools(path: Optional[str]) -> List[Dict[str, Any]]:
     return [{"name": t} if isinstance(t, str) else t for t in listed]
 
 
-def _owner(unlocked_ok: bool) -> Tuple[Any, bool]:
+def _can_fence() -> bool:
+    """Whether this computer runs the agent inside the fence (Linux with
+    Landlock), where it cannot reach your key store."""
+    from vouch.tools import fence
+
+    return sys.platform.startswith("linux") and fence.landlock_abi() > 0
+
+
+def _owner(unlocked_ok: bool, fenced: bool = False) -> Tuple[Any, bool]:
     """Your own saved identity, opened to sign the card, and whether its key
     is locked with a passphrase.
 
-    The owner key is never the agent's. A key that is not locked is used only
-    with ``--unlocked-owner-key``: an agent that can read the file could sign
-    as you.
+    The owner key is never the agent's. When the agent runs inside the fence
+    (``fenced``), it cannot reach the key store, so a key that is not locked
+    is used, and the card says so. Otherwise a key that is not locked is used
+    only with ``--unlocked-owner-key``: an agent that can read the file could
+    sign as you.
     """
     from vouch.keys import KeyManager
     from vouch.signer import Signer
@@ -79,11 +96,12 @@ def _owner(unlocked_ok: bool) -> Tuple[Any, bool]:
             "vouch job: several identities are saved. Set VOUCH_DID to the one that is you"
         )
     locked = km.is_locked(wanted)
-    if not locked and not unlocked_ok:
+    if not locked and not unlocked_ok and not fenced:
         raise SystemExit(
-            f"vouch job: your key ({wanted}) is not locked with a passphrase, so an agent that "
-            "reads its file could sign as you. Lock it: vouch keys lock. Or run again with "
-            "--unlocked-owner-key, and the card will say so"
+            f"vouch job: your key ({wanted}) is not locked with a passphrase, and this computer "
+            "cannot fence the agent away from it, so an agent that reads its file could sign as "
+            "you. Lock it: vouch keys lock. Or run again with --unlocked-owner-key, and the card "
+            "will say so"
         )
     passphrase = None
     if locked:
@@ -120,16 +138,79 @@ def _edit(body: Dict[str, Any], target: str) -> Tuple[Dict[str, Any], str]:
         os.unlink(path)
 
 
-def _screen(body: Dict[str, Any], agent_did: str, tools: List[Dict[str, Any]], locked: bool) -> str:
+def _screen(
+    body: Dict[str, Any], agent_did: str, tools: List[Dict[str, Any]], locked: bool, fenced: bool
+) -> str:
     labels = {t["name"]: t["label"] for t in tools if t.get("label")}
     return rule(
         "job.show",
         body=body,
         agentDid=agent_did,
         labels=labels,
-        fence="off",
+        fence="on" if fenced else "off",
         keyLocked=locked,
     )["text"]
+
+
+def _run_agent(
+    args: Any, command: List[str], card: Dict[str, Any], agent: Any, fenced: bool
+) -> int:
+    """Start the agent with its own identity and the card as its grant.
+
+    On Linux with Landlock it runs inside the fence: it reaches its workspace,
+    the system folders and the paths given with --ro, --rx and --rw, and
+    never your key store or the job counters. Its key, its DID and a copy of
+    the card reach it after the fence removes every secret setting, because
+    they are its own. Elsewhere it runs as you, and the card said so.
+    """
+    agent_env = {"VOUCH_KEY": agent.private_key_jwk, "VOUCH_DID": agent.did}
+    if not fenced:
+        env = dict(os.environ)
+        env.pop("VOUCH_KEY_PASSPHRASE", None)
+        env.update(agent_env, VOUCH_GRANT=args.card_path)
+        try:
+            return subprocess.call(command, env=env)
+        except OSError as e:
+            _say(f"vouch job: {command[0]} could not be started ({e})")
+            return 127
+    from vouch.tools import fence
+
+    # The agent cannot reach the counter's folder, so it reads a copy of the
+    # card. A card is signed: a changed copy is a card nobody signed.
+    shown = tempfile.mkdtemp(prefix="vouch-job-card-")
+    copy = os.path.join(shown, CARD_FILE)
+    try:
+        with open(copy, "w", encoding="utf-8") as f:
+            json.dump(card, f, indent=2)
+        os.chmod(copy, 0o400)
+        policy = fence.FencePolicy(
+            workspace=args.workspace or ".",
+            read_only=(shown, *args.ro),
+            read_execute=tuple(args.rx),
+            read_write=tuple(args.rw),
+        )
+        return fence.run_fenced(
+            command,
+            policy,
+            agent_env={**agent_env, "VOUCH_GRANT": copy},
+            notice=lambda message: _say(f"vouch job: {message}"),
+        )
+    except fence.FenceCommandNotFoundError as e:
+        _say(f"vouch job: {e}")
+        return fence.EXIT_NOT_FOUND
+    except fence.FenceStartError as e:
+        _say(f"vouch job: could not start the agent: {e}")
+        if "Permission denied" in str(e):
+            _say(
+                "vouch job: if the program or its interpreter lives outside the fence, allow "
+                "its folder with --rx"
+            )
+        return fence.EXIT_CANNOT_START
+    except fence.FenceError as e:
+        _say(f"vouch job: the fence could not be set up: {e}")
+        return fence.EXIT_LAUNCHER_ERROR
+    finally:
+        shutil.rmtree(shown, ignore_errors=True)
 
 
 def cmd_job_start(args: Any) -> int:
@@ -149,10 +230,11 @@ def cmd_job_start(args: Any) -> int:
         request["workspace"] = args.workspace
     suggested = rule("job.suggest", **request)
     body, target = suggested["body"], args.target
-    owner, locked = _owner(args.unlocked_owner_key)
+    fenced = _can_fence()
+    owner, locked = _owner(args.unlocked_owner_key, fenced)
     agent = AgentIdentity(persist=False, allow_key_export=True)
     while True:
-        print(_screen(body, agent.did, tools, locked))
+        print(_screen(body, agent.did, tools, locked, fenced))
         if args.yes:
             break
         answer = input("[Y]es  [C]hange  [N]o: ").strip().lower()
@@ -170,20 +252,8 @@ def cmd_job_start(args: Any) -> int:
     with open(card_path, "w", encoding="utf-8") as f:
         json.dump(card, f, indent=2)
     _say(f"vouch job: signed. The job is {store.store_id}; its card is {card_path}")
-    env = dict(os.environ)
-    env.update(
-        {
-            "VOUCH_GRANT": card_path,
-            "VOUCH_KEY": agent.private_key_jwk,
-            "VOUCH_DID": agent.did,
-        }
-    )
-    env.pop("VOUCH_KEY_PASSPHRASE", None)
-    try:
-        return subprocess.call(command, env=env)
-    except OSError as e:
-        _say(f"vouch job: {command[0]} could not be started ({e})")
-        return 127
+    args.card_path = card_path
+    return _run_agent(args, command, card, agent, fenced)
 
 
 def _stores() -> List[str]:
@@ -224,9 +294,8 @@ def cmd_job_show(args: Any) -> int:
         title = (title.get("job") or {}).get("title", "")
         print(f"{store_id}  {title}" + ("  (stopped)" if state.get("stopped") else ""))
         family = rule("job.family", members=state.get("members") or [])
-        print(
-            f"  family: {family['count']} agents, {family['helpers']} helpers, {family['depth']} deep"
-        )
+        for line in _family_lines(family):
+            print("  " + line)
         counted = {line["keyHex"]: line for line in state.get("lines") or []}
         for line in rule("job.lines", card=card)["lines"] if card else []:
             if "max" not in line and "total" not in line:
@@ -242,6 +311,39 @@ def cmd_job_show(args: Any) -> int:
             args_text = json.dumps(r.get("arguments"), ensure_ascii=False, sort_keys=True)
             print(f"  request {r['n']} ({mark}): {r.get('action')} {args_text}")
     return 0
+
+
+#: The most family members ``vouch job`` lists one by one.
+FAMILY_SHOWN = 50
+
+
+def _family_lines(family: Dict[str, Any]) -> List[str]:
+    """The family as a tree: the agent first, each helper under the agent
+    that made it."""
+    count, helpers, depth = family["count"], family["helpers"], family["depth"]
+    if not count:
+        return ["family: no calls yet"]
+    lines = [
+        f"family: the agent and {helpers} helper{'' if helpers == 1 else 's'}, "
+        f"{depth} level{'' if depth == 1 else 's'} deep"
+    ]
+    members = family.get("members") or []
+    known = {m["did"] for m in members}
+    children: Dict[Optional[str], List[str]] = {}
+    for m in members:
+        parent = m.get("parent") if m.get("parent") in known else None
+        children.setdefault(parent, []).append(m["did"])
+    shown = 0
+    todo = [(did, 0) for did in reversed(children.get(None, []))]
+    while todo and shown < FAMILY_SHOWN:
+        did, level = todo.pop()
+        role = "agent " if level == 0 else "helper"
+        lines.append(f"  {'  ' * level}{role} {did}")
+        shown += 1
+        todo.extend((kid, level + 1) for kid in reversed(children.get(did, [])))
+    if count > shown:
+        lines.append(f"  ... and {count - shown} more")
+    return lines
 
 
 def _find_request(n: int, store_id: Optional[str]) -> Tuple[str, Dict[str, Any]]:
@@ -280,7 +382,7 @@ def cmd_job_approve(args: Any) -> int:
     if not args.yes and input("Approve this one call? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Not approved.")
         return 1
-    owner, _ = _owner(args.unlocked_owner_key)
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
     approve_request(owner, FileJobStore(store_id), args.n, card)
     print(f"Approved request {args.n}, once.")
     return 0
@@ -309,7 +411,24 @@ def add_parser(subparsers: Any) -> None:
     p.add_argument(
         "--contacts", metavar="FILE", help="Your contacts, as a JSON list of {name, values}"
     )
-    p.add_argument("--workspace", metavar="DIR", help="The folder file tools stay inside")
+    p.add_argument(
+        "--workspace",
+        metavar="DIR",
+        help="The folder file tools stay inside, and where the agent runs (default: here)",
+    )
+    p.add_argument(
+        "--ro", action="append", default=[], metavar="PATH", help="Extra path the agent may read"
+    )
+    p.add_argument(
+        "--rx",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Extra path the agent may read and run (an interpreter or toolchain)",
+    )
+    p.add_argument(
+        "--rw", action="append", default=[], metavar="PATH", help="Extra path the agent may change"
+    )
     p.add_argument("--target", default="default", help="The guard's target name (default: default)")
     p.add_argument("--store", metavar="ID", help="The job, for approve, stop and the view")
     p.add_argument(
