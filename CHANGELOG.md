@@ -322,7 +322,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 - `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
 - **A rule written in Go can leave part of what it allows out**, with `policy.WithExcept("reports/private/**")`. Python already had this, and TypeScript code now type checks when you write `except`.
 - **The C++ build script works on a fresh copy.** It makes the `lib` folder itself.
-- **`vouch history` reads an audit trail on a drive with no file locks**, such as some network shares, in every language that uses the Rust core. Before, it said the trail could not be read. Python already read it.
+- **Reading an agent's history works on a drive with no file locks**, such as some network shares, in Rust, Go, .NET, Java, Swift, C and C++. Before, these said the audit trail could not be read. Python and `vouch history` already read it.
 - **The Rust core's tests pass on Windows.** A few tests expected Linux paths or Linux maths libraries. One example in the core's README no longer saves a test key in your own `~/.vouch` folder.
 - **The Rust examples no longer leave a `vouch-audit.jsonl` file** in the project folder when you run them as tests.
 - **Go now says why `PinnedDID` cannot check a signed scope.** A scope is someone's say over your robot, so the check needs the signer's key. Its name alone is not enough. Every language refuses this. Go now adds what to pass: `BareKey(key)` or `KeyFor(did, key)`.
