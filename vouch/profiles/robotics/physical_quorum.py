@@ -33,7 +33,7 @@ from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
-ACTION_APPROVAL_TYPE = "PhysicalActionApprovalCredential"
+APPROVAL_TYPE = "VouchApproval"
 APPROVE = "approve"
 REJECT = "reject"
 # Default and maximum lifetime of one approval, in seconds.
@@ -154,7 +154,7 @@ def _iso(dt: datetime) -> str:
 
 
 __all__ = [
-    "ACTION_APPROVAL_TYPE",
+    "APPROVAL_TYPE",
     "APPROVE",
     "REJECT",
     "DEFAULT_APPROVAL_SECONDS",

@@ -51,6 +51,7 @@ pub mod accountability_json;
 pub mod agent_card;
 #[cfg(feature = "std")]
 mod agent_lineage;
+pub mod approval;
 #[cfg(feature = "std")]
 pub mod argument_rules;
 pub mod attenuation;

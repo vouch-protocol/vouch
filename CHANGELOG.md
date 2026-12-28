@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
+- **Every approval is now one credential type, `VouchApproval`.** A person's signed answer to one thing is the same credential everywhere: an operator approving a robot's action, and a job card's owner saying yes to one call. One check in the core verifies both. If you build or read approvals yourself, change these:
+  - The type `PhysicalActionApprovalCredential` is `VouchApproval`. In code, `ACTION_APPROVAL_TYPE` is `APPROVAL_TYPE` (Python and TypeScript), and Go's `robotics.ActionApprovalType` is `robotics.ApprovalType`.
+  - A robot action's approval says `"approves": "action:<action id>"` in place of `"actionId": "<action id>"`. `build_action_approval` and `verify_action_authorization` still take the action id as before.
+  - Approvals signed before this release are refused. Sign them again.
+
 - **The heartbeat parts have new names, on the wire too.** The service that checks heartbeats is now a vitals service (it was a validator): it checks an agent's vital signs. What it gives back is a live pass (it was a session voucher). The old names are gone, so if you tried heartbeats, rename these:
   - Code: `HeartbeatValidator` is `HeartbeatVitals`, `QuorumValidator` is `QuorumVitals`, `SessionVoucher` is `LivePass`, `build_session_voucher` is `build_live_pass`, `verify_session_voucher` is `verify_live_pass`, `sign_session_voucher` is `sign_live_pass`, and `Call(session_voucher=...)` is `Call(live_pass=...)`. The same goes in every language, in its own style.
   - Policy file: `heartbeat.trustedValidators` is `heartbeat.vitals`, the `heartbeat.validator` section is `heartbeat.vitalsService`, `heartbeat.client.validator` is `heartbeat.client.vitals`, and `voucherValidity` is `livePassValidity`.

@@ -9274,7 +9274,7 @@ The kill switch stops one robot on the spot. To take away a credential for every
 
 Some actions are serious enough that no single person should order them alone: large force near a person, or a move that cannot be undone. A physical quorum asks for several approvals first.
 
-Think of a bank vault that needs two keyholders. Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
+Think of a bank vault that needs two keyholders. Each approver signs a \`VouchApproval\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
 
 \`\`\`python
 from vouch.keys import generate_identity

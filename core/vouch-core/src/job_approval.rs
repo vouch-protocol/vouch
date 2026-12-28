@@ -1,8 +1,10 @@
 //! The owner's yes to one request: an approval of one exact call under one
-//! job card, signed by the card's owner.
+//! job card, signed by the card's owner. It is the one approval type every
+//! Vouch Protocol approval uses ([`crate::approval`]), checked by the one
+//! approval verifier.
 //!
 //! ```json
-//! {"type": ["VerifiableCredential", "VouchJobApproval"],
+//! {"type": ["VerifiableCredential", "VouchApproval"],
 //!  "issuer": "<the card's issuer>", "validFrom": ..., "validUntil": ...,
 //!  "credentialSubject": {"id": "<the agent that asked>", "job": "<card digest>",
 //!                        "request": "<random request id>",
@@ -10,24 +12,22 @@
 //!  "proof": {eddsa-jcs-2022}}
 //! ```
 //!
-//! It lasts at most 15 minutes ([`crate::robotics::MAX_APPROVAL_SECONDS`], the
+//! It lasts at most 15 minutes ([`crate::approval::MAX_APPROVAL_SECONDS`], the
 //! robotics approval's own limit). It is used once: the counter keeps it, and
 //! the first take of that call marks it used.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
+use crate::approval::{self, APPROVAL_TYPE, APPROVE, MAX_APPROVAL_SECONDS};
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
-use crate::robotics::{APPROVE, MAX_APPROVAL_SECONDS};
+use crate::robotics_verify::Keys;
 use crate::rule_request::object;
 use crate::time::{epoch_seconds_to_iso, iso_to_epoch_seconds, parse_protocol_time_ns};
-
-/// The type an approval carries.
-pub const APPROVAL_TYPE: &str = "VouchJobApproval";
 
 fn bad(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
@@ -158,65 +158,52 @@ pub fn verify_parts(approval: &Value, wanted: &Wanted<'_>, now_iso: &str) -> Res
             "this approval is not signed by the job card's owner, so it does not count",
         ));
     }
-    let is_type = approval
-        .get("type")
-        .and_then(Value::as_array)
-        .is_some_and(|t| t.iter().any(|v| v == APPROVAL_TYPE));
-    if !is_type {
-        return Err(bad("this is not a job approval"));
+    if !owner.starts_with("did:key:") {
+        return Err(bad(
+            "the job card's owner is not a did:key, and its key cannot be read here",
+        ));
     }
-    let subject = approval
-        .get("credentialSubject")
-        .and_then(Value::as_object)
-        .ok_or_else(|| bad("the approval has no subject"))?;
+    let now = parse_protocol_time_ns(now_iso)?;
+    let owners: crate::collections::HashSet<String> = [owner.clone()].into_iter().collect();
+    let checked = approval::verify(
+        approval,
+        Keys::Pinned(&owner),
+        Some(&owners),
+        MAX_APPROVAL_SECONDS,
+        now,
+    )
+    .map_err(|why| bad(approval_words(&why)))?;
     let expected = wanted_subject(wanted)
         .as_object()
         .cloned()
         .unwrap_or_default();
-    let keys: Map<String, Value> = subject.clone();
-    if keys.len() != expected.len() || expected.iter().any(|(k, v)| keys.get(k) != Some(v)) {
+    if !approval::says_exactly(&checked, &expected) {
         return Err(bad("this approval is for another call, card or request"));
     }
-    let time = |name: &str| {
-        approval
-            .get(name)
-            .and_then(Value::as_str)
-            .ok_or_else(|| bad(format!("the approval has no \"{name}\"")))
-            .and_then(parse_protocol_time_ns)
-    };
-    let (from, until, now) = (
-        time("validFrom")?,
-        time("validUntil")?,
-        parse_protocol_time_ns(now_iso)?,
-    );
-    if until <= from || until - from > i128::from(MAX_APPROVAL_SECONDS) * 1_000_000_000 {
-        return Err(bad(format!(
-            "an approval may last at most {MAX_APPROVAL_SECONDS} seconds"
-        )));
-    }
-    if now < from || now > until {
-        return Err(bad("this approval is not valid now"));
-    }
-    let proof = approval
-        .get("proof")
-        .and_then(Value::as_object)
-        .ok_or_else(|| bad("the approval is not signed"))?;
-    let method = proof
-        .get("verificationMethod")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if !crate::verification_method::ed25519_method_names(method, &owner) {
-        return Err(bad(
-            "the approval's proof names another key than the owner's",
-        ));
-    }
-    let key = crate::authority_state::did_key_ed25519(&owner).ok_or_else(|| {
-        bad("the job card's owner is not a did:key, and its key cannot be read here")
-    })?;
-    if !data_integrity::verify_proof(approval, &key)? {
-        return Err(bad("the approval's signature does not verify"));
-    }
     Ok(())
+}
+
+/// The one approval check's reason, in the words an owner reads.
+fn approval_words(why: &str) -> String {
+    if why.starts_with("not a ") {
+        return "this is not an approval".into();
+    }
+    if why.contains("window") {
+        return "this approval is not valid now".into();
+    }
+    if why.contains("at most") || why.contains("end after") {
+        return format!("an approval may last at most {MAX_APPROVAL_SECONDS} seconds");
+    }
+    if why.contains("proof does not verify") || why.contains("malformed proof") {
+        return "the approval's signature does not verify".into();
+    }
+    if why.contains("no proof") {
+        return "the approval is not signed".into();
+    }
+    if why.contains("proof") || why.contains("verificationMethod") {
+        return "the approval's proof names another key than the owner's".into();
+    }
+    format!("this approval does not check out: {why}")
 }
 
 /// `{card, request, now, seconds?, seed?}`: the approval of a filed request.

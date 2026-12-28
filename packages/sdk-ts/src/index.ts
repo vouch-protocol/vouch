@@ -555,7 +555,7 @@ export type {
   LeasePermitsOptions,
 } from './robotics/lease';
 export {
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
   APPROVE,
   REJECT,
   buildActionApproval,
